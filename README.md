@@ -17,7 +17,7 @@ A bot is a persistent agent. Each bot has:
 - Its own workspace folder.
 - A task queue.
 
-You chat with a bot, and you can give it tasks. Tasks wait in its queue while it is busy or while the machine is off. Bots do not message each other in v1.
+You chat with a bot, and you can give it tasks. Tasks wait in its queue while it is busy or while the machine is off. A bot with the "Hand tasks to other bots" tool can give a small task to another of your bots (see Handoffs below).
 
 The vault holds your provider credentials and injects them for the bot, so a secret never appears in a prompt. You can switch a bot to a different model.
 
@@ -34,6 +34,8 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 **Approvals.** You set a rule for each tool: allow, require approval, or block. By default, a bot needs your approval for any action that reaches the internet or cannot be undone. For other risky actions that no rule covers, the bot asks you live. If nobody answers, the action is denied.
 
 **Questions and notifications.** Give a bot the "Ask me questions" tool and it can stop mid-run, ask you a question with a few options, and continue with the one you pick. Answer from the chat page. A question only takes an answer while the bot is still waiting. The bell on the chat page lists what needs you (approvals, questions) and recently finished jobs, and the browser tab title shows the count, like "(2) Deorbital". Question asking works with OpenRouter bots. The CLI providers run their own tools.
+
+**Handoffs.** Give a bot the "Hand tasks to other bots" tool and it can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on and cannot create schedules. A busy helper finishes its current job first. Every tool call the helper makes waits for your approval, and its cost counts against its own daily cap. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
 
 **Activity log.** Each bot has a log in the web app of every action it took and every approval decision.
 
@@ -130,7 +132,7 @@ List the servers in `<data dir>/mcp.json`:
 
 **Granting.** Give a bot the `mcp` tool and it is offered every connected server's tools. Without it, it sees none.
 
-**Approvals.** MCP calls are treated as irreversible, because Deorbital cannot see what a server does. With no rule, each call waits for you and shows the server, the tool and the arguments. The rule for all MCP tools is the one you set for `mcp`, and a `block` rule stops every call. Woken runs ask even when the rule is `allow`, as for other tools.
+**Approvals.** MCP calls are treated as irreversible, because Deorbital cannot see what a server does. With no rule, each call waits for you and shows the server, the tool and the arguments. The rule for all MCP tools is the one you set for `mcp`, and a `block` rule stops every call. Woken runs ask even when the rule is `allow`, as for other tools. A bot running as another bot's helper (see Handoffs) is not offered MCP tools.
 
 **What a server gets.** Only `PATH`, `HOME`, `LANG`, `TMPDIR` and `SYSTEMROOT` from Deorbital's environment, no Deorbital keys or tokens, and the config has no `env` field. Review a server before you add it, since it runs as you. Everything a server returns reaches the model marked as untrusted content. Like the other tool loop features, MCP works with OpenRouter bots; the Claude and Codex CLI drivers ignore it.
 

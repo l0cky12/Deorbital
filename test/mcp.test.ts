@@ -176,6 +176,13 @@ test("toolbox: a bot granted only mcp, with no server connected, gets no tools",
   assert.equal(toolbox.forBot(LOCAL_OWNER, bot), undefined);
 });
 
+test("toolbox: a bot running as another bot's helper is not offered MCP tools", async () => {
+  const { toolbox, bot } = setup(["mcp", "workspace_files"], await connected());
+  const names = (turn: { helper?: boolean }) => toolbox.forBot(LOCAL_OWNER, bot, undefined, turn)!.definitions.map((d) => d.name);
+  assert.ok(names({}).includes("mcp_fx_echo"));
+  assert.deepEqual(names({ helper: true }), ["workspace_files"]);
+});
+
 test("toolbox: a call waits for approval showing the server, tool and arguments, and its result is marked untrusted", async () => {
   const note = join(tmp, "note.txt");
   const { toolbox, bot, db } = setup(["mcp"], await connected(note));
