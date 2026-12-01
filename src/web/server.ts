@@ -146,9 +146,21 @@ export function createWebServer(deps: WebDeps): Server {
     } else if ((m = at("DELETE", `/api/bots/${ID}/rules/([a-z_]+)`))) {
       json(res, 200, approvals.clearRule(owner, m[1] as BotId, m[2]!));
     } else if ((m = at("GET", `/api/bots/${ID}/conversations`))) {
-      json(res, 200, chat.list(owner, m[1] as BotId));
+      const archived = new URL(req.url ?? "/", "http://localhost").searchParams.get("archived") === "1";
+      json(res, 200, chat.list(owner, m[1] as BotId, { archived }));
     } else if ((m = at("POST", `/api/bots/${ID}/conversations`))) {
       json(res, 201, chat.start(owner, m[1] as BotId));
+    } else if ((m = at("PATCH", `/api/conversations/${ID}`))) {
+      const body = await readJson(req);
+      if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+      const { title, archived } = body;
+      if (title !== undefined && title !== null && typeof title !== "string") throw new HttpError(400, "title must be text or null");
+      if (archived !== undefined && typeof archived !== "boolean") throw new HttpError(400, "archived must be true or false");
+      chat.update(owner, m[1] as ConversationId, { title, archived });
+      json(res, 200, { id: m[1] });
+    } else if ((m = at("DELETE", `/api/conversations/${ID}`))) {
+      chat.remove(owner, m[1] as ConversationId);
+      json(res, 200, { removed: m[1] });
     } else if ((m = at("GET", `/api/conversations/${ID}/messages`))) {
       json(res, 200, chat.messages(owner, m[1] as ConversationId));
     } else if ((m = at("POST", `/api/conversations/${ID}/messages`))) {

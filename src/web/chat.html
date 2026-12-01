@@ -39,6 +39,18 @@
   .approval .actions { display: flex; gap: 8px; }
   .approval .allow { background: var(--accent); color: var(--accent-text); border-color: transparent; }
   #approval-note { margin: 0; color: var(--error-text); background: var(--error-bg); padding: 6px 10px; border-radius: 8px; font-size: .95rem; }
+  #tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+  #manage { width: min(560px, calc(100vw - 32px)); max-height: 80vh; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+  #manage::backdrop { background: rgb(0 0 0 / .4); }
+  #manage h2 { margin: 0 0 8px; font-size: 1.05rem; }
+  #manage .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  #manage ul { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+  #manage li { padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  #manage li:last-child { border-bottom: 0; }
+  #manage label { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
+  #manage .none { padding: 10px; color: var(--muted); }
+  #manage-note { margin: 8px 0 0; color: var(--error-text); }
+  #manage .danger { color: var(--error-text); }
   #composer { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
   #input { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
   #send { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
@@ -53,6 +65,27 @@
   <select id="bot" aria-label="Bot"></select>
   <select id="conversation" aria-label="Conversation"></select>
 </header>
+<div id="tools">
+  <button id="rename" type="button" disabled>Rename</button>
+  <button id="archive" type="button" disabled>Archive</button>
+  <button id="delete" type="button" disabled>Delete</button>
+  <button id="open-manage" type="button" disabled>Manage chats…</button>
+</div>
+<dialog id="manage" aria-labelledby="manage-title">
+  <h2 id="manage-title">Manage chats</h2>
+  <div class="bar">
+    <button id="show-active" type="button">Chats</button>
+    <button id="show-archived" type="button">Archived</button>
+  </div>
+  <ul id="manage-list"></ul>
+  <div class="bar">
+    <button id="manage-all" type="button">Select all</button>
+    <button id="manage-archive" type="button"></button>
+    <button id="manage-delete" type="button" class="danger">Delete selected</button>
+    <button id="manage-close" type="button">Close</button>
+  </div>
+  <p id="manage-note" hidden></p>
+</dialog>
 <main>
   <div id="log" role="log" aria-live="polite"></div>
   <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
@@ -133,6 +166,9 @@ function setBusy(busy) {
   $("new").disabled = busy || state.botId === null;
   $("bot").disabled = busy;
   $("conversation").disabled = busy;
+  const chosen = !busy && state.conversationId !== null;
+  for (const id of ["rename", "archive", "delete"]) $(id).disabled = !chosen;
+  $("open-manage").disabled = busy || state.botId === null;
 }
 
 function showEmpty(text, link) {
@@ -161,7 +197,7 @@ function stickToBottom() {
 
 function conversationLabel(c) {
   const when = new Date(c.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  return (c.preview || "Empty chat") + " · " + when;
+  return (c.title || c.preview || "Empty chat") + " · " + when;
 }
 
 function fillConversations(list, selectedId) {
@@ -199,6 +235,94 @@ async function selectBot(botId) {
 async function refreshConversations(selectedId) {
   fillConversations(await (await api("/api/bots/" + state.botId + "/conversations")).json(), selectedId);
 }
+
+/** Change the current chat, then show the list again. An archived or deleted chat leaves the list, so the page starts a new chat. */
+async function changeCurrent(action, leaves) {
+  const id = state.conversationId;
+  setBusy(true);
+  try {
+    await action(id);
+    await refreshConversations(leaves ? null : id);
+    await loadMessages();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    setBusy(false);
+  }
+}
+const patchJson = (path, body) =>
+  api(path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+$("rename").addEventListener("click", () => {
+  const current = $("conversation").selectedOptions[0]?.textContent.replace(/ · [^·]*$/, "") ?? "";
+  const title = prompt("Name this chat", current);
+  if (title === null || title.trim() === "") return;
+  changeCurrent((id) => patchJson("/api/conversations/" + id, { title }), false);
+});
+$("archive").addEventListener("click", () =>
+  changeCurrent((id) => patchJson("/api/conversations/" + id, { archived: true }), true));
+$("delete").addEventListener("click", () => {
+  if (!confirm("Delete this chat and all its messages? This cannot be undone.")) return;
+  changeCurrent((id) => api("/api/conversations/" + id, { method: "DELETE" }), true);
+});
+
+/** Bulk actions. The list shows either the active chats or the archived ones, and each row is a checkbox. */
+const manage = { archived: false };
+async function loadManage() {
+  const list = await (await api("/api/bots/" + state.botId + "/conversations" + (manage.archived ? "?archived=1" : ""))).json();
+  $("show-active").setAttribute("aria-pressed", String(!manage.archived));
+  $("show-archived").setAttribute("aria-pressed", String(manage.archived));
+  $("manage-archive").textContent = manage.archived ? "Unarchive selected" : "Archive selected";
+  $("manage-list").replaceChildren(...(list.length === 0
+    ? [Object.assign(document.createElement("li"), { className: "none", textContent: manage.archived ? "Nothing archived." : "No chats." })]
+    : list.map((c) => {
+        const box = Object.assign(document.createElement("input"), { type: "checkbox", value: c.id });
+        const label = document.createElement("label");
+        label.append(box, conversationLabel(c));
+        const li = document.createElement("li");
+        li.append(label);
+        return li;
+      })));
+}
+const picked = () => [...$("manage-list").querySelectorAll("input:checked")].map((b) => b.value);
+function manageNote(text) {
+  $("manage-note").hidden = !text;
+  $("manage-note").textContent = text ?? "";
+}
+async function bulk(action, doneWord) {
+  const ids = picked();
+  if (ids.length === 0) return manageNote("Tick at least one chat.");
+  manageNote(null);
+  const before = state.conversationId;
+  const results = await Promise.allSettled(ids.map(action));
+  const failed = results.filter((r) => r.status === "rejected");
+  await loadManage();
+  await refreshConversations(before);
+  if (before !== null && state.conversationId === null) await loadMessages(); // the open chat was archived or deleted
+  setBusy(false);
+  if (failed.length > 0) manageNote(failed.length + " of " + ids.length + " could not be " + doneWord + ": " + failed[0].reason.message);
+}
+$("open-manage").addEventListener("click", async () => {
+  manage.archived = false;
+  manageNote(null);
+  await loadManage().catch((err) => manageNote(err.message));
+  $("manage").showModal();
+});
+$("show-active").addEventListener("click", () => { manage.archived = false; manageNote(null); loadManage().catch((e) => manageNote(e.message)); });
+$("show-archived").addEventListener("click", () => { manage.archived = true; manageNote(null); loadManage().catch((e) => manageNote(e.message)); });
+$("manage-all").addEventListener("click", () => {
+  const boxes = [...$("manage-list").querySelectorAll("input")];
+  const all = boxes.every((b) => b.checked);
+  for (const b of boxes) b.checked = !all;
+});
+$("manage-archive").addEventListener("click", () =>
+  bulk((id) => patchJson("/api/conversations/" + id, { archived: !manage.archived }), manage.archived ? "unarchived" : "archived").catch((e) => manageNote(e.message)));
+$("manage-delete").addEventListener("click", () => {
+  const n = picked().length;
+  if (n > 0 && !confirm("Delete " + n + (n === 1 ? " chat" : " chats") + " and all their messages? This cannot be undone.")) return;
+  bulk((id) => api("/api/conversations/" + id, { method: "DELETE" }), "deleted").catch((e) => manageNote(e.message));
+});
+$("manage-close").addEventListener("click", () => $("manage").close());
 
 async function send(text) {
   setBusy(true);
@@ -277,6 +401,7 @@ $("conversation").addEventListener("change", async (e) => {
 $("new").addEventListener("click", () => {
   $("conversation").value = "";
   state.conversationId = null;
+  setBusy(false);
   loadMessages();
   $("input").focus();
 });

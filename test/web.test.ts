@@ -260,3 +260,60 @@ test("requests are refused for a foreign Host, a non-JSON body, an oversized bod
   assert.equal(bad.status, 400);
   assert.equal(seenRequests.length, 0, "the bot was never run for a refused request");
 });
+
+const patch = (path: string, body: unknown) =>
+  fetch(base + path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const del = (path: string) => fetch(base + path, { method: "DELETE" });
+
+test("rename, archive, unarchive and delete work over HTTP and survive a restart", async () => {
+  const a = await newConversation();
+  const b = await newConversation();
+  const c = await newConversation();
+  await (await post(`/api/conversations/${a}/messages`, { content: "alpha" })).text();
+
+  assert.equal((await patch(`/api/conversations/${a}`, { title: "Alpha chat" })).status, 200);
+  assert.equal((await patch(`/api/conversations/${b}`, { archived: true })).status, 200);
+  assert.equal((await del(`/api/conversations/${c}`)).status, 200);
+
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+  stack.db.close();
+  stack = build(join(tmp, "app.db"));
+  await serve(stack);
+
+  const active = await getJson(`/api/bots/${bot.id}/conversations`);
+  assert.deepEqual(active.map((x: any) => [x.id, x.title, x.archived]), [[a, "Alpha chat", false]]);
+  const archived = await getJson(`/api/bots/${bot.id}/conversations?archived=1`);
+  assert.deepEqual(archived.map((x: any) => [x.id, x.archived]), [[b, true]]);
+  assert.equal((await fetch(base + `/api/conversations/${c}/messages`)).status, 404);
+
+  assert.equal((await patch(`/api/conversations/${b}`, { archived: false })).status, 200);
+  assert.deepEqual((await getJson(`/api/bots/${bot.id}/conversations`)).map((x: any) => x.id).sort(), [a, b].sort());
+  assert.equal((await del(`/api/conversations/${a}`)).status, 200);
+  assert.equal((await fetch(base + `/api/conversations/${a}/messages`)).status, 404);
+});
+
+test("housekeeping requests are validated: unknown chat is 404, bad fields are 400, a busy chat cannot be deleted", async () => {
+  const ghost = "00000000-0000-0000-0000-000000000000";
+  assert.equal((await patch(`/api/conversations/${ghost}`, { title: "x" })).status, 404);
+  assert.equal((await del(`/api/conversations/${ghost}`)).status, 404);
+
+  const id = await newConversation();
+  assert.equal((await patch(`/api/conversations/${id}`, { title: "" })).status, 400);
+  assert.equal((await patch(`/api/conversations/${id}`, { title: 5 })).status, 400);
+  assert.equal((await patch(`/api/conversations/${id}`, { archived: "yes" })).status, 400);
+  assert.equal((await patch(`/api/conversations/${id}`, [])).status, 400);
+
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  impl = async () => {
+    await gate;
+    return "slow";
+  };
+  const sending = post(`/api/conversations/${id}/messages`, { content: "go" });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await del(`/api/conversations/${id}`)).status, 409);
+  release();
+  assert.equal((await sending).status, 200);
+  assert.equal((await del(`/api/conversations/${id}`)).status, 200);
+});
