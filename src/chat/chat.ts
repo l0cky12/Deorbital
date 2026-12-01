@@ -6,11 +6,21 @@ import { inTransaction } from "../db/transaction.ts";
 import { createAboutMe } from "../profile/about-me.ts";
 import type { Providers } from "../providers/providers.ts";
 import type { Toolbox } from "../tools/toolbox.ts";
+import {
+  DEFAULT_LIMITS,
+  refusal,
+  removeAttachments,
+  saveAttachments,
+  withAttachments,
+  type Attachment,
+  type AttachmentInput,
+  type AttachmentLimits,
+} from "./attachments.ts";
 
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
 /** `stopped` marks a reply the user cut off. `content` is what had arrived by then. */
-export type Message = { id: number; role: Role; content: string; createdAt: string; stopped: boolean };
+export type Message = { id: number; role: Role; content: string; createdAt: string; stopped: boolean; attachments: Attachment[] };
 export type Conversation = {
   id: ConversationId;
   botId: BotId;
@@ -42,11 +52,11 @@ const MAX_HISTORY_CHARS = 60_000;
  */
 export function buildPrompt(
   instructions: string,
-  history: Pick<Message, "role" | "content">[],
+  history: (Pick<Message, "role" | "content"> & { attachments?: Attachment[] })[],
   message: string,
   aboutMe = "",
 ): string {
-  const turns = history.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`);
+  const turns = history.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${withAttachments(m.content, m.attachments ?? [])}`);
   const kept: string[] = [];
   let used = 0;
   for (let i = turns.length - 1; i >= 0; i--) {
@@ -76,7 +86,9 @@ export function createChat(
   bots: Pick<Bots, "get">,
   providers: Pick<Providers, "run">,
   toolbox?: Pick<Toolbox, "forBot">,
+  attachmentLimits: Partial<AttachmentLimits> = {},
 ) {
+  const limits: AttachmentLimits = { ...DEFAULT_LIMITS, ...attachmentLimits };
   /** The conversations a bot is answering now, each with the way to stop it. */
   const running = new Map<ConversationId, AbortController>();
   const aboutMe = createAboutMe(db);
@@ -89,12 +101,13 @@ export function createChat(
     return { botId: row.bot_id as BotId };
   }
 
-  const toMessage = (r: MessageRow): Message => ({
+  const toMessage = (r: MessageRow, attachments: Attachment[] = []): Message => ({
     id: r.id,
     role: r.role,
     content: r.content,
     createdAt: r.created_at,
     stopped: r.stopped === 1,
+    attachments,
   });
 
   function messages(owner: OwnerId, id: ConversationId): Message[] {
@@ -102,16 +115,34 @@ export function createChat(
     const rows = db
       .prepare("SELECT id, role, content, created_at, stopped FROM messages WHERE owner_id = ? AND conversation_id = ? ORDER BY id")
       .all(owner, id) as MessageRow[];
-    return rows.map(toMessage);
+    const files = db
+      .prepare(
+        `SELECT a.message_id, a.name, a.path, a.size FROM message_attachments a
+           JOIN messages m ON m.id = a.message_id
+          WHERE m.owner_id = ? AND m.conversation_id = ? ORDER BY a.id`,
+      )
+      .all(owner, id) as (Attachment & { message_id: number })[];
+    return rows.map((r) =>
+      toMessage(r, files.filter((f) => f.message_id === r.id).map(({ name, path, size }) => ({ name, path, size }))),
+    );
   }
 
-  function append(owner: OwnerId, id: ConversationId, role: Role, content: string, stopped = false): Message {
+  /** Not atomic on its own: a message with attachments is stored inside the caller's transaction. */
+  function append(
+    owner: OwnerId,
+    id: ConversationId,
+    role: Role,
+    content: string,
+    { stopped = false, attachments = [] }: { stopped?: boolean; attachments?: Attachment[] } = {},
+  ): Message {
     const row = db
       .prepare(
         "INSERT INTO messages (owner_id, conversation_id, role, content, stopped) VALUES (?, ?, ?, ?, ?) RETURNING id, role, content, created_at, stopped",
       )
       .get(owner, id, role, content, stopped ? 1 : 0) as MessageRow;
-    return toMessage(row);
+    const insert = db.prepare("INSERT INTO message_attachments (owner_id, message_id, name, path, size) VALUES (?, ?, ?, ?, ?)");
+    for (const a of attachments) insert.run(owner, row.id, a.name, a.path, a.size);
+    return toMessage(row, attachments);
   }
 
   /** Delete the conversation's messages from `fromId` on. */
@@ -140,7 +171,7 @@ export function createChat(
       try {
         text = (
           await providers.run(owner, bot.selection, {
-            prompt: buildPrompt(bot.instructions, history, user.content, aboutMe.get(owner)),
+            prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), aboutMe.get(owner)),
             cwd: bot.workspacePath,
             signal,
             onText: (chunk) => {
@@ -162,7 +193,7 @@ export function createChat(
       }
       const assistant = inTransaction(db, () => {
         if (replaces !== undefined) truncate(owner, id, replaces);
-        return append(owner, id, "assistant", text, stopped);
+        return append(owner, id, "assistant", text, { stopped });
       });
       return { user, assistant };
     } finally {
@@ -179,6 +210,7 @@ export function createChat(
 
   return {
     messages,
+    limits,
 
     start(owner: OwnerId, botId: BotId): Conversation {
       if (!bots.get(owner, botId)) throw new ChatError("not_found", "no such bot");
@@ -241,14 +273,35 @@ export function createChat(
     },
 
     /**
+     * Attached files are checked first, saved in the bot's workspace, and named in the prompt.
      * Store the user's message, run the bot, store its reply. `onText` gets the reply as it arrives. If the bot
      * fails the user's message stays and no reply is stored. One conversation answers one message at a time.
      */
-    async send(owner: OwnerId, id: ConversationId, content: string, opts: RunOpts = {}): Promise<Reply> {
+    async send(
+      owner: OwnerId,
+      id: ConversationId,
+      content: string,
+      opts: RunOpts & { attachments?: AttachmentInput[] } = {},
+    ): Promise<Reply> {
       const text = validText(content);
+      const files = opts.attachments ?? [];
+      if (files.length > limits.maxFiles) throw new ChatError("invalid", `attach at most ${limits.maxFiles} files to a message`);
+      for (const file of files) {
+        const reason = refusal(file, limits);
+        if (reason) throw new ChatError("invalid", reason);
+      }
+      const { botId } = conversation(owner, id);
+      const bot = bots.get(owner, botId);
+      if (!bot) throw new ChatError("not_found", "no such bot");
       return turn(owner, id, opts, () => {
         const history = messages(owner, id);
-        return { history, user: append(owner, id, "user", text) };
+        const saved = saveAttachments(bot.workspacePath, files);
+        try {
+          return { history, user: inTransaction(db, () => append(owner, id, "user", text, { attachments: saved })) };
+        } catch (err) {
+          removeAttachments(bot.workspacePath, saved);
+          throw err;
+        }
       });
     },
 

@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { BotId, Bots } from "../bots/bots.ts";
+import { requestBytes, type AttachmentInput } from "../chat/attachments.ts";
 import { ChatError, type Chat, type ConversationId, type Message } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { MAX_ABOUT_ME, type AboutMe } from "../profile/about-me.ts";
@@ -38,6 +39,18 @@ const CSP = [
   "base-uri 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
+
+/** Files arrive as `{ name, data }` with `data` in base64. Their size and type are checked by the chat. */
+function parseAttachments(value: unknown): AttachmentInput[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new HttpError(400, "attachments must be a list");
+  return value.map((a) => {
+    if (!isRecord(a) || typeof a.name !== "string" || typeof a.data !== "string") {
+      throw new HttpError(400, "each attachment needs a name and base64 data");
+    }
+    return { name: a.name, data: Buffer.from(a.data, "base64") };
+  });
+}
 
 /** An abort signal that fires if the browser goes away before the response is finished. */
 function abortOnClose(res: ServerResponse): AbortSignal {
@@ -88,10 +101,10 @@ export function createWebServer(deps: WebDeps): Server {
     }
   }
 
-  async function messageBody(req: IncomingMessage): Promise<string> {
-    const body = await readJson(req);
+  async function messageBody(req: IncomingMessage, withFiles = false): Promise<{ content: string; attachments: AttachmentInput[] }> {
+    const body = await readJson(req, withFiles ? requestBytes(chat.limits) : undefined);
     if (!isRecord(body) || typeof body.content !== "string") throw new HttpError(400, "content must be a string");
-    return body.content;
+    return { content: body.content, attachments: withFiles ? parseAttachments(body.attachments) : [] };
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -134,6 +147,8 @@ export function createWebServer(deps: WebDeps): Server {
       if (body.text.length > MAX_ABOUT_ME) throw new HttpError(400, `about me is at most ${MAX_ABOUT_ME} characters`);
       aboutMe.set(owner, body.text);
       json(res, 200, { text: aboutMe.get(owner) });
+    } else if (at("GET", "/api/attachment-limits")) {
+      json(res, 200, chat.limits);
     } else if (at("GET", "/api/tools")) {
       json(res, 200, settings.tools());
     } else if (at("GET", "/api/providers")) {
@@ -189,14 +204,14 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, chat.messages(owner, m[1] as ConversationId));
     } else if ((m = at("POST", `/api/conversations/${ID}/messages`))) {
       const id = m[1] as ConversationId;
-      const content = await messageBody(req);
-      await streamTurn(res, (opts) => chat.send(owner, id, content, opts));
+      const { content, attachments } = await messageBody(req, true);
+      await streamTurn(res, (opts) => chat.send(owner, id, content, { ...opts, attachments }));
     } else if ((m = at("POST", `/api/conversations/${ID}/regenerate`))) {
       const id = m[1] as ConversationId;
       await streamTurn(res, (opts) => chat.regenerate(owner, id, opts));
     } else if ((m = at("POST", `/api/conversations/${ID}/messages/([0-9]+)/edit`))) {
       const [id, messageId] = [m[1] as ConversationId, Number(m[2])];
-      const content = await messageBody(req);
+      const { content } = await messageBody(req);
       await streamTurn(res, (opts) => chat.edit(owner, id, messageId, content, opts));
     } else if ((m = at("POST", `/api/conversations/${ID}/stop`))) {
       json(res, 200, { stopped: chat.stop(owner, m[1] as ConversationId) });

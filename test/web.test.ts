@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { createBots, type Bot } from "../src/bots/bots.ts";
+import { requestBytes } from "../src/chat/attachments.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
@@ -323,10 +324,37 @@ test("requests are refused for a foreign Host, a non-JSON body, an oversized bod
 
   const plain = await fetch(base + path, { method: "POST", headers: { "Content-Type": "text/plain" }, body: '{"content":"hi"}' });
   assert.equal(plain.status, 415);
-  assert.equal((await post(path, { content: "x".repeat(300 * 1024) })).status, 413);
+  assert.equal((await post(path, { content: "x".repeat(requestBytes(stack.chat.limits)) })).status, 413);
   const bad = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{oops" });
   assert.equal(bad.status, 400);
   assert.equal(seenRequests.length, 0, "the bot was never run for a refused request");
+});
+
+test("files sent with a message are saved for the bot, listed on the message, and bad ones are refused", async () => {
+  const id = await newConversation();
+  const path = `/api/conversations/${id}/messages`;
+  const b64 = (text: string) => Buffer.from(text).toString("base64");
+
+  const limits = await getJson("/api/attachment-limits");
+  assert.equal(limits.maxFiles, 5);
+  assert.ok(limits.extensions.includes(".csv") && !limits.extensions.includes(".sh"));
+
+  const res = await post(path, { content: "total?", attachments: [{ name: "sales.csv", data: b64("a,1\nb,2\n") }] });
+  assert.equal(res.status, 200);
+  let done!: Event;
+  for await (const e of events(res)) if (e.type === "done") done = e;
+  assert.deepEqual(done.user.attachments.map((a: any) => [a.name, a.size]), [["sales.csv", 8]]);
+  assert.ok(seenRequests[0]!.prompt.includes(done.user.attachments[0].path));
+  const stored = await getJson(`/api/conversations/${id}/messages`);
+  assert.deepEqual(stored[0].attachments, done.user.attachments);
+  assert.equal(readFileSync(join(bot.workspacePath, done.user.attachments[0].path), "utf8"), "a,1\nb,2\n");
+
+  seenRequests.length = 0;
+  assert.equal((await post(path, { content: "x", attachments: [{ name: "run.sh", data: b64("echo hi") }] })).status, 400);
+  assert.equal((await post(path, { content: "x", attachments: [{ name: "big.txt", data: b64("x".repeat(limits.maxBytes + 1)) }] })).status, 400);
+  assert.equal((await post(path, { content: "x", attachments: "nope" })).status, 400);
+  assert.equal((await post(path, { content: "x", attachments: [{ name: "a.txt" }] })).status, 400);
+  assert.equal(seenRequests.length, 0, "the bot was never run for a refused file");
 });
 
 const patch = (path: string, body: unknown) =>
