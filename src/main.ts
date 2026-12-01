@@ -7,6 +7,7 @@ import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
+import { createHandoffs } from "./handoff/handoff.ts";
 import { createMemories } from "./memory/memory.ts";
 import { createAboutMe } from "./profile/about-me.ts";
 import { createProviders } from "./providers/providers.ts";
@@ -66,6 +67,8 @@ const backups =
         onError: (err) => console.error(`Deorbital: database backup failed: ${err.message}`),
       });
 cancelAllPending(db); // a question belongs to a run, and no run survives a restart
+const queue = createQueue(db);
+queue.cancelDelegated(); // a handed-over task belongs to a run that waits for it, and no run survives a restart
 const vault = createVault(db, loadMasterKey(join(dataDir, "vault.key")));
 const providers = createProviders(db, vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
@@ -75,15 +78,23 @@ const providers = createProviders(db, vault, {
 const privateNetworks = env.DEORBITAL_ALLOW_PRIVATE_NETWORKS === "1";
 const memories = createMemories(db);
 const skills = createSkills(join(dataDir, "skills"));
+const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });
+// A helper's tool calls wait for a person, like any run nobody started in person.
+const handoffs = createHandoffs(db, {
+  queue,
+  bots,
+  providers,
+  toolsFor: (owner, helper, signal) => toolbox.forBot(owner, helper, signal, { helper: true, approveEveryTool: true }),
+});
 const toolbox = createToolbox(db, {
   memories,
   skills,
+  handoffs,
   web: { searchEndpoint: env.DEORBITAL_SEARCH_URL, allowPrivateNetworks: privateNetworks },
   http: { allowPrivateNetworks: privateNetworks },
 });
-const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });
 
-const scheduler = createScheduler(db, createQueue(db), bots);
+const scheduler = createScheduler(db, queue, bots);
 
 const chat = createChat(db, bots, providers, toolbox);
 

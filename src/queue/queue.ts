@@ -13,6 +13,9 @@ import type { OwnerId } from "../db/owner.ts";
  *   null while the bot is busy, and the next job waits.
  * - Jobs for one bot run oldest first. Different bots do not wait for each other.
  * - A machine that is off runs nothing, and its queued jobs stay queued. Call `recover` once at startup.
+ * - A job another bot handed over (`delegatedBy`) is claimed by its id with `claim`, because the bot that
+ *   handed it over waits for that one job. The run that waits does not survive a restart, so call
+ *   `cancelDelegated` once at startup too.
  *
  * Hooks run after the new state is saved, never inside the transaction. If a hook throws, the job has
  * still moved and the error reaches the caller. The report (#14) and alert (#16) modules plug in here:
@@ -36,12 +39,16 @@ export type Job = {
   approvalId: number | null;
   /** Set exactly when `status` is `failed`. */
   error: string | null;
+  /** The id of the bot that handed this job over, or null for a job a person or a schedule created. */
+  delegatedBy: string | null;
+  /** The short result a helper returned. Set only on a delegated job that succeeded. */
+  summary: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
 };
 
-export type Outcome = { status: "succeeded" } | { status: "failed"; error: string } | { status: "cancelled" };
+export type Outcome = { status: "succeeded"; summary?: string } | { status: "failed"; error: string } | { status: "cancelled" };
 
 export type QueueHooks = {
   /** A job just started running. */
@@ -67,6 +74,8 @@ type Row = {
   status: JobStatus;
   approval_id: number | null;
   error: string | null;
+  delegated_by: string | null;
+  summary: string | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -80,13 +89,28 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
 
   return {
     /** Add a job to the back of a bot's line. Throws if `prompt` is blank. */
-    enqueue(j: { ownerId: OwnerId; botId: string; prompt: string }): Job {
+    enqueue(j: { ownerId: OwnerId; botId: string; prompt: string; delegatedBy?: string }): Job {
       return one(
-        "INSERT INTO jobs (owner_id, bot_id, prompt) VALUES (?, ?, ?) RETURNING *",
+        "INSERT INTO jobs (owner_id, bot_id, prompt, delegated_by) VALUES (?, ?, ?, ?) RETURNING *",
         j.ownerId,
         j.botId,
         j.prompt,
+        j.delegatedBy ?? null,
       )!;
+    },
+
+    /** Start one queued job by its id. Null when it is not queued or its bot is busy. Not for line order: see `claimNext`. */
+    claim(q: { ownerId: OwnerId; id: number }): Job | null {
+      const job = one(
+        `UPDATE jobs SET status = 'running', started_at = ${NOW}
+         WHERE owner_id = ? AND id = ? AND status = 'queued'
+           AND NOT EXISTS (SELECT 1 FROM jobs a WHERE a.owner_id = jobs.owner_id AND a.bot_id = jobs.bot_id AND a.status IN ('running', 'awaiting_approval'))
+         RETURNING *`,
+        q.ownerId,
+        q.id,
+      );
+      if (job) hooks.onStart?.(job);
+      return job;
     },
 
     /** Start the bot's oldest queued job. Null when nothing is queued or the bot is still busy. */
@@ -129,11 +153,12 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
     finish(q: { ownerId: OwnerId; id: number; outcome: Outcome }): Job | null {
       const from = FINISHABLE_FROM[q.outcome.status];
       const job = one(
-        `UPDATE jobs SET status = ?, error = ?, finished_at = ${NOW}
+        `UPDATE jobs SET status = ?, error = ?, summary = ?, finished_at = ${NOW}
          WHERE owner_id = ? AND id = ? AND status IN (${from.map(() => "?").join(", ")})
          RETURNING *`,
         q.outcome.status,
         q.outcome.status === "failed" ? q.outcome.error : null,
+        q.outcome.status === "succeeded" ? (q.outcome.summary ?? null) : null,
         q.ownerId,
         q.id,
         ...from,
@@ -150,6 +175,22 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
      */
     recover(): number {
       return Number(db.prepare("UPDATE jobs SET status = 'queued', started_at = NULL WHERE status = 'running'").run().changes);
+    },
+
+    /**
+     * Call once at startup. A delegated job belongs to a run that waited for it, and no run survives a restart,
+     * so each one still queued, running or awaiting approval is cancelled. Returns how many.
+     */
+    cancelDelegated(): number {
+      const jobs = db
+        .prepare(
+          `UPDATE jobs SET status = 'cancelled', finished_at = ${NOW}
+           WHERE delegated_by IS NOT NULL AND status IN ('queued', 'running', 'awaiting_approval')
+           RETURNING *`,
+        )
+        .all() as Row[];
+      for (const row of jobs) hooks.onFinish?.(toJob(row));
+      return jobs.length;
     },
 
     get(ownerId: OwnerId, id: number): Job | null {
@@ -175,6 +216,8 @@ function toJob(r: Row): Job {
     status: r.status,
     approvalId: r.approval_id,
     error: r.error,
+    delegatedBy: r.delegated_by,
+    summary: r.summary,
     createdAt: r.created_at,
     startedAt: r.started_at,
     finishedAt: r.finished_at,

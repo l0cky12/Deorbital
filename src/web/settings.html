@@ -154,7 +154,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
-const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory" };
+const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots" };
 const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
 const state = { providers: [], editingId: null };
 
