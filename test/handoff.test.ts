@@ -50,6 +50,7 @@ function setup(opts: { helperTools?: ToolName[]; waitMs?: number; extraBots?: st
   const handoffs = createHandoffs(db, {
     queue,
     bots,
+    vault,
     providers,
     pollMs: 5,
     waitMs: opts.waitMs,
@@ -290,4 +291,58 @@ test("cancelDelegated cancels handed-over jobs left from a previous run and noth
   assert.equal(q.get(LOCAL_OWNER, done.id)!.summary, "kept");
   assert.equal(q.get(LOCAL_OWNER, scheduled.id)!.status, "queued");
   assert.equal(q.cancelDelegated(), 0);
+});
+
+test("handed-over jobs start in the order they were made, and only through claim", () => {
+  const s = setup();
+  const q = s.queue;
+  const older = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "older", delegatedBy: "boss" });
+  const newer = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "newer", delegatedBy: "boss" });
+
+  assert.equal(q.claim({ ownerId: LOCAL_OWNER, id: newer.id }), null, "the older handoff goes first");
+  assert.equal(q.claimNext({ ownerId: LOCAL_OWNER, botId: "b1" }), null, "claimNext leaves handed-over jobs to their own run");
+  assert.equal(q.claim({ ownerId: LOCAL_OWNER, id: older.id })!.status, "running");
+  q.finish({ ownerId: LOCAL_OWNER, id: older.id, outcome: { status: "succeeded" } });
+  assert.equal(q.claim({ ownerId: LOCAL_OWNER, id: newer.id })!.status, "running");
+});
+
+test("a bot on a CLI provider is not offered as a helper and is refused by name", async () => {
+  const s = setup();
+  const cli = createVault(s.db, loadMasterKey(join(tmp, "vault.key"))).add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  s.bots.create(LOCAL_OWNER, { name: "Coder", instructions: "x", selection: { providerId: cli.id, model: "m" }, tools: [] });
+
+  const set = s.toolbox.forBot(LOCAL_OWNER, s.owner)!;
+  assert.match(set.definitions.find((d) => d.name === "delegate")!.description, /Scout/);
+  assert.doesNotMatch(set.definitions.find((d) => d.name === "delegate")!.description, /Coder/);
+  const refused = await s.handoffs.delegate({ owner: LOCAL_OWNER, from: s.owner, helperName: "Coder", task: "go" }).catch((e: { code: string }) => e);
+  assert.equal((refused as { code: string }).code, "not_found");
+  assert.equal(s.runs.length, 0);
+});
+
+test("a helper that reached its cap while a task waited is not run", async () => {
+  const s = setup();
+  const release = gate();
+  s.replies.push(async () => (await release.opened, { text: "first done", usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.5 } }));
+  const first = s.delegate({ bot: "Scout", task: "first" });
+  while (s.runs.length < 1) await new Promise((r) => setTimeout(r, 5));
+  setCap(s.db, LOCAL_OWNER, s.helper.id, 0.25);
+  const second = s.delegate({ bot: "Scout", task: "second" });
+  await new Promise((r) => setTimeout(r, 30));
+
+  release.open();
+  await first;
+  assert.equal((await second).reason, "capped");
+  assert.equal(s.runs.length, 1, "the capped helper never ran the second task");
+  assert.deepEqual(s.jobs().map((j) => j.status), ["succeeded", "failed"]);
+});
+
+test("a handoff whose owner turn was already stopped never starts the helper", async () => {
+  const s = setup();
+  const stop = new AbortController();
+  stop.abort();
+  const result = await s.delegate({ bot: "Scout", task: "too late" }, s.owner, stop.signal);
+
+  assert.equal(result.reason, "cancelled");
+  assert.equal(s.runs.length, 0);
+  assert.deepEqual(s.jobs().map((j) => j.status), ["cancelled"]);
 });

@@ -7,6 +7,7 @@ import type { ToolSet } from "../providers/types.ts";
 import type { Queue } from "../queue/queue.ts";
 import { sleep } from "../tools/sleep.ts";
 import { CapReached, enforceCap, recordUsage } from "../usage/usage.ts";
+import type { Vault } from "../vault/vault.ts";
 
 export const MAX_SUMMARY_CHARS = 2000;
 const DEFAULT_POLL_MS = 200;
@@ -26,6 +27,7 @@ export class HandoffError extends Error {
 export type HandoffOptions = {
   queue: Pick<Queue, "enqueue" | "claim" | "finish">;
   bots: Pick<Bots, "list">;
+  vault: Pick<Vault, "get">;
   providers: Pick<Providers, "run">;
   /** The helper's tools for the run. The caller decides what a helper may use. */
   toolsFor(owner: OwnerId, helper: Bot, signal: AbortSignal | undefined): ToolSet | undefined;
@@ -53,44 +55,66 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
   const pollMs = opts.pollMs ?? DEFAULT_POLL_MS;
   const waitMs = opts.waitMs ?? DEFAULT_WAIT_MS;
 
-  const helpers = (owner: OwnerId, from: Pick<Bot, "id">): Bot[] => opts.bots.list(owner).filter((b) => b.id !== from.id);
+  /** Only OpenRouter bots can help: the CLI drivers ignore the restricted tool set and run under their own permissions. */
+  const canHelp = (owner: OwnerId, bot: Bot): boolean => opts.vault.get(owner, bot.selection.providerId)?.kind === "openrouter";
+  const helpers = (owner: OwnerId, from: Pick<Bot, "id">): Bot[] => opts.bots.list(owner).filter((b) => b.id !== from.id && canHelp(owner, b));
+
+  function checkCap(owner: OwnerId, helper: Bot): void {
+    try {
+      enforceCap(db, owner, helper);
+    } catch (err) {
+      throw err instanceof CapReached ? new HandoffError("capped", err.message) : err;
+    }
+  }
 
   return {
-    /** The bots `from` may hand a task to: all of its owner's other bots. */
+    /** The bots `from` may hand a task to: the owner's other OpenRouter bots. */
     helpers,
 
     async delegate({ owner, from, helperName, task, signal }: Delegation): Promise<{ helper: string; summary: string }> {
-      const helper = opts.bots.list(owner).find((b) => b.name === helperName);
-      if (!helper) throw new HandoffError("not_found", `you have no bot named ${helperName}`);
-      if (helper.id === from.id) throw new HandoffError("self", "you cannot hand a task to yourself");
-      try {
-        enforceCap(db, owner, helper);
-      } catch (err) {
-        throw err instanceof CapReached ? new HandoffError("capped", err.message) : err;
-      }
+      const named = opts.bots.list(owner).find((b) => b.name === helperName);
+      if (!named) throw new HandoffError("not_found", `you have no bot named ${helperName}`);
+      if (named.id === from.id) throw new HandoffError("self", "you cannot hand a task to yourself");
+      if (!canHelp(owner, named)) throw new HandoffError("not_found", `${named.name} cannot take handed-over tasks`);
+      checkCap(owner, named);
 
-      const job = opts.queue.enqueue({ ownerId: owner, botId: helper.id, prompt: task, delegatedBy: from.id });
-      const cancel = (): never => {
-        opts.queue.finish({ ownerId: owner, id: job.id, outcome: { status: "cancelled" } });
-        throw new HandoffError("cancelled", "the handoff was cancelled before the helper finished");
+      const job = opts.queue.enqueue({ ownerId: owner, botId: named.id, prompt: task, delegatedBy: from.id });
+      const cancelled = (): HandoffError => new HandoffError("cancelled", "the handoff was cancelled before the helper finished");
+      let finished = false;
+      const end = (outcome: Parameters<Queue["finish"]>[0]["outcome"]): void => {
+        opts.queue.finish({ ownerId: owner, id: job.id, outcome });
+        finished = true;
       };
 
-      const deadline = Date.now() + waitMs;
-      while (!opts.queue.claim({ ownerId: owner, id: job.id })) {
-        if (signal?.aborted) cancel();
-        if (Date.now() >= deadline) {
-          opts.queue.finish({ ownerId: owner, id: job.id, outcome: { status: "cancelled" } });
-          throw new HandoffError("busy", `${helper.name} is still busy with other work, so the task was not started`);
+      try {
+        const deadline = Date.now() + waitMs;
+        for (;;) {
+          if (signal?.aborted) throw cancelled();
+          if (opts.queue.claim({ ownerId: owner, id: job.id })) break;
+          if (Date.now() >= deadline) {
+            end({ status: "cancelled" });
+            throw new HandoffError("busy", `${named.name} is still busy with other work, so the task was not started`);
+          }
+          try {
+            await sleep(pollMs, signal);
+          } catch {
+            throw cancelled();
+          }
+        }
+
+        // The helper may have been edited, capped or deleted while the task waited.
+        const helper = opts.bots.list(owner).find((b) => b.id === named.id);
+        if (!helper || !canHelp(owner, helper)) {
+          end({ status: "failed", error: "the helper is no longer available" });
+          throw new HandoffError("not_found", `${named.name} is no longer available`);
         }
         try {
-          await sleep(pollMs, signal);
-        } catch {
-          cancel();
+          checkCap(owner, helper);
+        } catch (err) {
+          if (err instanceof HandoffError) end({ status: "failed", error: err.message });
+          throw err;
         }
-      }
 
-      let finished = false;
-      try {
         const reply = await opts.providers.run(owner, helper.selection, {
           prompt: buildPrompt(helper.instructions, [], framed(from.name, task)),
           cwd: helper.workspacePath,
@@ -100,27 +124,20 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
         recordUsage(db, { ownerId: owner, botId: helper.id, conversationId: `job-${job.id}`, usage: reply.usage });
         const text = reply.text.trim();
         if (text === "") {
-          opts.queue.finish({ ownerId: owner, id: job.id, outcome: { status: "failed", error: "the helper sent an empty reply" } });
-          finished = true;
+          end({ status: "failed", error: "the helper sent an empty reply" });
           throw new HandoffError("empty_reply", `${helper.name} sent an empty reply`);
         }
         const summary = text.length > MAX_SUMMARY_CHARS ? `${text.slice(0, MAX_SUMMARY_CHARS - 1)}…` : text;
-        opts.queue.finish({ ownerId: owner, id: job.id, outcome: { status: "succeeded", summary } });
-        finished = true;
+        end({ status: "succeeded", summary });
         return { helper: helper.name, summary };
       } catch (err) {
         if (err instanceof HandoffError) throw err;
-        if (signal?.aborted) {
-          opts.queue.finish({ ownerId: owner, id: job.id, outcome: { status: "cancelled" } });
-          finished = true;
-          throw new HandoffError("cancelled", "the handoff was cancelled before the helper finished");
-        }
-        console.error(`handoff to ${helper.name} failed:`, err);
-        opts.queue.finish({ ownerId: owner, id: job.id, outcome: { status: "failed", error: err instanceof Error ? err.message : String(err) } });
-        finished = true;
-        throw new HandoffError("failed", `${helper.name} could not finish the task`);
+        if (signal?.aborted) throw cancelled();
+        console.error(`handoff to ${named.name} failed:`, err);
+        if (!finished) end({ status: "failed", error: err instanceof Error ? err.message : String(err) });
+        throw new HandoffError("failed", `${named.name} could not finish the task`);
       } finally {
-        if (!finished) opts.queue.finish({ ownerId: owner, id: job.id, outcome: { status: "cancelled" } });
+        if (!finished) end({ status: "cancelled" });
       }
     },
   };

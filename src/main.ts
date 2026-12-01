@@ -83,6 +83,7 @@ const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces")
 const handoffs = createHandoffs(db, {
   queue,
   bots,
+  vault,
   providers,
   toolsFor: (owner, helper, signal) => toolbox.forBot(owner, helper, signal, { helper: true, approveEveryTool: true }),
 });

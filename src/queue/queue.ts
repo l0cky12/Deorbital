@@ -99,12 +99,16 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
       )!;
     },
 
-    /** Start one queued job by its id. Null when it is not queued or its bot is busy. Not for line order: see `claimNext`. */
+    /**
+     * Start one queued job by its id, for a handed-over job. Null when it is not queued, its bot is busy, or an
+     * older handed-over job for the same bot is still waiting, so handoffs run in the order they were made.
+     */
     claim(q: { ownerId: OwnerId; id: number }): Job | null {
       const job = one(
         `UPDATE jobs SET status = 'running', started_at = ${NOW}
          WHERE owner_id = ? AND id = ? AND status = 'queued'
            AND NOT EXISTS (SELECT 1 FROM jobs a WHERE a.owner_id = jobs.owner_id AND a.bot_id = jobs.bot_id AND a.status IN ('running', 'awaiting_approval'))
+           AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.owner_id = jobs.owner_id AND o.bot_id = jobs.bot_id AND o.status = 'queued' AND o.delegated_by IS NOT NULL AND o.id < jobs.id)
          RETURNING *`,
         q.ownerId,
         q.id,
@@ -113,11 +117,11 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
       return job;
     },
 
-    /** Start the bot's oldest queued job. Null when nothing is queued or the bot is still busy. */
+    /** Start the bot's oldest queued job. Null when nothing is queued or the bot is still busy. Handed-over jobs are left to `claim`. */
     claimNext(q: { ownerId: OwnerId; botId: string }): Job | null {
       const job = one(
         `UPDATE jobs SET status = 'running', started_at = ${NOW}
-         WHERE id = (SELECT id FROM jobs WHERE owner_id = ? AND bot_id = ? AND status = 'queued' ORDER BY id LIMIT 1)
+         WHERE id = (SELECT id FROM jobs WHERE owner_id = ? AND bot_id = ? AND status = 'queued' AND delegated_by IS NULL ORDER BY id LIMIT 1)
            AND NOT EXISTS (SELECT 1 FROM jobs WHERE owner_id = ? AND bot_id = ? AND status IN ('running', 'awaiting_approval'))
          RETURNING *`,
         q.ownerId,
