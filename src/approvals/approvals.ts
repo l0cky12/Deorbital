@@ -1,0 +1,148 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { OwnerId } from "../db/owner.ts";
+
+export type Rule = "allow" | "approval" | "block";
+
+/** What a tool does to the world. A tool that declares none is uncategorized and treated as risky. */
+export type Risk = "local" | "internet" | "irreversible";
+
+export type ApprovalStatus = "pending" | "approved" | "denied" | "timed_out";
+
+/** Used when a rule is missing, so a tool nobody categorized still stops for a person. */
+const DEFAULT_RULE: Record<Risk, Rule> = {
+  local: "allow",
+  internet: "approval",
+  irreversible: "approval",
+};
+
+export const DEFAULT_APPROVAL_TTL_MS = 15 * 60_000;
+
+type Subject = { ownerId: OwnerId; botId: string; tool: string };
+
+export type Verdict =
+  | { outcome: "allow" }
+  | { outcome: "block" }
+  | { outcome: "pending"; approvalId: number; expiresAt: string };
+
+export type Approval = Subject & {
+  id: number;
+  /** What the bot wants to do, in words the person answering will read. */
+  summary: string;
+  status: ApprovalStatus;
+  createdAt: string;
+  expiresAt: string;
+  decidedAt: string | null;
+};
+
+type Row = {
+  id: number;
+  owner_id: string;
+  bot_id: string;
+  tool: string;
+  summary: string;
+  status: ApprovalStatus;
+  created_at: string;
+  expires_at: string;
+  decided_at: string | null;
+};
+
+/** Set a bot's rule for one tool, replacing any earlier rule. */
+export function setRule(db: DatabaseSync, s: Subject & { rule: Rule }): void {
+  db.prepare(
+    `INSERT INTO tool_rules (owner_id, bot_id, tool, rule) VALUES (?, ?, ?, ?)
+     ON CONFLICT (owner_id, bot_id, tool) DO UPDATE SET rule = excluded.rule`,
+  ).run(s.ownerId, s.botId, s.tool, s.rule);
+}
+
+/**
+ * Ask whether a bot may run a tool now. The tool layer calls this before every gated call.
+ *
+ * An explicit rule wins. Otherwise the default comes from `risk`, and no risk means approval.
+ * `pending` means the action must not run yet: wait for `getApproval` to say `approved`.
+ */
+export function checkTool(
+  db: DatabaseSync,
+  req: Subject & { risk?: Risk; summary: string; ttlMs?: number; now?: Date },
+): Verdict {
+  const rule = explicitRule(db, req) ?? (req.risk ? DEFAULT_RULE[req.risk] : "approval");
+  if (rule !== "approval") return { outcome: rule };
+
+  const ttl = req.ttlMs ?? DEFAULT_APPROVAL_TTL_MS;
+  if (!Number.isFinite(ttl) || ttl <= 0) throw new RangeError(`ttlMs must be a positive number, got ${ttl}`);
+  const now = req.now ?? new Date();
+  const expiresAt = new Date(now.getTime() + ttl).toISOString();
+  const result = db
+    .prepare(
+      "INSERT INTO approvals (owner_id, bot_id, tool, summary, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .run(req.ownerId, req.botId, req.tool, req.summary, now.toISOString(), expiresAt);
+  return { outcome: "pending", approvalId: Number(result.lastInsertRowid), expiresAt };
+}
+
+/**
+ * Record a person's answer. Returns true when this call decided the request, and false when the id is
+ * unknown, already decided, or past its deadline. A late answer never overrides a timeout.
+ */
+export function resolveApproval(
+  db: DatabaseSync,
+  q: { ownerId: OwnerId; id: number; decision: "approved" | "denied"; now?: Date },
+): boolean {
+  const now = (q.now ?? new Date()).toISOString();
+  expireDue(db, q.ownerId, now);
+  const result = db
+    .prepare(
+      "UPDATE approvals SET status = ?, decided_at = ? WHERE owner_id = ? AND id = ? AND status = 'pending'",
+    )
+    .run(q.decision, now, q.ownerId, q.id);
+  return result.changes === 1;
+}
+
+/** Read one request. A request whose deadline has passed reads as `timed_out`. Only `approved` may proceed. */
+export function getApproval(
+  db: DatabaseSync,
+  q: { ownerId: OwnerId; id: number; now?: Date },
+): Approval | undefined {
+  expireDue(db, q.ownerId, (q.now ?? new Date()).toISOString());
+  const row = db.prepare("SELECT * FROM approvals WHERE owner_id = ? AND id = ?").get(q.ownerId, q.id) as
+    | Row
+    | undefined;
+  return row && toApproval(row);
+}
+
+/** Requests still waiting for an answer, oldest first. The queue shows these to the person. */
+export function listPending(db: DatabaseSync, q: { ownerId: OwnerId; now?: Date }): Approval[] {
+  expireDue(db, q.ownerId, (q.now ?? new Date()).toISOString());
+  const rows = db
+    .prepare("SELECT * FROM approvals WHERE owner_id = ? AND status = 'pending' ORDER BY id")
+    .all(q.ownerId) as Row[];
+  return rows.map(toApproval);
+}
+
+function explicitRule(db: DatabaseSync, s: Subject): Rule | undefined {
+  const row = db
+    .prepare("SELECT rule FROM tool_rules WHERE owner_id = ? AND bot_id = ? AND tool = ?")
+    .get(s.ownerId, s.botId, s.tool) as { rule: Rule } | undefined;
+  return row?.rule;
+}
+
+/** Deny every request whose deadline has passed. Rerunning it changes nothing. */
+function expireDue(db: DatabaseSync, ownerId: OwnerId, now: string): void {
+  db.prepare(
+    `UPDATE approvals SET status = 'timed_out', decided_at = expires_at
+     WHERE owner_id = ? AND status = 'pending' AND expires_at <= ?`,
+  ).run(ownerId, now);
+}
+
+function toApproval(r: Row): Approval {
+  return {
+    id: r.id,
+    ownerId: r.owner_id as OwnerId,
+    botId: r.bot_id,
+    tool: r.tool,
+    summary: r.summary,
+    status: r.status,
+    createdAt: r.created_at,
+    expiresAt: r.expires_at,
+    decidedAt: r.decided_at,
+  };
+}
