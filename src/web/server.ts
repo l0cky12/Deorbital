@@ -6,9 +6,10 @@ import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { ApprovalsApi } from "./approvals.ts";
-import { HttpError, json, readJson } from "./http.ts";
+import { HttpError, json, readBody, readJson } from "./http.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
+import type { WakeApi } from "./wake.ts";
 
 export type WebDeps = {
   /** Deorbital ships single-user: every request acts as this owner. */
@@ -18,6 +19,8 @@ export type WebDeps = {
   settings: SettingsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
+  /** Starts a run from a signed outside call. Without it POST /api/bots/:id/wake is not served. */
+  wake?: WakeApi;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
@@ -145,6 +148,9 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.setRule(owner, m[1] as BotId, m[2]!, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}/rules/([a-z_]+)`))) {
       json(res, 200, approvals.clearRule(owner, m[1] as BotId, m[2]!));
+    } else if ((m = at("POST", `/api/bots/${ID}/wake`))) {
+      if (!deps.wake) throw new HttpError(404, "not found");
+      json(res, 202, deps.wake.wake(owner, m[1] as BotId, { headers: req.headers, path, body: await readBody(req) }));
     } else if ((m = at("GET", `/api/bots/${ID}/conversations`))) {
       json(res, 200, chat.list(owner, m[1] as BotId));
     } else if ((m = at("POST", `/api/bots/${ID}/conversations`))) {

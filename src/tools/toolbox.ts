@@ -114,8 +114,16 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   }
 
   return {
-    /** The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer. */
-    forBot(owner: OwnerId, bot: Pick<Bot, "id" | "tools" | "workspacePath">, signal?: AbortSignal): ToolSet | undefined {
+    /**
+     * The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer.
+     * `approveEveryTool` makes even a tool the person set to `allow` wait for an answer, for a turn nobody started in person.
+     */
+    forBot(
+      owner: OwnerId,
+      bot: Pick<Bot, "id" | "tools" | "workspacePath">,
+      signal?: AbortSignal,
+      opts: { approveEveryTool?: boolean } = {},
+    ): ToolSet | undefined {
       if (bot.tools.length === 0) return undefined;
       const granted = new Map(bot.tools.map((name) => [name as string, implementation(name, bot)]));
 
@@ -127,7 +135,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
 
         const subject = { ownerId: owner, botId: bot.id, tool: name };
         const log = (outcome: string): void => void recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome } });
-        const verdict = checkTool(db, { ...subject, risk: tool.risk, summary: prepared.summary });
+        const verdict = checkTool(db, { ...subject, risk: tool.risk, summary: prepared.summary, requireApproval: opts.approveEveryTool });
         if (verdict.outcome === "block") {
           log("blocked");
           return refused("blocked", "your owner does not allow this tool");

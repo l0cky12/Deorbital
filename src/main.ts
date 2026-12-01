@@ -15,6 +15,7 @@ import { createApprovalsApi } from "./web/approvals.ts";
 import { loadAssets } from "./web/assets.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
+import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
 import { createSettingsApi } from "./web/settings.ts";
 
 // Configuration comes from the environment, read once here.
@@ -29,6 +30,10 @@ const backupHours = Number(env.DEORBITAL_BACKUP_HOURS ?? 24);
 const backupKeep = Number(env.DEORBITAL_BACKUP_KEEP ?? 7);
 if (!(backupHours >= 0 && backupHours <= 24 * 24)) throw new Error(`DEORBITAL_BACKUP_HOURS must be from 0 to 576, got "${env.DEORBITAL_BACKUP_HOURS}"`);
 if (!Number.isInteger(backupKeep) || backupKeep < 1) throw new Error(`DEORBITAL_BACKUP_KEEP must be a whole number, 1 or more, got "${env.DEORBITAL_BACKUP_KEEP}"`);
+
+// Wake-on-webhook is off until a secret is set. The callers sign every request with it.
+const wakeSecret = env.DEORBITAL_WAKE_SECRET || undefined;
+if (wakeSecret !== undefined && wakeSecret.length < WAKE_SECRET_MIN_CHARS) throw new Error(`DEORBITAL_WAKE_SECRET must be at least ${WAKE_SECRET_MIN_CHARS} characters`);
 
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, "app.db"));
@@ -56,13 +61,16 @@ const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces")
 
 const scheduler = createScheduler(db, createQueue(db), bots);
 
+const chat = createChat(db, bots, providers, toolbox);
+
 const server = createWebServer({
   owner: LOCAL_OWNER,
   bots,
-  chat: createChat(db, bots, providers, toolbox),
+  chat,
   settings: createSettingsApi({ vault, bots, providers }),
   schedules: createSchedulesApi({ scheduler }),
   approvals: createApprovalsApi({ db, bots }),
+  wake: createWakeApi({ secret: wakeSecret, db, bots, chat }),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });

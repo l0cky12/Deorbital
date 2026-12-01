@@ -75,13 +75,16 @@ export function listRules(db: DatabaseSync, q: { ownerId: OwnerId; botId: string
  * Ask whether a bot may run a tool now. The tool layer calls this before every gated call.
  *
  * An explicit rule wins. Otherwise the default comes from `risk`, and no risk means approval.
+ * `requireApproval` turns an `allow` into a request for a person, for a caller nobody at the keyboard started.
+ * It never loosens a `block`.
  * `pending` means the action must not run yet: wait for `getApproval` to say `approved`.
  */
 export function checkTool(
   db: DatabaseSync,
-  req: Subject & { risk?: Risk; summary: string; ttlMs?: number; now?: Date },
+  req: Subject & { risk?: Risk; summary: string; ttlMs?: number; now?: Date; requireApproval?: boolean },
 ): Verdict {
-  const rule = explicitRule(db, req) ?? (req.risk ? DEFAULT_RULE[req.risk] : "approval");
+  const configured = explicitRule(db, req) ?? (req.risk ? DEFAULT_RULE[req.risk] : "approval");
+  const rule = configured === "allow" && req.requireApproval ? "approval" : configured;
   if (rule !== "approval") return { outcome: rule };
 
   const ttl = req.ttlMs ?? DEFAULT_APPROVAL_TTL_MS;

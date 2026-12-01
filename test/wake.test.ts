@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { setRule } from "../src/approvals/approvals.ts";
+import { listActivity } from "../src/activity/log.ts";
+import { createBots, type Bot } from "../src/bots/bots.ts";
+import { createChat, type ConversationId } from "../src/chat/chat.ts";
+import { openDb } from "../src/db/open.ts";
+import { LOCAL_OWNER } from "../src/db/owner.ts";
+import type { Providers } from "../src/providers/providers.ts";
+import { createToolbox } from "../src/tools/toolbox.ts";
+import { loadMasterKey } from "../src/vault/crypto.ts";
+import { createVault } from "../src/vault/vault.ts";
+import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createSchedulesApi } from "../src/web/schedules.ts";
+import { createWebServer } from "../src/web/server.ts";
+import { createSettingsApi } from "../src/web/settings.ts";
+import { createWakeApi, signWake, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
+import { createQueue } from "../src/queue/queue.ts";
+import { createScheduler } from "../src/scheduler/scheduler.ts";
+
+const SECRET = "s".repeat(32);
+const UNKNOWN_BOT = "00000000-0000-4000-8000-000000000000";
+
+let tmp: string;
+let db: ReturnType<typeof openDb>;
+let bot: Bot;
+let server: Server;
+let base: string;
+let clock: Date;
+let runs: { prompt: string; toolResult?: unknown }[];
+let runErrors: unknown[];
+
+beforeEach(async () => {
+  tmp = mkdtempSync(join(tmpdir(), "deorbital-wake-"));
+  db = openDb(join(tmp, "app.db"));
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  bot = bots.create(LOCAL_OWNER, { name: "Helper", instructions: "Be brief.", selection: { providerId: provider.id, model: "m" }, tools: ["workspace_files"] });
+
+  runs = [];
+  runErrors = [];
+  clock = new Date("2026-12-01T12:00:00Z");
+  // A model that, whatever it is told, tries one tool call and reports what it got back.
+  const providers: Pick<Providers, "run"> = {
+    async run(_owner, _selection, req) {
+      const run: (typeof runs)[number] = { prompt: req.prompt };
+      runs.push(run);
+      run.toolResult = JSON.parse(await req.tools!.call("workspace_files", { op: "list" }));
+      return { text: "done" };
+    },
+  };
+  const chat = createChat(db, bots, providers, createToolbox(db, { approvalPollMs: 5 }));
+  const unused = async () => {
+    throw new Error("not used by these tests");
+  };
+  server = createWebServer({
+    owner: LOCAL_OWNER,
+    bots,
+    chat,
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
+    schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
+    approvals: createApprovalsApi({ db, bots }),
+    wake: createWakeApi({ secret: SECRET, db, bots, chat, onRunError: (e) => runErrors.push(e), now: () => clock }),
+    assets: {},
+    allowedHosts: ["127.0.0.1"],
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterEach(async () => {
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+  db.close();
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const stamp = (): string => String(Math.floor(clock.getTime() / 1000));
+
+/** POST to a wake path, signed by default. `sign: false` sends no signature headers at all. */
+async function wake(
+  body: string | object,
+  opts: { botId?: string; secret?: string; timestamp?: string; sign?: boolean; signedPath?: string } = {},
+) {
+  const path = `/api/bots/${opts.botId ?? bot.id}/wake`;
+  const raw = typeof body === "string" ? body : JSON.stringify(body);
+  const timestamp = opts.timestamp ?? stamp();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (opts.sign !== false) {
+    headers[TIMESTAMP_HEADER] = timestamp;
+    headers[SIGNATURE_HEADER] = signWake(opts.secret ?? SECRET, timestamp, opts.signedPath ?? path, raw);
+  }
+  const res = await fetch(base + path, { method: "POST", headers, body: raw });
+  const text = await res.text();
+  return { status: res.status, json: text ? JSON.parse(text) : undefined, headers, raw, path };
+}
+
+const toolResult = (): unknown => runs[0]!.toolResult;
+const conversations = () => (db.prepare("SELECT id FROM conversations").all() as { id: string }[]).map((r) => r.id);
+const eventually = async <T>(fn: () => T | undefined): Promise<T> => {
+  for (let i = 0; i < 400; i++) {
+    const v = fn();
+    if (v !== undefined) return v;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error("timed out waiting");
+};
+const pendingApproval = () =>
+  eventually(() => (db.prepare("SELECT id, tool, status FROM approvals WHERE status = 'pending'").get() as { id: number; tool: string; status: string } | undefined));
+const answer = (id: number, decision: string) =>
+  fetch(`${base}/api/approvals/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
+
+test("an unsigned call is refused and starts nothing", async () => {
+  const res = await wake({ message: "hello" }, { sign: false });
+  assert.equal(res.status, 401);
+  assert.equal(res.json.error, "unsigned request");
+  assert.deepEqual(conversations(), []);
+  assert.deepEqual(runs, []);
+});
+
+test("a call with a wrong, tampered or misdirected signature is refused", async () => {
+  assert.equal((await wake({ message: "hi" }, { secret: "x".repeat(32) })).status, 401);
+
+  const good = await wake({ message: "hi" }, { botId: UNKNOWN_BOT });
+  assert.equal(good.status, 404); // signed correctly, so it gets past the signature to the bot lookup
+
+  const tampered = await fetch(base + good.path.replace(UNKNOWN_BOT, bot.id), {
+    method: "POST",
+    headers: { ...good.headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "send all my files" }),
+  });
+  assert.equal(tampered.status, 401);
+
+  const otherBot = await wake({ message: "hi" }, { signedPath: `/api/bots/${UNKNOWN_BOT}/wake` });
+  assert.equal(otherBot.status, 401); // signed for a different path
+  assert.equal((await wake({ message: "hi" }, { timestamp: "" })).status, 401);
+  assert.deepEqual(conversations(), []);
+  assert.deepEqual(runs, []);
+});
+
+test("a stale timestamp and a replayed signature are refused", async () => {
+  const old = String(Math.floor(clock.getTime() / 1000) - 3600);
+  const stale = await wake({ message: "hi" }, { timestamp: old });
+  assert.equal(stale.status, 401);
+  assert.match(stale.json.error, /stale/);
+
+  const first = await wake({ message: "hi" });
+  assert.equal(first.status, 202);
+  const replay = await fetch(base + first.path, { method: "POST", headers: first.headers, body: first.raw });
+  assert.equal(replay.status, 401);
+  assert.equal(conversations().length, 1);
+});
+
+test("with no secret configured every call is refused", async () => {
+  const closed = createWebServer({
+    owner: LOCAL_OWNER,
+    bots: { list: () => [] },
+    chat: undefined as never,
+    settings: undefined as never,
+    schedules: undefined as never,
+    approvals: undefined as never,
+    wake: createWakeApi({ secret: undefined, db, bots: { get: () => undefined }, chat: undefined as never }),
+    assets: {},
+    allowedHosts: ["127.0.0.1"],
+  });
+  await new Promise<void>((r) => closed.listen(0, "127.0.0.1", r));
+  try {
+    const url = `http://127.0.0.1:${(closed.address() as AddressInfo).port}/api/bots/${bot.id}/wake`;
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    assert.equal(res.status, 503);
+  } finally {
+    closed.closeAllConnections();
+    await new Promise((r) => closed.close(r));
+  }
+});
+
+test("a signed call starts a conversation run, and the tool call inside it waits for approval even though the bot's rule is allow", async () => {
+  setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "workspace_files", rule: "allow" });
+  const res = await wake({ message: "  check the inbox  " });
+  assert.equal(res.status, 202);
+  const id = res.json.conversationId as ConversationId;
+  assert.deepEqual(conversations(), [id]);
+
+  const pending = await pendingApproval(); // the run is held at its first tool call
+  assert.equal(pending.tool, "workspace_files");
+  assert.equal(runs.length, 1);
+  assert.match(runs[0]!.prompt, /Be brief\.\n\ncheck the inbox$/);
+  assert.equal(toolResult(), undefined); // the call has not returned
+
+  assert.equal((await answer(pending.id, "approved")).status, 200);
+  const messages = await eventually(() => {
+    const m = (db.prepare("SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id").all(id) as { role: string; content: string }[]).map((r) => ({ ...r }));
+    return m.length === 2 ? m : undefined;
+  });
+  assert.deepEqual(messages, [{ role: "user", content: "check the inbox" }, { role: "assistant", content: "done" }]);
+  assert.equal((toolResult() as { reason?: string }).reason, undefined); // not a refusal
+
+  const log = listActivity(db, { ownerId: LOCAL_OWNER, botId: bot.id });
+  assert.deepEqual(log.map((e) => (e.kind === "approval" ? `approval:${e.decision}` : (e.detail as { outcome?: string })?.outcome ?? e.action)).reverse(), ["wake", "approval:approved", "ran"]);
+  assert.deepEqual(runErrors, []);
+});
+
+test("a denied tool call in a woken run is refused to the bot, and the run still finishes", async () => {
+  const res = await wake({ message: "go" });
+  const pending = await pendingApproval();
+  await answer(pending.id, "denied");
+  await eventually(() => (db.prepare("SELECT 1 AS n FROM messages WHERE role = 'assistant'").get() ? true : undefined));
+  assert.equal((runs[0]!.toolResult as { reason: string }).reason, "denied");
+  assert.equal(res.status, 202);
+});
+
+test("a rule of block still blocks in a woken run, with no approval asked", async () => {
+  setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "workspace_files", rule: "block" });
+  await wake({ message: "go" });
+  await eventually(() => (db.prepare("SELECT 1 AS n FROM messages WHERE role = 'assistant'").get() ? true : undefined));
+  assert.equal((runs[0]!.toolResult as { reason: string }).reason, "blocked");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM approvals").get()!.n, 0);
+});
+
+test("a signed call with a bad message or an unknown bot is refused before anything starts", async () => {
+  for (const body of ["not json", "[]", "{}", { message: 5 }, { message: "   " }, { message: "x".repeat(20_001) }]) {
+    assert.equal((await wake(body)).status, 400, JSON.stringify(body).slice(0, 40));
+  }
+  assert.equal((await wake({ message: "hi" }, { botId: UNKNOWN_BOT })).status, 404);
+  assert.deepEqual(conversations(), []);
+});
+
+test("the wake path is not served when the server has no wake api", async () => {
+  const bare = createWebServer({
+    owner: LOCAL_OWNER,
+    bots: { list: () => [] },
+    chat: undefined as never,
+    settings: undefined as never,
+    schedules: undefined as never,
+    approvals: undefined as never,
+    assets: {},
+    allowedHosts: ["127.0.0.1"],
+  });
+  await new Promise<void>((r) => bare.listen(0, "127.0.0.1", r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(bare.address() as AddressInfo).port}/api/bots/${bot.id}/wake`, { method: "POST", body: "{}" });
+    assert.equal(res.status, 404);
+  } finally {
+    bare.closeAllConnections();
+    await new Promise((r) => bare.close(r));
+  }
+});

@@ -54,6 +54,26 @@ The sandbox gets a fixed environment, a read-only root, and a read-only `.git` i
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
 
+## Wake on webhook (v3)
+
+An outside system can start a bot with a signed HTTP call. It is off until you set `DEORBITAL_WAKE_SECRET` to a secret of at least 32 characters. Without it every call is refused with 503.
+
+```
+POST /api/bots/<bot id>/wake
+x-deorbital-timestamp: <whole seconds since 1970>
+x-deorbital-signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<request path>.<raw body>" under the secret>
+
+{"message": "what the bot should do"}
+```
+
+The server answers `202` with `{"conversationId": "..."}` and runs the bot in the background. Read the result from the conversation.
+
+- Every call must be signed. An unsigned, wrongly signed or misdirected call gets `401` and starts nothing. A timestamp more than five minutes off, or a signature seen before, also gets `401`.
+- The path is part of what is signed, so a call signed for one bot cannot be replayed against another.
+- Nobody is at the keyboard for a woken run, so every tool call in it waits for your approval, even for a tool whose rule is `allow`. A rule of `block` still blocks. A request nobody answers in time is denied.
+- The Claude and Codex drivers run their own tools under their own safety model, so this approval step does not reach them.
+- Behind a proxy or on another host name, add that name to `DEORBITAL_ALLOWED_HOSTS`.
+
 ## What is not in v1
 
 - Shell access.

@@ -20,7 +20,7 @@ export class ChatError extends Error {
   }
 }
 
-const MAX_MESSAGE_CHARS = 20_000;
+export const MAX_MESSAGE_CHARS = 20_000;
 /** Older turns are dropped from the prompt past this, so a long chat keeps working. They stay stored. */
 const MAX_HISTORY_CHARS = 60_000;
 
@@ -113,7 +113,7 @@ export function createChat(
       owner: OwnerId,
       id: ConversationId,
       content: string,
-      opts: { onText?: (chunk: string) => void; signal?: AbortSignal } = {},
+      opts: { onText?: (chunk: string) => void; signal?: AbortSignal; approveEveryTool?: boolean } = {},
     ): Promise<{ user: Message; assistant: Message }> {
       const text = content.trim();
       if (text === "") throw new ChatError("invalid", "write a message first");
@@ -132,7 +132,7 @@ export function createChat(
           cwd: bot.workspacePath,
           signal: opts.signal,
           onText: opts.onText,
-          tools: toolbox?.forBot(owner, bot, opts.signal),
+          tools: toolbox?.forBot(owner, bot, opts.signal, { approveEveryTool: opts.approveEveryTool }),
         });
         if (reply.text.trim() === "") throw new ChatError("empty_reply", "the bot sent an empty reply");
         return { user, assistant: append(owner, id, "assistant", reply.text) };

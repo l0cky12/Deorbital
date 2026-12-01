@@ -15,8 +15,8 @@ export const json = (res: ServerResponse, status: number, body: unknown): void =
   res.writeHead(status, { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" }).end(JSON.stringify(body));
 };
 
-export async function readJson(req: IncomingMessage): Promise<unknown> {
-  if (!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415, "send application/json");
+/** The whole request body, as received. Refuses anything over the size limit. */
+export async function readBody(req: IncomingMessage): Promise<Buffer> {
   let size = 0;
   const parts: Buffer[] = [];
   for await (const part of req) {
@@ -24,9 +24,18 @@ export async function readJson(req: IncomingMessage): Promise<unknown> {
     if (size > MAX_BODY_BYTES) throw new HttpError(413, "request too large");
     parts.push(part as Buffer);
   }
+  return Buffer.concat(parts);
+}
+
+export function parseJson(body: Buffer): unknown {
   try {
-    return JSON.parse(Buffer.concat(parts).toString("utf8"));
+    return JSON.parse(body.toString("utf8"));
   } catch {
     throw new HttpError(400, "request is not valid JSON");
   }
+}
+
+export async function readJson(req: IncomingMessage): Promise<unknown> {
+  if (!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415, "send application/json");
+  return parseJson(await readBody(req));
 }
