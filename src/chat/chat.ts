@@ -44,7 +44,7 @@ export class ChatError extends Error {
   }
 }
 
-const MAX_MESSAGE_CHARS = 20_000;
+export const MAX_MESSAGE_CHARS = 20_000;
 const MAX_TITLE_CHARS = 200;
 /** Older turns are dropped from the prompt past this, so a long chat keeps working. They stay stored. */
 const MAX_HISTORY_CHARS = 60_000;
@@ -79,7 +79,8 @@ export function buildPrompt(
 
 type MessageRow = { id: number; role: Role; content: string; created_at: string; stopped: number };
 type Reply = { user: Message; assistant: Message };
-type RunOpts = { onText?: (chunk: string) => void; signal?: AbortSignal };
+/** `approveEveryTool`: even a tool the owner set to `allow` waits for an answer, for a turn nobody started in person. */
+type RunOpts = { onText?: (chunk: string) => void; signal?: AbortSignal; approveEveryTool?: boolean };
 
 /** What a turn needs once the stored conversation is in order: the earlier turns, the user's message, and the reply it replaces. */
 type Prepared = { history: Message[]; user: Message; replaces?: number };
@@ -186,7 +187,7 @@ export function createChat(
             partial += chunk;
             opts.onText?.(chunk);
           },
-          tools: toolbox?.forBot(owner, bot, signal, { memory }),
+          tools: toolbox?.forBot(owner, bot, signal, { memory, approveEveryTool: opts.approveEveryTool }),
         });
         recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         text = reply.text;

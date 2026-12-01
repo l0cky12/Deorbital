@@ -23,6 +23,7 @@ import { loadAssets } from "./web/assets.ts";
 import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
+import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUsageApi } from "./web/usage.ts";
 
@@ -38,6 +39,10 @@ const backupHours = Number(env.DEORBITAL_BACKUP_HOURS ?? 24);
 const backupKeep = Number(env.DEORBITAL_BACKUP_KEEP ?? 7);
 if (!(backupHours >= 0 && backupHours <= 24 * 24)) throw new Error(`DEORBITAL_BACKUP_HOURS must be from 0 to 576, got "${env.DEORBITAL_BACKUP_HOURS}"`);
 if (!Number.isInteger(backupKeep) || backupKeep < 1) throw new Error(`DEORBITAL_BACKUP_KEEP must be a whole number, 1 or more, got "${env.DEORBITAL_BACKUP_KEEP}"`);
+
+// Wake-on-webhook is off until a secret is set. The callers sign every request with it.
+const wakeSecret = env.DEORBITAL_WAKE_SECRET || undefined;
+if (wakeSecret !== undefined && wakeSecret.length < WAKE_SECRET_MIN_CHARS) throw new Error(`DEORBITAL_WAKE_SECRET must be at least ${WAKE_SECRET_MIN_CHARS} characters`);
 
 // Chat attachments: at most DEORBITAL_ATTACHMENT_MAX_FILES files per message (default 5), each at most
 // DEORBITAL_ATTACHMENT_MAX_MB megabytes (default 5), of the types in DEORBITAL_ATTACHMENT_TYPES (extensions, comma separated).
@@ -80,6 +85,8 @@ const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces")
 
 const scheduler = createScheduler(db, createQueue(db), bots);
 
+const chat = createChat(db, bots, providers, toolbox);
+
 const server = createWebServer({
   owner: LOCAL_OWNER,
   bots,
@@ -96,6 +103,7 @@ const server = createWebServer({
   memories: createMemoriesApi({ memories, bots }),
   aboutMe: createAboutMe(db),
   transfer: createTransfer({ db, vault, bots, providers }),
+  wake: createWakeApi({ secret: wakeSecret, db, bots, chat }),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });

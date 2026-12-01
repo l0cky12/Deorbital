@@ -166,12 +166,13 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
     /**
      * The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer.
      * `memory: false` leaves the memory tool out, for a chat the owner turned memory off in.
+     * `approveEveryTool` makes even a tool the person set to `allow` wait for an answer, for a turn nobody started in person.
      */
     forBot(
       owner: OwnerId,
       bot: Pick<Bot, "id" | "tools" | "skills" | "workspacePath">,
       signal?: AbortSignal,
-      turn: { memory?: boolean } = {},
+      turn: { memory?: boolean; approveEveryTool?: boolean } = {},
     ): ToolSet | undefined {
       const tools = bot.tools.filter((name) => name !== "memory" || turn.memory !== false);
       const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
@@ -188,7 +189,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
 
         const subject = { ownerId: owner, botId: bot.id, tool: name };
         const log = (outcome: string): void => void recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome } });
-        const verdict = checkTool(db, { ...subject, risk: tool.risk, summary: prepared.summary });
+        const verdict = checkTool(db, { ...subject, risk: tool.risk, summary: prepared.summary, requireApproval: turn.approveEveryTool });
         if (verdict.outcome === "block") {
           log("blocked");
           return refused("blocked", "your owner does not allow this tool");
