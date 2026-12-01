@@ -248,7 +248,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const list = (await api(base, "GET", "/api/bots")).json;
   assert.deepEqual(list, [{ id: made.json.id, name: "Coder", model: "sonnet" }], "the list stays short and shows no instructions");
   assert.deepEqual((await api(base, "GET", "/api/providers")).json[0].usedBy, ["Coder"]);
-  assert.deepEqual((await api(base, "GET", "/api/tools")).json, ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate"]);
+  assert.deepEqual((await api(base, "GET", "/api/tools")).json, ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate", "mcp"]);
 
   // Defaults: no instructions and no tools.
   const bare = await api(base, "POST", "/api/bots", { name: "Bare", providerId: provider.id, model: "haiku" });
