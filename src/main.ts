@@ -8,6 +8,7 @@ import { createProviders } from "./providers/providers.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createVault } from "./vault/vault.ts";
 import { createWebServer } from "./web/server.ts";
+import { createSettingsApi } from "./web/settings.ts";
 
 // Configuration comes from the environment, read once here.
 const env = process.env;
@@ -30,7 +31,8 @@ const server = createWebServer({
   owner: LOCAL_OWNER,
   bots,
   chat: createChat(db, bots, providers),
-  page: readFileSync(join(import.meta.dirname, "web", "chat.html"), "utf8"),
+  settings: createSettingsApi({ vault, bots, providers }),
+  assets: { "/": { type: "text/html; charset=utf-8", body: readFileSync(join(import.meta.dirname, "web", "chat.html"), "utf8") } },
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });
 

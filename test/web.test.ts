@@ -14,6 +14,7 @@ import type { RunRequest } from "../src/providers/types.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { createSettingsApi } from "../src/web/settings.ts";
 
 const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
 
@@ -41,7 +42,18 @@ function build(dbPath: string) {
 }
 
 async function serve(stack: Stack): Promise<void> {
-  server = createWebServer({ owner: LOCAL_OWNER, bots: stack.bots, chat: stack.chat, page: PAGE, allowedHosts: ["127.0.0.1", "localhost"] });
+  const unused = async () => {
+    throw new Error("not used by these tests");
+  };
+  const settings = createSettingsApi({ vault: stack.vault, bots: stack.bots, providers: { listModels: unused, verifyKey: unused } });
+  server = createWebServer({
+    owner: LOCAL_OWNER,
+    bots: stack.bots,
+    chat: stack.chat,
+    settings,
+    assets: { "/": { type: "text/html; charset=utf-8", body: PAGE } },
+    allowedHosts: ["127.0.0.1", "localhost"],
+  });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
