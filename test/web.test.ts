@@ -21,6 +21,7 @@ import { createVault } from "../src/vault/vault.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -59,6 +60,7 @@ async function serve(stack: Stack): Promise<void> {
     owner: LOCAL_OWNER,
     bots: stack.bots,
     chat: stack.chat,
+    search: createSearch(stack.db),
     settings,
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi({ db: stack.db, bots: stack.bots }),
@@ -333,6 +335,19 @@ test("requests are refused for a foreign Host, a non-JSON body, an oversized bod
   const bad = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{oops" });
   assert.equal(bad.status, 400);
   assert.equal(seenRequests.length, 0, "the bot was never run for a refused request");
+});
+
+test("search finds a stored message over HTTP, and bad input is a plain answer, not a crash", async () => {
+  impl = async () => "Cats purr when content.";
+  const id = await newConversation();
+  await (await post(`/api/conversations/${id}/messages`, { content: "why do cats purr" })).text();
+
+  const hits = await getJson("/api/search?q=" + encodeURIComponent("purr"));
+  assert.deepEqual(hits.map((h: any) => [h.conversationId, h.botId]), [[id, bot.id]]);
+  assert.match(hits[0].snippet, /purr/);
+  assert.deepEqual(await getJson("/api/search?q=" + encodeURIComponent('"* NEAR(')), []);
+  assert.deepEqual(await getJson("/api/search"), []);
+  assert.equal((await fetch(base + "/api/search?q=" + "x".repeat(201))).status, 400);
 });
 
 test("files sent with a message are saved for the bot, listed on the message, and bad ones are refused", async () => {

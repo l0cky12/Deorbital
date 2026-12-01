@@ -6,6 +6,7 @@ import type { OwnerId } from "../db/owner.ts";
 import { MAX_ABOUT_ME, type AboutMe } from "../profile/about-me.ts";
 import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
+import type { Search } from "../search/search.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { ApprovalsApi } from "./approvals.ts";
 import { HttpError, json, readJson } from "./http.ts";
@@ -19,6 +20,7 @@ export type WebDeps = {
   owner: OwnerId;
   bots: Pick<Bots, "list">;
   chat: Chat;
+  search: Pick<Search, "search">;
   settings: SettingsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
@@ -66,7 +68,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, settings, approvals, schedules, memories, aboutMe, usage } = deps;
+  const { owner, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage } = deps;
 
   /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
   async function streamTurn(
@@ -123,7 +125,8 @@ export function createWebServer(deps: WebDeps): Server {
       if (!deps.allowedHosts.includes(origin)) throw new HttpError(403, "unexpected origin");
     }
 
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const path = url.pathname;
     const at = (method: string, pattern: string): RegExpExecArray | null =>
       req.method === method ? new RegExp(`^${pattern}$`).exec(path) : null;
     let m: RegExpExecArray | null;
@@ -143,6 +146,10 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.updateBot(owner, m[1] as BotId, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}`))) {
       json(res, 200, settings.removeBot(owner, m[1] as BotId));
+    } else if (at("GET", "/api/search")) {
+      const q = url.searchParams.get("q") ?? "";
+      if (q.length > 200) throw new HttpError(400, "search for at most 200 characters");
+      json(res, 200, search.search(owner, q));
     } else if (at("GET", "/api/about-me")) {
       json(res, 200, { text: aboutMe.get(owner) });
     } else if (at("PUT", "/api/about-me")) {

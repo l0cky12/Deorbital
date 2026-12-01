@@ -11,6 +11,7 @@ import { createMemories } from "./memory/memory.ts";
 import { createAboutMe } from "./profile/about-me.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
+import { createSearch } from "./search/search.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { createToolbox } from "./tools/toolbox.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
@@ -83,6 +84,7 @@ const server = createWebServer({
     maxBytes: Math.floor(attachmentMaxMb * 1024 * 1024),
     extensions: attachmentTypes,
   }),
+  search: createSearch(db),
   settings: createSettingsApi({ vault, bots, providers }),
   schedules: createSchedulesApi({ scheduler }),
   approvals: createApprovalsApi({ db, bots }),

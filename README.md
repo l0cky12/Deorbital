@@ -58,6 +58,10 @@ The sandbox gets a fixed environment, a read-only root, and a read-only `.git` i
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
 
+## Chat search (v3)
+
+The search box in the chat header (press Ctrl+K or Cmd+K) searches the text of every chat, across all bots. Every word you type must appear, and the last word matches as a prefix. Picking a result opens that chat and highlights the matching message. The index is a SQLite FTS5 table kept current by triggers, and `GET /api/search?q=...` serves it. If it ever looks wrong, run `npm run reindex` (same `DEORBITAL_DATA_DIR` as the server) to rebuild it from the stored messages.
+
 ## Usage and spend caps (v3)
 
 Every answered message records the tokens and cost its provider reported. OpenRouter and the Claude CLI report both. The Codex CLI reports neither, so its runs show as runs with no cost. The **Usage** page (`/usage`) lists each bot's spend today and over the last 7 days, in US dollars. Days start at midnight in the computer's time zone.

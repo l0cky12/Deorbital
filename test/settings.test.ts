@@ -20,6 +20,7 @@ import { loadAssets } from "../src/web/assets.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -94,6 +95,7 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     owner,
     bots: stack.bots,
     chat: stack.chat,
+    search: createSearch(stack.db),
     settings,
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
@@ -450,6 +452,7 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
     owner: LOCAL_OWNER,
     bots: stack.bots,
     chat: stack.chat,
+    search: createSearch(stack.db),
     settings: createSettingsApi(stack),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),

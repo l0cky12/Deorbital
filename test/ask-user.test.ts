@@ -22,6 +22,7 @@ import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createUsageApi } from "../src/web/usage.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -84,6 +85,7 @@ async function serve(providersBase = "http://127.0.0.1:1", owner: OwnerId = LOCA
       approvals: createApprovalsApi({ db, bots }),
       memories: createMemoriesApi({ memories: createMemories(db), bots }),
       usage: createUsageApi({ db, bots }),
+      search: createSearch(db),
       aboutMe: createAboutMe(db),
       assets: {},
       allowedHosts: ["127.0.0.1"],

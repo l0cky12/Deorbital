@@ -18,6 +18,7 @@ import { createMemories } from "../src/memory/memory.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createUsageApi } from "../src/web/usage.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
@@ -48,6 +49,7 @@ async function serve(owner: OwnerId): Promise<string> {
     owner,
     bots: stack.bots,
     chat: createChat(stack.db, stack.bots, { run: unused }),
+    search: createSearch(stack.db),
     settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),

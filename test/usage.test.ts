@@ -24,6 +24,7 @@ import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { loadAssets } from "../src/web/assets.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -185,6 +186,7 @@ test("over HTTP: the usage page and API show spend, the cap is set and validated
     schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
     approvals: createApprovalsApi({ db, bots }),
     usage: createUsageApi({ db, bots }),
+    search: createSearch(db),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
     aboutMe: createAboutMe(db),
     assets: loadAssets(),
