@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { OwnerId } from "../db/owner.ts";
 
-export type Rule = "allow" | "approval" | "block";
+export const RULES = ["allow", "approval", "block"] as const;
+export type Rule = (typeof RULES)[number];
 
 /** What a tool does to the world. A tool that declares none is uncategorized and treated as risky. */
 export type Risk = "local" | "internet" | "irreversible";
@@ -52,6 +53,22 @@ export function setRule(db: DatabaseSync, s: Subject & { rule: Rule }): void {
     `INSERT INTO tool_rules (owner_id, bot_id, tool, rule) VALUES (?, ?, ?, ?)
      ON CONFLICT (owner_id, bot_id, tool) DO UPDATE SET rule = excluded.rule`,
   ).run(s.ownerId, s.botId, s.tool, s.rule);
+}
+
+/** Remove a bot's explicit rule for one tool, so the tool's default applies again. False if it had none. */
+export function clearRule(db: DatabaseSync, s: Subject): boolean {
+  const result = db
+    .prepare("DELETE FROM tool_rules WHERE owner_id = ? AND bot_id = ? AND tool = ?")
+    .run(s.ownerId, s.botId, s.tool);
+  return result.changes === 1;
+}
+
+/** Every explicit rule a bot has, by tool. A tool absent from the result follows its default. */
+export function listRules(db: DatabaseSync, q: { ownerId: OwnerId; botId: string }): Map<string, Rule> {
+  const rows = db
+    .prepare("SELECT tool, rule FROM tool_rules WHERE owner_id = ? AND bot_id = ?")
+    .all(q.ownerId, q.botId) as { tool: string; rule: Rule }[];
+  return new Map(rows.map((r) => [r.tool, r.rule]));
 }
 
 /**

@@ -2,13 +2,16 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createBots } from "./bots/bots.ts";
 import { createChat } from "./chat/chat.ts";
+import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
+import { createToolbox } from "./tools/toolbox.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createVault } from "./vault/vault.ts";
+import { createApprovalsApi } from "./web/approvals.ts";
 import { loadAssets } from "./web/assets.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
@@ -21,13 +24,33 @@ const host = env.HOST ?? "127.0.0.1";
 const port = Number(env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a number from 0 to 65535, got "${env.PORT}"`);
 
+// Database backups: every DEORBITAL_BACKUP_HOURS (default 24, 0 turns them off), keeping the newest DEORBITAL_BACKUP_KEEP.
+const backupHours = Number(env.DEORBITAL_BACKUP_HOURS ?? 24);
+const backupKeep = Number(env.DEORBITAL_BACKUP_KEEP ?? 7);
+if (!(backupHours >= 0 && backupHours <= 24 * 24)) throw new Error(`DEORBITAL_BACKUP_HOURS must be from 0 to 576, got "${env.DEORBITAL_BACKUP_HOURS}"`);
+if (!Number.isInteger(backupKeep) || backupKeep < 1) throw new Error(`DEORBITAL_BACKUP_KEEP must be a whole number, 1 or more, got "${env.DEORBITAL_BACKUP_KEEP}"`);
+
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, "app.db"));
+const backups =
+  backupHours === 0
+    ? undefined
+    : startBackups(db, {
+        dir: join(dataDir, "backups"),
+        everyMs: backupHours * 3_600_000,
+        keep: backupKeep,
+        onError: (err) => console.error(`Deorbital: database backup failed: ${err.message}`),
+      });
 const vault = createVault(db, loadMasterKey(join(dataDir, "vault.key")));
-const providers = createProviders(vault, {
+const providers = createProviders(db, vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
   codexCommand: env.DEORBITAL_CODEX_COMMAND,
   openRouter: env.DEORBITAL_OPENROUTER_URL ? { baseUrl: env.DEORBITAL_OPENROUTER_URL } : undefined,
+});
+const privateNetworks = env.DEORBITAL_ALLOW_PRIVATE_NETWORKS === "1";
+const toolbox = createToolbox(db, {
+  web: { searchEndpoint: env.DEORBITAL_SEARCH_URL, allowPrivateNetworks: privateNetworks },
+  http: { allowPrivateNetworks: privateNetworks },
 });
 const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });
 
@@ -36,9 +59,10 @@ const scheduler = createScheduler(db, createQueue(db), bots);
 const server = createWebServer({
   owner: LOCAL_OWNER,
   bots,
-  chat: createChat(db, bots, providers),
+  chat: createChat(db, bots, providers, toolbox),
   settings: createSettingsApi({ vault, bots, providers }),
   schedules: createSchedulesApi({ scheduler }),
+  approvals: createApprovalsApi({ db, bots }),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });
@@ -54,6 +78,7 @@ server.listen(port, host, () => {
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     stopScheduler();
+    backups?.stop();
     server.close(() => {
       db.close();
       process.exit(0);

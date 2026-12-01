@@ -97,12 +97,22 @@
       <p id="sched-status" class="status" role="status"></p>
     </form>
   </section>
+
+  <section class="card" aria-labelledby="perm-title">
+    <h2 id="perm-title">Tool permissions</h2>
+    <p class="hint">What a bot may do with each tool. “Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” follows the tool’s built-in rule: tools that stay in the bot’s workspace run on their own, and tools that reach the internet ask you first.</p>
+    <label for="perm-bot" class="muted">Bot</label>
+    <select id="perm-bot"></select>
+    <ul id="perm-rules" class="rows"></ul>
+    <p id="perm-status" class="status" role="status"></p>
+  </section>
 </main>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
 const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files" };
+const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
 const state = { providers: [], editingId: null };
 
 async function api(path, init) {
@@ -258,6 +268,7 @@ $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-sta
 async function loadBots() {
   const bots = await (await api("/api/bots")).json();
   fillScheduleBots(bots);
+  fillPermissionBots(bots);
   const list = $("bots");
   if (bots.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No bots yet." }));
   list.replaceChildren(...bots.map((b) => {
@@ -390,6 +401,46 @@ $("sched-form").addEventListener("submit", async (e) => {
     $("sched-add").disabled = false;
   }
 });
+// ---------- tool permissions
+
+function fillPermissionBots(bots) {
+  const select = $("perm-bot");
+  const before = select.value;
+  select.replaceChildren(...bots.map((b) => new Option(b.name, b.id)));
+  if (bots.some((b) => b.id === before)) select.value = before;
+  select.disabled = bots.length === 0;
+  if (bots.length === 0) {
+    $("perm-rules").replaceChildren(el("li", { className: "empty-note", textContent: "Create a bot to set its permissions." }));
+    return;
+  }
+  loadRules(select.value).catch((err) => say($("perm-status"), err.message, "error"));
+}
+
+let rulesRequest = 0;
+async function loadRules(botId) {
+  const mine = ++rulesRequest;
+  const rules = await (await api("/api/bots/" + botId + "/rules")).json();
+  if (mine !== rulesRequest) return;
+  $("perm-rules").replaceChildren(...rules.map((r) => {
+    const select = el("select", { "aria-label": (TOOL_LABEL[r.tool] || r.tool) + " rule" },
+      ...RULE_CHOICES.map(([value, label]) => new Option(label, value)));
+    select.value = r.rule || "";
+    select.addEventListener("change", async () => {
+      select.disabled = true;
+      try {
+        await (select.value === "" ? send("DELETE", "/api/bots/" + botId + "/rules/" + r.tool) : send("PUT", "/api/bots/" + botId + "/rules/" + r.tool, { rule: select.value }));
+        say($("perm-status"), "Saved: " + (TOOL_LABEL[r.tool] || r.tool) + " is now “" + select.selectedOptions[0].textContent + "”.", "ok");
+      } catch (err) {
+        say($("perm-status"), err.message, "error");
+        await loadRules(botId).catch(() => {}); // show what the server actually holds
+      } finally {
+        select.disabled = false;
+      }
+    });
+    return el("li", { className: "row" }, el("span", { className: "grow", textContent: TOOL_LABEL[r.tool] || r.tool }), select);
+  }));
+}
+$("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error")); });
 
 (async function start() {
   try {

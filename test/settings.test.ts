@@ -16,6 +16,7 @@ import { createSchedulesApi } from "../src/web/schedules.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { loadAssets } from "../src/web/assets.ts";
+import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -78,7 +79,7 @@ function build() {
   const codex = join(tmp, "codex");
   writeFileSync(codex, `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(fixture("codex-models.json"))});\n`);
   chmodSync(codex, 0o755);
-  const providers = createProviders(vault, { openRouter: { baseUrl: `http://127.0.0.1:${stubPort}` }, codexCommand: codex });
+  const providers = createProviders(db, vault, { openRouter: { baseUrl: `http://127.0.0.1:${stubPort}` }, codexCommand: codex });
   const chat = createChat(db, bots, providers);
   return { db, vault, bots, providers, chat };
 }
@@ -91,6 +92,7 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     chat: stack.chat,
     settings,
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
+    approvals: createApprovalsApi(stack),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },
     allowedHosts: ["127.0.0.1", "localhost"],
   });
@@ -443,6 +445,7 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
     chat: stack.chat,
     settings: createSettingsApi(stack),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
+    approvals: createApprovalsApi(stack),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],
   });

@@ -1,6 +1,9 @@
-import { isRecord, type Driver, type ModelInfo } from "./types.ts";
+import { isRecord, type Driver, type ModelInfo, type ToolSet } from "./types.ts";
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+
+/** Rounds in which the model may call tools. After that it must answer, so a loop cannot run forever. */
+export const MAX_TOOL_ROUNDS = 8;
 
 export type OpenRouterOptions = { apiKey: string; baseUrl?: string; fetch?: typeof fetch };
 
@@ -25,6 +28,38 @@ function parseReply(body: unknown): string {
   const content = isRecord(choice) && isRecord(choice.message) ? choice.message.content : undefined;
   if (typeof content !== "string") throw new Error("OpenRouter reply has no text");
   return content;
+}
+
+type ToolCall = { id: string; name: string; arguments: string };
+type Turn = { message: Record<string, unknown>; text: string; calls: ToolCall[] };
+
+/** Read one assistant turn from a tools-enabled reply: its text, and the calls it wants made. */
+function parseTurn(body: unknown): Turn {
+  if (isRecord(body) && isRecord(body.error)) throw new Error(`OpenRouter error: ${String(body.error.message)}`);
+  const choice = isRecord(body) && Array.isArray(body.choices) ? body.choices[0] : undefined;
+  const message = isRecord(choice) && isRecord(choice.message) ? choice.message : undefined;
+  if (!message) throw new Error("OpenRouter reply has no message");
+  const raw = message.tool_calls === undefined || message.tool_calls === null ? [] : message.tool_calls;
+  if (!Array.isArray(raw)) throw new Error("OpenRouter sent tool calls that are not a list");
+  const calls = raw.map((c): ToolCall => {
+    const fn = isRecord(c) ? c.function : undefined;
+    if (!isRecord(c) || typeof c.id !== "string" || !isRecord(fn) || typeof fn.name !== "string" || typeof fn.arguments !== "string") {
+      throw new Error("OpenRouter sent a malformed tool call");
+    }
+    return { id: c.id, name: fn.name, arguments: fn.arguments };
+  });
+  return { message, text: typeof message.content === "string" ? message.content : "", calls };
+}
+
+/** Run one model-requested call. Arguments that are not JSON go back to the model as the result. */
+function runCall(tools: ToolSet, c: ToolCall): Promise<string> {
+  let args: unknown;
+  try {
+    args = JSON.parse(c.arguments === "" ? "{}" : c.arguments);
+  } catch {
+    return Promise.resolve(JSON.stringify({ ok: false, reason: "invalid_input", message: "the arguments were not valid JSON" }));
+  }
+  return tools.call(c.name, args);
 }
 
 /** Read an OpenRouter server-sent-events stream, passing each piece of text to `onText`. Returns all of it. */
@@ -99,11 +134,38 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
   const call = async (path: string, init: RequestInit): Promise<unknown> =>
     (await request(path, init)).json().catch(() => undefined);
 
+  /**
+   * Ask, run the calls the model made, ask again with the results, until it answers. Rounds are not streamed:
+   * a streamed call arrives in fragments, and the user waits on the tools anyway. The last round sets
+   * `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer.
+   */
+  async function runWithTools(model: string, prompt: string, tools: ToolSet, signal?: AbortSignal): Promise<string> {
+    const functions = tools.definitions.map((d) => ({ type: "function", function: d }));
+    const messages: unknown[] = [{ role: "user", content: prompt }];
+    for (let round = 0; ; round++) {
+      const final = round === MAX_TOOL_ROUNDS;
+      const body = JSON.stringify({ model, messages, tools: functions, ...(final ? { tool_choice: "none" } : {}) });
+      const turn = parseTurn(await call("/chat/completions", { method: "POST", body, signal }));
+      if (turn.calls.length === 0) {
+        if (turn.text === "") throw new Error("OpenRouter reply has no text");
+        return turn.text;
+      }
+      if (final) throw new Error(`the model was still calling tools after ${MAX_TOOL_ROUNDS} rounds`);
+      messages.push(turn.message);
+      for (const c of turn.calls) messages.push({ role: "tool", tool_call_id: c.id, content: await runCall(tools, c) });
+    }
+  }
+
   return {
     async listModels(signal) {
       return parseModels(await call("/models", { method: "GET", signal }));
     },
-    async run({ model, prompt, signal, onText }) {
+    async run({ model, prompt, signal, onText, tools }) {
+      if (tools && tools.definitions.length > 0) {
+        const text = await runWithTools(model, prompt, tools, signal);
+        onText?.(text);
+        return { text };
+      }
       const messages = [{ role: "user", content: prompt }];
       if (!onText) {
         const body = JSON.stringify({ model, messages });
