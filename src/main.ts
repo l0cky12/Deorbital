@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createBots } from "./bots/bots.ts";
 import { createChat } from "./chat/chat.ts";
@@ -7,6 +7,7 @@ import { LOCAL_OWNER } from "./db/owner.ts";
 import { createProviders } from "./providers/providers.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createVault } from "./vault/vault.ts";
+import { loadAssets } from "./web/assets.ts";
 import { createWebServer } from "./web/server.ts";
 import { createSettingsApi } from "./web/settings.ts";
 
@@ -32,7 +33,7 @@ const server = createWebServer({
   bots,
   chat: createChat(db, bots, providers),
   settings: createSettingsApi({ vault, bots, providers }),
-  assets: { "/": { type: "text/html; charset=utf-8", body: readFileSync(join(import.meta.dirname, "web", "chat.html"), "utf8") } },
+  assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });
 

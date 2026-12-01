@@ -12,6 +12,7 @@ import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
+import { loadAssets } from "../src/web/assets.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -429,4 +430,50 @@ test("an unexpected failure is a plain 500 that keeps its detail out of the resp
   } finally {
     console.error = log;
   }
+});
+
+test("the real pages and stylesheet are served, share one stylesheet, never hold a secret, and put replies and names in as text only", async () => {
+  const server = createWebServer({
+    owner: LOCAL_OWNER,
+    bots: stack.bots,
+    chat: stack.chat,
+    settings: createSettingsApi(stack),
+    assets: loadAssets(),
+    allowedHosts: ["127.0.0.1"],
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  servers.push(server);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const got: Record<string, { type: string | null; csp: string | null; body: string }> = {};
+  for (const path of ["/", "/settings", "/app.css"]) {
+    const res = await fetch(base + path);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+    got[path] = { type: res.headers.get("content-type"), csp: res.headers.get("content-security-policy"), body: await res.text() };
+  }
+  assert.match(got["/"]!.type!, /^text\/html/);
+  assert.match(got["/settings"]!.type!, /^text\/html/);
+  assert.match(got["/app.css"]!.type!, /^text\/css/);
+  for (const path of ["/", "/settings", "/app.css"]) {
+    for (const directive of ["default-src 'none'", "frame-ancestors 'none'", "style-src 'self' 'unsafe-inline'"]) assert.ok(got[path]!.csp!.includes(directive), `${path}: ${directive}`);
+  }
+  assert.equal((await fetch(base + "/nope")).status, 404);
+  assert.equal((await fetch(base + "/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status, 404, "pages only answer GET");
+
+  for (const path of ["/", "/settings"]) {
+    const html = got[path]!.body;
+    assert.ok(html.includes('<link rel="stylesheet" href="/app.css">'), `${path} uses the shared stylesheet`);
+    assert.deepEqual(html.match(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/g) ?? [], [], `${path} never inserts HTML`);
+  }
+  assert.ok(got["/"]!.body.includes('href="/settings"'));
+  assert.ok(got["/settings"]!.body.includes('href="/"'));
+
+  const key = /<input id="provider-key"[^>]*>/.exec(got["/settings"]!.body)![0];
+  assert.match(key, /type="password"/);
+  assert.match(key, /autocomplete="off"/);
+  assert.doesNotMatch(key, /value=/, "the key field is never pre-filled");
+  assert.ok(!got["/settings"]!.body.includes(GOOD_KEY));
+  assert.match(got["/settings"]!.body, /\$\("provider-key"\)\.value = ""; \/\/ the key is not kept/, "the key is cleared once stored");
+  for (const kind of ["openrouter", "claude_cli", "codex_cli"]) assert.ok(got["/settings"]!.body.includes(`value="${kind}"`), kind);
 });
