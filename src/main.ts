@@ -8,6 +8,7 @@ import { createProviders } from "./providers/providers.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createVault } from "./vault/vault.ts";
 import { loadAssets } from "./web/assets.ts";
+import { createApprovalsApi } from "./web/approvals.ts";
 import { createWebServer } from "./web/server.ts";
 import { createSettingsApi } from "./web/settings.ts";
 
@@ -33,6 +34,7 @@ const server = createWebServer({
   bots,
   chat: createChat(db, bots, providers),
   settings: createSettingsApi({ vault, bots, providers }),
+  approvals: createApprovalsApi({ db, bots }),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });
