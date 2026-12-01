@@ -6,6 +6,7 @@ import type { OwnerId } from "../db/owner.ts";
 import { MAX_ABOUT_ME, type AboutMe } from "../profile/about-me.ts";
 import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
+import { exportToMarkdown, ImportRejected, type Transfer } from "../transfer/transfer.ts";
 import type { Search } from "../search/search.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { ApprovalsApi } from "./approvals.ts";
@@ -24,6 +25,7 @@ export type WebDeps = {
   settings: SettingsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
+  transfer?: Pick<Transfer, "export" | "import">;
   usage: UsageApi;
   memories: MemoriesApi;
   aboutMe: AboutMe;
@@ -35,6 +37,8 @@ export type WebDeps = {
 
 const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502, capped: 402 };
 const ID = "([0-9a-f-]{36})";
+/** An import carries whole conversations, so it may be far larger than any other request. */
+const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
 
 const CSP = [
   "default-src 'none'",
@@ -68,7 +72,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage } = deps;
+  const { owner, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
 
   /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
   async function streamTurn(
@@ -241,6 +245,18 @@ export function createWebServer(deps: WebDeps): Server {
       await streamTurn(res, (opts) => chat.edit(owner, id, messageId, content, opts));
     } else if ((m = at("POST", `/api/conversations/${ID}/stop`))) {
       json(res, 200, { stopped: chat.stop(owner, m[1] as ConversationId) });
+    } else if (transfer && at("GET", "/api/export")) {
+      const data = transfer.export(owner);
+      const markdown = new URL(req.url ?? "/", "http://localhost").searchParams.get("format") === "markdown";
+      res
+        .writeHead(200, {
+          "Content-Type": markdown ? "text/markdown; charset=utf-8" : "application/json",
+          "Content-Disposition": `attachment; filename="deorbital-export-${data.exportedAt.slice(0, 10)}.${markdown ? "md" : "json"}"`,
+          "X-Content-Type-Options": "nosniff",
+        })
+        .end(markdown ? exportToMarkdown(data) : JSON.stringify(data, null, 2));
+    } else if (transfer && at("POST", "/api/import")) {
+      json(res, 200, transfer.import(owner, await readJson(req, MAX_IMPORT_BYTES)));
     } else {
       throw new HttpError(404, "not found");
     }
@@ -250,6 +266,7 @@ export function createWebServer(deps: WebDeps): Server {
     route(req, res).catch((err: unknown) => {
       if (res.headersSent) return void res.end();
       if (err instanceof HttpError) return json(res, err.status, { error: err.message });
+      if (err instanceof ImportRejected) return json(res, 400, { error: err.message });
       if (err instanceof ChatError) return json(res, STATUS[err.code] ?? 500, { error: err.message });
       console.error(`${req.method} ${req.url}:`, err); // a bug, not the user's mistake: keep the detail here
       json(res, 500, { error: "something went wrong on the server" });

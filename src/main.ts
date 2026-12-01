@@ -15,6 +15,7 @@ import { createSkills } from "./skills/skills.ts";
 import { createSearch } from "./search/search.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { createToolbox } from "./tools/toolbox.ts";
+import { createTransfer } from "./transfer/transfer.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
@@ -94,6 +95,7 @@ const server = createWebServer({
   usage: createUsageApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),
   aboutMe: createAboutMe(db),
+  transfer: createTransfer({ db, vault, bots, providers }),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });
