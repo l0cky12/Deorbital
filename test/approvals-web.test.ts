@@ -14,9 +14,14 @@ import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createVault } from "../src/vault/vault.ts";
+import { createMemories } from "../src/memory/memory.ts";
+import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
+import { createSearch } from "../src/search/search.ts";
+import { createUsageApi } from "../src/web/usage.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const BOB = "bob" as OwnerId;
@@ -44,9 +49,13 @@ async function serve(owner: OwnerId): Promise<string> {
     owner,
     bots: stack.bots,
     chat: createChat(stack.db, stack.bots, { run: unused }),
+    search: createSearch(stack.db),
     settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
+    usage: createUsageApi(stack),
+    memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
+    aboutMe: createAboutMe(stack.db),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });
@@ -160,6 +169,8 @@ test("rules: every tool starts on its default, a rule can be set, changed and cl
     { tool: "web_browse", rule: null },
     { tool: "http_request", rule: null },
     { tool: "workspace_files", rule: null },
+    { tool: "ask_user", rule: null },
+    { tool: "memory", rule: null },
   ]);
   assert.equal(verdict("web_browse"), "pending"); // the default for an internet tool is to ask
 

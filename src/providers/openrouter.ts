@@ -1,4 +1,4 @@
-import { isRecord, type Driver, type ModelInfo, type ToolSet } from "./types.ts";
+import { addUsage, isRecord, parseUsage, type Driver, type ModelInfo, type ToolSet, type Usage } from "./types.ts";
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
@@ -22,6 +22,10 @@ export function parseModels(body: unknown): ModelInfo[] {
   });
 }
 
+/** OpenRouter reports `usage.cost` in dollars on every response, with the token counts beside it. */
+const readUsage = (body: unknown): Usage | undefined =>
+  isRecord(body) ? parseUsage(body.usage, { input: "prompt_tokens", output: "completion_tokens", cost: "cost" }) : undefined;
+
 function parseReply(body: unknown): string {
   if (isRecord(body) && isRecord(body.error)) throw new Error(`OpenRouter error: ${String(body.error.message)}`);
   const choice = isRecord(body) && Array.isArray(body.choices) ? body.choices[0] : undefined;
@@ -31,7 +35,7 @@ function parseReply(body: unknown): string {
 }
 
 type ToolCall = { id: string; name: string; arguments: string };
-type Turn = { message: Record<string, unknown>; text: string; calls: ToolCall[] };
+type Turn = { message: Record<string, unknown>; text: string; calls: ToolCall[]; usage?: Usage };
 
 /** Read one assistant turn from a tools-enabled reply: its text, and the calls it wants made. */
 function parseTurn(body: unknown): Turn {
@@ -48,7 +52,7 @@ function parseTurn(body: unknown): Turn {
     }
     return { id: c.id, name: fn.name, arguments: fn.arguments };
   });
-  return { message, text: typeof message.content === "string" ? message.content : "", calls };
+  return { message, text: typeof message.content === "string" ? message.content : "", calls, usage: readUsage(body) };
 }
 
 /** Run one model-requested call. Arguments that are not JSON go back to the model as the result. */
@@ -62,11 +66,12 @@ function runCall(tools: ToolSet, c: ToolCall): Promise<string> {
   return tools.call(c.name, args);
 }
 
-/** Read an OpenRouter server-sent-events stream, passing each piece of text to `onText`. Returns all of it. */
-async function readStream(res: Response, onText: (chunk: string) => void): Promise<string> {
+/** Read an OpenRouter server-sent-events stream, passing each piece of text to `onText`. Returns all of it, and the usage the last event carries. */
+async function readStream(res: Response, onText: (chunk: string) => void): Promise<{ text: string; usage?: Usage }> {
   const decoder = new TextDecoder();
   let pending = "";
   let text = "";
+  let usage: Usage | undefined;
 
   const handleLine = (line: string): void => {
     if (!line.startsWith("data:")) return; // blank lines and ": OPENROUTER PROCESSING" keep-alives
@@ -79,6 +84,7 @@ async function readStream(res: Response, onText: (chunk: string) => void): Promi
       throw new Error("OpenRouter sent a stream event that is not JSON");
     }
     if (isRecord(event) && isRecord(event.error)) throw new Error(`OpenRouter error: ${String(event.error.message)}`);
+    usage = readUsage(event) ?? usage;
     const choice = isRecord(event) && Array.isArray(event.choices) ? event.choices[0] : undefined;
     const piece = isRecord(choice) && isRecord(choice.delta) ? choice.delta.content : undefined;
     if (typeof piece === "string" && piece !== "") {
@@ -96,7 +102,7 @@ async function readStream(res: Response, onText: (chunk: string) => void): Promi
     }
   }
   handleLine((pending + decoder.decode()).trim());
-  return text;
+  return { text, usage };
 }
 
 /** OpenRouter answered, and said the key is not valid. */
@@ -139,16 +145,18 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
    * a streamed call arrives in fragments, and the user waits on the tools anyway. The last round sets
    * `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer.
    */
-  async function runWithTools(model: string, prompt: string, tools: ToolSet, signal?: AbortSignal): Promise<string> {
+  async function runWithTools(model: string, prompt: string, tools: ToolSet, signal?: AbortSignal): Promise<{ text: string; usage?: Usage }> {
     const functions = tools.definitions.map((d) => ({ type: "function", function: d }));
     const messages: unknown[] = [{ role: "user", content: prompt }];
+    let usage: Usage | undefined;
     for (let round = 0; ; round++) {
       const final = round === MAX_TOOL_ROUNDS;
       const body = JSON.stringify({ model, messages, tools: functions, ...(final ? { tool_choice: "none" } : {}) });
       const turn = parseTurn(await call("/chat/completions", { method: "POST", body, signal }));
+      usage = addUsage(usage, turn.usage);
       if (turn.calls.length === 0) {
         if (turn.text === "") throw new Error("OpenRouter reply has no text");
-        return turn.text;
+        return { text: turn.text, usage };
       }
       if (final) throw new Error(`the model was still calling tools after ${MAX_TOOL_ROUNDS} rounds`);
       messages.push(turn.message);
@@ -162,25 +170,27 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
     },
     async run({ model, prompt, signal, onText, tools }) {
       if (tools && tools.definitions.length > 0) {
-        const text = await runWithTools(model, prompt, tools, signal);
-        onText?.(text);
-        return { text };
+        const result = await runWithTools(model, prompt, tools, signal);
+        onText?.(result.text);
+        return result;
       }
       const messages = [{ role: "user", content: prompt }];
       if (!onText) {
         const body = JSON.stringify({ model, messages });
-        return { text: parseReply(await call("/chat/completions", { method: "POST", body, signal })) };
+        const reply = await call("/chat/completions", { method: "POST", body, signal });
+        return { text: parseReply(reply), usage: readUsage(reply) };
       }
       const body = JSON.stringify({ model, messages, stream: true });
       const res = await request("/chat/completions", { method: "POST", body, signal });
       if (res.headers.get("content-type")?.includes("application/json")) {
-        const text = parseReply(await res.json()); // some failures arrive as a plain JSON body with status 200
+        const reply: unknown = await res.json(); // some failures arrive as a plain JSON body with status 200
+        const text = parseReply(reply);
         onText(text);
-        return { text };
+        return { text, usage: readUsage(reply) };
       }
-      const text = await readStream(res, onText);
-      if (text === "") throw new Error("OpenRouter reply has no text");
-      return { text };
+      const streamed = await readStream(res, onText);
+      if (streamed.text === "") throw new Error("OpenRouter reply has no text");
+      return streamed;
     },
   };
 }

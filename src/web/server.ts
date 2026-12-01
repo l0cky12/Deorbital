@@ -1,32 +1,41 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { BotId, Bots } from "../bots/bots.ts";
-import { ChatError, type Chat, type ConversationId } from "../chat/chat.ts";
+import { requestBytes, type AttachmentInput } from "../chat/attachments.ts";
+import { ChatError, type Chat, type ConversationId, type Message } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { MAX_ABOUT_ME, type AboutMe } from "../profile/about-me.ts";
 import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
 import { exportToMarkdown, ImportRejected, type Transfer } from "../transfer/transfer.ts";
+import type { Search } from "../search/search.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { ApprovalsApi } from "./approvals.ts";
 import { HttpError, json, readJson } from "./http.ts";
+import type { MemoriesApi } from "./memories.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
+import type { UsageApi } from "./usage.ts";
 
 export type WebDeps = {
   /** Deorbital ships single-user: every request acts as this owner. */
   owner: OwnerId;
   bots: Pick<Bots, "list">;
   chat: Chat;
+  search: Pick<Search, "search">;
   settings: SettingsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
   transfer?: Pick<Transfer, "export" | "import">;
+  usage: UsageApi;
+  memories: MemoriesApi;
+  aboutMe: AboutMe;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
   allowedHosts: readonly string[];
 };
 
-const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502 };
+const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502, capped: 402 };
 const ID = "([0-9a-f-]{36})";
 /** An import carries whole conversations, so it may be far larger than any other request. */
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
@@ -41,6 +50,18 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/** Files arrive as `{ name, data }` with `data` in base64. Their size and type are checked by the chat. */
+function parseAttachments(value: unknown): AttachmentInput[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new HttpError(400, "attachments must be a list");
+  return value.map((a) => {
+    if (!isRecord(a) || typeof a.name !== "string" || typeof a.data !== "string") {
+      throw new HttpError(400, "each attachment needs a name and base64 data");
+    }
+    return { name: a.name, data: Buffer.from(a.data, "base64") };
+  });
+}
+
 /** An abort signal that fires if the browser goes away before the response is finished. */
 function abortOnClose(res: ServerResponse): AbortSignal {
   const abort = new AbortController();
@@ -51,13 +72,13 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, settings, approvals, schedules, transfer } = deps;
+  const { owner, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
 
-  /** Run the bot and stream its reply as server-sent events. Failures before the first byte get a real status. */
-  async function sendMessage(req: IncomingMessage, res: ServerResponse, id: ConversationId): Promise<void> {
-    const body = await readJson(req);
-    if (!isRecord(body) || typeof body.content !== "string") throw new HttpError(400, "content must be a string");
-
+  /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
+  async function streamTurn(
+    res: ServerResponse,
+    run: (opts: { signal: AbortSignal; onText: (text: string) => void }) => Promise<{ user: Message; assistant: Message }>,
+  ): Promise<void> {
     const abort = new AbortController();
     res.on("close", () => {
       if (!res.writableFinished) abort.abort(); // the browser went away: stop the bot, stop the spend
@@ -73,19 +94,27 @@ export function createWebServer(deps: WebDeps): Server {
     };
 
     try {
-      const { user, assistant } = await chat.send(owner, id, body.content, {
-        signal: abort.signal,
-        onText: (text) => emit({ type: "text", text }),
-      });
+      const { user, assistant } = await run({ signal: abort.signal, onText: (text) => emit({ type: "text", text }) });
+      if (abort.signal.aborted) return;
       emit({ type: "done", user, assistant });
       res.end();
     } catch (err) {
       if (abort.signal.aborted) return;
+      if (err instanceof ChatError && err.code === "stopped") {
+        emit({ type: "stopped" }); // stopped before the bot said anything: nothing to keep
+        return void res.end();
+      }
       const message = err instanceof Error ? err.message : "the bot failed";
       if (!started) throw err instanceof ChatError ? err : new HttpError(502, message); // what the provider said
       emit({ type: "error", message });
       res.end();
     }
+  }
+
+  async function messageBody(req: IncomingMessage, withFiles = false): Promise<{ content: string; attachments: AttachmentInput[] }> {
+    const body = await readJson(req, withFiles ? requestBytes(chat.limits) : undefined);
+    if (!isRecord(body) || typeof body.content !== "string") throw new HttpError(400, "content must be a string");
+    return { content: body.content, attachments: withFiles ? parseAttachments(body.attachments) : [] };
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -100,7 +129,8 @@ export function createWebServer(deps: WebDeps): Server {
       if (!deps.allowedHosts.includes(origin)) throw new HttpError(403, "unexpected origin");
     }
 
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const path = url.pathname;
     const at = (method: string, pattern: string): RegExpExecArray | null =>
       req.method === method ? new RegExp(`^${pattern}$`).exec(path) : null;
     let m: RegExpExecArray | null;
@@ -120,8 +150,24 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.updateBot(owner, m[1] as BotId, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}`))) {
       json(res, 200, settings.removeBot(owner, m[1] as BotId));
+    } else if (at("GET", "/api/search")) {
+      const q = url.searchParams.get("q") ?? "";
+      if (q.length > 200) throw new HttpError(400, "search for at most 200 characters");
+      json(res, 200, search.search(owner, q));
+    } else if (at("GET", "/api/about-me")) {
+      json(res, 200, { text: aboutMe.get(owner) });
+    } else if (at("PUT", "/api/about-me")) {
+      const body = await readJson(req);
+      if (!isRecord(body) || typeof body.text !== "string") throw new HttpError(400, "text must be a string");
+      if (body.text.length > MAX_ABOUT_ME) throw new HttpError(400, `about me is at most ${MAX_ABOUT_ME} characters`);
+      aboutMe.set(owner, body.text);
+      json(res, 200, { text: aboutMe.get(owner) });
+    } else if (at("GET", "/api/attachment-limits")) {
+      json(res, 200, chat.limits);
     } else if (at("GET", "/api/tools")) {
       json(res, 200, settings.tools());
+    } else if (at("GET", "/api/skills")) {
+      json(res, 200, settings.skills());
     } else if (at("GET", "/api/providers")) {
       json(res, 200, settings.listProviders(owner));
     } else if (at("POST", "/api/providers")) {
@@ -143,20 +189,62 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.pending(owner, m[1] as BotId));
     } else if ((m = at("POST", "/api/approvals/([0-9]+)"))) {
       json(res, 200, approvals.answer(owner, Number(m[1]), await readJson(req)));
+    } else if ((m = at("GET", `/api/bots/${ID}/questions`))) {
+      json(res, 200, approvals.questions(owner, m[1] as BotId));
+    } else if ((m = at("POST", "/api/questions/([0-9]+)"))) {
+      json(res, 200, approvals.answerQuestion(owner, Number(m[1]), await readJson(req)));
+    } else if (at("GET", "/api/notifications")) {
+      json(res, 200, approvals.notifications(owner));
     } else if ((m = at("GET", `/api/bots/${ID}/rules`))) {
       json(res, 200, approvals.rules(owner, m[1] as BotId));
     } else if ((m = at("PUT", `/api/bots/${ID}/rules/([a-z_]+)`))) {
       json(res, 200, approvals.setRule(owner, m[1] as BotId, m[2]!, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}/rules/([a-z_]+)`))) {
       json(res, 200, approvals.clearRule(owner, m[1] as BotId, m[2]!));
+    } else if (at("GET", "/api/usage")) {
+      json(res, 200, usage.list(owner));
+    } else if ((m = at("PUT", `/api/bots/${ID}/cap`))) {
+      json(res, 200, usage.setCap(owner, m[1] as BotId, await readJson(req)));
+    } else if ((m = at("GET", `/api/bots/${ID}/memories`))) {
+      json(res, 200, memories.list(owner, m[1] as BotId));
+    } else if ((m = at("PATCH", "/api/memories/([0-9]+)"))) {
+      json(res, 200, memories.update(owner, Number(m[1]), await readJson(req)));
+    } else if ((m = at("DELETE", "/api/memories/([0-9]+)"))) {
+      json(res, 200, memories.remove(owner, Number(m[1])));
     } else if ((m = at("GET", `/api/bots/${ID}/conversations`))) {
-      json(res, 200, chat.list(owner, m[1] as BotId));
+      const archived = new URL(req.url ?? "/", "http://localhost").searchParams.get("archived") === "1";
+      json(res, 200, chat.list(owner, m[1] as BotId, { archived }));
     } else if ((m = at("POST", `/api/bots/${ID}/conversations`))) {
       json(res, 201, chat.start(owner, m[1] as BotId));
+    } else if ((m = at("PATCH", `/api/conversations/${ID}`))) {
+      const body = await readJson(req);
+      if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+      const { title, archived, memory } = body;
+      if (title !== undefined && title !== null && typeof title !== "string") throw new HttpError(400, "title must be text or null");
+      if (archived !== undefined && typeof archived !== "boolean") throw new HttpError(400, "archived must be true or false");
+      if (memory !== undefined && typeof memory !== "boolean") throw new HttpError(400, "memory must be true or false");
+      const id = m[1] as ConversationId;
+      chat.update(owner, id, { title, archived });
+      if (memory !== undefined) chat.setMemory(owner, id, memory);
+      json(res, 200, memory === undefined ? { id } : { id, memory });
+    } else if ((m = at("DELETE", `/api/conversations/${ID}`))) {
+      chat.remove(owner, m[1] as ConversationId);
+      json(res, 200, { removed: m[1] });
     } else if ((m = at("GET", `/api/conversations/${ID}/messages`))) {
       json(res, 200, chat.messages(owner, m[1] as ConversationId));
     } else if ((m = at("POST", `/api/conversations/${ID}/messages`))) {
-      await sendMessage(req, res, m[1] as ConversationId);
+      const id = m[1] as ConversationId;
+      const { content, attachments } = await messageBody(req, true);
+      await streamTurn(res, (opts) => chat.send(owner, id, content, { ...opts, attachments }));
+    } else if ((m = at("POST", `/api/conversations/${ID}/regenerate`))) {
+      const id = m[1] as ConversationId;
+      await streamTurn(res, (opts) => chat.regenerate(owner, id, opts));
+    } else if ((m = at("POST", `/api/conversations/${ID}/messages/([0-9]+)/edit`))) {
+      const [id, messageId] = [m[1] as ConversationId, Number(m[2])];
+      const { content } = await messageBody(req);
+      await streamTurn(res, (opts) => chat.edit(owner, id, messageId, content, opts));
+    } else if ((m = at("POST", `/api/conversations/${ID}/stop`))) {
+      json(res, 200, { stopped: chat.stop(owner, m[1] as ConversationId) });
     } else if (transfer && at("GET", "/api/export")) {
       const data = transfer.export(owner);
       const markdown = new URL(req.url ?? "/", "http://localhost").searchParams.get("format") === "markdown";

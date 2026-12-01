@@ -10,17 +10,22 @@ import { createBots } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
+import { createMemories } from "../src/memory/memory.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createTransfer, EXPORT_VERSION, exportToMarkdown, ImportRejected, type ExportFile } from "../src/transfer/transfer.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { loadAssets } from "../src/web/assets.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
+import { createUsageApi } from "../src/web/usage.ts";
 
 const KEY_MARKER = "sk-or-v1-SECRET-KEY-MARKER-0123456789abcdef";
 
@@ -284,6 +289,10 @@ async function serve(a: Install): Promise<string> {
     settings: createSettingsApi({ vault: a.vault, bots: a.bots, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db: a.db, bots: a.bots }),
+    usage: createUsageApi({ db: a.db, bots: a.bots }),
+    search: createSearch(a.db),
+    memories: createMemoriesApi({ memories: createMemories(a.db), bots: a.bots }),
+    aboutMe: createAboutMe(a.db),
     transfer: a.transfer,
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],

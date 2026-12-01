@@ -38,9 +38,21 @@
 <header>
   <h1>Deorbital</h1>
   <a class="nav" href="/">Chat</a>
+  <a class="nav" href="/usage">Usage</a>
   <a class="nav" href="/settings" aria-current="page">Settings</a>
 </header>
 <main>
+  <section class="card" aria-labelledby="about-title">
+    <h2 id="about-title">About me</h2>
+    <p class="hint">Anything every bot should know about you: who you are, how you like answers, what you work on. It is added before each bot's own instructions, so you never have to repeat it in a chat. Up to 5,000 characters.</p>
+    <form id="about-form" autocomplete="off">
+      <label for="about-text" class="muted">About me</label>
+      <textarea id="about-text" maxlength="5000" placeholder="For example: I'm a nurse in Leeds. Keep answers short and use metric units."></textarea>
+      <div class="actions"><button id="about-save" class="primary" type="submit">Save</button></div>
+      <p id="about-status" class="status" role="status"></p>
+    </form>
+  </section>
+
   <section class="card" aria-labelledby="providers-title">
     <h2 id="providers-title">Providers</h2>
     <p class="hint">Where your bots get their models. An OpenRouter key is checked with OpenRouter, then stored encrypted, and is never shown again. The Claude and Codex command-line tools use their own login.</p>
@@ -69,11 +81,16 @@
       <h3 id="bot-form-title">New bot</h3>
       <label>Name <input id="bot-name" required maxlength="80"></label>
       <label>Instructions <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea></label>
+      <p class="hint" style="margin-top:4px">Your <a href="#about-title">About me</a> text comes first, then these instructions. This bot sees both.</p>
       <label>Provider <select id="bot-provider" required></select></label>
       <label>Model <input id="bot-model" required list="models" maxlength="200" placeholder="Pick from the list or type a model name"></label>
       <datalist id="models"></datalist>
       <p id="model-hint" class="hint"></p>
       <fieldset><legend>Tools it may use</legend><div id="tools"></div></fieldset>
+      <fieldset><legend>Skills it may use</legend>
+        <div id="skills"></div>
+        <p id="skills-hint" class="hint"></p>
+      </fieldset>
       <p id="workspace-note" class="hint" style="margin-top:12px"></p>
       <div class="actions">
         <button id="bot-submit" class="primary" type="submit">Create bot</button>
@@ -96,6 +113,16 @@
       <div class="actions"><button id="sched-add" class="primary" type="submit">Add schedule</button></div>
       <p id="sched-status" class="status" role="status"></p>
     </form>
+  </section>
+
+  <section class="card" aria-labelledby="mem-title">
+    <h2 id="mem-title">Memories</h2>
+    <p class="hint">Short notes a bot saves for itself when it has the Memory tool. They are not added to every chat: the bot looks them up when it needs them. You can fix a note or forget it. A bot's memory has a size limit, so it has to forget before it saves more.</p>
+    <label for="mem-bot" class="muted">Bot</label>
+    <select id="mem-bot"></select>
+    <p id="mem-usage" class="muted"></p>
+    <ul id="mem-list" class="rows"></ul>
+    <p id="mem-status" class="status" role="status"></p>
   </section>
 
   <section class="card" aria-labelledby="perm-title">
@@ -127,7 +154,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
-const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files" };
+const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory" };
 const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
 const state = { providers: [], editingId: null };
 
@@ -169,6 +196,28 @@ function confirmClick(button, armedText, action) {
     timer = setTimeout(() => { delete button.dataset.armed; button.textContent = label; }, 4000);
   });
 }
+
+// ---------- about me
+
+async function loadAboutMe() {
+  $("about-text").value = (await (await api("/api/about-me")).json()).text;
+}
+
+$("about-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const status = $("about-status");
+  $("about-save").disabled = true;
+  say(status, "Saving…");
+  try {
+    const saved = await (await send("PUT", "/api/about-me", { text: $("about-text").value })).json();
+    $("about-text").value = saved.text;
+    say(status, saved.text === "" ? "Cleared. Bots no longer get an About me text." : "Saved. Every bot sees this from its next reply.", "ok");
+  } catch (err) {
+    say(status, err.message, "error");
+  } finally {
+    $("about-save").disabled = false;
+  }
+});
 
 // ---------- providers
 
@@ -269,6 +318,17 @@ function renderTools(tools, checked) {
 const checkedTools = () => [...$("tools").querySelectorAll("input:checked")].map((i) => i.value);
 let allTools = [];
 
+function renderSkills(skills, checked) {
+  const names = new Set(skills.map((s) => s.name));
+  const missing = checked.filter((n) => !names.has(n)).map((n) => ({ name: n, description: "No longer in the skills folder." }));
+  const all = [...skills, ...missing];
+  $("skills").replaceChildren(...(all.length === 0
+    ? [el("p", { className: "muted", textContent: "No skills found." })]
+    : all.map((s) => el("label", {}, el("input", { type: "checkbox", value: s.name, checked: checked.includes(s.name) }), el("strong", { textContent: s.name }), el("span", { className: "muted", textContent: " · " + s.description })))));
+}
+const checkedSkills = () => [...$("skills").querySelectorAll("input:checked")].map((i) => i.value);
+let allSkills = [];
+
 function resetBotForm() {
   state.editingId = null;
   $("bot-form").reset();
@@ -277,6 +337,7 @@ function resetBotForm() {
   $("bot-cancel").hidden = true;
   $("workspace-note").textContent = "A workspace folder is created for the bot automatically.";
   renderTools(allTools, []);
+  renderSkills(allSkills, []);
   fillProviderSelect("");
 }
 $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-status"), ""); });
@@ -284,6 +345,7 @@ $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-sta
 async function loadBots() {
   const bots = await (await api("/api/bots")).json();
   fillScheduleBots(bots);
+  fillMemoryBots(bots);
   fillPermissionBots(bots);
   const list = $("bots");
   if (bots.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No bots yet." }));
@@ -316,6 +378,7 @@ async function editBot(id) {
   fillProviderSelect(bot.providerId);
   $("bot-model").value = bot.model;
   renderTools(allTools, bot.tools);
+  renderSkills(allSkills, bot.skills);
   $("workspace-note").textContent = "Workspace folder: " + bot.workspacePath;
   say($("bot-status"), "");
   $("bot-form").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -330,6 +393,7 @@ $("bot-form").addEventListener("submit", async (e) => {
     providerId: $("bot-provider").value,
     model: $("bot-model").value,
     tools: checkedTools(),
+    skills: checkedSkills(),
   };
   const editing = state.editingId;
   const status = $("bot-status");
@@ -417,6 +481,68 @@ $("sched-form").addEventListener("submit", async (e) => {
     $("sched-add").disabled = false;
   }
 });
+// ---------- memories
+
+function fillMemoryBots(bots) {
+  const select = $("mem-bot");
+  const before = select.value;
+  select.replaceChildren(...bots.map((b) => new Option(b.name, b.id)));
+  if (bots.some((b) => b.id === before)) select.value = before;
+  select.disabled = bots.length === 0;
+  if (bots.length === 0) {
+    $("mem-usage").textContent = "";
+    $("mem-list").replaceChildren(el("li", { className: "empty-note", textContent: "Create a bot to see its memories." }));
+    return;
+  }
+  loadMemories(select.value).catch((err) => say($("mem-status"), err.message, "error"));
+}
+
+let memoriesRequest = 0;
+async function loadMemories(botId) {
+  const mine = ++memoriesRequest;
+  const { memories, usedChars, limitChars } = await (await api("/api/bots/" + botId + "/memories")).json();
+  if (mine !== memoriesRequest) return;
+  $("mem-usage").textContent = memories.length + (memories.length === 1 ? " memory" : " memories") + " · " + usedChars + " of " + limitChars + " characters used";
+  if (memories.length === 0) return $("mem-list").replaceChildren(el("li", { className: "empty-note", textContent: "Nothing remembered yet." }));
+  $("mem-list").replaceChildren(...memories.map((m) => {
+    const text = el("span", { className: "grow", textContent: m.content });
+    const edit = el("button", { type: "button", textContent: "Edit" });
+    const forget = el("button", { type: "button", className: "danger", textContent: "Forget" });
+    const row = el("li", { className: "row" }, text, el("span", { className: "row-actions" }, edit, forget));
+    confirmClick(forget, "Click again to forget", async () => {
+      try {
+        await send("DELETE", "/api/memories/" + m.id);
+        say($("mem-status"), "Forgot it.", "ok");
+        await loadMemories(botId);
+      } catch (err) {
+        say($("mem-status"), err.message, "error");
+        await loadMemories(botId).catch(() => {});
+      }
+    });
+    edit.addEventListener("click", () => {
+      const box = el("textarea", { value: m.content, maxlength: 500, "aria-label": "Memory text", className: "grow" });
+      const save = el("button", { type: "button", className: "primary", textContent: "Save" });
+      const cancel = el("button", { type: "button", textContent: "Cancel" });
+      save.addEventListener("click", async () => {
+        save.disabled = true;
+        try {
+          await send("PATCH", "/api/memories/" + m.id, { content: box.value });
+          say($("mem-status"), "Saved.", "ok");
+          await loadMemories(botId);
+        } catch (err) {
+          say($("mem-status"), err.message, "error");
+          save.disabled = false;
+        }
+      });
+      cancel.addEventListener("click", () => loadMemories(botId).catch((err) => say($("mem-status"), err.message, "error")));
+      row.replaceChildren(box, el("span", { className: "row-actions" }, save, cancel));
+      box.focus();
+    });
+    return row;
+  }));
+}
+$("mem-bot").addEventListener("change", () => { say($("mem-status"), ""); loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")); });
+
 // ---------- tool permissions
 
 function fillPermissionBots(bots) {
@@ -487,8 +613,13 @@ $("import-form").addEventListener("submit", async (e) => {
 });
 
 (async function start() {
+  loadAboutMe().catch((err) => say($("about-status"), "Could not load: " + err.message, "error"));
   try {
     allTools = await (await api("/api/tools")).json();
+    const found = await (await api("/api/skills")).json();
+    allSkills = found.skills;
+    $("skills-hint").textContent = (found.dir ? "Skills are folders in " + found.dir + ", each with a SKILL.md. " : "") +
+      "A bot sees each enabled skill's name and description, and reads the rest only when it uses it. A skill is instructions the bot will follow, so read every SKILL.md yourself before you add it. Skills work with OpenRouter bots.";
     $("provider-key").required = true;
     await loadProviders();
     resetBotForm();
