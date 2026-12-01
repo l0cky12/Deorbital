@@ -18,6 +18,7 @@ import { createMemories } from "../src/memory/memory.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
+import { createUsageApi } from "../src/web/usage.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -50,6 +51,7 @@ async function serve(owner: OwnerId): Promise<string> {
     settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
+    usage: createUsageApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: {},

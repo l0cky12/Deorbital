@@ -58,6 +58,12 @@ The sandbox gets a fixed environment, a read-only root, and a read-only `.git` i
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
 
+## Usage and spend caps (v3)
+
+Every answered message records the tokens and cost its provider reported. OpenRouter and the Claude CLI report both. The Codex CLI reports neither, so its runs show as runs with no cost. The **Usage** page (`/usage`) lists each bot's spend today and over the last 7 days, in US dollars. Days start at midnight in the computer's time zone.
+
+Each bot can have a daily cap, set on that page. Once today's reported cost reaches the cap, the bot stops answering (the chat returns HTTP 402) and leaves one alert for the day. It runs again tomorrow, or when you raise or remove the cap. A run that starts under the cap can finish over it, because its cost is only known afterwards.
+
 ## Chat attachments (v3)
 
 Use the **+** button in the chat to attach files to a message. Each file is saved in the bot's workspace under `attachments/<id>/`, without the execute bit, and is never run. The message tells the bot the path, so its file tools can read it, and the transcript lists the files. Defaults: up to 5 files of 5 MB each, limited to common document, data, image and source extensions (no shell scripts or programs). Set `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB` and `DEORBITAL_ATTACHMENT_TYPES` (comma-separated extensions, replacing the default list) to change them. Files stay on disk when a message or chat is deleted.

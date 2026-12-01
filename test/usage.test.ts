@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { listAlerts } from "../src/alerts/alerts.ts";
+import { createBots } from "../src/bots/bots.ts";
+import { ChatError, createChat } from "../src/chat/chat.ts";
+import { openDb } from "../src/db/open.ts";
+import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
+import { claudeDriver } from "../src/providers/claude.ts";
+import { openRouterDriver } from "../src/providers/openrouter.ts";
+import type { Providers } from "../src/providers/providers.ts";
+import type { Usage } from "../src/providers/types.ts";
+import { createMemories } from "../src/memory/memory.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
+import { createQueue } from "../src/queue/queue.ts";
+import { createScheduler } from "../src/scheduler/scheduler.ts";
+import { setCap, usageByBot } from "../src/usage/usage.ts";
+import { loadMasterKey } from "../src/vault/crypto.ts";
+import { createVault } from "../src/vault/vault.ts";
+import { createApprovalsApi } from "../src/web/approvals.ts";
+import { loadAssets } from "../src/web/assets.ts";
+import { createMemoriesApi } from "../src/web/memories.ts";
+import { createSchedulesApi } from "../src/web/schedules.ts";
+import { createWebServer } from "../src/web/server.ts";
+import { createSettingsApi } from "../src/web/settings.ts";
+import { createUsageApi } from "../src/web/usage.ts";
+
+const BOB = "bob" as OwnerId;
+
+let tmp: string;
+const servers: Server[] = [];
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "deorbital-usage-"));
+});
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((s) => new Promise((r) => (s.closeAllConnections(), s.close(r)))));
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const cost = (costUsd: number | null): Usage => ({ inputTokens: 100, outputTokens: 20, costUsd });
+
+/** Bots on a provider that answers "ok" and reports whatever `next.usage` says. */
+function setup() {
+  const db = openDb(join(tmp, "app.db"));
+  db.prepare("INSERT OR IGNORE INTO users (id, name) VALUES (?, ?)").run(BOB, "Bob");
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const claude = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  const make = (name: string) => bots.create(LOCAL_OWNER, { name, instructions: "", selection: { providerId: claude.id, model: "sonnet" }, tools: [] });
+  const runaway = make("Runaway");
+  const steady = make("Steady");
+
+  let runs = 0;
+  const next: { usage: Usage | undefined } = { usage: cost(0.03) };
+  const providers: Pick<Providers, "run"> = {
+    async run() {
+      runs++;
+      return { text: "ok", usage: next.usage };
+    },
+  };
+  const chat = createChat(db, bots, providers);
+  const say = (bot = runaway) => chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "go");
+  return { db, vault, bots, chat, runaway, steady, next, say, runs: () => runs };
+}
+
+const wire = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+
+test("OpenRouter: tokens and cost come from the reply, and a tool loop adds up every round", async () => {
+  let n = 0;
+  const fetchStub: typeof fetch = async () => {
+    n++;
+    return n === 1
+      ? wire({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "t", arguments: "{}" } }] } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } })
+      : wire({ choices: [{ message: { role: "assistant", content: "done" } }], usage: { prompt_tokens: 30, completion_tokens: 7, cost: 0.002 } });
+  };
+  const driver = openRouterDriver({ apiKey: "k", fetch: fetchStub });
+
+  const plain = await openRouterDriver({ apiKey: "k", fetch: async () => wire({ choices: [{ message: { content: "hi" } }], usage: { prompt_tokens: 4, completion_tokens: 2, cost: 0.5 } }) }).run({ model: "m", prompt: "p" });
+  assert.deepEqual(plain.usage, { inputTokens: 4, outputTokens: 2, costUsd: 0.5 });
+
+  const looped = await driver.run({ model: "m", prompt: "p", tools: { definitions: [{ name: "t", description: "", parameters: {} }], call: async () => "result" } });
+  assert.equal(looped.text, "done");
+  assert.deepEqual(looped.usage, { inputTokens: 40, outputTokens: 12, costUsd: 0.003 });
+});
+
+test("OpenRouter: a streamed reply reports the usage its last event carries, and a reply without usage reports none", async () => {
+  const sse = (events: unknown[]) =>
+    new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
+  const streamed = await openRouterDriver({
+    apiKey: "k",
+    fetch: async () => sse([{ choices: [{ delta: { content: "he" } }] }, { choices: [{ delta: { content: "llo" } }] }, { choices: [], usage: { prompt_tokens: 9, completion_tokens: 3, cost: 0.25 } }]),
+  }).run({ model: "m", prompt: "p", onText: () => {} });
+  assert.equal(streamed.text, "hello");
+  assert.deepEqual(streamed.usage, { inputTokens: 9, outputTokens: 3, costUsd: 0.25 });
+
+  const silent = await openRouterDriver({ apiKey: "k", fetch: async () => wire({ choices: [{ message: { content: "hi" } }] }) }).run({ model: "m", prompt: "p" });
+  assert.equal(silent.usage, undefined);
+});
+
+test("Claude CLI: the run's cost and tokens are read from its JSON result, cached input included", async () => {
+  const script = join(tmp, "claude");
+  const result = { result: "hi", is_error: false, total_cost_usd: 0.0421, usage: { input_tokens: 3, cache_creation_input_tokens: 100, cache_read_input_tokens: 50, output_tokens: 12 } };
+  writeFileSync(script, `#!/usr/bin/env node\nrequire("node:fs").readFileSync(0);\nconsole.log(${JSON.stringify(JSON.stringify(result))});\n`);
+  chmodSync(script, 0o755);
+  const out = await claudeDriver(script).run({ model: "sonnet", prompt: "p" });
+  assert.deepEqual(out.usage, { inputTokens: 153, outputTokens: 12, costUsd: 0.0421 });
+});
+
+test("each answered message is recorded, and the page's numbers split today from the last 7 days per bot", async () => {
+  const { db, runaway, steady, say, next } = setup();
+  await say();
+  await say();
+  next.usage = undefined;
+  await say(steady);
+
+  const day = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000 - 3_600_000).toISOString();
+  const old = db.prepare("INSERT INTO usage (owner_id, bot_id, input_tokens, output_tokens, cost_usd, created_at) VALUES (?, ?, 10, 1, ?, ?)");
+  old.run(LOCAL_OWNER, runaway.id, 1, day(3));
+  old.run(LOCAL_OWNER, runaway.id, 100, day(30));
+
+  const rows = usageByBot(db, LOCAL_OWNER);
+  const byName = Object.fromEntries(rows.map((r) => [r.name, r]));
+  assert.deepEqual(byName.Runaway!.today, { runs: 2, inputTokens: 200, outputTokens: 40, costUsd: 0.06 });
+  assert.equal(byName.Runaway!.week.runs, 3);
+  assert.ok(Math.abs(byName.Runaway!.week.costUsd - 1.06) < 1e-9, "3 days ago counts in the week, 30 days ago does not");
+  assert.deepEqual(byName.Steady!.today, { runs: 1, inputTokens: 0, outputTokens: 0, costUsd: 0 });
+  assert.equal(byName.Runaway!.capUsd, null);
+  assert.deepEqual(usageByBot(db, BOB), [], "another owner sees none of it");
+});
+
+test("a bot at its daily cap stops: the provider is not called, one alert is left, and a raised cap lets it run again", async () => {
+  const { db, runaway, steady, say, runs } = setup();
+  setCap(db, LOCAL_OWNER, runaway.id, 0.05);
+
+  await say();
+  await say();
+  assert.equal(runs(), 2, "the run that crosses the cap finishes, since its cost is only known afterwards");
+
+  const capped = (e: unknown) => e instanceof ChatError && e.code === "capped" && /Runaway reached its daily cap of \$0\.05 \(\$0\.06 spent today\)/.test(e.message);
+  await assert.rejects(say(), capped);
+  await assert.rejects(say(), capped);
+  assert.equal(runs(), 2, "a capped bot is stopped, not retried");
+
+  const alerts = listAlerts(db, { ownerId: LOCAL_OWNER });
+  assert.equal(alerts.length, 1, "repeat attempts the same day do not pile up alerts");
+  assert.deepEqual([alerts[0]!.kind, alerts[0]!.subjectId], ["cap_reached", runaway.id]);
+  assert.deepEqual(alerts[0]!.detail, { capUsd: 0.05, spentUsd: 0.06 });
+
+  await say(steady);
+  assert.equal(runs(), 3, "another bot is unaffected");
+
+  setCap(db, LOCAL_OWNER, runaway.id, 1);
+  await say();
+  assert.equal(runs(), 4);
+  setCap(db, LOCAL_OWNER, runaway.id, null);
+  assert.equal(usageByBot(db, LOCAL_OWNER)[0]!.capUsd, null);
+});
+
+test("spend from before today does not count against today's cap, and runs that report no cost never trip it", async () => {
+  const { db, runaway, say, next, runs } = setup();
+  const yesterday = new Date(Date.now() - 36 * 3_600_000).toISOString();
+  db.prepare("INSERT INTO usage (owner_id, bot_id, cost_usd, created_at) VALUES (?, ?, 50, ?)").run(LOCAL_OWNER, runaway.id, yesterday);
+  setCap(db, LOCAL_OWNER, runaway.id, 1);
+  next.usage = undefined;
+  await say();
+  await say();
+  assert.equal(runs(), 2);
+  assert.throws(() => setCap(db, LOCAL_OWNER, runaway.id, 0), /more than zero/);
+});
+
+test("over HTTP: the usage page and API show spend, the cap is set and validated, and a capped chat answers 402", async () => {
+  const { db, vault, bots, chat, runaway, say } = setup();
+  const unused = async () => {
+    throw new Error("not used");
+  };
+  const server = createWebServer({
+    owner: LOCAL_OWNER,
+    bots,
+    chat,
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
+    schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
+    approvals: createApprovalsApi({ db, bots }),
+    usage: createUsageApi({ db, bots }),
+    memories: createMemoriesApi({ memories: createMemories(db), bots }),
+    aboutMe: createAboutMe(db),
+    assets: loadAssets(),
+    allowedHosts: ["127.0.0.1"],
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  servers.push(server);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(base + path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    return { status: res.status, text, json: res.headers.get("content-type")?.includes("json") ? JSON.parse(text) : undefined };
+  };
+
+  const page = await call("GET", "/usage");
+  assert.equal(page.status, 200);
+  assert.match(page.text, /What your bots spent/);
+
+  await say();
+  const usage = await call("GET", "/api/usage");
+  assert.equal(usage.status, 200);
+  assert.deepEqual(usage.json.find((b: { name: string }) => b.name === "Runaway").today, { runs: 1, inputTokens: 100, outputTokens: 20, costUsd: 0.03 });
+
+  for (const bad of [{ capUsd: 0 }, { capUsd: -1 }, { capUsd: "5" }, { capUsd: 1e9 }, {}, "x"]) {
+    assert.equal((await call("PUT", `/api/bots/${runaway.id}/cap`, bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.equal((await call("PUT", "/api/bots/00000000-0000-4000-8000-000000000000/cap", { capUsd: 1 })).status, 404);
+  assert.deepEqual((await call("PUT", `/api/bots/${runaway.id}/cap`, { capUsd: 0.02 })).json, { botId: runaway.id, capUsd: 0.02 });
+
+  const conv = await call("POST", `/api/bots/${runaway.id}/conversations`);
+  const blocked = await call("POST", `/api/conversations/${conv.json.id}/messages`, { content: "again" });
+  assert.equal(blocked.status, 402);
+  assert.match(blocked.json.error, /reached its daily cap of \$0\.02/);
+
+  assert.deepEqual((await call("PUT", `/api/bots/${runaway.id}/cap`, { capUsd: null })).json, { botId: runaway.id, capUsd: null });
+});

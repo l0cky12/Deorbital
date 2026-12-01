@@ -20,6 +20,7 @@ import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
+import { createUsageApi } from "../src/web/usage.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -224,6 +225,7 @@ test("end to end over HTTP: the bot remembers in one chat, the owner edits and f
       schedules: createSchedulesApi({ scheduler: createScheduler(s.db, createQueue(s.db), s.bots) }),
       approvals: createApprovalsApi({ db: s.db, bots: s.bots }),
       memories: createMemoriesApi({ memories: s.memories, bots: s.bots }),
+      usage: createUsageApi({ db: s.db, bots: s.bots }),
       aboutMe: createAboutMe(s.db),
       assets: {},
       allowedHosts: ["127.0.0.1"],

@@ -16,6 +16,7 @@ import {
   type AttachmentInput,
   type AttachmentLimits,
 } from "./attachments.ts";
+import { CapReached, enforceCap, recordUsage } from "../usage/usage.ts";
 
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
@@ -33,7 +34,7 @@ export type Conversation = {
   memory: boolean;
 };
 
-export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply" | "stopped";
+export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply" | "stopped" | "capped";
 /** An expected failure. Callers can show the message. */
 export class ChatError extends Error {
   code: ChatErrorCode;
@@ -163,6 +164,12 @@ export function createChat(
     if (!bot) throw new ChatError("not_found", "no such bot");
     if (running.has(id)) throw new ChatError("busy", "the bot is still answering the last message");
 
+    try {
+      enforceCap(db, owner, bot);
+    } catch (err) {
+      throw err instanceof CapReached ? new ChatError("capped", err.message) : err;
+    }
+
     const stopper = new AbortController();
     running.set(id, stopper);
     try {
@@ -171,18 +178,18 @@ export function createChat(
       let partial = "";
       let text: string;
       try {
-        text = (
-          await providers.run(owner, bot.selection, {
-            prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), aboutMe.get(owner)),
-            cwd: bot.workspacePath,
-            signal,
-            onText: (chunk) => {
-              partial += chunk;
-              opts.onText?.(chunk);
-            },
-            tools: toolbox?.forBot(owner, bot, signal, { memory }),
-          })
-        ).text;
+        const reply = await providers.run(owner, bot.selection, {
+          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), aboutMe.get(owner)),
+          cwd: bot.workspacePath,
+          signal,
+          onText: (chunk) => {
+            partial += chunk;
+            opts.onText?.(chunk);
+          },
+          tools: toolbox?.forBot(owner, bot, signal, { memory }),
+        });
+        recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
+        text = reply.text;
       } catch (err) {
         if (!signal.aborted) throw err;
         text = partial;

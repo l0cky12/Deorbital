@@ -12,6 +12,7 @@ import { HttpError, json, readJson } from "./http.ts";
 import type { MemoriesApi } from "./memories.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
+import type { UsageApi } from "./usage.ts";
 
 export type WebDeps = {
   /** Deorbital ships single-user: every request acts as this owner. */
@@ -21,6 +22,7 @@ export type WebDeps = {
   settings: SettingsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
+  usage: UsageApi;
   memories: MemoriesApi;
   aboutMe: AboutMe;
   /** Pages and files served as they are, by path. */
@@ -29,7 +31,7 @@ export type WebDeps = {
   allowedHosts: readonly string[];
 };
 
-const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502 };
+const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502, capped: 402 };
 const ID = "([0-9a-f-]{36})";
 
 const CSP = [
@@ -64,7 +66,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, settings, approvals, schedules, memories, aboutMe } = deps;
+  const { owner, bots, chat, settings, approvals, schedules, memories, aboutMe, usage } = deps;
 
   /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
   async function streamTurn(
@@ -186,6 +188,10 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.setRule(owner, m[1] as BotId, m[2]!, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}/rules/([a-z_]+)`))) {
       json(res, 200, approvals.clearRule(owner, m[1] as BotId, m[2]!));
+    } else if (at("GET", "/api/usage")) {
+      json(res, 200, usage.list(owner));
+    } else if ((m = at("PUT", `/api/bots/${ID}/cap`))) {
+      json(res, 200, usage.setCap(owner, m[1] as BotId, await readJson(req)));
     } else if ((m = at("GET", `/api/bots/${ID}/memories`))) {
       json(res, 200, memories.list(owner, m[1] as BotId));
     } else if ((m = at("PATCH", "/api/memories/([0-9]+)"))) {
