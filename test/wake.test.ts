@@ -11,14 +11,19 @@ import { createBots, type Bot } from "../src/bots/bots.ts";
 import { createChat, type ConversationId } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
+import { createMemories } from "../src/memory/memory.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
 import type { Providers } from "../src/providers/providers.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
+import { createUsageApi } from "../src/web/usage.ts";
 import { createWakeApi, signWake, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -66,6 +71,10 @@ beforeEach(async () => {
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
     approvals: createApprovalsApi({ db, bots }),
+    search: createSearch(db),
+    usage: createUsageApi({ db, bots }),
+    memories: createMemoriesApi({ memories: createMemories(db), bots }),
+    aboutMe: createAboutMe(db),
     wake: createWakeApi({ secret: SECRET, db, bots, chat, onRunError: (e) => runErrors.push(e), now: () => clock }),
     assets: {},
     allowedHosts: ["127.0.0.1"],
@@ -164,6 +173,10 @@ test("with no secret configured every call is refused", async () => {
     settings: undefined as never,
     schedules: undefined as never,
     approvals: undefined as never,
+    search: undefined as never,
+    usage: undefined as never,
+    memories: undefined as never,
+    aboutMe: undefined as never,
     wake: createWakeApi({ secret: undefined, db, bots: { get: () => undefined }, chat: undefined as never }),
     assets: {},
     allowedHosts: ["127.0.0.1"],
@@ -238,6 +251,10 @@ test("the wake path is not served when the server has no wake api", async () => 
     settings: undefined as never,
     schedules: undefined as never,
     approvals: undefined as never,
+    search: undefined as never,
+    usage: undefined as never,
+    memories: undefined as never,
+    aboutMe: undefined as never,
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });

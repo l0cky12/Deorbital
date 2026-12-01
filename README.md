@@ -27,7 +27,11 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Tools.** Browse and search the web, make HTTP and API calls, and read and write files in the bot's own workspace.
 
+**Memory.** Give a bot the Memory tool and it can save short notes (at most 500 characters each, 20,000 per bot) and look them up in later chats. Nothing is loaded into a chat until the bot asks. Settings lists every note so you can edit or forget it, and a checkbox on the Chat page turns memory off for one conversation.
+
 **Approvals.** You set a rule for each tool: allow, require approval, or block. By default, a bot needs your approval for any action that reaches the internet or cannot be undone. For other risky actions that no rule covers, the bot asks you live. If nobody answers, the action is denied.
+
+**Questions and notifications.** Give a bot the "Ask me questions" tool and it can stop mid-run, ask you a question with a few options, and continue with the one you pick. Answer from the chat page. A question only takes an answer while the bot is still waiting. The bell on the chat page lists what needs you (approvals, questions) and recently finished jobs, and the browser tab title shows the count, like "(2) Deorbital". Question asking works with OpenRouter bots. The CLI providers run their own tools.
 
 **Activity log.** Each bot has a log in the web app of every action it took and every approval decision.
 
@@ -73,6 +77,56 @@ The server answers `202` with `{"conversationId": "..."}` and runs the bot in th
 - Nobody is at the keyboard for a woken run, so every tool call in it waits for your approval, even for a tool whose rule is `allow`. A rule of `block` still blocks. A request nobody answers in time is denied.
 - The Claude and Codex drivers run their own tools under their own safety model, so this approval step does not reach them.
 - Behind a proxy or on another host name, add that name to `DEORBITAL_ALLOWED_HOSTS`.
+
+## Export and import (v3)
+
+Settings has a **Your data** card. **Download JSON** saves your providers (name and type only), bots, tool rules, fallback model and conversations. **Download Markdown** saves the same data to read. Import takes the JSON file.
+
+Provider API keys and the vault key are never exported. The file names a provider but cannot hold its key, so on a new install add each OpenRouter provider in Settings with the same name, then import. Importing only adds what is missing and leaves what is already there as it is, so it is safe to run twice. Bots are matched by name, and a conversation keeps its id.
+
+The file is versioned (`"version": 1`). A newer kind of data is added as a new optional section or field without a new version. An older Deorbital ignores sections it does not know and lists them after the import, and refuses a file with a newer version.
+
+## Skills (v3)
+
+A skill is a reusable set of instructions a bot can load when a task calls for it. Skills live in one shared folder, `<data dir>/skills`, one folder per skill:
+
+```
+skills/
+  release-notes/
+    SKILL.md
+```
+
+`SKILL.md` starts with a header, then the instructions:
+
+```
+---
+name: release-notes
+description: Write release notes from a list of merged pull requests.
+---
+Group the changes by area. Lead each item with what a user can now do...
+```
+
+The `name` must match the folder name (lowercase letters, digits and hyphens, up to 64). The `description` is required, at most 500 characters. A folder that does not follow these rules, a symlink, or a `SKILL.md` over 64 KB is skipped. Changes on disk apply on the next message, with no restart.
+
+**Load on demand.** A bot sees only the name and description of each skill it has enabled. When it decides a skill fits, it calls the `use_skill` tool and gets the instructions. Nothing else from the skill is in its prompt. Skills reach bots the way tools do, so they work with OpenRouter bots. The Claude and Codex CLI drivers ignore them.
+
+**Per bot.** The folder is shared, and each bot has its own on and off switches in its settings. A new bot has none on.
+
+**Review every skill before you install it.** A skill is instructions your bot will follow, and a bot with tools can act on them: a skill can tell it to fetch pages, call APIs or write files. Deorbital does not check what a skill says. Read the whole `SKILL.md` yourself before you put it in the folder, and do not install skills from a source you have not reviewed. Calls a skill leads a bot to make still go through your tool rules and approvals.
+
+## Chat search (v3)
+
+The search box in the chat header (press Ctrl+K or Cmd+K) searches the text of every chat, across all bots. Every word you type must appear, and the last word matches as a prefix. Picking a result opens that chat and highlights the matching message. The index is a SQLite FTS5 table kept current by triggers, and `GET /api/search?q=...` serves it. If it ever looks wrong, run `npm run reindex` (same `DEORBITAL_DATA_DIR` as the server) to rebuild it from the stored messages.
+
+## Usage and spend caps (v3)
+
+Every answered message records the tokens and cost its provider reported. OpenRouter and the Claude CLI report both. The Codex CLI reports neither, so its runs show as runs with no cost. The **Usage** page (`/usage`) lists each bot's spend today and over the last 7 days, in US dollars. Days start at midnight in the computer's time zone.
+
+Each bot can have a daily cap, set on that page. Once today's reported cost reaches the cap, the bot stops answering (the chat returns HTTP 402) and leaves one alert for the day. It runs again tomorrow, or when you raise or remove the cap. A run that starts under the cap can finish over it, because its cost is only known afterwards.
+
+## Chat attachments (v3)
+
+Use the **+** button in the chat to attach files to a message. Each file is saved in the bot's workspace under `attachments/<id>/`, without the execute bit, and is never run. The message tells the bot the path, so its file tools can read it, and the transcript lists the files. Defaults: up to 5 files of 5 MB each, limited to common document, data, image and source extensions (no shell scripts or programs). Set `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB` and `DEORBITAL_ATTACHMENT_TYPES` (comma-separated extensions, replacing the default list) to change them. Files stay on disk when a message or chat is deleted.
 
 ## What is not in v1
 

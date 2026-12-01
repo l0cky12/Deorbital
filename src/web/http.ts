@@ -16,12 +16,12 @@ export const json = (res: ServerResponse, status: number, body: unknown): void =
 };
 
 /** The whole request body, as received. Refuses anything over the size limit. */
-export async function readBody(req: IncomingMessage): Promise<Buffer> {
+export async function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Buffer> {
   let size = 0;
   const parts: Buffer[] = [];
   for await (const part of req) {
     size += (part as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, "request too large");
+    if (size > maxBytes) throw new HttpError(413, "request too large");
     parts.push(part as Buffer);
   }
   return Buffer.concat(parts);
@@ -35,7 +35,7 @@ export function parseJson(body: Buffer): unknown {
   }
 }
 
-export async function readJson(req: IncomingMessage): Promise<unknown> {
+export async function readJson(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
   if (!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415, "send application/json");
-  return parseJson(await readBody(req));
+  return parseJson(await readBody(req, maxBytes));
 }
