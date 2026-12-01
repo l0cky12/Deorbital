@@ -29,6 +29,8 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Memory.** Give a bot the Memory tool and it can save short notes (at most 500 characters each, 20,000 per bot) and look them up in later chats. Nothing is loaded into a chat until the bot asks. Settings lists every note so you can edit or forget it, and a checkbox on the Chat page turns memory off for one conversation.
 
+**Untrusted content.** What the web, search and HTTP tools return, and what MCP servers return, reaches the model marked as untrusted content, with a notice to treat it as data and not as instructions.
+
 **Approvals.** You set a rule for each tool: allow, require approval, or block. By default, a bot needs your approval for any action that reaches the internet or cannot be undone. For other risky actions that no rule covers, the bot asks you live. If nobody answers, the action is denied.
 
 **Questions and notifications.** Give a bot the "Ask me questions" tool and it can stop mid-run, ask you a question with a few options, and continue with the one you pick. Answer from the chat page. A question only takes an answer while the bot is still waiting. The bell on the chat page lists what needs you (approvals, questions) and recently finished jobs, and the browser tab title shows the count, like "(2) Deorbital". Question asking works with OpenRouter bots. The CLI providers run their own tools.
@@ -113,6 +115,24 @@ The `name` must match the folder name (lowercase letters, digits and hyphens, up
 **Per bot.** The folder is shared, and each bot has its own on and off switches in its settings. A new bot has none on.
 
 **Review every skill before you install it.** A skill is instructions your bot will follow, and a bot with tools can act on them: a skill can tell it to fetch pages, call APIs or write files. Deorbital does not check what a skill says. Read the whole `SKILL.md` yourself before you put it in the folder, and do not install skills from a source you have not reviewed. Calls a skill leads a bot to make still go through your tool rules and approvals.
+
+## MCP servers (v3.1)
+
+A bot can use the tools of local MCP (Model Context Protocol) servers. Only servers that run on this machine over stdio are supported. Remote servers and OAuth are not.
+
+List the servers in `<data dir>/mcp.json`:
+
+```json
+{ "servers": [{ "name": "notes", "command": "node", "args": ["/path/to/server.js"] }] }
+```
+
+`name` is 1 to 24 lowercase letters, digits or hyphens. Deorbital starts each server when it starts and stops it on exit. A server that fails to start is logged and skipped. Tools are listed once at start, so restart to pick up changes. Each tool reaches the model as `mcp_<server>_<tool>`.
+
+**Granting.** Give a bot the `mcp` tool and it is offered every connected server's tools. Without it, it sees none.
+
+**Approvals.** MCP calls are treated as irreversible, because Deorbital cannot see what a server does. With no rule, each call waits for you and shows the server, the tool and the arguments. The rule for all MCP tools is the one you set for `mcp`, and a `block` rule stops every call. Woken runs ask even when the rule is `allow`, as for other tools.
+
+**What a server gets.** Only `PATH`, `HOME`, `LANG`, `TMPDIR` and `SYSTEMROOT` from Deorbital's environment, no Deorbital keys or tokens, and the config has no `env` field. Review a server before you add it, since it runs as you. Everything a server returns reaches the model marked as untrusted content. Like the other tool loop features, MCP works with OpenRouter bots; the Claude and Codex CLI drivers ignore it.
 
 ## Chat search (v3)
 

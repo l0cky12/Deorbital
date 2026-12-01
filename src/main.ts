@@ -7,6 +7,7 @@ import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
+import { loadMcpConfig, startMcp } from "./mcp/mcp.ts";
 import { createMemories } from "./memory/memory.ts";
 import { createAboutMe } from "./profile/about-me.ts";
 import { createProviders } from "./providers/providers.ts";
@@ -75,7 +76,12 @@ const providers = createProviders(db, vault, {
 const privateNetworks = env.DEORBITAL_ALLOW_PRIVATE_NETWORKS === "1";
 const memories = createMemories(db);
 const skills = createSkills(join(dataDir, "skills"));
+// MCP servers listed in <data dir>/mcp.json start now, and stop with the app. A server that fails is logged and skipped.
+const mcp = await startMcp(loadMcpConfig(join(dataDir, "mcp.json")), {
+  onError: (server, message) => console.error(`Deorbital: MCP server "${server}": ${message}`),
+});
 const toolbox = createToolbox(db, {
+  mcp,
   memories,
   skills,
   web: { searchEndpoint: env.DEORBITAL_SEARCH_URL, allowPrivateNetworks: privateNetworks },
@@ -120,6 +126,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     stopScheduler();
     backups?.stop();
+    mcp.close();
     server.close(() => {
       db.close();
       process.exit(0);
