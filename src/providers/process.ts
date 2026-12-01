@@ -7,10 +7,11 @@ import { spawn } from "node:child_process";
 export function runProcess(
   command: string,
   args: string[],
-  opts: { stdin?: string; cwd?: string; signal?: AbortSignal } = {},
+  opts: { stdin?: string; cwd?: string; signal?: AbortSignal; env?: Record<string, string> } = {},
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: opts.cwd, signal: opts.signal, stdio: ["pipe", "pipe", "pipe"] });
+    const env = opts.env ? { ...process.env, ...opts.env } : undefined;
+    const child = spawn(command, args, { cwd: opts.cwd, signal: opts.signal, env, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => (stdout += d));
