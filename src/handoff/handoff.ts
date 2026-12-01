@@ -37,7 +37,7 @@ export type HandoffOptions = {
   waitMs?: number;
 };
 
-export type Delegation = { owner: OwnerId; from: Pick<Bot, "id" | "name">; helperName: string; task: string; signal?: AbortSignal };
+export type Delegation = { owner: OwnerId; from: Pick<Bot, "id" | "name">; helperId: Bot["id"]; task: string; signal?: AbortSignal };
 
 const framed = (from: string, task: string): string =>
   `Another bot, ${from}, handed you this task. Do it, then reply with a short summary of the result, at most about 150 words. ` +
@@ -71,9 +71,9 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
     /** The bots `from` may hand a task to: the owner's other OpenRouter bots. */
     helpers,
 
-    async delegate({ owner, from, helperName, task, signal }: Delegation): Promise<{ helper: string; summary: string }> {
-      const named = opts.bots.list(owner).find((b) => b.name === helperName);
-      if (!named) throw new HandoffError("not_found", `you have no bot named ${helperName}`);
+    async delegate({ owner, from, helperId, task, signal }: Delegation): Promise<{ helper: string; summary: string }> {
+      const named = opts.bots.list(owner).find((b) => b.id === helperId);
+      if (!named) throw new HandoffError("not_found", "that bot no longer exists");
       if (named.id === from.id) throw new HandoffError("self", "you cannot hand a task to yourself");
       if (!canHelp(owner, named)) throw new HandoffError("not_found", `${named.name} cannot take handed-over tasks`);
       checkCap(owner, named);
@@ -120,7 +120,7 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
           cwd: helper.workspacePath,
           signal,
           tools: opts.toolsFor(owner, helper, signal),
-        });
+        }, { openRouterOnly: true });
         recordUsage(db, { ownerId: owner, botId: helper.id, conversationId: `job-${job.id}`, usage: reply.usage });
         const text = reply.text.trim();
         if (text === "") {

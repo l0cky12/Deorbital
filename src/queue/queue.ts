@@ -100,13 +100,13 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
     },
 
     /**
-     * Start one queued job by its id, for a handed-over job. Null when it is not queued, its bot is busy, or an
+     * Start one queued handed-over job by its id. Null when it is not a queued handed-over job, its bot is busy, or an
      * older handed-over job for the same bot is still waiting, so handoffs run in the order they were made.
      */
     claim(q: { ownerId: OwnerId; id: number }): Job | null {
       const job = one(
         `UPDATE jobs SET status = 'running', started_at = ${NOW}
-         WHERE owner_id = ? AND id = ? AND status = 'queued'
+         WHERE owner_id = ? AND id = ? AND status = 'queued' AND delegated_by IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM jobs a WHERE a.owner_id = jobs.owner_id AND a.bot_id = jobs.bot_id AND a.status IN ('running', 'awaiting_approval'))
            AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.owner_id = jobs.owner_id AND o.bot_id = jobs.bot_id AND o.status = 'queued' AND o.delegated_by IS NOT NULL AND o.id < jobs.id)
          RETURNING *`,

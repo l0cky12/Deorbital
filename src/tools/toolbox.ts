@@ -195,7 +195,8 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
      * The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer.
      * `memory: false` leaves the memory tool out, for a chat the owner turned memory off in.
      * `approveEveryTool` makes even a tool the person set to `allow` wait for an answer, for a turn nobody started in person.
-     * `helper: true` is for a bot another bot handed a task: it gets only the tools in `HELPER_ALLOWED`.
+     * `helper: true` is for a bot another bot handed a task: it gets only the tools in `HELPER_ALLOWED`, and no
+     * `http_request` while private networks are allowed, because the app's own API would be in reach and can create a schedule.
      */
     forBot(
       owner: OwnerId,
@@ -206,7 +207,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const peers = opts.handoffs && bot.tools.includes(DELEGATE) ? opts.handoffs.helpers(owner, bot) : [];
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
       const tools = bot.tools.filter(
-        (name) => (name !== "memory" || turn.memory !== false) && (!turn.helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),
+        (name) => (name !== "memory" || turn.memory !== false) && (!turn.helper || (HELPER_ALLOWED[name] && !(name === "http_request" && opts.http?.allowPrivateNetworks))) && (name !== DELEGATE || delegate !== undefined),
       );
       const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
       if (tools.length === 0 && enabled.length === 0) return undefined;

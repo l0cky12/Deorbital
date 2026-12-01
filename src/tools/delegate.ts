@@ -14,7 +14,7 @@ const invalid = (message: string) => ({ ok: false as const, reason: "invalid_inp
  */
 export function createDelegateTool(
   handoffs: Pick<Handoffs, "delegate">,
-  helpers: Pick<Bot, "name">[],
+  helpers: Pick<Bot, "id" | "name">[],
   who: { owner: OwnerId; bot: Pick<Bot, "id" | "name">; signal?: AbortSignal },
 ): { definition: ToolDefinition; gated: { risk: "local"; prepare(raw: unknown): ReturnType<typeof invalid> | { ok: true; summary: string; run(): Promise<unknown> } } } {
   const names = helpers.map((h) => h.name);
@@ -39,7 +39,8 @@ export function createDelegateTool(
       prepare(raw) {
         if (!isRecord(raw)) return invalid("expected an object with bot and task");
         const { bot, task } = raw;
-        if (typeof bot !== "string" || !names.includes(bot)) return invalid(`bot must be one of: ${names.join(", ")}`);
+        const target = typeof bot === "string" ? helpers.find((h) => h.name === bot) : undefined;
+        if (!target) return invalid(`bot must be one of: ${names.join(", ")}`);
         if (typeof task !== "string" || task.trim() === "" || task.length > MAX_TASK_CHARS) {
           return invalid(`task must be 1 to ${MAX_TASK_CHARS} characters`);
         }
@@ -48,7 +49,7 @@ export function createDelegateTool(
           summary: `Hand a task to ${bot}: ${task.trim().slice(0, 80)}`,
           async run() {
             try {
-              const { helper, summary } = await handoffs.delegate({ owner: who.owner, from: who.bot, helperName: bot, task: task.trim(), signal: who.signal });
+              const { helper, summary } = await handoffs.delegate({ owner: who.owner, from: who.bot, helperId: target.id, task: task.trim(), signal: who.signal });
               return { ok: true, helper, summary };
             } catch (err) {
               if (err instanceof HandoffError) return { ok: false, reason: err.code, message: err.message };

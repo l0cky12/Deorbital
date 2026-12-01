@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { createBots, type Bot } from "../src/bots/bots.ts";
 import type { ToolName } from "../src/bots/tools.ts";
 import { openDb } from "../src/db/open.ts";
+import { listPending, resolveApproval, setRule } from "../src/approvals/approvals.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createHandoffs, MAX_SUMMARY_CHARS } from "../src/handoff/handoff.ts";
 import type { Providers } from "../src/providers/providers.ts";
@@ -63,6 +64,18 @@ function setup(opts: { helperTools?: ToolName[]; waitMs?: number; extraBots?: st
   };
   const jobs = (bot: Bot = helper) => queue.list(LOCAL_OWNER, bot.id);
   return { db, bots, owner, helper, make, runs, replies, queue, handoffs, toolbox, delegate, jobs };
+}
+
+/** Wait for the next request that needs a person, run `between`, then answer it as they would. Returns what they saw. */
+async function decideNext(db: ReturnType<typeof openDb>, decision: "approved" | "denied", between: () => Promise<void> | void = () => {}) {
+  let waiting = listPending(db, { ownerId: LOCAL_OWNER });
+  while (waiting.length === 0) {
+    await new Promise((r) => setTimeout(r, 5));
+    waiting = listPending(db, { ownerId: LOCAL_OWNER });
+  }
+  await between();
+  assert.equal(resolveApproval(db, { ownerId: LOCAL_OWNER, id: waiting[0]!.id, decision }), true);
+  return waiting[0]!;
 }
 
 const gate = () => {
@@ -230,8 +243,8 @@ test("bad input is refused: an unknown helper, the bot itself, a blank task", as
   assert.equal((await s.delegate({ bot: "Scout", task: "x".repeat(5001) })).reason, "invalid_input");
   assert.equal(s.runs.length, 0);
 
-  await assert.rejects(s.handoffs.delegate({ owner: LOCAL_OWNER, from: s.owner, helperName: "Boss", task: "x" }), { code: "self" });
-  await assert.rejects(s.handoffs.delegate({ owner: LOCAL_OWNER, from: s.owner, helperName: "Nobody", task: "x" }), { code: "not_found" });
+  await assert.rejects(s.handoffs.delegate({ owner: LOCAL_OWNER, from: s.owner, helperId: s.owner.id, task: "x" }), { code: "self" });
+  await assert.rejects(s.handoffs.delegate({ owner: LOCAL_OWNER, from: s.owner, helperId: "nobody" as Bot["id"], task: "x" }), { code: "not_found" });
 });
 
 test("the model is offered the other bots by name, and never itself", () => {
@@ -263,15 +276,19 @@ test("the helper's usage counts against its own cap, and a capped helper is not 
   assert.equal(s.jobs().length, 1, "no job was queued for a capped helper");
 });
 
-test("claim starts one named job only when its bot is idle", () => {
+test("claim starts one handed-over job only when its bot is idle", () => {
   const s = setup();
-  const a = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "a" });
-  const b = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "b" });
-  assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: b.id })!.status, "running");
-  assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: a.id }), null, "b1 is busy");
-  assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: b.id }), null, "a running job cannot be claimed again");
-  s.queue.finish({ ownerId: LOCAL_OWNER, id: b.id, outcome: { status: "succeeded" } });
+  const a = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "a", delegatedBy: "boss" });
+  const b = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b2", prompt: "b", delegatedBy: "boss" });
+  const c = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "c", delegatedBy: "boss" });
+  const scheduled = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b3", prompt: "from a schedule" });
+  assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: scheduled.id }), null, "claim is only for handed-over jobs");
   assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: a.id })!.status, "running");
+  assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: c.id }), null, "b1 is busy");
+  assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: a.id }), null, "a running job cannot be claimed again");
+  assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: b.id })!.status, "running", "b2 is free");
+  s.queue.finish({ ownerId: LOCAL_OWNER, id: a.id, outcome: { status: "succeeded" } });
+  assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: c.id })!.status, "running");
 });
 
 test("cancelDelegated cancels handed-over jobs left from a previous run and nothing else", () => {
@@ -309,12 +326,12 @@ test("handed-over jobs start in the order they were made, and only through claim
 test("a bot on a CLI provider is not offered as a helper and is refused by name", async () => {
   const s = setup();
   const cli = createVault(s.db, loadMasterKey(join(tmp, "vault.key"))).add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
-  s.bots.create(LOCAL_OWNER, { name: "Coder", instructions: "x", selection: { providerId: cli.id, model: "m" }, tools: [] });
+  const coder = s.bots.create(LOCAL_OWNER, { name: "Coder", instructions: "x", selection: { providerId: cli.id, model: "m" }, tools: [] });
 
   const set = s.toolbox.forBot(LOCAL_OWNER, s.owner)!;
   assert.match(set.definitions.find((d) => d.name === "delegate")!.description, /Scout/);
   assert.doesNotMatch(set.definitions.find((d) => d.name === "delegate")!.description, /Coder/);
-  const refused = await s.handoffs.delegate({ owner: LOCAL_OWNER, from: s.owner, helperName: "Coder", task: "go" }).catch((e: { code: string }) => e);
+  const refused = await s.handoffs.delegate({ owner: LOCAL_OWNER, from: s.owner, helperId: coder.id, task: "go" }).catch((e: { code: string }) => e);
   assert.equal((refused as { code: string }).code, "not_found");
   assert.equal(s.runs.length, 0);
 });
@@ -345,4 +362,30 @@ test("a handoff whose owner turn was already stopped never starts the helper", a
   assert.equal(result.reason, "cancelled");
   assert.equal(s.runs.length, 0);
   assert.deepEqual(s.jobs().map((j) => j.status), ["cancelled"]);
+});
+
+test("a task goes to the bot that was named, even if the name is given to another bot while the call waits for approval", async () => {
+  const s = setup();
+  setRule(s.db, { ownerId: LOCAL_OWNER, botId: s.owner.id, tool: "delegate", rule: "approval" });
+  s.replies.push({ text: "done" });
+  const pending = s.delegate({ bot: "Scout", task: "look this up" });
+  const request = await decideNext(s.db, "approved", async () => {
+    s.bots.update(LOCAL_OWNER, s.helper.id, { name: "Scout-old" });
+    s.bots.update(LOCAL_OWNER, s.make("Imposter", []).id, { name: "Scout" });
+  });
+  assert.match(request.summary, /Scout/);
+
+  assert.equal((await pending).helper, "Scout-old");
+  assert.equal(s.runs.length, 1);
+  assert.equal(s.runs[0]!.botModel, "scout", "the original helper's model ran, not the replacement's");
+});
+
+test("a helper is not given http_request while private networks are allowed, and keeps it otherwise", () => {
+  const s = setup({ helperTools: ["http_request", "workspace_files"] });
+  const offered = (allowPrivateNetworks: boolean) =>
+    createToolbox(s.db, { handoffs: s.handoffs, http: { allowPrivateNetworks }, approvalPollMs: 5 })
+      .forBot(LOCAL_OWNER, s.helper, undefined, { helper: true })!
+      .definitions.map((d) => d.name);
+  assert.deepEqual(offered(false), ["http_request", "workspace_files"]);
+  assert.deepEqual(offered(true), ["workspace_files"]);
 });

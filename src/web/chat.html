@@ -176,11 +176,19 @@ let shownWaiting = null;
 async function refreshWaiting() {
   const botId = state.botId;
   if (!botId) return;
+  // While this bot is answering it may be waiting on a helper it handed a task to, and that helper's
+  // requests would otherwise sit unseen on a chat page this turn keeps you from leaving.
+  const botIds = [botId, ...(state.sending ? [...$("bot").options].map((o) => o.value).filter((id) => id && id !== botId) : [])];
   let approvals, questions;
   try {
-    [approvals, questions] = await Promise.all(
-      ["approvals", "questions"].map(async (kind) => (await api("/api/bots/" + botId + "/" + kind)).json()),
+    const found = await Promise.all(
+      botIds.map(async (id) => {
+        const [a, q] = await Promise.all(["approvals", "questions"].map(async (kind) => (await api("/api/bots/" + id + "/" + kind)).json()));
+        return { id, approvals: a, questions: q };
+      }),
     );
+    approvals = found.flatMap((f) => f.approvals.map((a) => ({ ...a, botId: f.id })));
+    questions = found.flatMap((f) => f.questions.map((q) => ({ ...q, botId: f.id })));
   } catch {
     return; // the next poll tries again
   }
@@ -199,6 +207,7 @@ async function refreshWaiting() {
     row.append(what, actions);
     return row;
   };
+  const from = (id) => (id === botId ? "The bot" : ($("bot").querySelector('option[value="' + id + '"]')?.textContent.split(" · ")[0] ?? "A bot"));
   const button = (text, className, onClick) => {
     const b = Object.assign(document.createElement("button"), { type: "button", className, textContent: text });
     b.addEventListener("click", onClick);
@@ -206,10 +215,10 @@ async function refreshWaiting() {
   };
   box.replaceChildren(
     ...questions.map((q) =>
-      card(q.question, "The bot has a question for you", q.options.map((o) => button(o, "", () => answerWaiting("/api/questions/" + q.id, { answer: o })))),
+      card(q.question, from(q.botId) + " has a question for you", q.options.map((o) => button(o, "", () => answerWaiting("/api/questions/" + q.id, { answer: o })))),
     ),
     ...approvals.map((a) =>
-      card(a.summary, "The bot is waiting for your answer · " + a.tool, [
+      card(a.summary, from(a.botId) + " is waiting for your answer · " + a.tool, [
         button("Approve", "allow", () => answerWaiting("/api/approvals/" + a.id, { decision: "approved" })),
         button("Deny", "", () => answerWaiting("/api/approvals/" + a.id, { decision: "denied" })),
       ]),

@@ -165,6 +165,20 @@ test("fallback swap: an exhausted OpenRouter model is answered by the fallback, 
   assert.deepEqual(alert!.detail, { model: "primary/m", answeredBy: { providerId: p.backup.id, model: "backup/m" } });
 });
 
+test("fallback swap: a run limited to OpenRouter skips a CLI fallback, and an ordinary run still uses it", async () => {
+  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ result: "reply from the CLI" }), code: 0 });
+  const p = setup((model) => (model === "primary/m" ? { status: 429, headers: { "retry-after": "3600" } } : { status: 200 }), { claudeCommand });
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" });
+  const on = { providerId: p.primary.id, model: "primary/m" };
+
+  assert.equal((await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" })).text, "reply from the CLI");
+  const limited = await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { openRouterOnly: true }).catch((e: unknown) => e);
+  assert.ok(limited instanceof Exhausted, "the primary's own failure comes back, with no CLI run");
+
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
+  assert.equal((await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { openRouterOnly: true })).text, "reply from backup/m", "an OpenRouter fallback is still used");
+});
+
 test("fallback swap: a CLI that reports its usage limit hands over to the fallback", async () => {
   const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ is_error: true, result: "Claude AI usage limit reached" }), code: 0 });
   const p = setup(() => ({ status: 200 }), { claudeCommand });
