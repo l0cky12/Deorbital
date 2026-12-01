@@ -54,6 +54,10 @@ The sandbox gets a fixed environment, a read-only root, and a read-only `.git` i
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
 
+## Chat search (v3)
+
+The search box in the chat header (press Ctrl+K or Cmd+K) searches the text of every chat, across all bots. Every word you type must appear, and the last word matches as a prefix. Picking a result opens that chat and highlights the matching message. The index is a SQLite FTS5 table kept current by triggers, and `GET /api/search?q=...` serves it. If it ever looks wrong, run `npm run reindex` (same `DEORBITAL_DATA_DIR` as the server) to rebuild it from the stored messages.
+
 ## What is not in v1
 
 - Shell access.

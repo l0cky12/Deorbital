@@ -16,6 +16,7 @@ import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -44,6 +45,7 @@ async function serve(owner: OwnerId): Promise<string> {
     owner,
     bots: stack.bots,
     chat: createChat(stack.db, stack.bots, { run: unused }),
+    search: createSearch(stack.db),
     settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),

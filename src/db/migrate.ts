@@ -56,8 +56,17 @@ function assertEveryTableHasOwner(db: DatabaseSync, migration: string): void {
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
     .all() as { name: string }[];
 
+  const virtual = tables.filter((t) => isVirtual(db, t.name)).map((t) => t.name);
   for (const { name } of tables) {
     if (OWNERLESS.has(name)) continue;
+    // A virtual table (full-text search) keeps its data in shadow tables SQLite makes. They cannot carry a
+    // foreign key, so the virtual table itself is what must name an owner column.
+    if (virtual.some((v) => name.startsWith(`${v}_`))) continue;
+    if (virtual.includes(name)) {
+      const hasOwner = (db.prepare(`PRAGMA table_info("${name}")`).all() as ColumnInfo[]).some((c) => c.name === "owner_id");
+      if (!hasOwner) throw new Error(`${migration}: virtual table "${name}" must have an "owner_id" column`);
+      continue;
+    }
     const owner = (db.prepare(`PRAGMA table_info("${name}")`).all() as ColumnInfo[]).find(
       (c) => c.name === "owner_id",
     );
@@ -71,4 +80,9 @@ function assertEveryTableHasOwner(db: DatabaseSync, migration: string): void {
       );
     }
   }
+}
+
+function isVirtual(db: DatabaseSync, table: string): boolean {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string | null };
+  return /^\s*CREATE\s+VIRTUAL\s+TABLE/i.test(row.sql ?? "");
 }

@@ -16,6 +16,7 @@ import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -276,6 +277,7 @@ test("the schedules API creates, lists, toggles and deletes, and answers a mista
     owner: LOCAL_OWNER,
     bots,
     chat: createChat(db, bots, { run: unused }),
+    search: createSearch(db),
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db, bots }),

@@ -7,6 +7,7 @@ import { openDb } from "./db/open.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
+import { createSearch } from "./search/search.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { createToolbox } from "./tools/toolbox.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
@@ -60,6 +61,7 @@ const server = createWebServer({
   owner: LOCAL_OWNER,
   bots,
   chat: createChat(db, bots, providers, toolbox),
+  search: createSearch(db),
   settings: createSettingsApi({ vault, bots, providers }),
   schedules: createSchedulesApi({ scheduler }),
   approvals: createApprovalsApi({ db, bots }),

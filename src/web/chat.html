@@ -12,6 +12,7 @@
   #new { order: 3; margin-left: auto; }
   a.nav { order: 3; }
   .break { display: none; }
+  @media (max-width: 560px) { #search-box { order: 0; flex-basis: 100%; max-width: none; } }
   @media (max-width: 560px) {
     header h1 { flex: 1; margin: 0; }
     #new, a.nav { order: 0; margin-left: 0; }
@@ -39,6 +40,19 @@
   .approval .actions { display: flex; gap: 8px; }
   .approval .allow { background: var(--accent); color: var(--accent-text); border-color: transparent; }
   #approval-note { margin: 0; color: var(--error-text); background: var(--error-bg); padding: 6px 10px; border-radius: 8px; font-size: .95rem; }
+  #search-box { position: relative; order: 2; flex: 1 1 160px; min-width: 0; max-width: 260px; }
+  #search { width: 100%; }
+  #results {
+    position: absolute; z-index: 10; top: calc(100% + 6px); left: 0; width: min(440px, calc(100vw - 32px));
+    max-height: 60vh; overflow-y: auto; margin: 0; padding: 4px; list-style: none;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
+  }
+  #results li { padding: 8px 10px; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+  #results li[aria-selected="true"], #results li:hover { background: var(--bg); }
+  #results li.none { color: var(--muted); cursor: default; }
+  #results small { display: block; color: var(--muted); }
+  #results mark { background: transparent; color: var(--accent); font-weight: 600; }
+  .msg.found { outline: 2px solid var(--accent); outline-offset: 2px; }
   #composer { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
   #input { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
   #send { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
@@ -49,6 +63,11 @@
   <h1>Deorbital</h1>
   <button id="new" type="button">New chat</button>
   <a class="nav" href="/settings">Settings</a>
+  <div id="search-box">
+    <input id="search" type="search" placeholder="Search chats (Ctrl+K)" aria-label="Search chats" autocomplete="off"
+      role="combobox" aria-expanded="false" aria-controls="results">
+    <ul id="results" role="listbox" aria-label="Search results" hidden></ul>
+  </div>
   <span class="break"></span>
   <select id="bot" aria-label="Bot"></select>
   <select id="conversation" aria-label="Conversation"></select>
@@ -133,6 +152,7 @@ function setBusy(busy) {
   $("new").disabled = busy || state.botId === null;
   $("bot").disabled = busy;
   $("conversation").disabled = busy;
+  $("search").disabled = busy;
 }
 
 function showEmpty(text, link) {
@@ -142,12 +162,13 @@ function showEmpty(text, link) {
 }
 
 /** Bot replies are untrusted text, so everything goes in through textContent, never as HTML. */
-function addMessage(role, text, extraClass) {
+function addMessage(role, text, extraClass, id) {
   const log = $("log");
   if (log.querySelector(".empty")) log.replaceChildren();
   const el = document.createElement("div");
   el.className = "msg " + role + (extraClass ? " " + extraClass : "");
   el.textContent = text;
+  if (id !== undefined) el.dataset.id = id;
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.append(el);
   if (atBottom || role === "user") log.scrollTop = log.scrollHeight;
@@ -172,24 +193,29 @@ function fillConversations(list, selectedId) {
   state.conversationId = select.value || null;
 }
 
-async function loadMessages() {
+async function loadMessages(focusMessageId) {
   if (!state.conversationId) return showEmpty("Say something to start a conversation.");
   const messages = await (await api("/api/conversations/" + state.conversationId + "/messages")).json();
   $("log").replaceChildren();
   if (messages.length === 0) showEmpty("Say something to start a conversation.");
-  for (const m of messages) addMessage(m.role, m.content);
+  for (const m of messages) addMessage(m.role, m.content, "", m.id);
+  const found = focusMessageId && $("log").querySelector('[data-id="' + focusMessageId + '"]');
+  if (found) {
+    found.classList.add("found");
+    found.scrollIntoView({ block: "center" });
+  }
 }
 
 /** Controls stay disabled while a bot's conversations load, so a message can never go to the previous bot. */
-async function selectBot(botId) {
+async function selectBot(botId, conversationId, focusMessageId) {
   setBusy(true);
   try {
     state.botId = botId;
     shownApprovals = null;
     $("approvals").hidden = true;
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
-    fillConversations(list, list[0]?.id ?? null);
-    await loadMessages();
+    fillConversations(list, conversationId ?? list[0]?.id ?? null);
+    await loadMessages(focusMessageId);
     $("input").focus();
   } finally {
     setBusy(false);
@@ -279,6 +305,123 @@ $("new").addEventListener("click", () => {
   state.conversationId = null;
   loadMessages();
   $("input").focus();
+});
+
+/**
+ * Search across every bot's chats. The server marks matches with control characters, so the snippet goes in as
+ * text with <mark> elements built by hand, never as HTML. Ctrl/Cmd+K focuses the box.
+ */
+const MARK = /\u0001([^\u0002]*)\u0002/;
+const search = { hits: [], active: -1, timer: null, seq: 0 };
+
+function snippetNode(snippet) {
+  const out = document.createDocumentFragment();
+  for (let rest = snippet; rest !== ""; ) {
+    const m = MARK.exec(rest);
+    if (!m) { out.append(rest); break; }
+    out.append(rest.slice(0, m.index), Object.assign(document.createElement("mark"), { textContent: m[1] }));
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return out;
+}
+
+function closeResults() {
+  search.hits = [];
+  search.active = -1;
+  $("results").hidden = true;
+  $("search").setAttribute("aria-expanded", "false");
+}
+
+function highlight(index) {
+  search.active = index;
+  [...$("results").children].forEach((li, i) => li.setAttribute("aria-selected", String(i === index)));
+  $("results").children[index]?.scrollIntoView({ block: "nearest" });
+}
+
+function showResults(hits) {
+  search.hits = hits;
+  const botName = (id) => [...$("bot").options].find((o) => o.value === id)?.text.split(" · ")[0] ?? "";
+  const items = hits.map((h, i) => {
+    const li = Object.assign(document.createElement("li"), { role: "option", id: "hit-" + i });
+    const meta = Object.assign(document.createElement("small"), {
+      textContent: botName(h.botId) + " · " + new Date(h.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
+    });
+    li.append(snippetNode(h.snippet), meta);
+    li.addEventListener("mousedown", (e) => e.preventDefault()); // keep focus so the click lands before blur closes the list
+    li.addEventListener("click", () => openHit(h));
+    return li;
+  });
+  if (items.length === 0) items.push(Object.assign(document.createElement("li"), { className: "none", textContent: "No chats match." }));
+  $("results").replaceChildren(...items);
+  $("results").hidden = false;
+  $("search").setAttribute("aria-expanded", "true");
+  highlight(hits.length > 0 ? 0 : -1);
+}
+
+async function openHit(hit) {
+  closeResults();
+  $("search").value = "";
+  if (state.sending) return;
+  setBusy(true);
+  try {
+    if (hit.botId !== state.botId) {
+      $("bot").value = hit.botId;
+      await selectBot(hit.botId, hit.conversationId, hit.messageId);
+    } else {
+      $("conversation").value = hit.conversationId;
+      state.conversationId = hit.conversationId;
+      await loadMessages(hit.messageId);
+    }
+  } catch (err) {
+    showEmpty(err.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function runSearch() {
+  const q = $("search").value.trim();
+  const seq = ++search.seq;
+  if (q === "") return closeResults();
+  try {
+    const hits = await (await api("/api/search?q=" + encodeURIComponent(q))).json();
+    if (seq === search.seq) showResults(hits);
+  } catch (err) {
+    if (seq !== search.seq) return;
+    showResults([]);
+    $("results").firstChild.textContent = "Search failed: " + err.message;
+  }
+}
+
+$("search").addEventListener("input", () => {
+  clearTimeout(search.timer);
+  search.timer = setTimeout(runSearch, 180);
+});
+$("search").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    search.seq++;
+    closeResults();
+    $("search").value = "";
+    $("search").blur();
+  } else if (e.key === "ArrowDown" && search.hits.length > 0) {
+    e.preventDefault();
+    highlight((search.active + 1) % search.hits.length);
+  } else if (e.key === "ArrowUp" && search.hits.length > 0) {
+    e.preventDefault();
+    highlight((search.active - 1 + search.hits.length) % search.hits.length);
+  } else if (e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    const hit = search.hits[search.active];
+    if (hit) openHit(hit);
+  }
+});
+$("search").addEventListener("blur", () => { search.seq++; closeResults(); });
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    $("search").focus();
+    $("search").select();
+  }
 });
 
 (async function start() {

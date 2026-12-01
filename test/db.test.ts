@@ -61,6 +61,14 @@ test("a migration that adds an owned table applies, and the database enforces th
   assert.deepEqual(mine.map((n) => n.id), ["n1"]);
 });
 
+test("a virtual table must name an owner column, and its shadow tables are not asked for one", () => {
+  const db = openDb(join(tmp, "app.db"));
+  const bad = "CREATE VIRTUAL TABLE notes_fts USING fts5(body);";
+  assert.throws(() => migrate(db, migrationsWith({ "0099_fts.sql": bad })), /virtual table "notes_fts" must have an "owner_id" column/);
+  const ok = "CREATE VIRTUAL TABLE notes_fts USING fts5(body, owner_id UNINDEXED);";
+  assert.deepEqual(migrate(db, migrationsWith({ "0099_fts.sql": ok })), ["0099_fts.sql"]);
+});
+
 for (const [why, sql] of [
   ["has no owner_id", "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);"],
   [
