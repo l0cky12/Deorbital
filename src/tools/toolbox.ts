@@ -6,7 +6,9 @@ import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ToolDefinition, ToolSet } from "../providers/types.ts";
 import type { Skills } from "../skills/skills.ts";
+import type { Handoffs } from "../handoff/handoff.ts";
 import { createAskUser } from "./ask-user.ts";
+import { createDelegateTool, DELEGATE } from "./delegate.ts";
 import { createHttpTool, type HttpOptions } from "./http.ts";
 import type { Memories } from "../memory/memory.ts";
 import { createMemoryTool, MEMORY_SPEC } from "./memory.ts";
@@ -21,6 +23,8 @@ export type ToolboxOptions = {
   http?: HttpOptions;
   /** Where the `memory` tool keeps its entries. Without it a bot cannot be given that tool. */
   memories?: Memories;
+  /** Where the `delegate` tool hands tasks. Without it no bot is offered that tool. */
+  handoffs?: Pick<Handoffs, "helpers" | "delegate">;
   /** How often a call waiting for a person's answer rechecks it. */
   approvalPollMs?: number;
   /** How long an `ask_user` question waits for an answer. Default: the same as an approval request. */
@@ -92,6 +96,28 @@ const SPECS: Record<ToolName, Omit<ToolDefinition, "name">> = {
       required: ["question", "options"],
     },
   },
+  delegate: {
+    description: "Hand one small task to another bot and wait for its short summary.",
+    parameters: {
+      type: "object",
+      properties: { bot: { type: "string" }, task: { type: "string" } },
+      required: ["bot", "task"],
+    },
+  },
+};
+
+/**
+ * Whether a bot running as a helper may use each tool. A table keyed by every ToolName, so a new tool must
+ * decide. A tool that can hand a task on or create a schedule must be false: a helper does neither.
+ */
+const HELPER_ALLOWED: Record<ToolName, boolean> = {
+  web_search: true,
+  web_browse: true,
+  http_request: true,
+  workspace_files: true,
+  ask_user: true,
+  memory: true,
+  delegate: false,
 };
 
 export const USE_SKILL = "use_skill";
@@ -155,6 +181,8 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         if (!opts.memories) throw new Error("the memory tool needs ToolboxOptions.memories");
         return createMemoryTool(opts.memories, owner, bot.id);
       }
+      case "delegate":
+        throw new Error("the delegate tool is built per turn, not here");
       default: {
         const unhandled: never = name;
         throw new Error(`no implementation for tool ${unhandled}`);
@@ -167,17 +195,24 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
      * The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer.
      * `memory: false` leaves the memory tool out, for a chat the owner turned memory off in.
      * `approveEveryTool` makes even a tool the person set to `allow` wait for an answer, for a turn nobody started in person.
+     * `helper: true` is for a bot another bot handed a task: it gets only the tools in `HELPER_ALLOWED`, and no
+     * `http_request` while private networks are allowed, because the app's own API would be in reach and can create a schedule.
      */
     forBot(
       owner: OwnerId,
-      bot: Pick<Bot, "id" | "tools" | "skills" | "workspacePath">,
+      bot: Pick<Bot, "id" | "name" | "tools" | "skills" | "workspacePath">,
       signal?: AbortSignal,
-      turn: { memory?: boolean; approveEveryTool?: boolean } = {},
+      turn: { memory?: boolean; approveEveryTool?: boolean; helper?: boolean } = {},
     ): ToolSet | undefined {
-      const tools = bot.tools.filter((name) => name !== "memory" || turn.memory !== false);
+      const peers = opts.handoffs && bot.tools.includes(DELEGATE) ? opts.handoffs.helpers(owner, bot) : [];
+      const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
+      const tools = bot.tools.filter(
+        (name) => (name !== "memory" || turn.memory !== false) && (!turn.helper || (HELPER_ALLOWED[name] && !(name === "http_request" && opts.http?.allowPrivateNetworks))) && (name !== DELEGATE || delegate !== undefined),
+      );
       const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
       if (tools.length === 0 && enabled.length === 0) return undefined;
-      const granted = new Map(tools.map((name) => [name as string, implementation(name, bot, owner, signal)]));
+      const granted = new Map(tools.filter((name) => name !== DELEGATE).map((name) => [name as string, implementation(name, bot, owner, signal)]));
+      if (delegate && tools.includes(DELEGATE)) granted.set(DELEGATE, delegate.gated);
       const skill = enabled.length > 0 ? skillTool(enabled, skills!) : undefined;
       if (skill) granted.set(USE_SKILL, skill.gated);
 
@@ -225,7 +260,10 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       }
 
       return {
-        definitions: [...tools.map((name) => ({ name, ...SPECS[name] })), ...(skill ? [skill.definition] : [])],
+        definitions: [
+          ...tools.map((name) => (name === DELEGATE ? delegate!.definition : { name, ...SPECS[name] })),
+          ...(skill ? [skill.definition] : []),
+        ],
         call,
       };
     },

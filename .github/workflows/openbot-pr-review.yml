@@ -18,7 +18,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ -z "$SECRET" ]; then echo "OPENBOT_WEBHOOK_SECRET not set"; exit 1; fi
+          if [ -z "$SECRET" ]; then echo "::warning::OPENBOT_WEBHOOK_SECRET is not set, so the OpenBot Change Reviewer was not notified"; exit 0; fi
           body=$(jq -cn --arg a "$ACTION" --arg r "$REPO" --arg s "$SHA" --argjson n "$PR" \
             '{type:"pull_request",data:{action:$a,repository:$r,number:$n,head_sha:$s,draft:false}}')
           ts=$(date +%s)

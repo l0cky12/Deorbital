@@ -71,12 +71,17 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
     getFallback: fallbacks.get,
     setFallback: fallbacks.set,
 
-    async run(owner: OwnerId, selection: ModelSelection, req: Omit<RunRequest, "model">): Promise<RunResult> {
+    /**
+     * `openRouterOnly` is for a run whose tool limits only OpenRouter obeys: the owner's fallback is skipped
+     * when it names a CLI provider, because those drivers ignore the tool set.
+     */
+    async run(owner: OwnerId, selection: ModelSelection, req: Omit<RunRequest, "model">, opts: { openRouterOnly?: boolean } = {}): Promise<RunResult> {
       if (selection.model.trim() === "") throw new Error("a model is required");
       try {
         return await runOn(owner, selection, req);
       } catch (err) {
-        const fallback = err instanceof Exhausted ? fallbacks.get(owner) : undefined;
+        let fallback = err instanceof Exhausted ? fallbacks.get(owner) : undefined;
+        if (fallback && opts.openRouterOnly && vault.get(owner, fallback.providerId)?.kind !== "openrouter") fallback = undefined;
         if (!fallback || (fallback.providerId === selection.providerId && fallback.model === selection.model)) {
           alert(owner, selection, err, req);
           throw err;
