@@ -1,0 +1,49 @@
+import type { BotId } from "../bots/bots.ts";
+import type { OwnerId } from "../db/owner.ts";
+import { isRecord } from "../providers/types.ts";
+import { InvalidSchedule } from "../scheduler/cron.ts";
+import type { Schedule, ScheduleId, Scheduler } from "../scheduler/scheduler.ts";
+import { HttpError } from "./http.ts";
+
+export type SchedulesDeps = { scheduler: Pick<Scheduler, "list" | "create" | "setEnabled" | "remove"> };
+
+/** Run a scheduler call, turning "you sent something wrong" into a 400 and leaving real bugs alone. */
+function asRequest<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof InvalidSchedule) throw new HttpError(400, err.message);
+    throw err;
+  }
+}
+
+/** The calls behind the schedules section of the settings page. Each only touches the given owner's records. */
+export function createSchedulesApi({ scheduler }: SchedulesDeps) {
+  return {
+    /** `timeZone` is the one schedule times are read in, so the page can say it. */
+    list: (owner: OwnerId, botId: BotId): { timeZone: string; schedules: Schedule[] } => ({
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      schedules: scheduler.list(owner, botId),
+    }),
+
+    create(owner: OwnerId, botId: BotId, body: unknown): Schedule {
+      if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+      if (typeof body.cron !== "string" || typeof body.prompt !== "string") throw new HttpError(400, "cron and prompt must be text");
+      return asRequest(() => scheduler.create(owner, { botId, cron: body.cron as string, prompt: body.prompt as string }));
+    },
+
+    setEnabled(owner: OwnerId, id: ScheduleId, body: unknown): Schedule {
+      if (!isRecord(body) || typeof body.enabled !== "boolean") throw new HttpError(400, "send {\"enabled\": true} or {\"enabled\": false}");
+      const schedule = scheduler.setEnabled(owner, id, body.enabled);
+      if (!schedule) throw new HttpError(404, "no such schedule");
+      return schedule;
+    },
+
+    remove(owner: OwnerId, id: ScheduleId): { removed: ScheduleId } {
+      if (!scheduler.remove(owner, id)) throw new HttpError(404, "no such schedule");
+      return { removed: id };
+    },
+  };
+}
+
+export type SchedulesApi = ReturnType<typeof createSchedulesApi>;

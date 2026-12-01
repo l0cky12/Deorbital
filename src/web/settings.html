@@ -82,6 +82,21 @@
       <p id="bot-status" class="status" role="status"></p>
     </form>
   </section>
+  <section class="card" aria-labelledby="sched-title">
+    <h2 id="sched-title">Schedules</h2>
+    <p class="hint">Give a bot a prompt to run on a timetable. Each run is added to the bot's queue. A run missed while Deorbital was off is added once when it starts again. Times are in the server's time zone: <span id="sched-zone">loading…</span>.</p>
+    <label for="sched-bot" class="muted">Bot</label>
+    <select id="sched-bot"></select>
+    <ul id="sched-list" class="rows"></ul>
+    <form id="sched-form" autocomplete="off">
+      <h3>New schedule</h3>
+      <label>When <input id="sched-cron" required maxlength="100" placeholder="0 9 * * 1-5" spellcheck="false"></label>
+      <p class="hint" style="margin-top:4px">Five fields: minute, hour, day of month, month, day of week. <code>0 9 * * 1-5</code> is 9:00 every weekday. <code>*/15 * * * *</code> is every 15 minutes.</p>
+      <label>Prompt <textarea id="sched-prompt" required placeholder="What the bot should do each time."></textarea></label>
+      <div class="actions"><button id="sched-add" class="primary" type="submit">Add schedule</button></div>
+      <p id="sched-status" class="status" role="status"></p>
+    </form>
+  </section>
 </main>
 <script>
 "use strict";
@@ -242,6 +257,7 @@ $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-sta
 
 async function loadBots() {
   const bots = await (await api("/api/bots")).json();
+  fillScheduleBots(bots);
   const list = $("bots");
   if (bots.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No bots yet." }));
   list.replaceChildren(...bots.map((b) => {
@@ -301,6 +317,77 @@ $("bot-form").addEventListener("submit", async (e) => {
     say(status, err.message, "error");
   } finally {
     $("bot-submit").disabled = state.providers.length === 0;
+  }
+});
+
+// ---------- schedules
+
+function fillScheduleBots(bots) {
+  const select = $("sched-bot");
+  const before = select.value;
+  select.replaceChildren(...bots.map((b) => new Option(b.name, b.id)));
+  if (bots.some((b) => b.id === before)) select.value = before;
+  const none = bots.length === 0;
+  select.disabled = none;
+  $("sched-add").disabled = none;
+  if (none) {
+    $("sched-list").replaceChildren(el("li", { className: "empty-note", textContent: "Create a bot to schedule it." }));
+    return;
+  }
+  loadSchedules(select.value).catch((err) => say($("sched-status"), err.message, "error"));
+}
+
+let schedulesRequest = 0;
+async function loadSchedules(botId) {
+  const mine = ++schedulesRequest;
+  const { timeZone, schedules } = await (await api("/api/bots/" + botId + "/schedules")).json();
+  if (mine !== schedulesRequest) return;
+  $("sched-zone").textContent = timeZone;
+  if (schedules.length === 0) return $("sched-list").replaceChildren(el("li", { className: "empty-note", textContent: "No schedules for this bot." }));
+  $("sched-list").replaceChildren(...schedules.map((s) => {
+    const toggle = el("input", { type: "checkbox", checked: s.enabled, "aria-label": "Run \"" + s.prompt.slice(0, 40) + "\"" });
+    toggle.addEventListener("change", async () => {
+      toggle.disabled = true;
+      try {
+        await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked });
+        say($("sched-status"), toggle.checked ? "Schedule is on." : "Schedule is paused. It will not run until you turn it on.", "ok");
+      } catch (err) {
+        say($("sched-status"), err.message, "error");
+      }
+      await loadSchedules(botId).catch(() => {}); // show what the server holds, including the new next run
+    });
+    const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(del, "Click again to delete", async () => {
+      try {
+        await send("DELETE", "/api/schedules/" + s.id);
+        say($("sched-status"), "Deleted the schedule. Runs already in the queue stay there.", "ok");
+        await loadSchedules(botId);
+      } catch (err) {
+        say($("sched-status"), err.message, "error");
+      }
+    });
+    const next = s.enabled ? "next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" }) : "paused";
+    return el("li", { className: "row" },
+      el("label", { className: "muted" }, toggle, " On"),
+      el("span", { className: "grow" }, el("code", { textContent: s.cron }), el("span", { className: "muted", textContent: " · " + next }), el("br"), s.prompt),
+      el("span", { className: "row-actions" }, del));
+  }));
+}
+$("sched-bot").addEventListener("change", () => { say($("sched-status"), ""); loadSchedules($("sched-bot").value).catch((err) => say($("sched-status"), err.message, "error")); });
+
+$("sched-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const botId = $("sched-bot").value;
+  $("sched-add").disabled = true;
+  try {
+    await send("POST", "/api/bots/" + botId + "/schedules", { cron: $("sched-cron").value, prompt: $("sched-prompt").value });
+    $("sched-form").reset();
+    say($("sched-status"), "Schedule added.", "ok");
+    await loadSchedules(botId);
+  } catch (err) {
+    say($("sched-status"), err.message, "error");
+  } finally {
+    $("sched-add").disabled = false;
   }
 });
 

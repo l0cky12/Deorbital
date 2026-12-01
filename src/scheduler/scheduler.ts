@@ -1,0 +1,158 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { BotId, Bots } from "../bots/bots.ts";
+import type { OwnerId } from "../db/owner.ts";
+import { inTransaction } from "../db/transaction.ts";
+import type { Job, Queue } from "../queue/queue.ts";
+import { InvalidSchedule, nextRun, parseCron } from "./cron.ts";
+
+export type ScheduleId = string & { readonly __brand: "ScheduleId" };
+
+export type Schedule = {
+  id: ScheduleId;
+  botId: BotId;
+  /** Five cron fields, read in the host's time zone. */
+  cron: string;
+  /** What the bot is told each time the schedule runs. */
+  prompt: string;
+  enabled: boolean;
+  /** When the schedule is next due, as a UTC timestamp. Unused while disabled. */
+  nextRunAt: string;
+  createdAt: string;
+};
+
+export type NewSchedule = Pick<Schedule, "botId" | "cron" | "prompt">;
+
+const MAX_PROMPT = 20_000;
+const DEFAULT_TICK_MS = 1_000;
+
+type Row = {
+  id: string;
+  bot_id: string;
+  cron: string;
+  prompt: string;
+  enabled: number;
+  next_run_at: string;
+  created_at: string;
+};
+
+const COLUMNS = "id, bot_id, cron, prompt, enabled, next_run_at, created_at";
+
+const toSchedule = (r: Row): Schedule => ({
+  id: r.id as ScheduleId,
+  botId: r.bot_id as BotId,
+  cron: r.cron,
+  prompt: r.prompt,
+  enabled: r.enabled === 1,
+  nextRunAt: r.next_run_at,
+  createdAt: r.created_at,
+});
+
+/**
+ * Time-based triggers. A schedule is a cron expression and a prompt for one bot. When it comes due, the
+ * scheduler adds a job to the queue, and the job runs like any other. The scheduler runs nothing itself.
+ *
+ * - Times are read in the host's time zone, the process's `TZ`. A server moved to another zone changes
+ *   when schedules run. During a clock change a time in the repeated hour runs twice, and a time in the
+ *   skipped hour does not run that day.
+ * - A run missed while the machine was off is not dropped and not repeated. The next tick after startup
+ *   adds one job for the schedule, however many runs it missed, then moves it to its next future time.
+ * - Adding the job and moving `next_run_at` happen in one transaction, guarded by the old `next_run_at`.
+ *   A crash loses nothing, and two schedulers on one database cannot both fire the same run.
+ * - A disabled schedule never fires. Enabling it again counts from that moment, so it does not fire for
+ *   the time it was off.
+ */
+export function createScheduler(
+  db: DatabaseSync,
+  queue: Pick<Queue, "enqueue">,
+  bots: Pick<Bots, "get">,
+  opts: { now?: () => Date } = {},
+) {
+  const now = opts.now ?? (() => new Date());
+
+  const get = (owner: OwnerId, id: ScheduleId): Schedule | undefined => {
+    const row = db.prepare(`SELECT ${COLUMNS} FROM schedules WHERE owner_id = ? AND id = ?`).get(owner, id) as Row | undefined;
+    return row && toSchedule(row);
+  };
+
+  /** Fire one due schedule. Undefined if another tick already did, or if it was disabled or removed meanwhile. */
+  function fire(s: Schedule & { ownerId: OwnerId }): Job | undefined {
+    return inTransaction(db, () => {
+      const next = nextRun(parseCron(s.cron), now()).toISOString();
+      const moved = db
+        .prepare("UPDATE schedules SET next_run_at = ? WHERE id = ? AND enabled = 1 AND next_run_at = ?")
+        .run(next, s.id, s.nextRunAt);
+      return moved.changes === 1 ? queue.enqueue({ ownerId: s.ownerId, botId: s.botId, prompt: s.prompt }) : undefined;
+    });
+  }
+
+  function tick(): Job[] {
+    const due = db
+      .prepare(`SELECT ${COLUMNS}, owner_id FROM schedules WHERE enabled = 1 AND next_run_at <= ? ORDER BY next_run_at, id`)
+      .all(now().toISOString()) as (Row & { owner_id: string })[];
+    const jobs: Job[] = [];
+    for (const row of due) {
+      try {
+        const job = fire({ ...toSchedule(row), ownerId: row.owner_id as OwnerId });
+        if (job) jobs.push(job);
+      } catch (err) {
+        console.error(`schedule ${row.id} could not run:`, err); // it stays due and is tried again on the next tick
+      }
+    }
+    return jobs;
+  }
+
+  return {
+    get,
+
+    /** One bot's schedules, oldest first. */
+    list(owner: OwnerId, botId: BotId): Schedule[] {
+      const rows = db.prepare(`SELECT ${COLUMNS} FROM schedules WHERE owner_id = ? AND bot_id = ? ORDER BY created_at, id`).all(owner, botId) as Row[];
+      return rows.map(toSchedule);
+    },
+
+    /** Throws InvalidSchedule for a bad expression, a blank or oversized prompt, or a bot the owner does not have. */
+    create(owner: OwnerId, input: NewSchedule): Schedule {
+      const cron = input.cron.trim().replace(/\s+/g, " ");
+      const nextRunAt = nextRun(parseCron(cron), now()).toISOString();
+      if (input.prompt.trim() === "") throw new InvalidSchedule("write what the bot should do");
+      if (input.prompt.length > MAX_PROMPT) throw new InvalidSchedule(`a prompt is at most ${MAX_PROMPT} characters`);
+      if (!bots.get(owner, input.botId)) throw new InvalidSchedule("no such bot");
+      const row = db
+        .prepare(`INSERT INTO schedules (id, owner_id, bot_id, cron, prompt, next_run_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`)
+        .get(randomUUID(), owner, input.botId, cron, input.prompt, nextRunAt) as Row;
+      return toSchedule(row);
+    },
+
+    /** Turn a schedule on or off. Turning it on counts from now. Undefined if the owner has no such schedule. */
+    setEnabled(owner: OwnerId, id: ScheduleId, enabled: boolean): Schedule | undefined {
+      return inTransaction(db, () => {
+        const current = get(owner, id);
+        if (!current) return undefined;
+        if (enabled === current.enabled) return current;
+        const next = enabled ? nextRun(parseCron(current.cron), now()).toISOString() : current.nextRunAt;
+        db.prepare("UPDATE schedules SET enabled = ?, next_run_at = ? WHERE owner_id = ? AND id = ?").run(enabled ? 1 : 0, next, owner, id);
+        return get(owner, id);
+      });
+    },
+
+    /** Returns the schedule that was removed, or undefined. Jobs it already added stay in the queue. */
+    remove(owner: OwnerId, id: ScheduleId): Schedule | undefined {
+      const schedule = get(owner, id);
+      if (schedule) db.prepare("DELETE FROM schedules WHERE owner_id = ? AND id = ?").run(owner, id);
+      return schedule;
+    },
+
+    /** Add a job for every enabled schedule that is due. Returns the jobs added. */
+    tick,
+
+    /** Tick now, which catches up anything missed while the process was down, then every `tickMs`. Returns a stop function. */
+    start(tickMs: number = DEFAULT_TICK_MS): () => void {
+      tick();
+      const timer = setInterval(tick, tickMs);
+      return () => clearInterval(timer);
+    },
+  };
+}
+
+export type Scheduler = ReturnType<typeof createScheduler>;
