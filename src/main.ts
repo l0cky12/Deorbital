@@ -7,6 +7,7 @@ import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
+import { createMemories } from "./memory/memory.ts";
 import { createAboutMe } from "./profile/about-me.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
@@ -16,6 +17,7 @@ import { loadMasterKey } from "./vault/crypto.ts";
 import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
 import { loadAssets } from "./web/assets.ts";
+import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
 import { createSettingsApi } from "./web/settings.ts";
@@ -62,7 +64,9 @@ const providers = createProviders(db, vault, {
   openRouter: env.DEORBITAL_OPENROUTER_URL ? { baseUrl: env.DEORBITAL_OPENROUTER_URL } : undefined,
 });
 const privateNetworks = env.DEORBITAL_ALLOW_PRIVATE_NETWORKS === "1";
+const memories = createMemories(db);
 const toolbox = createToolbox(db, {
+  memories,
   web: { searchEndpoint: env.DEORBITAL_SEARCH_URL, allowPrivateNetworks: privateNetworks },
   http: { allowPrivateNetworks: privateNetworks },
 });
@@ -81,6 +85,7 @@ const server = createWebServer({
   settings: createSettingsApi({ vault, bots, providers }),
   schedules: createSchedulesApi({ scheduler }),
   approvals: createApprovalsApi({ db, bots }),
+  memories: createMemoriesApi({ memories, bots }),
   aboutMe: createAboutMe(db),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],

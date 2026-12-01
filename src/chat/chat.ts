@@ -29,6 +29,8 @@ export type Conversation = {
   title: string | null;
   preview: string | null;
   archived: boolean;
+  /** False for a chat the owner turned memory off in: its bot is not offered the memory tool. */
+  memory: boolean;
 };
 
 export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply" | "stopped";
@@ -93,12 +95,12 @@ export function createChat(
   const running = new Map<ConversationId, AbortController>();
   const aboutMe = createAboutMe(db);
 
-  function conversation(owner: OwnerId, id: ConversationId): { botId: BotId } {
-    const row = db.prepare("SELECT bot_id FROM conversations WHERE owner_id = ? AND id = ?").get(owner, id) as
-      | { bot_id: string }
+  function conversation(owner: OwnerId, id: ConversationId): { botId: BotId; memory: boolean } {
+    const row = db.prepare("SELECT bot_id, memory_off FROM conversations WHERE owner_id = ? AND id = ?").get(owner, id) as
+      | { bot_id: string; memory_off: number }
       | undefined;
     if (!row) throw new ChatError("not_found", "no such conversation");
-    return { botId: row.bot_id as BotId };
+    return { botId: row.bot_id as BotId, memory: row.memory_off === 0 };
   }
 
   const toMessage = (r: MessageRow, attachments: Attachment[] = []): Message => ({
@@ -156,7 +158,7 @@ export function createChat(
    * a failed or empty regeneration leaves the old reply alone.
    */
   async function turn(owner: OwnerId, id: ConversationId, opts: RunOpts, prepare: () => Prepared): Promise<Reply> {
-    const { botId } = conversation(owner, id);
+    const { botId, memory } = conversation(owner, id);
     const bot = bots.get(owner, botId);
     if (!bot) throw new ChatError("not_found", "no such bot");
     if (running.has(id)) throw new ChatError("busy", "the bot is still answering the last message");
@@ -178,7 +180,7 @@ export function createChat(
               partial += chunk;
               opts.onText?.(chunk);
             },
-            tools: toolbox?.forBot(owner, bot, signal),
+            tools: toolbox?.forBot(owner, bot, signal, { memory }),
           })
         ).text;
       } catch (err) {
@@ -218,14 +220,21 @@ export function createChat(
       const row = db
         .prepare("INSERT INTO conversations (id, owner_id, bot_id) VALUES (?, ?, ?) RETURNING created_at")
         .get(id, owner, botId) as { created_at: string };
-      return { id, botId, createdAt: row.created_at, title: null, preview: null, archived: false };
+      return { id, botId, createdAt: row.created_at, title: null, preview: null, archived: false, memory: true };
+    },
+
+    /** Turn memory on or off for one conversation. Off means the bot is not given its memory tool in it. */
+    setMemory(owner: OwnerId, id: ConversationId, enabled: boolean): { id: ConversationId; memory: boolean } {
+      conversation(owner, id);
+      db.prepare("UPDATE conversations SET memory_off = ? WHERE owner_id = ? AND id = ?").run(enabled ? 0 : 1, owner, id);
+      return { id, memory: enabled };
     },
 
     /** Newest first. `preview` is the start of the first message. Archived chats are left out unless asked for. */
     list(owner: OwnerId, botId: BotId, opts: { archived?: boolean } = {}): Conversation[] {
       const rows = db
         .prepare(
-          `SELECT c.id, c.created_at, c.title, c.archived_at,
+          `SELECT c.id, c.created_at, c.title, c.archived_at, c.memory_off,
                   (SELECT content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id LIMIT 1) AS preview
              FROM conversations c
             WHERE c.owner_id = ? AND c.bot_id = ? AND (c.archived_at IS NOT NULL) = ?
@@ -236,6 +245,7 @@ export function createChat(
         created_at: string;
         title: string | null;
         archived_at: string | null;
+        memory_off: number;
         preview: string | null;
       }[];
       return rows.map((r) => ({
@@ -245,6 +255,7 @@ export function createChat(
         title: r.title,
         preview: r.preview?.slice(0, 80) ?? null,
         archived: r.archived_at !== null,
+        memory: r.memory_off === 0,
       }));
     },
 

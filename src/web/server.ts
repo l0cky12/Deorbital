@@ -9,6 +9,7 @@ import type { ScheduleId } from "../scheduler/scheduler.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { ApprovalsApi } from "./approvals.ts";
 import { HttpError, json, readJson } from "./http.ts";
+import type { MemoriesApi } from "./memories.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
 
@@ -20,6 +21,7 @@ export type WebDeps = {
   settings: SettingsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
+  memories: MemoriesApi;
   aboutMe: AboutMe;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
@@ -62,7 +64,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, settings, approvals, schedules, aboutMe } = deps;
+  const { owner, bots, chat, settings, approvals, schedules, memories, aboutMe } = deps;
 
   /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
   async function streamTurn(
@@ -184,6 +186,12 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.setRule(owner, m[1] as BotId, m[2]!, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}/rules/([a-z_]+)`))) {
       json(res, 200, approvals.clearRule(owner, m[1] as BotId, m[2]!));
+    } else if ((m = at("GET", `/api/bots/${ID}/memories`))) {
+      json(res, 200, memories.list(owner, m[1] as BotId));
+    } else if ((m = at("PATCH", "/api/memories/([0-9]+)"))) {
+      json(res, 200, memories.update(owner, Number(m[1]), await readJson(req)));
+    } else if ((m = at("DELETE", "/api/memories/([0-9]+)"))) {
+      json(res, 200, memories.remove(owner, Number(m[1])));
     } else if ((m = at("GET", `/api/bots/${ID}/conversations`))) {
       const archived = new URL(req.url ?? "/", "http://localhost").searchParams.get("archived") === "1";
       json(res, 200, chat.list(owner, m[1] as BotId, { archived }));
@@ -192,11 +200,14 @@ export function createWebServer(deps: WebDeps): Server {
     } else if ((m = at("PATCH", `/api/conversations/${ID}`))) {
       const body = await readJson(req);
       if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
-      const { title, archived } = body;
+      const { title, archived, memory } = body;
       if (title !== undefined && title !== null && typeof title !== "string") throw new HttpError(400, "title must be text or null");
       if (archived !== undefined && typeof archived !== "boolean") throw new HttpError(400, "archived must be true or false");
-      chat.update(owner, m[1] as ConversationId, { title, archived });
-      json(res, 200, { id: m[1] });
+      if (memory !== undefined && typeof memory !== "boolean") throw new HttpError(400, "memory must be true or false");
+      const id = m[1] as ConversationId;
+      chat.update(owner, id, { title, archived });
+      if (memory !== undefined) chat.setMemory(owner, id, memory);
+      json(res, 200, memory === undefined ? { id } : { id, memory });
     } else if ((m = at("DELETE", `/api/conversations/${ID}`))) {
       chat.remove(owner, m[1] as ConversationId);
       json(res, 200, { removed: m[1] });

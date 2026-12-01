@@ -20,6 +20,8 @@ import type { ToolSet } from "../src/providers/types.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
+import { createMemories } from "../src/memory/memory.ts";
+import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
@@ -272,7 +274,7 @@ async function app(openRouterBase: string, tools: ToolName[]) {
   const chat = createChat(db, bots, providers, toolbox);
   const settings = createSettingsApi({ vault, bots, providers });
   const base = await listen(
-    createWebServer({ owner: LOCAL_OWNER, bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots }), aboutMe: createAboutMe(db), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
+    createWebServer({ owner: LOCAL_OWNER, bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots }), memories: createMemoriesApi({ memories: createMemories(db), bots }), aboutMe: createAboutMe(db), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
   );
   return { db, bot, chat, base };
 }

@@ -12,6 +12,7 @@ import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
+import { createMemories } from "../src/memory/memory.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -19,6 +20,7 @@ import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -79,6 +81,7 @@ async function serve(providersBase = "http://127.0.0.1:1", owner: OwnerId = LOCA
       settings: createSettingsApi({ vault, bots, providers }),
       schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
       approvals: createApprovalsApi({ db, bots }),
+      memories: createMemoriesApi({ memories: createMemories(db), bots }),
       aboutMe: createAboutMe(db),
       assets: {},
       allowedHosts: ["127.0.0.1"],

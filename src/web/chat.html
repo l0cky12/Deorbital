@@ -39,6 +39,8 @@
   @media (prefers-reduced-motion: reduce) { .msg.pending .body::after { animation: none; } }
   .empty { margin: auto; text-align: center; color: var(--muted); max-width: 32ch; }
   .empty a { color: var(--accent); }
+  #memory-toggle { order: 3; display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
+  #memory-toggle input { padding: 0; }
   #approvals { margin: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
   .approval { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); }
   .approval .what { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
@@ -89,6 +91,7 @@
   <button id="new" type="button">New chat</button>
   <button id="bell" type="button" aria-expanded="false" aria-controls="notes">Notifications<span class="count" hidden></span></button>
   <a class="nav" href="/settings">Settings</a>
+  <label id="memory-toggle" title="When off, the bot is not given its memory in this chat"><input type="checkbox" id="memory" checked disabled> Memory</label>
   <span class="break"></span>
   <ul id="notes" aria-label="Notifications" hidden></ul>
   <select id="bot" aria-label="Bot"></select>
@@ -130,7 +133,7 @@
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { botId: null, conversationId: null, sending: false, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
+const state = { botId: null, conversationId: null, sending: false, memory: {}, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -140,8 +143,9 @@ async function api(path, init) {
   }
   return res;
 }
-const postJson = (path, body, signal) =>
-  api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}), signal });
+const sendJson = (method, path, body, signal) =>
+  api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}), signal });
+const postJson = (path, body, signal) => sendJson("POST", path, body, signal);
 
 /**
  * A bot that wants to use a tool, or has a question, waits for a person. This is the person's answer box. It
@@ -280,6 +284,7 @@ function setBusy(busy) {
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
   $("new").disabled = busy || state.botId === null;
   $("bot").disabled = busy;
+  $("memory").disabled = busy || state.botId === null;
   $("conversation").disabled = busy;
   for (const b of document.querySelectorAll(".tool")) b.disabled = busy;
   const chosen = !busy && state.conversationId !== null;
@@ -406,12 +411,21 @@ function conversationLabel(c) {
   return (c.title || c.preview || "Empty chat") + " · " + when;
 }
 
+/** Memory is per conversation. A chat that has not started yet keeps whatever the box says until its first message. */
+async function setMemory(on) {
+  if (!state.conversationId) return;
+  await sendJson("PATCH", "/api/conversations/" + state.conversationId, { memory: on });
+  state.memory[state.conversationId] = on;
+}
+
 function fillConversations(list, selectedId) {
+  state.memory = Object.fromEntries(list.map((c) => [c.id, c.memory]));
   const select = $("conversation");
   select.replaceChildren(new Option("New chat", ""));
   for (const c of list) select.append(new Option(conversationLabel(c), c.id));
   select.value = selectedId ?? "";
   state.conversationId = select.value || null;
+  if (state.conversationId) $("memory").checked = state.memory[state.conversationId] !== false;
 }
 
 async function loadMessages() {
@@ -427,6 +441,7 @@ async function selectBot(botId) {
   setBusy(true);
   try {
     state.botId = botId;
+    $("memory").checked = true;
     shownWaiting = null;
     $("approvals").hidden = true;
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
@@ -548,7 +563,9 @@ async function run(path, body, prepare) {
     if (!state.conversationId) {
       const conversation = await (await postJson("/api/bots/" + state.botId + "/conversations")).json();
       state.conversationId = conversation.id;
+      state.memory[conversation.id] = true;
     }
+    if (state.memory[state.conversationId] !== $("memory").checked) await setMemory($("memory").checked);
     const res = await postJson(path(state.conversationId), typeof body === "function" ? await body() : body, cancel.signal);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -638,6 +655,18 @@ $("input").addEventListener("keydown", (e) => {
     $("composer").requestSubmit();
   }
 });
+$("memory").addEventListener("change", async (e) => {
+  const box = e.target;
+  box.disabled = true;
+  try {
+    await setMemory(box.checked);
+  } catch (err) {
+    box.checked = !box.checked;
+    alert("Could not change memory for this chat: " + err.message);
+  } finally {
+    box.disabled = state.sending || state.botId === null;
+  }
+});
 $("attach").addEventListener("click", () => $("picker").click());
 $("picker").addEventListener("change", (e) => {
   pickFiles([...e.target.files]);
@@ -646,6 +675,7 @@ $("picker").addEventListener("change", (e) => {
 $("bot").addEventListener("change", (e) => selectBot(e.target.value).catch((err) => showEmpty(err.message)));
 $("conversation").addEventListener("change", async (e) => {
   state.conversationId = e.target.value || null;
+  $("memory").checked = state.conversationId ? state.memory[state.conversationId] !== false : true;
   setBusy(true);
   try {
     await loadMessages();
@@ -658,6 +688,7 @@ $("conversation").addEventListener("change", async (e) => {
 $("new").addEventListener("click", () => {
   $("conversation").value = "";
   state.conversationId = null;
+  $("memory").checked = true;
   setBusy(false);
   loadMessages();
   $("input").focus();
