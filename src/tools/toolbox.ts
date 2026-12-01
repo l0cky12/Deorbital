@@ -6,12 +6,16 @@ import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ToolDefinition, ToolSet } from "../providers/types.ts";
 import { createHttpTool, type HttpOptions } from "./http.ts";
+import type { Memories } from "../memory/memory.ts";
+import { createMemoryTool, MEMORY_SPEC } from "./memory.ts";
 import { createWebTools, type WebOptions } from "./web.ts";
 import { createWorkspaceFiles } from "./workspace-files.ts";
 
 export type ToolboxOptions = {
   web?: WebOptions;
   http?: HttpOptions;
+  /** Where the `memory` tool keeps its entries. Without it a bot cannot be given that tool. */
+  memories?: Memories;
   /** How often a call waiting for a person's answer rechecks it. */
   approvalPollMs?: number;
 };
@@ -56,6 +60,7 @@ const SPECS: Record<ToolName, Omit<ToolDefinition, "name">> = {
       required: ["method", "url"],
     },
   },
+  memory: MEMORY_SPEC,
   workspace_files: {
     description: "Read, write or list files in your own workspace folder. Paths are relative to it.",
     parameters: {
@@ -96,7 +101,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   const web = createWebTools(opts.web);
   const http = createHttpTool(opts.http);
 
-  function implementation(name: ToolName, bot: Pick<Bot, "workspacePath">): Gated {
+  function implementation(name: ToolName, owner: OwnerId, bot: Pick<Bot, "id" | "workspacePath">): Gated {
     switch (name) {
       case "web_search":
         return web.search;
@@ -106,6 +111,10 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         return http;
       case "workspace_files":
         return createWorkspaceFiles({ workspace: bot.workspacePath });
+      case "memory": {
+        if (!opts.memories) throw new Error("the memory tool needs ToolboxOptions.memories");
+        return createMemoryTool(opts.memories, owner, bot.id);
+      }
       default: {
         const unhandled: never = name;
         throw new Error(`no implementation for tool ${unhandled}`);
@@ -114,10 +123,19 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   }
 
   return {
-    /** The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer. */
-    forBot(owner: OwnerId, bot: Pick<Bot, "id" | "tools" | "workspacePath">, signal?: AbortSignal): ToolSet | undefined {
-      if (bot.tools.length === 0) return undefined;
-      const granted = new Map(bot.tools.map((name) => [name as string, implementation(name, bot)]));
+    /**
+     * The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer.
+     * `memory: false` leaves the memory tool out, for a chat the owner turned memory off in.
+     */
+    forBot(
+      owner: OwnerId,
+      bot: Pick<Bot, "id" | "tools" | "workspacePath">,
+      signal?: AbortSignal,
+      turn: { memory?: boolean } = {},
+    ): ToolSet | undefined {
+      const tools = bot.tools.filter((name) => name !== "memory" || turn.memory !== false);
+      if (tools.length === 0) return undefined;
+      const granted = new Map(tools.map((name) => [name as string, implementation(name, owner, bot)]));
 
       async function call(name: string, args: unknown): Promise<string> {
         const tool = granted.get(name);
@@ -163,7 +181,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       }
 
       return {
-        definitions: bot.tools.map((name) => ({ name, ...SPECS[name] })),
+        definitions: tools.map((name) => ({ name, ...SPECS[name] })),
         call,
       };
     },

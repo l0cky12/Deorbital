@@ -7,6 +7,7 @@ import type { ScheduleId } from "../scheduler/scheduler.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { ApprovalsApi } from "./approvals.ts";
 import { HttpError, json, readJson } from "./http.ts";
+import type { MemoriesApi } from "./memories.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
 
@@ -18,6 +19,7 @@ export type WebDeps = {
   settings: SettingsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
+  memories: MemoriesApi;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
@@ -47,7 +49,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, settings, approvals, schedules } = deps;
+  const { owner, bots, chat, settings, approvals, schedules, memories } = deps;
 
   /** Run the bot and stream its reply as server-sent events. Failures before the first byte get a real status. */
   async function sendMessage(req: IncomingMessage, res: ServerResponse, id: ConversationId): Promise<void> {
@@ -82,6 +84,11 @@ export function createWebServer(deps: WebDeps): Server {
       emit({ type: "error", message });
       res.end();
     }
+  }
+
+  function setConversationMemory(id: ConversationId, body: unknown): { id: ConversationId; memory: boolean } {
+    if (!isRecord(body) || typeof body.memory !== "boolean") throw new HttpError(400, 'send {"memory": true} or {"memory": false}');
+    return chat.setMemory(owner, id, body.memory);
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -145,6 +152,14 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.setRule(owner, m[1] as BotId, m[2]!, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}/rules/([a-z_]+)`))) {
       json(res, 200, approvals.clearRule(owner, m[1] as BotId, m[2]!));
+    } else if ((m = at("GET", `/api/bots/${ID}/memories`))) {
+      json(res, 200, memories.list(owner, m[1] as BotId));
+    } else if ((m = at("PATCH", "/api/memories/([0-9]+)"))) {
+      json(res, 200, memories.update(owner, Number(m[1]), await readJson(req)));
+    } else if ((m = at("DELETE", "/api/memories/([0-9]+)"))) {
+      json(res, 200, memories.remove(owner, Number(m[1])));
+    } else if ((m = at("PATCH", `/api/conversations/${ID}`))) {
+      json(res, 200, setConversationMemory(m[1] as ConversationId, await readJson(req)));
     } else if ((m = at("GET", `/api/bots/${ID}/conversations`))) {
       json(res, 200, chat.list(owner, m[1] as BotId));
     } else if ((m = at("POST", `/api/bots/${ID}/conversations`))) {

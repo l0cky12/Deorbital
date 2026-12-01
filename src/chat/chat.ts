@@ -8,7 +8,8 @@ import type { Toolbox } from "../tools/toolbox.ts";
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
 export type Message = { id: number; role: Role; content: string; createdAt: string };
-export type Conversation = { id: ConversationId; botId: BotId; createdAt: string; preview: string | null };
+/** `memory` is false for a chat the owner turned memory off in: its bot is not offered the memory tool. */
+export type Conversation = { id: ConversationId; botId: BotId; createdAt: string; preview: string | null; memory: boolean };
 
 export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply";
 /** An expected failure. Callers can show the message. */
@@ -56,12 +57,12 @@ export function createChat(
 ) {
   const busy = new Set<ConversationId>();
 
-  function conversation(owner: OwnerId, id: ConversationId): { botId: BotId } {
-    const row = db.prepare("SELECT bot_id FROM conversations WHERE owner_id = ? AND id = ?").get(owner, id) as
-      | { bot_id: string }
+  function conversation(owner: OwnerId, id: ConversationId): { botId: BotId; memory: boolean } {
+    const row = db.prepare("SELECT bot_id, memory_off FROM conversations WHERE owner_id = ? AND id = ?").get(owner, id) as
+      | { bot_id: string; memory_off: number }
       | undefined;
     if (!row) throw new ChatError("not_found", "no such conversation");
-    return { botId: row.bot_id as BotId };
+    return { botId: row.bot_id as BotId, memory: row.memory_off === 0 };
   }
 
   const toMessage = (r: MessageRow): Message => ({ id: r.id, role: r.role, content: r.content, createdAt: r.created_at });
@@ -90,19 +91,26 @@ export function createChat(
       const row = db
         .prepare("INSERT INTO conversations (id, owner_id, bot_id) VALUES (?, ?, ?) RETURNING created_at")
         .get(id, owner, botId) as { created_at: string };
-      return { id, botId, createdAt: row.created_at, preview: null };
+      return { id, botId, createdAt: row.created_at, preview: null, memory: true };
+    },
+
+    /** Turn memory on or off for one conversation. Off means the bot is not given its memory tool in it. */
+    setMemory(owner: OwnerId, id: ConversationId, enabled: boolean): { id: ConversationId; memory: boolean } {
+      conversation(owner, id);
+      db.prepare("UPDATE conversations SET memory_off = ? WHERE owner_id = ? AND id = ?").run(enabled ? 0 : 1, owner, id);
+      return { id, memory: enabled };
     },
 
     /** Newest first. `preview` is the start of the first message. */
     list(owner: OwnerId, botId: BotId): Conversation[] {
       const rows = db
         .prepare(
-          `SELECT c.id, c.created_at,
+          `SELECT c.id, c.created_at, c.memory_off,
                   (SELECT content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id LIMIT 1) AS preview
              FROM conversations c WHERE c.owner_id = ? AND c.bot_id = ? ORDER BY c.created_at DESC, c.rowid DESC`,
         )
-        .all(owner, botId) as { id: string; created_at: string; preview: string | null }[];
-      return rows.map((r) => ({ id: r.id as ConversationId, botId, createdAt: r.created_at, preview: r.preview?.slice(0, 80) ?? null }));
+        .all(owner, botId) as { id: string; created_at: string; memory_off: number; preview: string | null }[];
+      return rows.map((r) => ({ id: r.id as ConversationId, botId, createdAt: r.created_at, preview: r.preview?.slice(0, 80) ?? null, memory: r.memory_off === 0 }));
     },
 
     /**
@@ -118,7 +126,7 @@ export function createChat(
       const text = content.trim();
       if (text === "") throw new ChatError("invalid", "write a message first");
       if (text.length > MAX_MESSAGE_CHARS) throw new ChatError("invalid", `a message is at most ${MAX_MESSAGE_CHARS} characters`);
-      const { botId } = conversation(owner, id);
+      const { botId, memory } = conversation(owner, id);
       const bot = bots.get(owner, botId);
       if (!bot) throw new ChatError("not_found", "no such bot");
       if (busy.has(id)) throw new ChatError("busy", "the bot is still answering the last message");
@@ -132,7 +140,7 @@ export function createChat(
           cwd: bot.workspacePath,
           signal: opts.signal,
           onText: opts.onText,
-          tools: toolbox?.forBot(owner, bot, opts.signal),
+          tools: toolbox?.forBot(owner, bot, opts.signal, { memory }),
         });
         if (reply.text.trim() === "") throw new ChatError("empty_reply", "the bot sent an empty reply");
         return { user, assistant: append(owner, id, "assistant", reply.text) };
