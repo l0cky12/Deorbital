@@ -47,6 +47,13 @@ export function createVault(db: DatabaseSync, key: Buffer) {
       );
     },
 
+    get(owner: OwnerId, id: ProviderId): Provider | undefined {
+      const row = db
+        .prepare("SELECT id, name, kind, created_at FROM providers WHERE owner_id = ? AND id = ?")
+        .get(owner, id) as Row | undefined;
+      return row && toProvider(row);
+    },
+
     list(owner: OwnerId): Provider[] {
       const rows = db
         .prepare("SELECT id, name, kind, created_at FROM providers WHERE owner_id = ? ORDER BY created_at, name")
