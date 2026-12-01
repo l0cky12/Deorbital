@@ -95,7 +95,7 @@ function setup(codexCommand?: string) {
     bots.create(LOCAL_OWNER, { name, instructions: "", selection: { providerId, model: "m" }, tools: [] });
   const gh = fakeGh();
   const jobs = createCodingJobs(db, bots, { ghCommand: gh.path });
-  const providers = createProviders(vault, { codexCommand });
+  const providers = createProviders(db, vault, { codexCommand });
   return { db, bots, jobs, gh, mkBot, bot: mkBot("Coder"), codex, bobClaude, providers };
 }
 

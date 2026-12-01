@@ -18,6 +18,7 @@ import type { ToolSet } from "../src/providers/types.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
+import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -263,11 +264,11 @@ test("leaving mid-wait stops the call and it never runs", async () => {
 /** Start the app's real chat, toolbox and web server on top of the stub OpenRouter, and a stub web page. */
 async function app(openRouterBase: string, tools: ToolName[]) {
   const { db, vault, bots, bot, toolbox } = toolboxFor(tools, { allowPrivateNetworks: true });
-  const providers = createProviders(vault, { openRouter: { baseUrl: openRouterBase } });
+  const providers = createProviders(db, vault, { openRouter: { baseUrl: openRouterBase } });
   const chat = createChat(db, bots, providers, toolbox);
   const settings = createSettingsApi({ vault, bots, providers });
   const base = await listen(
-    createWebServer({ owner: LOCAL_OWNER, bots, chat, settings, assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
+    createWebServer({ owner: LOCAL_OWNER, bots, chat, settings, approvals: createApprovalsApi({ db, bots }), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
   );
   return { db, bot, chat, base };
 }

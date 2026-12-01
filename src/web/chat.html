@@ -32,6 +32,13 @@
   @media (prefers-reduced-motion: reduce) { .msg.pending::after { animation: none; } }
   .empty { margin: auto; text-align: center; color: var(--muted); max-width: 32ch; }
   .empty a { color: var(--accent); }
+  #approvals { margin: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
+  .approval { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); }
+  .approval .what { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+  .approval .what small { display: block; color: var(--muted); }
+  .approval .actions { display: flex; gap: 8px; }
+  .approval .allow { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  #approval-note { margin: 0; color: var(--error-text); background: var(--error-bg); padding: 6px 10px; border-radius: 8px; font-size: .95rem; }
   #composer { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
   #input { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
   #send { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
@@ -48,6 +55,7 @@
 </header>
 <main>
   <div id="log" role="log" aria-live="polite"></div>
+  <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
   <form id="composer">
     <textarea id="input" rows="1" placeholder="Message the bot…" aria-label="Message" disabled></textarea>
     <button id="send" type="submit" disabled>Send</button>
@@ -68,6 +76,54 @@ async function api(path, init) {
 }
 const postJson = (path, body) =>
   api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+
+/**
+ * A bot that wants to use a tool waits for a person. This is the person's answer box. It lives on the chat
+ * page because leaving the page ends the wait. What the bot wants to do is untrusted text, so it goes in as text.
+ */
+let shownApprovals = null;
+async function refreshApprovals() {
+  const botId = state.botId;
+  if (!botId) return;
+  let list;
+  try {
+    list = await (await api("/api/bots/" + botId + "/approvals")).json();
+  } catch {
+    return; // the next poll tries again
+  }
+  if (botId !== state.botId) return;
+  const key = list.map((a) => a.id).join();
+  if (key === shownApprovals) return; // same requests: leave the buttons alone so a click is never lost to a redraw
+  shownApprovals = key;
+  const box = $("approvals");
+  box.hidden = list.length === 0;
+  box.replaceChildren(...list.map((a) => {
+    const button = (text, className, decision) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", className, textContent: text });
+      b.addEventListener("click", () => answerApproval(a.id, decision));
+      return b;
+    };
+    const what = Object.assign(document.createElement("span"), { className: "what", textContent: a.summary });
+    what.append(Object.assign(document.createElement("small"), { textContent: "The bot is waiting for your answer · " + a.tool }));
+    const actions = Object.assign(document.createElement("span"), { className: "actions" });
+    actions.append(button("Approve", "allow", "approved"), button("Deny", "", "denied"));
+    const row = Object.assign(document.createElement("div"), { className: "approval" });
+    row.append(what, actions);
+    return row;
+  }));
+}
+
+async function answerApproval(id, decision) {
+  for (const b of $("approvals").querySelectorAll("button")) b.disabled = true;
+  try {
+    await postJson("/api/approvals/" + id, { decision });
+    $("approval-note")?.remove();
+  } catch (err) {
+    $("approvals").prepend(Object.assign(document.createElement("p"), { id: "approval-note", textContent: err.message }));
+  }
+  shownApprovals = null;
+  await refreshApprovals();
+}
 
 function setBusy(busy) {
   state.sending = busy;
@@ -129,6 +185,8 @@ async function selectBot(botId) {
   setBusy(true);
   try {
     state.botId = botId;
+    shownApprovals = null;
+    $("approvals").hidden = true;
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
     fillConversations(list, list[0]?.id ?? null);
     await loadMessages();
@@ -230,6 +288,7 @@ $("new").addEventListener("click", () => {
     if (bots.length === 0) return showEmpty("No bots yet.", { href: "/settings", text: "Add a provider and create a bot in Settings." });
     $("bot").replaceChildren(...bots.map((b) => new Option(b.name + " · " + b.model, b.id)));
     await selectBot(bots[0].id);
+    setInterval(refreshApprovals, 1500);
   } catch (err) {
     showEmpty("Could not load: " + err.message);
   }

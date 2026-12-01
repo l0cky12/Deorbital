@@ -345,5 +345,4 @@ describe("web_search", () => {
       assert.equal(reason(await prepared.run()), expected, path);
     }
   });
-
 });

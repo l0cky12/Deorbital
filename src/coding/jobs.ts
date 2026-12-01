@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { createIsolation, type Isolation, type RunSpec } from "../isolation/isolation.ts";
 import { runProcess } from "../providers/process.ts";
 import { isRecord } from "../providers/types.ts";
 import { BOARD_COLUMNS, BRANCH_STATES, boardColumn, type BoardColumn, type BranchState, type JobStatus } from "./board.ts";
@@ -88,7 +89,12 @@ function serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 const firstLine = (text: string): string => (text.split("\n").find((l) => l.trim() !== "") ?? "").trim().slice(0, 72);
 
-export function createCodingJobs(db: DatabaseSync, bots: Pick<Bots, "get">, opts: { gitCommand?: string; ghCommand?: string } = {}) {
+export function createCodingJobs(
+  db: DatabaseSync,
+  bots: Pick<Bots, "get">,
+  opts: { gitCommand?: string; ghCommand?: string; isolation?: Isolation } = {},
+) {
+  const isolation = opts.isolation ?? createIsolation("worktree");
   const git = makeGit(opts.gitCommand);
   const gh = (args: string[], cwd: string, stdin?: string) => runProcess(opts.ghCommand ?? "gh", args, { cwd, stdin });
 
@@ -201,6 +207,14 @@ export function createCodingJobs(db: DatabaseSync, bots: Pick<Bots, "get">, opts
     },
 
     publish,
+
+    /**
+     * Run a command for the job, in its worktree, through the isolation backend. This is the one door for
+     * anything a job executes. Git, `gh` and the push guard stay on the host and never go through it.
+     */
+    run(owner: OwnerId, jobId: string, command: string, args: string[], opts: Pick<RunSpec, "stdin" | "signal"> = {}) {
+      return isolation.run({ command, args, workspace: must(owner, jobId).worktreePath, ...opts });
+    },
 
     /**
      * The one-button pull request. Publishes the branch if needed, then opens a pull request for it. If one

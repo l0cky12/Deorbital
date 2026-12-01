@@ -81,7 +81,7 @@ function setup(cli: { claude?: string; codex?: string } = {}) {
   db.prepare("INSERT INTO users (id, name) VALUES (?, ?)").run(BOB, "Bob");
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
   const port = (server.address() as AddressInfo).port;
-  const providers = createProviders(vault, {
+  const providers = createProviders(db, vault, {
     openRouter: { baseUrl: `http://127.0.0.1:${port}` },
     claudeCommand: cli.claude,
     codexCommand: cli.codex,
