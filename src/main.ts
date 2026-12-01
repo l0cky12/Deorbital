@@ -11,6 +11,7 @@ import { createMemories } from "./memory/memory.ts";
 import { createAboutMe } from "./profile/about-me.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
+import { createSkills } from "./skills/skills.ts";
 import { createSearch } from "./search/search.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { createToolbox } from "./tools/toolbox.ts";
@@ -67,8 +68,10 @@ const providers = createProviders(db, vault, {
 });
 const privateNetworks = env.DEORBITAL_ALLOW_PRIVATE_NETWORKS === "1";
 const memories = createMemories(db);
+const skills = createSkills(join(dataDir, "skills"));
 const toolbox = createToolbox(db, {
   memories,
+  skills,
   web: { searchEndpoint: env.DEORBITAL_SEARCH_URL, allowPrivateNetworks: privateNetworks },
   http: { allowPrivateNetworks: privateNetworks },
 });
@@ -85,7 +88,7 @@ const server = createWebServer({
     extensions: attachmentTypes,
   }),
   search: createSearch(db),
-  settings: createSettingsApi({ vault, bots, providers }),
+  settings: createSettingsApi({ vault, bots, providers, skills }),
   schedules: createSchedulesApi({ scheduler }),
   approvals: createApprovalsApi({ db, bots }),
   usage: createUsageApi({ db, bots }),

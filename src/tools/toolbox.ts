@@ -5,6 +5,7 @@ import type { Bot } from "../bots/bots.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ToolDefinition, ToolSet } from "../providers/types.ts";
+import type { Skills } from "../skills/skills.ts";
 import { createAskUser } from "./ask-user.ts";
 import { createHttpTool, type HttpOptions } from "./http.ts";
 import type { Memories } from "../memory/memory.ts";
@@ -14,6 +15,8 @@ import { createWebTools, type WebOptions } from "./web.ts";
 import { createWorkspaceFiles } from "./workspace-files.ts";
 
 export type ToolboxOptions = {
+  /** The shared skills folder. Without it no bot is offered skills. */
+  skills?: Pick<Skills, "list" | "get">;
   web?: WebOptions;
   http?: HttpOptions;
   /** Where the `memory` tool keeps its entries. Without it a bot cannot be given that tool. */
@@ -91,6 +94,8 @@ const SPECS: Record<ToolName, Omit<ToolDefinition, "name">> = {
   },
 };
 
+export const USE_SKILL = "use_skill";
+
 const refused = (reason: string, message: string): string => JSON.stringify({ ok: false, reason, message });
 
 /**
@@ -102,6 +107,37 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   const { approvalPollMs = 500 } = opts;
   const web = createWebTools(opts.web);
   const http = createHttpTool(opts.http);
+  const skills = opts.skills;
+
+  /**
+   * One tool serves every skill the bot has switched on. Its description carries each skill's name and
+   * description, so the model always knows what exists. A skill's instructions are read only when it is used.
+   */
+  function skillTool(enabled: { name: string; description: string }[], skillStore: Pick<Skills, "get">): { definition: ToolDefinition; gated: Gated } {
+    const names = enabled.map((s) => s.name);
+    return {
+      definition: {
+        name: USE_SKILL,
+        description: `Load the full instructions of one of your skills, then follow them. Your skills:\n${enabled.map((s) => `- ${s.name}: ${s.description}`).join("\n")}`,
+        parameters: { type: "object", properties: { name: { type: "string", enum: names } }, required: ["name"] },
+      },
+      gated: {
+        risk: "local", // reads one reviewed file from the skills folder and changes nothing
+        prepare(raw) {
+          const name = typeof raw === "object" && raw !== null ? (raw as { name?: unknown }).name : undefined;
+          if (typeof name !== "string" || !names.includes(name)) return { ok: false, reason: "invalid_input", message: `name must be one of: ${names.join(", ")}` } as { ok: false };
+          return {
+            ok: true,
+            summary: `Load skill "${name}"`,
+            run() {
+              const skill = skillStore.get(name);
+              return skill ? { ok: true, name, instructions: skill.body } : { ok: false, reason: "not_found", message: `skill ${name} is no longer available` };
+            },
+          };
+        },
+      },
+    };
+  }
 
   function implementation(name: ToolName, bot: Pick<Bot, "id" | "workspacePath">, owner: OwnerId, signal?: AbortSignal): Gated {
     switch (name) {
@@ -133,13 +169,16 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
      */
     forBot(
       owner: OwnerId,
-      bot: Pick<Bot, "id" | "tools" | "workspacePath">,
+      bot: Pick<Bot, "id" | "tools" | "skills" | "workspacePath">,
       signal?: AbortSignal,
       turn: { memory?: boolean } = {},
     ): ToolSet | undefined {
       const tools = bot.tools.filter((name) => name !== "memory" || turn.memory !== false);
-      if (tools.length === 0) return undefined;
+      const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
+      if (tools.length === 0 && enabled.length === 0) return undefined;
       const granted = new Map(tools.map((name) => [name as string, implementation(name, bot, owner, signal)]));
+      const skill = enabled.length > 0 ? skillTool(enabled, skills!) : undefined;
+      if (skill) granted.set(USE_SKILL, skill.gated);
 
       async function call(name: string, args: unknown): Promise<string> {
         const tool = granted.get(name);
@@ -185,7 +224,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       }
 
       return {
-        definitions: tools.map((name) => ({ name, ...SPECS[name] })),
+        definitions: [...tools.map((name) => ({ name, ...SPECS[name] })), ...(skill ? [skill.definition] : [])],
         call,
       };
     },

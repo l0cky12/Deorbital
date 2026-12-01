@@ -162,6 +162,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, chat.limits);
     } else if (at("GET", "/api/tools")) {
       json(res, 200, settings.tools());
+    } else if (at("GET", "/api/skills")) {
+      json(res, 200, settings.skills());
     } else if (at("GET", "/api/providers")) {
       json(res, 200, settings.listProviders(owner));
     } else if (at("POST", "/api/providers")) {
