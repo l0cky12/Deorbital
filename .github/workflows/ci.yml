@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # Until the first code merges there is no package.json, so skip the
+      # steps below. Once it exists, a missing package-lock.json fails
+      # `npm ci` loudly.
+      - name: Look for the Node project
+        id: project
+        run: |
+          if [ -f package.json ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No package.json yet, so there is nothing to check."
+          fi
+
+      - uses: actions/setup-node@v7
+        if: steps.project.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+        if: steps.project.outputs.present == 'true'
+
+      - run: npm run typecheck
+        if: steps.project.outputs.present == 'true'
+
+      - run: npm test
+        if: steps.project.outputs.present == 'true'
