@@ -54,6 +54,34 @@ The sandbox gets a fixed environment, a read-only root, and a read-only `.git` i
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
 
+## Skills (v3)
+
+A skill is a reusable set of instructions a bot can load when a task calls for it. Skills live in one shared folder, `<data dir>/skills`, one folder per skill:
+
+```
+skills/
+  release-notes/
+    SKILL.md
+```
+
+`SKILL.md` starts with a header, then the instructions:
+
+```
+---
+name: release-notes
+description: Write release notes from a list of merged pull requests.
+---
+Group the changes by area. Lead each item with what a user can now do...
+```
+
+The `name` must match the folder name (lowercase letters, digits and hyphens, up to 64). The `description` is required, at most 500 characters. A folder that does not follow these rules, a symlink, or a `SKILL.md` over 64 KB is skipped. Changes on disk apply on the next message, with no restart.
+
+**Load on demand.** A bot sees only the name and description of each skill it has enabled. When it decides a skill fits, it calls the `use_skill` tool and gets the instructions. Nothing else from the skill is in its prompt. Skills reach bots the way tools do, so they work with OpenRouter bots. The Claude and Codex CLI drivers ignore them.
+
+**Per bot.** The folder is shared, and each bot has its own on and off switches in its settings. A new bot has none on.
+
+**Review every skill before you install it.** A skill is instructions your bot will follow, and a bot with tools can act on them: a skill can tell it to fetch pages, call APIs or write files. Deorbital does not check what a skill says. Read the whole `SKILL.md` yourself before you put it in the folder, and do not install skills from a source you have not reviewed. Calls a skill leads a bot to make still go through your tool rules and approvals.
+
 ## What is not in v1
 
 - Shell access.

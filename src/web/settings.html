@@ -74,6 +74,10 @@
       <datalist id="models"></datalist>
       <p id="model-hint" class="hint"></p>
       <fieldset><legend>Tools it may use</legend><div id="tools"></div></fieldset>
+      <fieldset><legend>Skills it may use</legend>
+        <div id="skills"></div>
+        <p id="skills-hint" class="hint"></p>
+      </fieldset>
       <p id="workspace-note" class="hint" style="margin-top:12px"></p>
       <div class="actions">
         <button id="bot-submit" class="primary" type="submit">Create bot</button>
@@ -253,6 +257,17 @@ function renderTools(tools, checked) {
 const checkedTools = () => [...$("tools").querySelectorAll("input:checked")].map((i) => i.value);
 let allTools = [];
 
+function renderSkills(skills, checked) {
+  const names = new Set(skills.map((s) => s.name));
+  const missing = checked.filter((n) => !names.has(n)).map((n) => ({ name: n, description: "No longer in the skills folder." }));
+  const all = [...skills, ...missing];
+  $("skills").replaceChildren(...(all.length === 0
+    ? [el("p", { className: "muted", textContent: "No skills found." })]
+    : all.map((s) => el("label", {}, el("input", { type: "checkbox", value: s.name, checked: checked.includes(s.name) }), el("strong", { textContent: s.name }), el("span", { className: "muted", textContent: " · " + s.description })))));
+}
+const checkedSkills = () => [...$("skills").querySelectorAll("input:checked")].map((i) => i.value);
+let allSkills = [];
+
 function resetBotForm() {
   state.editingId = null;
   $("bot-form").reset();
@@ -261,6 +276,7 @@ function resetBotForm() {
   $("bot-cancel").hidden = true;
   $("workspace-note").textContent = "A workspace folder is created for the bot automatically.";
   renderTools(allTools, []);
+  renderSkills(allSkills, []);
   fillProviderSelect("");
 }
 $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-status"), ""); });
@@ -300,6 +316,7 @@ async function editBot(id) {
   fillProviderSelect(bot.providerId);
   $("bot-model").value = bot.model;
   renderTools(allTools, bot.tools);
+  renderSkills(allSkills, bot.skills);
   $("workspace-note").textContent = "Workspace folder: " + bot.workspacePath;
   say($("bot-status"), "");
   $("bot-form").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -314,6 +331,7 @@ $("bot-form").addEventListener("submit", async (e) => {
     providerId: $("bot-provider").value,
     model: $("bot-model").value,
     tools: checkedTools(),
+    skills: checkedSkills(),
   };
   const editing = state.editingId;
   const status = $("bot-status");
@@ -445,6 +463,10 @@ $("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); load
 (async function start() {
   try {
     allTools = await (await api("/api/tools")).json();
+    const found = await (await api("/api/skills")).json();
+    allSkills = found.skills;
+    $("skills-hint").textContent = (found.dir ? "Skills are folders in " + found.dir + ", each with a SKILL.md. " : "") +
+      "A bot sees each enabled skill's name and description, and reads the rest only when it uses it. A skill is instructions the bot will follow, so read every SKILL.md yourself before you add it. Skills work with OpenRouter bots.";
     $("provider-key").required = true;
     await loadProviders();
     resetBotForm();

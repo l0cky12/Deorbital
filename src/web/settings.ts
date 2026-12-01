@@ -4,6 +4,7 @@ import type { OwnerId } from "../db/owner.ts";
 import { KeyRejected } from "../providers/openrouter.ts";
 import type { Providers } from "../providers/providers.ts";
 import { isRecord, type ModelInfo } from "../providers/types.ts";
+import type { Skills, SkillSummary } from "../skills/skills.ts";
 import { PROVIDER_KINDS, type NewProvider, type Provider, type ProviderId, type ProviderKind, type Vault } from "../vault/vault.ts";
 import { HttpError } from "./http.ts";
 
@@ -16,6 +17,7 @@ export type BotView = {
   providerId: ProviderId;
   model: string;
   tools: ToolName[];
+  skills: string[];
   workspacePath: string;
   createdAt: string;
 };
@@ -24,6 +26,8 @@ export type SettingsDeps = {
   vault: Pick<Vault, "add" | "get" | "list" | "remove">;
   bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove">;
   providers: Pick<Providers, "listModels" | "verifyKey">;
+  /** The shared skills folder. Left out, there are no skills to switch on. */
+  skills?: Pick<Skills, "dir" | "list">;
 };
 
 const text = (value: unknown, what: string, max: number): string => {
@@ -52,13 +56,21 @@ function parseTools(value: unknown): ToolName[] {
   return value as ToolName[]; // the bots module rejects names it does not know
 }
 
-function parseNewBot(body: unknown): NewBot {
+function parseSkillNames(value: unknown, known: readonly SkillSummary[]): string[] {
+  if (!Array.isArray(value) || !value.every((t) => typeof t === "string")) throw new HttpError(400, "skills must be a list of names");
+  const unknown = value.filter((name) => !known.some((s) => s.name === name));
+  if (unknown.length > 0) throw new HttpError(400, `no such skill in the skills folder: ${unknown.join(", ")}`);
+  return value;
+}
+
+function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
   if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
   return {
     name: text(body.name, "name", 200),
     instructions: text(body.instructions ?? "", "instructions", 20_000),
     selection: { providerId: text(body.providerId, "providerId", 100) as ProviderId, model: text(body.model, "model", 200) },
     tools: parseTools(body.tools ?? []),
+    skills: parseSkillNames(body.skills ?? [], known),
   };
 }
 
@@ -69,6 +81,7 @@ const toBotView = (b: Bot): BotView => ({
   providerId: b.selection.providerId,
   model: b.selection.model,
   tools: b.tools,
+  skills: b.skills,
   workspacePath: b.workspacePath,
   createdAt: b.createdAt,
 });
@@ -87,7 +100,9 @@ function asRequest<T>(fn: () => T): T {
  * The calls behind the settings page. Every one takes the owner and only ever touches that owner's records.
  * No call returns a secret: the vault has no way to hand one out except to a driver.
  */
-export function createSettingsApi({ vault, bots, providers }: SettingsDeps) {
+export function createSettingsApi({ vault, bots, providers, skills }: SettingsDeps) {
+  const knownSkills = (): SkillSummary[] => skills?.list() ?? [];
+
   const usedBy = (owner: OwnerId, id: ProviderId): string[] =>
     bots.list(owner).filter((b) => b.selection.providerId === id).map((b) => b.name);
 
@@ -101,6 +116,9 @@ export function createSettingsApi({ vault, bots, providers }: SettingsDeps) {
 
   return {
     tools: (): readonly ToolName[] => TOOLS,
+
+    /** The skills found in the shared folder: name and description only. Instructions are never sent to the page. */
+    skills: (): { dir: string | null; skills: SkillSummary[] } => ({ dir: skills?.dir ?? null, skills: knownSkills() }),
 
     listProviders: (owner: OwnerId): ProviderView[] => vault.list(owner).map((p) => toProviderView(owner, p)),
 
@@ -141,7 +159,7 @@ export function createSettingsApi({ vault, bots, providers }: SettingsDeps) {
       return toBotView(bot);
     },
 
-    createBot: (owner: OwnerId, body: unknown): BotView => toBotView(asRequest(() => bots.create(owner, parseNewBot(body)))),
+    createBot: (owner: OwnerId, body: unknown): BotView => toBotView(asRequest(() => bots.create(owner, parseNewBot(body, knownSkills())))),
 
     updateBot(owner: OwnerId, id: BotId, body: unknown): BotView {
       if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
@@ -151,6 +169,7 @@ export function createSettingsApi({ vault, bots, providers }: SettingsDeps) {
       if (body.name !== undefined) patch.name = text(body.name, "name", 200);
       if (body.instructions !== undefined) patch.instructions = text(body.instructions, "instructions", 20_000);
       if (body.tools !== undefined) patch.tools = parseTools(body.tools);
+      if (body.skills !== undefined) patch.skills = parseSkillNames(body.skills, knownSkills());
       if (body.providerId !== undefined || body.model !== undefined) {
         patch.selection = {
           providerId: body.providerId === undefined ? current.selection.providerId : (text(body.providerId, "providerId", 100) as ProviderId),

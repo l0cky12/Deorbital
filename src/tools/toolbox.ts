@@ -5,11 +5,14 @@ import type { Bot } from "../bots/bots.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ToolDefinition, ToolSet } from "../providers/types.ts";
+import type { Skills } from "../skills/skills.ts";
 import { createHttpTool, type HttpOptions } from "./http.ts";
 import { createWebTools, type WebOptions } from "./web.ts";
 import { createWorkspaceFiles } from "./workspace-files.ts";
 
 export type ToolboxOptions = {
+  /** The shared skills folder. Without it no bot is offered skills. */
+  skills?: Pick<Skills, "list" | "get">;
   web?: WebOptions;
   http?: HttpOptions;
   /** How often a call waiting for a person's answer rechecks it. */
@@ -70,6 +73,8 @@ const SPECS: Record<ToolName, Omit<ToolDefinition, "name">> = {
   },
 };
 
+export const USE_SKILL = "use_skill";
+
 const refused = (reason: string, message: string): string => JSON.stringify({ ok: false, reason, message });
 
 const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -95,6 +100,37 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   const { approvalPollMs = 500 } = opts;
   const web = createWebTools(opts.web);
   const http = createHttpTool(opts.http);
+  const skills = opts.skills;
+
+  /**
+   * One tool serves every skill the bot has switched on. Its description carries each skill's name and
+   * description, so the model always knows what exists. A skill's instructions are read only when it is used.
+   */
+  function skillTool(enabled: { name: string; description: string }[], skillStore: Pick<Skills, "get">): { definition: ToolDefinition; gated: Gated } {
+    const names = enabled.map((s) => s.name);
+    return {
+      definition: {
+        name: USE_SKILL,
+        description: `Load the full instructions of one of your skills, then follow them. Your skills:\n${enabled.map((s) => `- ${s.name}: ${s.description}`).join("\n")}`,
+        parameters: { type: "object", properties: { name: { type: "string", enum: names } }, required: ["name"] },
+      },
+      gated: {
+        risk: "local", // reads one reviewed file from the skills folder and changes nothing
+        prepare(raw) {
+          const name = typeof raw === "object" && raw !== null ? (raw as { name?: unknown }).name : undefined;
+          if (typeof name !== "string" || !names.includes(name)) return { ok: false, reason: "invalid_input", message: `name must be one of: ${names.join(", ")}` } as { ok: false };
+          return {
+            ok: true,
+            summary: `Load skill "${name}"`,
+            run() {
+              const skill = skillStore.get(name);
+              return skill ? { ok: true, name, instructions: skill.body } : { ok: false, reason: "not_found", message: `skill ${name} is no longer available` };
+            },
+          };
+        },
+      },
+    };
+  }
 
   function implementation(name: ToolName, bot: Pick<Bot, "workspacePath">): Gated {
     switch (name) {
@@ -115,9 +151,12 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
 
   return {
     /** The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer. */
-    forBot(owner: OwnerId, bot: Pick<Bot, "id" | "tools" | "workspacePath">, signal?: AbortSignal): ToolSet | undefined {
-      if (bot.tools.length === 0) return undefined;
+    forBot(owner: OwnerId, bot: Pick<Bot, "id" | "tools" | "skills" | "workspacePath">, signal?: AbortSignal): ToolSet | undefined {
+      const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
+      if (bot.tools.length === 0 && enabled.length === 0) return undefined;
       const granted = new Map(bot.tools.map((name) => [name as string, implementation(name, bot)]));
+      const skill = enabled.length > 0 ? skillTool(enabled, skills!) : undefined;
+      if (skill) granted.set(USE_SKILL, skill.gated);
 
       async function call(name: string, args: unknown): Promise<string> {
         const tool = granted.get(name);
@@ -163,7 +202,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       }
 
       return {
-        definitions: bot.tools.map((name) => ({ name, ...SPECS[name] })),
+        definitions: [...bot.tools.map((name) => ({ name, ...SPECS[name] })), ...(skill ? [skill.definition] : [])],
         call,
       };
     },
