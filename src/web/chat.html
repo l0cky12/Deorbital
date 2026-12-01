@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deorbital</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #deded9;
+    --accent: #2f5bea; --accent-text: #ffffff; --error-bg: #fdecea; --error-text: #8a1f17;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141415; --surface: #1e1e20; --text: #ececea; --muted: #9a9a94; --line: #2f2f33;
+      --accent: #5b82ff; --accent-text: #0d0d10; --error-bg: #3a1a17; --error-text: #ffb4ab;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface);
+  }
+  header h1 { margin: 0 8px 0 0; font-size: 1.05rem; letter-spacing: .02em; }
+  select, button, textarea {
+    font: inherit; color: inherit; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+  }
+  header select { flex: 1 1 180px; min-width: 0; max-width: 280px; }
+  #new { order: 3; margin-left: auto; }
+  .break { display: none; }
+  @media (max-width: 560px) {
+    header h1 { flex: 1; margin: 0; }
+    #new { order: 0; margin-left: 0; }
+    .break { display: block; flex-basis: 100%; height: 0; }
+    header select { flex: 1 1 140px; max-width: none; }
+  }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 760px; margin: 0 auto; }
+  #log { flex: 1; overflow-y: auto; padding: 20px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg {
+    max-width: 85%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere;
+    border: 1px solid var(--line); background: var(--surface);
+  }
+  .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  .msg.assistant { align-self: flex-start; }
+  .msg.pending::after { content: "…"; color: var(--muted); animation: blink 1s steps(2, start) infinite; }
+  .msg.error { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
+  @keyframes blink { to { visibility: hidden; } }
+  @media (prefers-reduced-motion: reduce) { .msg.pending::after { animation: none; } }
+  .empty { margin: auto; text-align: center; color: var(--muted); max-width: 32ch; }
+  form { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
+  textarea { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
+  #send { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Deorbital</h1>
+  <button id="new" type="button">New chat</button>
+  <span class="break"></span>
+  <select id="bot" aria-label="Bot"></select>
+  <select id="conversation" aria-label="Conversation"></select>
+</header>
+<main>
+  <div id="log" role="log" aria-live="polite"></div>
+  <form id="composer">
+    <textarea id="input" rows="1" placeholder="Message the bot…" aria-label="Message" disabled></textarea>
+    <button id="send" type="submit" disabled>Send</button>
+  </form>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = { botId: null, conversationId: null, sending: false };
+
+async function api(path, init) {
+  const res = await fetch(path, init);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || res.statusText);
+  }
+  return res;
+}
+const postJson = (path, body) =>
+  api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+
+function setBusy(busy) {
+  state.sending = busy;
+  const ready = !busy && state.botId !== null;
+  $("input").disabled = !ready;
+  $("send").disabled = !ready;
+  $("new").disabled = busy || state.botId === null;
+  $("bot").disabled = busy;
+  $("conversation").disabled = busy;
+}
+
+function showEmpty(text) {
+  $("log").replaceChildren(Object.assign(document.createElement("p"), { className: "empty", textContent: text }));
+}
+
+/** Bot replies are untrusted text, so everything goes in through textContent, never as HTML. */
+function addMessage(role, text, extraClass) {
+  const log = $("log");
+  if (log.querySelector(".empty")) log.replaceChildren();
+  const el = document.createElement("div");
+  el.className = "msg " + role + (extraClass ? " " + extraClass : "");
+  el.textContent = text;
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  log.append(el);
+  if (atBottom || role === "user") log.scrollTop = log.scrollHeight;
+  return el;
+}
+
+function stickToBottom() {
+  const log = $("log");
+  if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
+}
+
+function conversationLabel(c) {
+  const when = new Date(c.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return (c.preview || "Empty chat") + " · " + when;
+}
+
+function fillConversations(list, selectedId) {
+  const select = $("conversation");
+  select.replaceChildren(new Option("New chat", ""));
+  for (const c of list) select.append(new Option(conversationLabel(c), c.id));
+  select.value = selectedId ?? "";
+  state.conversationId = select.value || null;
+}
+
+async function loadMessages() {
+  if (!state.conversationId) return showEmpty("Say something to start a conversation.");
+  const messages = await (await api("/api/conversations/" + state.conversationId + "/messages")).json();
+  $("log").replaceChildren();
+  if (messages.length === 0) showEmpty("Say something to start a conversation.");
+  for (const m of messages) addMessage(m.role, m.content);
+}
+
+/** Controls stay disabled while a bot's conversations load, so a message can never go to the previous bot. */
+async function selectBot(botId) {
+  setBusy(true);
+  try {
+    state.botId = botId;
+    const list = await (await api("/api/bots/" + botId + "/conversations")).json();
+    fillConversations(list, list[0]?.id ?? null);
+    await loadMessages();
+    $("input").focus();
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function refreshConversations(selectedId) {
+  fillConversations(await (await api("/api/bots/" + state.botId + "/conversations")).json(), selectedId);
+}
+
+async function send(text) {
+  setBusy(true);
+  addMessage("user", text);
+  const reply = addMessage("assistant", "", "pending");
+  const fail = (message) => {
+    reply.classList.remove("pending");
+    reply.classList.add("error");
+    reply.textContent = reply.textContent
+      ? reply.textContent + "\n\nThe reply stopped: " + message
+      : "No reply: " + message;
+  };
+  try {
+    if (!state.conversationId) {
+      const conversation = await (await postJson("/api/bots/" + state.botId + "/conversations")).json();
+      state.conversationId = conversation.id;
+    }
+    const res = await postJson("/api/conversations/" + state.conversationId + "/messages", { content: text });
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const line = buffer.slice(0, end).trim();
+        buffer = buffer.slice(end + 2);
+        if (!line.startsWith("data:")) continue;
+        const event = JSON.parse(line.slice(5));
+        if (event.type === "text") {
+          reply.classList.remove("pending");
+          reply.textContent += event.text;
+          stickToBottom();
+        } else if (event.type === "error") {
+          fail(event.message);
+        }
+      }
+    }
+    reply.classList.remove("pending");
+  } catch (err) {
+    fail(err.message);
+  } finally {
+    if (state.conversationId) await refreshConversations(state.conversationId).catch(() => {});
+    setBusy(false);
+    $("input").focus();
+  }
+}
+
+$("composer").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("input").value.trim();
+  if (!text || state.sending || !state.botId) return;
+  $("input").value = "";
+  send(text);
+});
+$("input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    $("composer").requestSubmit();
+  }
+});
+$("bot").addEventListener("change", (e) => selectBot(e.target.value).catch((err) => showEmpty(err.message)));
+$("conversation").addEventListener("change", async (e) => {
+  state.conversationId = e.target.value || null;
+  setBusy(true);
+  try {
+    await loadMessages();
+  } catch (err) {
+    showEmpty(err.message);
+  } finally {
+    setBusy(false);
+  }
+});
+$("new").addEventListener("click", () => {
+  $("conversation").value = "";
+  state.conversationId = null;
+  loadMessages();
+  $("input").focus();
+});
+
+(async function start() {
+  setBusy(true);
+  try {
+    const bots = await (await api("/api/bots")).json();
+    if (bots.length === 0) return showEmpty("No bots yet. Create one first, then it shows up here.");
+    $("bot").replaceChildren(...bots.map((b) => new Option(b.name + " · " + b.model, b.id)));
+    await selectBot(bots[0].id);
+  } catch (err) {
+    showEmpty("Could not load: " + err.message);
+  }
+})();
+</script>
+</body>
+</html>
