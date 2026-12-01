@@ -19,7 +19,7 @@ const ENTITIES: Record<string, string> = {
   middot: "·", laquo: "«", raquo: "»", times: "×", euro: "€", pound: "£", deg: "°",
 };
 
-function decode(s: string): string {
+export function decode(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z][a-z0-9]*);/gi, (whole, body: string) => {
     if (body[0] !== "#") return ENTITIES[body.toLowerCase()] ?? whole;
     const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);

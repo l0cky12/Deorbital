@@ -3,6 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import zlib from "node:zlib";
 import { after, describe, it } from "node:test";
+import { readFileSync } from "node:fs";
 import { createWebTools, type Browsed, type Failure, type Result, type WebOptions } from "../src/tools/web.ts";
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse) => void;
@@ -97,10 +98,9 @@ describe("input checks", () => {
     }
   });
 
-  it("turns web_search off, without failing browse, when no search endpoint is set", () => {
+  it("accepts a search with no endpoint configured, because the built-in search takes over", () => {
     const r = createWebTools().search.prepare({ query: "x" });
-    assert.equal(reason(r as Result), "not_configured");
-    assert.equal(createWebTools().browse.prepare({ url: "https://example.com/" }).ok, true);
+    assert.equal(r.ok, true);
   });
 
   it("refuses to build with a nonsense limit or search endpoint", () => {
@@ -344,5 +344,82 @@ describe("web_search", () => {
       assert.ok(prepared.ok);
       assert.equal(reason(await prepared.run()), expected, path);
     }
+  });
+});
+
+describe("built-in web search", () => {
+  const FIXTURE = readFileSync(new URL("./fixtures/duckduckgo-results.html", import.meta.url), "utf8");
+  const page = (html: string) => (_req: http.IncomingMessage, res: http.ServerResponse) =>
+    void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
+
+  async function run(opts: WebOptions, input: Record<string, unknown> = { query: "tides moon" }) {
+    const prepared = createWebTools({ allowPrivateNetworks: true, ...opts }).search.prepare(input);
+    assert.ok(prepared.ok);
+    return prepared.run();
+  }
+
+  it("returns results from a recorded DuckDuckGo page with no search service configured", async () => {
+    const ddg = await serve({ "/html/": page(FIXTURE) });
+    const r = await run({ defaultSearchEndpoint: `${ddg.origin}/html/` }, { query: "tides moon", limit: 10 });
+    assert.ok(r.ok && r.op === "search");
+    assert.equal(r.results.length, 10);
+    assert.deepEqual(r.results[0], {
+      title: "Tides - NASA Science",
+      url: "https://science.nasa.gov/moon/tides/",
+      snippet: "The Moon's gravitational pull plays a huge role in the formation of tides. Tides are a cycle of small changes in the distribution of Earth's oceans.",
+    });
+    for (const hit of r.results) assert.match(hit.url, /^https:\/\/(?!duckduckgo\.com)/);
+    assert.equal(new URL(ddg.hits[1], "http://x").searchParams.get("q"), "tides moon");
+  });
+
+  it("honors the limit", async () => {
+    const ddg = await serve({ "/html/": page(FIXTURE) });
+    const r = await run({ defaultSearchEndpoint: `${ddg.origin}/html/` }, { query: "x", limit: 3 });
+    assert.ok(r.ok && r.op === "search");
+    assert.equal(r.results.length, 3);
+  });
+
+  it("lets DEORBITAL_SEARCH_URL's endpoint win, and never calls the built-in one", async () => {
+    const ddg = await serve({ "/html/": page(FIXTURE) });
+    const searx = await serve({ "/search": JSON.stringify({ results: [{ title: "T", url: "https://x.example/", content: "c" }] }) });
+    const r = await run({ searchEndpoint: `${searx.origin}/search`, defaultSearchEndpoint: `${ddg.origin}/html/` });
+    assert.deepEqual(r, { ok: true, op: "search", results: [{ title: "T", url: "https://x.example/", snippet: "c" }] });
+    assert.deepEqual(ddg.hits, []);
+  });
+
+  it("answers an empty list for a page that says there were no results", async () => {
+    const ddg = await serve({ "/html/": page('<html><body><div class="no-results">No results.</div></body></html>') });
+    assert.deepEqual(await run({ defaultSearchEndpoint: `${ddg.origin}/html/` }), { ok: true, op: "search", results: [] });
+  });
+
+  it("does not call a page with no results list an empty answer", async () => {
+    const ddg = await serve({ "/html/": page("<html><body>Unusual traffic from your network</body></html>") });
+    assert.equal(reason(await run({ defaultSearchEndpoint: `${ddg.origin}/html/` })), "bad_response");
+  });
+
+  it("reports a failing search site", async () => {
+    const ddg = await serve({ "/html/": (_q, res) => void res.writeHead(202).end("challenge") });
+    assert.equal(reason(await run({ defaultSearchEndpoint: `${ddg.origin}/html/` })), "http_error");
+  });
+
+  it("reads robots.txt first and stops if the site closes itself to bots", async () => {
+    const ddg = await serve({ "/robots.txt": "User-agent: *\nDisallow: /\n", "/html/": page(FIXTURE) });
+    assert.equal(reason(await run({ defaultSearchEndpoint: `${ddg.origin}/html/` })), "robots_disallowed");
+    assert.deepEqual(ddg.hits, ["/robots.txt"]);
+  });
+
+  it("stays on the browse network path: a private address is refused unless private networks are allowed", async () => {
+    const ddg = await serve({ "/html/": page(FIXTURE) });
+    const r = await run({ allowPrivateNetworks: false, defaultSearchEndpoint: `${ddg.origin}/html/` });
+    assert.equal(reason(r), "blocked_address");
+    assert.deepEqual(ddg.hits, []);
+  });
+
+  it("skips ad redirects and keeps titles when a result has no snippet", async () => {
+    const html = `<a class="result__a" href="//duckduckgo.com/y.js?ad_domain=shop.example">Ad</a>
+      <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F&amp;rut=1">A &amp; <b>B</b></a>`;
+    const ddg = await serve({ "/html/": page(html) });
+    const r = await run({ defaultSearchEndpoint: `${ddg.origin}/html/` });
+    assert.deepEqual(r, { ok: true, op: "search", results: [{ title: "A & B", url: "https://a.example/", snippet: "" }] });
   });
 });
