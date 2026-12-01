@@ -64,6 +64,24 @@ async function readStream(res: Response, onText: (chunk: string) => void): Promi
   return text;
 }
 
+/** OpenRouter answered, and said the key is not valid. */
+export class KeyRejected extends Error {}
+
+/**
+ * Ask OpenRouter whether `apiKey` is valid, before it is stored. `/models` is public and accepts any key, so
+ * this uses `/key`, which answers 401 for a key it does not know. It spends no credits.
+ * Rejects with KeyRejected for a bad key and with a plain Error when OpenRouter cannot say.
+ */
+export async function checkApiKey(
+  { apiKey, baseUrl = OPENROUTER_BASE_URL, fetch: doFetch = fetch }: OpenRouterOptions,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await doFetch(`${baseUrl}/key`, { headers: { Authorization: `Bearer ${apiKey}` }, signal });
+  await res.body?.cancel();
+  if (res.status === 401 || res.status === 403) throw new KeyRejected(`OpenRouter did not accept this key (${res.status})`);
+  if (!res.ok) throw new Error(`OpenRouter answered ${res.status} when the key was checked`);
+}
+
 export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch: doFetch = fetch }: OpenRouterOptions): Driver {
   async function request(path: string, init: RequestInit): Promise<Response> {
     const res = await doFetch(`${baseUrl}${path}`, {

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { parseModels as parseCodexModels } from "../src/providers/codex.ts";
-import { openRouterDriver } from "../src/providers/openrouter.ts";
+import { KeyRejected, openRouterDriver } from "../src/providers/openrouter.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
@@ -363,4 +363,29 @@ test("the CLI drivers call onText once with the whole reply", async () => {
     const out = await p.providers.run(LOCAL_OWNER, { providerId, model }, { prompt: "hi", onText: (c) => pieces.push(c) });
     assert.deepEqual([pieces, out.text], [[expected], expected]);
   }
+});
+
+test("OpenRouter key check: a good key passes, a bad key is rejected as such, and other trouble is not blamed on the key", async () => {
+  const { providers } = setup();
+
+  respond = () => ({ status: 200, json: { data: { label: "sk-or-v1-abc...xyz" } } });
+  await providers.verifyKey(API_KEY);
+  assert.deepEqual(seen.map((s) => [s.method, s.url, s.auth]), [["GET", "/key", `Bearer ${API_KEY}`]]);
+
+  for (const status of [401, 403]) {
+    respond = () => ({ status, json: { error: { message: "User not found.", code: status } } });
+    const err = await providers.verifyKey(API_KEY).catch((e: Error) => e);
+    assert.ok(err instanceof KeyRejected);
+    assert.ok(!(err as Error).message.includes(API_KEY), "the message never repeats the key");
+  }
+
+  respond = () => ({ status: 500, json: { error: { message: "boom" } } });
+  const outage = await providers.verifyKey(API_KEY).catch((e: Error) => e);
+  assert.ok(outage instanceof Error && !(outage instanceof KeyRejected));
+
+  await new Promise((r) => server.close(r));
+  const down = await providers.verifyKey(API_KEY).catch((e: Error) => e);
+  assert.ok(down instanceof Error && !(down instanceof KeyRejected), "an unreachable OpenRouter is not a bad key");
+  server = createServer(); // afterEach closes it
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 });
