@@ -15,13 +15,13 @@ export const json = (res: ServerResponse, status: number, body: unknown): void =
   res.writeHead(status, { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" }).end(JSON.stringify(body));
 };
 
-export async function readJson(req: IncomingMessage): Promise<unknown> {
+export async function readJson(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
   if (!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415, "send application/json");
   let size = 0;
   const parts: Buffer[] = [];
   for await (const part of req) {
     size += (part as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, "request too large");
+    if (size > maxBytes) throw new HttpError(413, "request too large");
     parts.push(part as Buffer);
   }
   try {

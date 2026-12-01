@@ -8,6 +8,7 @@
 <style>
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; }
+  header { position: relative; }
   header select { flex: 1 1 180px; min-width: 0; max-width: 280px; }
   #new { order: 3; margin-left: auto; }
   a.nav { order: 3; }
@@ -26,10 +27,16 @@
   }
   .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-color: transparent; }
   .msg.assistant { align-self: flex-start; }
-  .msg.pending::after { content: "…"; color: var(--muted); animation: blink 1s steps(2, start) infinite; }
+  .msg.pending .body::after { content: "…"; color: var(--muted); animation: blink 1s steps(2, start) infinite; }
+  .msg .note { margin-top: 4px; color: var(--muted); font-size: .85rem; }
+  .msg.user .note { color: inherit; opacity: .8; }
+  .tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .tool { padding: 1px 8px; font-size: .82rem; background: transparent; color: inherit; opacity: .75; }
+  .tool:hover:not(:disabled), .tool:focus-visible { opacity: 1; }
+  .edit-box { width: 100%; min-width: min(60vw, 420px); }
   .msg.error { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
   @keyframes blink { to { visibility: hidden; } }
-  @media (prefers-reduced-motion: reduce) { .msg.pending::after { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .msg.pending .body::after { animation: none; } }
   .empty { margin: auto; text-align: center; color: var(--muted); max-width: 32ch; }
   .empty a { color: var(--accent); }
   #memory-toggle { order: 3; display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
@@ -40,34 +47,93 @@
   .approval .what small { display: block; color: var(--muted); }
   .approval .actions { display: flex; gap: 8px; }
   .approval .allow { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  .approval .options { display: flex; flex-wrap: wrap; gap: 8px; }
+  #bell { order: 3; }
+  #bell .count { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: .85rem; }
+  #notes { position: absolute; right: 16px; top: 100%; z-index: 5; width: min(380px, calc(100vw - 32px)); max-height: 60vh; overflow-y: auto; margin: 4px 0 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  #notes li { padding: 8px 10px; border-radius: 8px; overflow-wrap: anywhere; }
+  #notes li.go { cursor: pointer; }
+  #notes li.go:hover { background: var(--bg); }
+  #notes small { display: block; color: var(--muted); }
+  #notes .none { color: var(--muted); }
   #approval-note { margin: 0; color: var(--error-text); background: var(--error-bg); padding: 6px 10px; border-radius: 8px; font-size: .95rem; }
+  #tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+  #manage { width: min(560px, calc(100vw - 32px)); max-height: 80vh; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+  #manage::backdrop { background: rgb(0 0 0 / .4); }
+  #manage h2 { margin: 0 0 8px; font-size: 1.05rem; }
+  #manage .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  #manage ul { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+  #manage li { padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  #manage li:last-child { border-bottom: 0; }
+  #manage label { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
+  #manage .none { padding: 10px; color: var(--muted); }
+  #manage-note { margin: 8px 0 0; color: var(--error-text); }
+  #manage .danger { color: var(--error-text); }
   #composer { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
   #input { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
+  #attach { padding: 7px 10px; align-self: flex-end; }
+  #files[hidden] { display: none; }
+  #files { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; margin: 0; list-style: none; }
+  .file { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 4px 2px 10px; font-size: .9rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+  .file .label { overflow-wrap: anywhere; }
+  .file small { color: var(--muted); white-space: nowrap; }
+  .file button { border: 0; background: none; padding: 0 6px; font-size: 1.1rem; line-height: 1.4; color: var(--muted); }
+  .msg .file { margin: 6px 4px 0 0; color: var(--text); }
+  .msg.user .file { border-color: transparent; }
   #send { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
+  #stop { padding: 7px 16px; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <header>
   <h1>Deorbital</h1>
   <button id="new" type="button">New chat</button>
+  <button id="bell" type="button" aria-expanded="false" aria-controls="notes">Notifications<span class="count" hidden></span></button>
   <a class="nav" href="/settings">Settings</a>
   <label id="memory-toggle" title="When off, the bot is not given its memory in this chat"><input type="checkbox" id="memory" checked disabled> Memory</label>
   <span class="break"></span>
+  <ul id="notes" aria-label="Notifications" hidden></ul>
   <select id="bot" aria-label="Bot"></select>
   <select id="conversation" aria-label="Conversation"></select>
 </header>
+<div id="tools">
+  <button id="rename" type="button" disabled>Rename</button>
+  <button id="archive" type="button" disabled>Archive</button>
+  <button id="delete" type="button" disabled>Delete</button>
+  <button id="open-manage" type="button" disabled>Manage chats…</button>
+</div>
+<dialog id="manage" aria-labelledby="manage-title">
+  <h2 id="manage-title">Manage chats</h2>
+  <div class="bar">
+    <button id="show-active" type="button">Chats</button>
+    <button id="show-archived" type="button">Archived</button>
+  </div>
+  <ul id="manage-list"></ul>
+  <div class="bar">
+    <button id="manage-all" type="button">Select all</button>
+    <button id="manage-archive" type="button"></button>
+    <button id="manage-delete" type="button" class="danger">Delete selected</button>
+    <button id="manage-close" type="button">Close</button>
+  </div>
+  <p id="manage-note" hidden></p>
+</dialog>
 <main>
   <div id="log" role="log" aria-live="polite"></div>
   <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
+  <ul id="files" aria-label="Files to send" hidden></ul>
   <form id="composer">
+    <input id="picker" type="file" multiple hidden>
+    <button id="attach" type="button" aria-label="Attach files" title="Attach files" disabled>+</button>
     <textarea id="input" rows="1" placeholder="Message the bot…" aria-label="Message" disabled></textarea>
     <button id="send" type="submit" disabled>Send</button>
+    <button id="stop" type="button" hidden>Stop</button>
   </form>
 </main>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { botId: null, conversationId: null, sending: false, memory: {} };
+const state = { botId: null, conversationId: null, sending: false, memory: {}, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -77,67 +143,153 @@ async function api(path, init) {
   }
   return res;
 }
-const sendJson = (method, path, body) =>
-  api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
-const postJson = (path, body) => sendJson("POST", path, body);
+const sendJson = (method, path, body, signal) =>
+  api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}), signal });
+const postJson = (path, body, signal) => sendJson("POST", path, body, signal);
 
 /**
- * A bot that wants to use a tool waits for a person. This is the person's answer box. It lives on the chat
- * page because leaving the page ends the wait. What the bot wants to do is untrusted text, so it goes in as text.
+ * A bot that wants to use a tool, or has a question, waits for a person. This is the person's answer box. It
+ * lives on the chat page because leaving the page ends the wait. What the bot wrote is untrusted text, so it
+ * goes in as text.
  */
-let shownApprovals = null;
-async function refreshApprovals() {
+let shownWaiting = null;
+async function refreshWaiting() {
   const botId = state.botId;
   if (!botId) return;
-  let list;
+  let approvals, questions;
   try {
-    list = await (await api("/api/bots/" + botId + "/approvals")).json();
+    [approvals, questions] = await Promise.all(
+      ["approvals", "questions"].map(async (kind) => (await api("/api/bots/" + botId + "/" + kind)).json()),
+    );
   } catch {
     return; // the next poll tries again
   }
   if (botId !== state.botId) return;
-  const key = list.map((a) => a.id).join();
-  if (key === shownApprovals) return; // same requests: leave the buttons alone so a click is never lost to a redraw
-  shownApprovals = key;
+  const key = approvals.map((a) => "a" + a.id).concat(questions.map((q) => "q" + q.id)).join();
+  if (key === shownWaiting) return; // same requests: leave the buttons alone so a click is never lost to a redraw
+  shownWaiting = key;
   const box = $("approvals");
-  box.hidden = list.length === 0;
-  box.replaceChildren(...list.map((a) => {
-    const button = (text, className, decision) => {
-      const b = Object.assign(document.createElement("button"), { type: "button", className, textContent: text });
-      b.addEventListener("click", () => answerApproval(a.id, decision));
-      return b;
-    };
-    const what = Object.assign(document.createElement("span"), { className: "what", textContent: a.summary });
-    what.append(Object.assign(document.createElement("small"), { textContent: "The bot is waiting for your answer · " + a.tool }));
-    const actions = Object.assign(document.createElement("span"), { className: "actions" });
-    actions.append(button("Approve", "allow", "approved"), button("Deny", "", "denied"));
+  box.hidden = key === "";
+  const card = (text, note, buttons) => {
+    const what = Object.assign(document.createElement("span"), { className: "what", textContent: text });
+    what.append(Object.assign(document.createElement("small"), { textContent: note }));
+    const actions = Object.assign(document.createElement("span"), { className: "actions options" });
+    actions.append(...buttons);
     const row = Object.assign(document.createElement("div"), { className: "approval" });
     row.append(what, actions);
     return row;
-  }));
+  };
+  const button = (text, className, onClick) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", className, textContent: text });
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  box.replaceChildren(
+    ...questions.map((q) =>
+      card(q.question, "The bot has a question for you", q.options.map((o) => button(o, "", () => answerWaiting("/api/questions/" + q.id, { answer: o })))),
+    ),
+    ...approvals.map((a) =>
+      card(a.summary, "The bot is waiting for your answer · " + a.tool, [
+        button("Approve", "allow", () => answerWaiting("/api/approvals/" + a.id, { decision: "approved" })),
+        button("Deny", "", () => answerWaiting("/api/approvals/" + a.id, { decision: "denied" })),
+      ]),
+    ),
+  );
 }
 
-async function answerApproval(id, decision) {
+async function answerWaiting(path, body) {
   for (const b of $("approvals").querySelectorAll("button")) b.disabled = true;
   try {
-    await postJson("/api/approvals/" + id, { decision });
+    await postJson(path, body);
     $("approval-note")?.remove();
   } catch (err) {
     $("approvals").prepend(Object.assign(document.createElement("p"), { id: "approval-note", textContent: err.message }));
   }
-  shownApprovals = null;
-  await refreshApprovals();
+  shownWaiting = null;
+  await Promise.all([refreshWaiting(), refreshNotifications()]);
 }
+
+/**
+ * The bell and the tab title. Approvals and questions count while they wait on you. Finished jobs count until
+ * you open the list. The server keeps no read state for them, so this browser remembers the last time you looked.
+ */
+const KIND_LABEL = { needs_approval: "Needs your approval", question: "Has a question", job_done: "Job done", job_failed: "Job failed" };
+let notes = [];
+function seenAt() {
+  try { return localStorage.getItem("deorbital.notificationsSeenAt") || ""; } catch { return ""; }
+}
+function markSeen() {
+  const newest = notes.filter((n) => n.kind.startsWith("job_")).map((n) => n.at).sort().pop();
+  if (!newest) return;
+  try { localStorage.setItem("deorbital.notificationsSeenAt", newest); } catch {}
+}
+const isUnseen = (n) => (n.kind.startsWith("job_") ? n.at > seenAt() : true);
+
+let shownNotes = null;
+function renderNotifications() {
+  if (!$("notes").hidden) markSeen(); // a list you are looking at has been seen
+  const unseen = notes.filter(isUnseen).length;
+  const count = $("bell").querySelector(".count");
+  count.hidden = unseen === 0;
+  count.textContent = String(unseen);
+  document.title = unseen > 0 ? "(" + unseen + ") Deorbital" : "Deorbital";
+  const list = $("notes");
+  const key = list.hidden ? null : JSON.stringify(notes) + $("bot").length;
+  if (key === null || key === shownNotes) return shownNotes = key; // unchanged: keep rows steady under the pointer
+  shownNotes = key;
+  const botName = (id) => $("bot").querySelector('option[value="' + id + '"]')?.textContent.split(" · ")[0] ?? "A bot";
+  list.replaceChildren(
+    ...(notes.length === 0
+      ? [Object.assign(document.createElement("li"), { className: "none", textContent: "Nothing yet." })]
+      : notes.map((n) => {
+          const li = document.createElement("li");
+          li.append(n.text);
+          li.append(Object.assign(document.createElement("small"), { textContent: KIND_LABEL[n.kind] + " · " + botName(n.botId) + " · " + new Date(n.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) }));
+          if (n.botId !== state.botId && $("bot").querySelector('option[value="' + n.botId + '"]')) {
+            li.className = "go";
+            li.addEventListener("click", () => {
+              if (state.sending) return;
+              $("bot").value = n.botId;
+              selectBot(n.botId).catch((err) => showEmpty(err.message));
+            });
+          }
+          return li;
+        })),
+  );
+}
+
+async function refreshNotifications() {
+  try {
+    notes = await (await api("/api/notifications")).json();
+  } catch {
+    return; // the next poll tries again
+  }
+  renderNotifications();
+}
+
+$("bell").addEventListener("click", () => {
+  const list = $("notes");
+  list.hidden = !list.hidden;
+  $("bell").setAttribute("aria-expanded", String(!list.hidden));
+  if (!list.hidden) markSeen();
+  renderNotifications();
+});
 
 function setBusy(busy) {
   state.sending = busy;
   const ready = !busy && state.botId !== null;
   $("input").disabled = !ready;
   $("send").disabled = !ready;
+  $("attach").disabled = !ready || state.limits.maxFiles === 0;
+  for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
   $("new").disabled = busy || state.botId === null;
   $("bot").disabled = busy;
   $("memory").disabled = busy || state.botId === null;
   $("conversation").disabled = busy;
+  for (const b of document.querySelectorAll(".tool")) b.disabled = busy;
+  const chosen = !busy && state.conversationId !== null;
+  for (const id of ["rename", "archive", "delete"]) $(id).disabled = !chosen;
+  $("open-manage").disabled = busy || state.botId === null;
 }
 
 function showEmpty(text, link) {
@@ -146,17 +298,107 @@ function showEmpty(text, link) {
   $("log").replaceChildren(p);
 }
 
+const sizeText = (n) => (n < 1024 ? n + " B" : n < 1024 * 1024 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB");
+
+/** A file name is whatever the user's computer called it, so it goes in as text. */
+function fileChip(name, size, onRemove) {
+  const chip = Object.assign(document.createElement(onRemove ? "li" : "span"), { className: "file" });
+  chip.append(Object.assign(document.createElement("span"), { className: "label", textContent: name }));
+  chip.append(Object.assign(document.createElement("small"), { textContent: sizeText(size) }));
+  if (onRemove) {
+    const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "Remove " + name });
+    remove.setAttribute("aria-label", "Remove " + name);
+    remove.addEventListener("click", onRemove);
+    chip.append(remove);
+  }
+  return chip;
+}
+
+function renderFiles() {
+  const list = $("files");
+  list.hidden = state.files.length === 0;
+  list.replaceChildren(...state.files.map((f) => fileChip(f.name, f.size, () => {
+    state.files = state.files.filter((x) => x !== f);
+    renderFiles();
+  })));
+  $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files…" : "Message the bot…";
+}
+
+function pickFiles(picked) {
+  const notes = [];
+  for (const f of picked) {
+    const ext = f.name.includes(".") ? f.name.slice(f.name.lastIndexOf(".")).toLowerCase() : "";
+    if (!state.limits.extensions.includes(ext)) notes.push(f.name + " is not an allowed file type");
+    else if (f.size === 0) notes.push(f.name + " is empty");
+    else if (f.size > state.limits.maxBytes) notes.push(f.name + " is larger than " + sizeText(state.limits.maxBytes));
+    else if (state.files.length >= state.limits.maxFiles) notes.push("at most " + state.limits.maxFiles + " files per message");
+    else state.files.push(f);
+  }
+  renderFiles();
+  if (notes.length > 0) addMessage("assistant", "Not attached: " + [...new Set(notes)].join("; ") + ".", "error");
+}
+
+const toBase64 = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(",") + 1));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
 /** Bot replies are untrusted text, so everything goes in through textContent, never as HTML. */
-function addMessage(role, text, extraClass) {
+function addMessage(role, text, extraClass, message) {
   const log = $("log");
   if (log.querySelector(".empty")) log.replaceChildren();
   const el = document.createElement("div");
   el.className = "msg " + role + (extraClass ? " " + extraClass : "");
-  el.textContent = text;
+  el.body = Object.assign(document.createElement("div"), { className: "body", textContent: text });
+  el.append(el.body);
+  if (message?.stopped) el.append(Object.assign(document.createElement("div"), { className: "note", textContent: "Stopped" }));
+  for (const a of message?.attachments ?? []) el.append(fileChip(a.name, a.size));
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.append(el);
   if (atBottom || role === "user") log.scrollTop = log.scrollHeight;
   return el;
+}
+
+function toolButton(label, onClick) {
+  const b = Object.assign(document.createElement("button"), { type: "button", className: "tool", textContent: label });
+  b.disabled = state.sending;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+/** Copy on every message, Edit on yours, and Regenerate (or Retry, when the bot never answered) on the last one. */
+function addTools(el, m, isLast) {
+  const tools = Object.assign(document.createElement("div"), { className: "tools" });
+  const copy = toolButton("Copy", async () => {
+    try {
+      await navigator.clipboard.writeText(m.content);
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = "Copy failed";
+    }
+    setTimeout(() => (copy.textContent = "Copy"), 1500);
+  });
+  tools.append(copy);
+  if (m.role === "user") tools.append(toolButton("Edit", () => startEdit(el, m)));
+  if (isLast) tools.append(toolButton(m.role === "assistant" ? "Regenerate" : "Retry", regenerate));
+  el.append(tools);
+}
+
+function startEdit(el, m) {
+  const box = Object.assign(document.createElement("textarea"), { className: "edit-box", value: m.content, rows: 3 });
+  const row = Object.assign(document.createElement("div"), { className: "tools" });
+  row.append(
+    toolButton("Save and resend", () => {
+      const text = box.value.trim();
+      if (text) resend(el, m, text);
+    }),
+    toolButton("Cancel", () => loadMessages().catch((err) => showEmpty(err.message))),
+  );
+  el.replaceChildren(box, row);
+  box.focus();
 }
 
 function stickToBottom() {
@@ -166,7 +408,7 @@ function stickToBottom() {
 
 function conversationLabel(c) {
   const when = new Date(c.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  return (c.preview || "Empty chat") + " · " + when;
+  return (c.title || c.preview || "Empty chat") + " · " + when;
 }
 
 /** Memory is per conversation. A chat that has not started yet keeps whatever the box says until its first message. */
@@ -191,7 +433,7 @@ async function loadMessages() {
   const messages = await (await api("/api/conversations/" + state.conversationId + "/messages")).json();
   $("log").replaceChildren();
   if (messages.length === 0) showEmpty("Say something to start a conversation.");
-  for (const m of messages) addMessage(m.role, m.content);
+  messages.forEach((m, i) => addTools(addMessage(m.role, m.content, m.stopped ? "stopped" : "", m), m, i === messages.length - 1));
 }
 
 /** Controls stay disabled while a bot's conversations load, so a message can never go to the previous bot. */
@@ -200,7 +442,7 @@ async function selectBot(botId) {
   try {
     state.botId = botId;
     $("memory").checked = true;
-    shownApprovals = null;
+    shownWaiting = null;
     $("approvals").hidden = true;
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
     fillConversations(list, list[0]?.id ?? null);
@@ -215,17 +457,108 @@ async function refreshConversations(selectedId) {
   fillConversations(await (await api("/api/bots/" + state.botId + "/conversations")).json(), selectedId);
 }
 
-async function send(text) {
+/** Change the current chat, then show the list again. An archived or deleted chat leaves the list, so the page starts a new chat. */
+async function changeCurrent(action, leaves) {
+  const id = state.conversationId;
   setBusy(true);
-  addMessage("user", text);
+  try {
+    await action(id);
+    await refreshConversations(leaves ? null : id);
+    await loadMessages();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    setBusy(false);
+  }
+}
+const patchJson = (path, body) =>
+  api(path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+$("rename").addEventListener("click", () => {
+  const current = $("conversation").selectedOptions[0]?.textContent.replace(/ · [^·]*$/, "") ?? "";
+  const title = prompt("Name this chat", current);
+  if (title === null || title.trim() === "") return;
+  changeCurrent((id) => patchJson("/api/conversations/" + id, { title }), false);
+});
+$("archive").addEventListener("click", () =>
+  changeCurrent((id) => patchJson("/api/conversations/" + id, { archived: true }), true));
+$("delete").addEventListener("click", () => {
+  if (!confirm("Delete this chat and all its messages? This cannot be undone.")) return;
+  changeCurrent((id) => api("/api/conversations/" + id, { method: "DELETE" }), true);
+});
+
+/** Bulk actions. The list shows either the active chats or the archived ones, and each row is a checkbox. */
+const manage = { archived: false };
+async function loadManage() {
+  const list = await (await api("/api/bots/" + state.botId + "/conversations" + (manage.archived ? "?archived=1" : ""))).json();
+  $("show-active").setAttribute("aria-pressed", String(!manage.archived));
+  $("show-archived").setAttribute("aria-pressed", String(manage.archived));
+  $("manage-archive").textContent = manage.archived ? "Unarchive selected" : "Archive selected";
+  $("manage-list").replaceChildren(...(list.length === 0
+    ? [Object.assign(document.createElement("li"), { className: "none", textContent: manage.archived ? "Nothing archived." : "No chats." })]
+    : list.map((c) => {
+        const box = Object.assign(document.createElement("input"), { type: "checkbox", value: c.id });
+        const label = document.createElement("label");
+        label.append(box, conversationLabel(c));
+        const li = document.createElement("li");
+        li.append(label);
+        return li;
+      })));
+}
+const picked = () => [...$("manage-list").querySelectorAll("input:checked")].map((b) => b.value);
+function manageNote(text) {
+  $("manage-note").hidden = !text;
+  $("manage-note").textContent = text ?? "";
+}
+async function bulk(action, doneWord) {
+  const ids = picked();
+  if (ids.length === 0) return manageNote("Tick at least one chat.");
+  manageNote(null);
+  const before = state.conversationId;
+  const results = await Promise.allSettled(ids.map(action));
+  const failed = results.filter((r) => r.status === "rejected");
+  await loadManage();
+  await refreshConversations(before);
+  if (before !== null && state.conversationId === null) await loadMessages(); // the open chat was archived or deleted
+  setBusy(false);
+  if (failed.length > 0) manageNote(failed.length + " of " + ids.length + " could not be " + doneWord + ": " + failed[0].reason.message);
+}
+$("open-manage").addEventListener("click", async () => {
+  manage.archived = false;
+  manageNote(null);
+  await loadManage().catch((err) => manageNote(err.message));
+  $("manage").showModal();
+});
+$("show-active").addEventListener("click", () => { manage.archived = false; manageNote(null); loadManage().catch((e) => manageNote(e.message)); });
+$("show-archived").addEventListener("click", () => { manage.archived = true; manageNote(null); loadManage().catch((e) => manageNote(e.message)); });
+$("manage-all").addEventListener("click", () => {
+  const boxes = [...$("manage-list").querySelectorAll("input")];
+  const all = boxes.every((b) => b.checked);
+  for (const b of boxes) b.checked = !all;
+});
+$("manage-archive").addEventListener("click", () =>
+  bulk((id) => patchJson("/api/conversations/" + id, { archived: !manage.archived }), manage.archived ? "unarchived" : "archived").catch((e) => manageNote(e.message)));
+$("manage-delete").addEventListener("click", () => {
+  const n = picked().length;
+  if (n > 0 && !confirm("Delete " + n + (n === 1 ? " chat" : " chats") + " and all their messages? This cannot be undone.")) return;
+  bulk((id) => api("/api/conversations/" + id, { method: "DELETE" }), "deleted").catch((e) => manageNote(e.message));
+});
+$("manage-close").addEventListener("click", () => $("manage").close());
+
+/**
+ * Stream one turn into the log, then reload the stored conversation so message ids, the Stopped note and
+ * the buttons match what the server kept. `prepare` puts the log in the state the turn starts from.
+ */
+async function run(path, body, prepare) {
+  setBusy(true);
+  prepare();
   const reply = addMessage("assistant", "", "pending");
-  const fail = (message) => {
-    reply.classList.remove("pending");
-    reply.classList.add("error");
-    reply.textContent = reply.textContent
-      ? reply.textContent + "\n\nThe reply stopped: " + message
-      : "No reply: " + message;
-  };
+  const cancel = new AbortController();
+  state.cancel = cancel;
+  $("send").hidden = true;
+  $("stop").hidden = false;
+  $("stop").disabled = false;
+  let failure = null;
   try {
     if (!state.conversationId) {
       const conversation = await (await postJson("/api/bots/" + state.botId + "/conversations")).json();
@@ -233,7 +566,7 @@ async function send(text) {
       state.memory[conversation.id] = true;
     }
     if (state.memory[state.conversationId] !== $("memory").checked) await setMemory($("memory").checked);
-    const res = await postJson("/api/conversations/" + state.conversationId + "/messages", { content: text });
+    const res = await postJson(path(state.conversationId), typeof body === "function" ? await body() : body, cancel.signal);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -249,29 +582,72 @@ async function send(text) {
         const event = JSON.parse(line.slice(5));
         if (event.type === "text") {
           reply.classList.remove("pending");
-          reply.textContent += event.text;
+          reply.body.textContent += event.text;
           stickToBottom();
         } else if (event.type === "error") {
-          fail(event.message);
+          failure = event.message;
         }
       }
     }
-    reply.classList.remove("pending");
   } catch (err) {
-    fail(err.message);
+    if (err.name !== "AbortError") failure = err.message;
   } finally {
-    if (state.conversationId) await refreshConversations(state.conversationId).catch(() => {});
+    state.cancel = null;
+    $("send").hidden = false;
+    $("stop").hidden = true;
+    const partial = reply.body.textContent;
+    if (state.conversationId) {
+      await refreshConversations(state.conversationId).catch(() => {});
+      await loadMessages().catch(() => {});
+    }
+    if (failure) {
+      addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
+    }
     setBusy(false);
     $("input").focus();
   }
 }
 
+const send = (text, files) =>
+  run(
+    (id) => "/api/conversations/" + id + "/messages",
+    async () => ({ content: text, attachments: await Promise.all(files.map(async (f) => ({ name: f.name, data: await toBase64(f) }))) }),
+    () => addMessage("user", text, "", { attachments: files }),
+  );
+
+const regenerate = () =>
+  run((id) => "/api/conversations/" + id + "/regenerate", {}, () => {
+    const last = $("log").lastElementChild;
+    if (last?.classList.contains("assistant")) last.remove(); // the stored reply stays until the new one replaces it
+  });
+
+const resend = (el, m, text) =>
+  run((id) => "/api/conversations/" + id + "/messages/" + m.id + "/edit", { content: text }, () => {
+    while (el.nextElementSibling) el.nextElementSibling.remove();
+    el.remove();
+    addMessage("user", text);
+  });
+
+$("stop").addEventListener("click", async () => {
+  $("stop").disabled = true;
+  const cancel = state.cancel;
+  try {
+    const { stopped } = await (await postJson("/api/conversations/" + state.conversationId + "/stop")).json();
+    if (!stopped) cancel?.abort(); // the request has not reached the bot yet: drop it
+  } catch {
+    cancel?.abort();
+  }
+});
+
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
   if (!text || state.sending || !state.botId) return;
+  const files = state.files;
   $("input").value = "";
-  send(text);
+  state.files = [];
+  renderFiles();
+  send(text, files);
 });
 $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -291,6 +667,11 @@ $("memory").addEventListener("change", async (e) => {
     box.disabled = state.sending || state.botId === null;
   }
 });
+$("attach").addEventListener("click", () => $("picker").click());
+$("picker").addEventListener("change", (e) => {
+  pickFiles([...e.target.files]);
+  e.target.value = "";
+});
 $("bot").addEventListener("change", (e) => selectBot(e.target.value).catch((err) => showEmpty(err.message)));
 $("conversation").addEventListener("change", async (e) => {
   state.conversationId = e.target.value || null;
@@ -308,6 +689,7 @@ $("new").addEventListener("click", () => {
   $("conversation").value = "";
   state.conversationId = null;
   $("memory").checked = true;
+  setBusy(false);
   loadMessages();
   $("input").focus();
 });
@@ -315,11 +697,17 @@ $("new").addEventListener("click", () => {
 (async function start() {
   setBusy(true);
   try {
+    state.limits = await (await api("/api/attachment-limits")).json();
+    $("picker").accept = state.limits.extensions.join(",");
     const bots = await (await api("/api/bots")).json();
     if (bots.length === 0) return showEmpty("No bots yet.", { href: "/settings", text: "Add a provider and create a bot in Settings." });
     $("bot").replaceChildren(...bots.map((b) => new Option(b.name + " · " + b.model, b.id)));
     await selectBot(bots[0].id);
-    setInterval(refreshApprovals, 1500);
+    setInterval(() => {
+      refreshWaiting();
+      refreshNotifications();
+    }, 1500);
+    refreshNotifications();
   } catch (err) {
     showEmpty("Could not load: " + err.message);
   }
