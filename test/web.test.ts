@@ -13,6 +13,7 @@ import type { Providers } from "../src/providers/providers.ts";
 import type { RunRequest } from "../src/providers/types.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
+import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -51,6 +52,7 @@ async function serve(stack: Stack): Promise<void> {
     bots: stack.bots,
     chat: stack.chat,
     settings,
+    approvals: createApprovalsApi({ db: stack.db, bots: stack.bots }),
     assets: { "/": { type: "text/html; charset=utf-8", body: PAGE } },
     allowedHosts: ["127.0.0.1", "localhost"],
   });
