@@ -4,6 +4,7 @@ import https from "node:https";
 import net from "node:net";
 import { pipeline } from "node:stream";
 import zlib from "node:zlib";
+import { DUCKDUCKGO_HTML, parseDuckDuckGo } from "./duckduckgo.ts";
 import { extractText } from "./html-text.ts";
 import { robotsAllows } from "./robots.ts";
 
@@ -23,7 +24,6 @@ export type Failure = {
   ok: false;
   reason:
     | "invalid_input"
-    | "not_configured"
     | "host_not_allowed"
     | "blocked_address"
     | "robots_disallowed"
@@ -57,8 +57,10 @@ export type WebTool<Name extends string, Done> = {
 export type WebOptions = {
   /** Decides which hosts `web_browse` may reach. It sees the lowercase hostname. Default: any public host. */
   allowHost?: (hostname: string) => boolean;
-  /** A SearXNG-compatible endpoint, such as `https://searx.example/search`. Without one `web_search` is off. */
+  /** A SearXNG-compatible endpoint, such as `https://searx.example/search`. It wins over the built-in search. */
   searchEndpoint?: string;
+  /** The DuckDuckGo-style HTML endpoint `web_search` uses when `searchEndpoint` is unset. Tests point it at a local server. */
+  defaultSearchEndpoint?: string;
   /** Lets `web_browse` reach loopback, private and link-local addresses. For tests and trusted networks only. */
   allowPrivateNetworks?: boolean;
   maxBytes?: number;
@@ -239,12 +241,13 @@ export function createWebTools(opts: WebOptions = {}): {
   browse: WebTool<typeof WEB_BROWSE, Browsed>;
   search: WebTool<typeof WEB_SEARCH, Searched>;
 } {
-  const { allowHost = () => true, searchEndpoint, allowPrivateNetworks = false } = opts;
+  const { allowHost = () => true, searchEndpoint, defaultSearchEndpoint = DUCKDUCKGO_HTML, allowPrivateNetworks = false } = opts;
   const { maxBytes = 2 * 1024 * 1024, maxChars = 30_000, timeoutMs = 20_000 } = opts;
   for (const limit of [maxBytes, maxChars, timeoutMs]) {
     if (!Number.isInteger(limit) || limit <= 0) throw new Error("limits must be positive integers");
   }
   const endpoint = searchEndpoint === undefined ? undefined : new URL(searchEndpoint);
+  const fallbackEndpoint = new URL(defaultSearchEndpoint);
   const pageNet: Net = { allowPrivate: allowPrivateNetworks, maxBytes, timeoutMs };
   // The operator chose the search endpoint, and a self-hosted one usually sits on a private address.
   const searchNet: Net = { ...pageNet, allowPrivate: true };
@@ -292,6 +295,26 @@ export function createWebTools(opts: WebOptions = {}): {
       text,
       truncated: got.truncated || text.length < page.text.length,
     };
+  }
+
+  /** The built-in search: a public site, so it takes the same network path and robots.txt check as `web_browse`. */
+  async function searchDefault(limit: number, target: URL): Promise<Searched | Failure> {
+    let got: Fetched | Failure;
+    try {
+      got = await follow(target, pageNet, "text/html", robotsGate);
+    } catch (e) {
+      return networkFailure(e);
+    }
+    if (!got.ok) return got;
+    if (got.status !== 200) return fail("http_error", `the search service answered ${got.status}`);
+    const html = got.body.toString("utf8");
+    const hits = parseDuckDuckGo(html);
+    // A challenge or changed page has no results and no "no results" notice. Say so instead of claiming nothing matched.
+    if (hits.length === 0 && !/no-results|No results/.test(html)) {
+      return fail("bad_response", "the search service sent a page with no results list, it may be limiting this server");
+    }
+    const results = hits.slice(0, limit).map((h) => ({ title: h.title, url: h.url, snippet: h.content }));
+    return { ok: true, op: "search", results };
   }
 
   async function search(limit: number, target: URL): Promise<Searched | Failure> {
@@ -349,14 +372,13 @@ export function createWebTools(opts: WebOptions = {}): {
         if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > 10) {
           return fail("invalid_input", "limit must be a whole number from 1 to 10");
         }
-        if (!endpoint) return fail("not_configured", "web search has no search service set up");
-        const target = new URL(endpoint);
+        const target = new URL(endpoint ?? fallbackEndpoint);
         target.searchParams.set("q", query.trim());
-        target.searchParams.set("format", "json");
+        if (endpoint) target.searchParams.set("format", "json");
         return {
           ok: true,
           summary: `search the web for "${query.trim()}"`,
-          run: () => search(limit as number, target),
+          run: () => (endpoint ? search : searchDefault)(limit as number, target),
         };
       },
     },
