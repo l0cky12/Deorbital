@@ -81,7 +81,7 @@ const postJson = (path, body) =>
  * A bot that wants to use a tool waits for a person. This is the person's answer box. It lives on the chat
  * page because leaving the page ends the wait. What the bot wants to do is untrusted text, so it goes in as text.
  */
-let shownApprovals = "";
+let shownApprovals = null;
 async function refreshApprovals() {
   const botId = state.botId;
   if (!botId) return;
@@ -121,7 +121,7 @@ async function answerApproval(id, decision) {
   } catch (err) {
     $("approvals").prepend(Object.assign(document.createElement("p"), { id: "approval-note", textContent: err.message }));
   }
-  shownApprovals = "";
+  shownApprovals = null;
   await refreshApprovals();
 }
 
@@ -185,7 +185,7 @@ async function selectBot(botId) {
   setBusy(true);
   try {
     state.botId = botId;
-    shownApprovals = "";
+    shownApprovals = null;
     $("approvals").hidden = true;
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
     fillConversations(list, list[0]?.id ?? null);
