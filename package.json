@@ -6,6 +6,7 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
     "typecheck": "tsc",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
   },

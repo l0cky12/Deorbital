@@ -3,7 +3,7 @@ import type { Vault } from "../vault/vault.ts";
 import { claudeDriver } from "./claude.ts";
 import { codexDriver } from "./codex.ts";
 import { openRouterDriver, type OpenRouterOptions } from "./openrouter.ts";
-import type { Driver, ModelInfo, ModelSelection, RunResult } from "./types.ts";
+import type { Driver, ModelInfo, ModelSelection, RunRequest, RunResult } from "./types.ts";
 
 export type ProviderOptions = {
   openRouter?: Omit<OpenRouterOptions, "apiKey">;
@@ -37,9 +37,10 @@ export function createProviders(vault: Vault, opts: ProviderOptions = {}) {
     listModels: (owner: OwnerId, providerId: ModelSelection["providerId"], signal?: AbortSignal): Promise<ModelInfo[]> =>
       withDriver(owner, providerId, (d) => d.listModels(signal)),
 
-    async run(owner: OwnerId, { providerId, model }: ModelSelection, req: { prompt: string; cwd?: string; signal?: AbortSignal }): Promise<RunResult> {
+    async run(owner: OwnerId, { providerId, model }: ModelSelection, req: Omit<RunRequest, "model">): Promise<RunResult> {
       if (model.trim() === "") throw new Error("a model is required");
       return withDriver(owner, providerId, (d) => d.run({ ...req, model }));
     },
   };
 }
+export type Providers = ReturnType<typeof createProviders>;
