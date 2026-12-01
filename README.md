@@ -41,6 +41,19 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did.
 
+## Isolation and backups (v2)
+
+**Isolation.** A git worktree keeps branches apart, but a command run in one still sees your whole machine. A coding job can run its commands through an isolation backend instead:
+
+- `worktree` (default): on the host, in the job's worktree. Same as v1.
+- `container`: in a disposable sandbox that sees only the job's worktree. It uses the first of Podman, Docker or bubblewrap found on PATH, or the one you pin. Podman and Docker run an image (default `node:22-bookworm-slim`). Bubblewrap needs no image and shows your host's `/usr` read-only.
+
+The sandbox gets a fixed environment, a read-only root, and a read-only `.git` in the worktree. Git, `gh` and the push guard stay on the host, so `git` does not work inside the sandbox. The network is not restricted.
+
+**Backups.** The server takes a consistent snapshot of `app.db` into `<data dir>/backups` at start if the last one is older than the interval, then on every interval. Set `DEORBITAL_BACKUP_HOURS` (default 24, `0` turns it off) and `DEORBITAL_BACKUP_KEEP` (default 7). To restore, call `restoreBackup(file, newPath)` from `src/db/backup.ts`. It checks the copy and refuses to overwrite an existing file.
+
+Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
+
 ## What is not in v1
 
 - Shell access.

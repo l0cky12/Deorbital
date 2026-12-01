@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createBots } from "./bots/bots.ts";
 import { createChat } from "./chat/chat.ts";
+import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
 import { createProviders } from "./providers/providers.ts";
@@ -18,8 +19,23 @@ const host = env.HOST ?? "127.0.0.1";
 const port = Number(env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a number from 0 to 65535, got "${env.PORT}"`);
 
+// Database backups: every DEORBITAL_BACKUP_HOURS (default 24, 0 turns them off), keeping the newest DEORBITAL_BACKUP_KEEP.
+const backupHours = Number(env.DEORBITAL_BACKUP_HOURS ?? 24);
+const backupKeep = Number(env.DEORBITAL_BACKUP_KEEP ?? 7);
+if (!(backupHours >= 0 && backupHours <= 24 * 24)) throw new Error(`DEORBITAL_BACKUP_HOURS must be from 0 to 576, got "${env.DEORBITAL_BACKUP_HOURS}"`);
+if (!Number.isInteger(backupKeep) || backupKeep < 1) throw new Error(`DEORBITAL_BACKUP_KEEP must be a whole number, 1 or more, got "${env.DEORBITAL_BACKUP_KEEP}"`);
+
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, "app.db"));
+const backups =
+  backupHours === 0
+    ? undefined
+    : startBackups(db, {
+        dir: join(dataDir, "backups"),
+        everyMs: backupHours * 3_600_000,
+        keep: backupKeep,
+        onError: (err) => console.error(`Deorbital: database backup failed: ${err.message}`),
+      });
 const vault = createVault(db, loadMasterKey(join(dataDir, "vault.key")));
 const providers = createProviders(vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
@@ -44,6 +60,7 @@ server.listen(port, host, () => {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    backups?.stop();
     server.close(() => {
       db.close();
       process.exit(0);
