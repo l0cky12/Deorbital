@@ -84,8 +84,10 @@ async function load() {
   const rows = $("rows");
   rows.replaceChildren();
   if (bots.length === 0) {
+    const tr = document.createElement("tr");
     const td = Object.assign(document.createElement("td"), { colSpan: 7, textContent: "No bots yet. Create one in Settings." });
-    rows.append(document.createElement("tr")).append(td);
+    tr.append(td);
+    rows.append(tr);
     return;
   }
   for (const b of bots) {
