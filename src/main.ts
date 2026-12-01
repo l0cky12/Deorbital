@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { cancelAllPending } from "./approvals/questions.ts";
 import { createBots } from "./bots/bots.ts";
 import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
@@ -42,6 +43,7 @@ const backups =
         keep: backupKeep,
         onError: (err) => console.error(`Deorbital: database backup failed: ${err.message}`),
       });
+cancelAllPending(db); // a question belongs to a run, and no run survives a restart
 const vault = createVault(db, loadMasterKey(join(dataDir, "vault.key")));
 const providers = createProviders(db, vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
