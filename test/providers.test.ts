@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { parseModels as parseCodexModels } from "../src/providers/codex.ts";
+import { openRouterDriver } from "../src/providers/openrouter.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
@@ -263,4 +264,103 @@ test("an abort signal stops a running CLI and a pending OpenRouter request", asy
 
   const aborted = AbortSignal.abort();
   await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.openrouter.id, model: "m" }, { prompt: "x", signal: aborted }), /abort/i);
+});
+
+const delta = (text: string) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`;
+
+/** A one-off OpenRouter stand-in whose handler controls exactly what is written and when. */
+async function withSse(
+  handler: (res: ServerResponse, body: string) => Promise<void> | void,
+  use: (baseUrl: string) => Promise<void>,
+): Promise<void> {
+  const srv = createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => void handler(res, body));
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    await use(`http://127.0.0.1:${(srv.address() as AddressInfo).port}`);
+  } finally {
+    await new Promise((r) => srv.close(r));
+  }
+}
+const sse = (res: ServerResponse) => res.writeHead(200, { "Content-Type": "text/event-stream" });
+
+test("OpenRouter streaming: pieces reach onText while the reply is still being written, even when a network write splits a line", async () => {
+  let release!: () => void;
+  const firstPieceSeen = new Promise<void>((r) => (release = r));
+  let requestBody = "";
+
+  await withSse(
+    async (res, body) => {
+      requestBody = body;
+      sse(res);
+      res.write(": OPENROUTER PROCESSING\n\n");
+      res.write(delta("Hel"));
+      await firstPieceSeen; // a driver that buffers until the end would wait here forever
+      const second = delta("lo");
+      res.write(second.slice(0, 12));
+      await new Promise((r) => setTimeout(r, 20));
+      res.write(second.slice(12) + "data: [DONE]\n\n");
+      res.end();
+    },
+    async (baseUrl) => {
+      const pieces: string[] = [];
+      const out = await openRouterDriver({ apiKey: "k", baseUrl }).run({
+        model: "m",
+        prompt: "hi",
+        signal: AbortSignal.timeout(3000),
+        onText: (p) => {
+          pieces.push(p);
+          release();
+        },
+      });
+      assert.deepEqual(pieces, ["Hel", "lo"]);
+      assert.equal(out.text, "Hello");
+      assert.deepEqual(JSON.parse(requestBody), { model: "m", messages: [{ role: "user", content: "hi" }], stream: true });
+    },
+  );
+});
+
+test("OpenRouter streaming: a mid-stream error, a non-JSON event, an empty stream and a failed status each reject clearly", async () => {
+  const run = (baseUrl: string) => openRouterDriver({ apiKey: "k", baseUrl }).run({ model: "m", prompt: "hi", onText: () => {} });
+
+  await withSse((res) => { sse(res); res.write(delta("partial")); res.end(`data: ${JSON.stringify({ error: { message: "overloaded" } })}\n\n`); }, async (u) => {
+    await assert.rejects(run(u), /overloaded/);
+  });
+  await withSse((res) => { sse(res); res.end("data: {oops\n\n"); }, async (u) => {
+    await assert.rejects(run(u), /not JSON/);
+  });
+  await withSse((res) => { sse(res); res.end("data: [DONE]\n\n"); }, async (u) => {
+    await assert.rejects(run(u), /no text/);
+  });
+  await withSse((res) => { res.writeHead(429, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "slow down" } })); }, async (u) => {
+    await assert.rejects(run(u), /429.*slow down/);
+  });
+  await withSse((res) => { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "bad model" } })); }, async (u) => {
+    await assert.rejects(run(u), /bad model/);
+  });
+});
+
+test("OpenRouter streaming: a plain JSON reply is still delivered to onText as one piece", async () => {
+  await withSse((res) => { res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: "whole" } }] })); }, async (baseUrl) => {
+    const pieces: string[] = [];
+    const out = await openRouterDriver({ apiKey: "k", baseUrl }).run({ model: "m", prompt: "hi", onText: (p) => pieces.push(p) });
+    assert.deepEqual([pieces, out.text], [["whole"], "whole"]);
+  });
+});
+
+test("the CLI drivers call onText once with the whole reply", async () => {
+  const claude = fakeClaude();
+  const codex = fakeCodex();
+  const p = setup({ claude: claude.path, codex: codex.path });
+  for (const [providerId, model, expected] of [
+    [p.claude.id, "sonnet", "claude says: sonnet"],
+    [p.codex.id, "gpt-6.2-sol", "codex says: gpt-6.2-sol"],
+  ] as const) {
+    const pieces: string[] = [];
+    const out = await p.providers.run(LOCAL_OWNER, { providerId, model }, { prompt: "hi", onText: (c) => pieces.push(c) });
+    assert.deepEqual([pieces, out.text], [[expected], expected]);
+  }
 });

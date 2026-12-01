@@ -1,0 +1,244 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { request, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { createBots, type Bot } from "../src/bots/bots.ts";
+import { createChat } from "../src/chat/chat.ts";
+import { openDb } from "../src/db/open.ts";
+import { LOCAL_OWNER } from "../src/db/owner.ts";
+import type { Providers } from "../src/providers/providers.ts";
+import type { RunRequest } from "../src/providers/types.ts";
+import { loadMasterKey } from "../src/vault/crypto.ts";
+import { createVault } from "../src/vault/vault.ts";
+import { createWebServer } from "../src/web/server.ts";
+
+const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
+
+let tmp: string;
+let server: Server;
+let base: string;
+let bot: Bot;
+/** What the stand-in provider does for the next run. It streams through `req.onText` and returns the full text. */
+let impl: (req: RunRequest) => Promise<string>;
+let seenRequests: RunRequest[];
+
+type Stack = ReturnType<typeof build>;
+function build(dbPath: string) {
+  const db = openDb(dbPath);
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const providers: Pick<Providers, "run"> = {
+    async run(_owner, _selection, req) {
+      seenRequests.push({ ...req, model: "stub" });
+      return { text: await impl({ ...req, model: "stub" }) };
+    },
+  };
+  const chat = createChat(db, bots, providers);
+  return { db, vault, bots, chat };
+}
+
+async function serve(stack: Stack): Promise<void> {
+  server = createWebServer({ owner: LOCAL_OWNER, bots: stack.bots, chat: stack.chat, page: PAGE, allowedHosts: ["127.0.0.1", "localhost"] });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+let stack: Stack;
+beforeEach(async () => {
+  tmp = mkdtempSync(join(tmpdir(), "deorbital-web-"));
+  seenRequests = [];
+  impl = async () => "ok";
+  stack = build(join(tmp, "app.db"));
+  const provider = stack.vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  bot = stack.bots.create(LOCAL_OWNER, {
+    name: "Helper",
+    instructions: "SECRET INSTRUCTIONS",
+    selection: { providerId: provider.id, model: "sonnet" },
+    tools: [],
+  });
+  await serve(stack);
+});
+afterEach(async () => {
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+  stack.db.close();
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const post = (path: string, body: unknown, init: RequestInit = {}) =>
+  fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...init });
+const getJson = async (path: string) => (await fetch(base + path)).json() as Promise<any>;
+const newConversation = async () => ((await (await post(`/api/bots/${bot.id}/conversations`, {})).json()) as any).id as string;
+
+type Event = { type: string; [k: string]: any };
+/** Read a server-sent-event response one event at a time, as the page does. */
+async function* events(res: Response): AsyncGenerator<Event> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const bytes of res.body as unknown as AsyncIterable<Uint8Array>) {
+    buffer += decoder.decode(bytes, { stream: true });
+    let end: number;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      if (line.startsWith("data:")) yield JSON.parse(line.slice(5));
+    }
+  }
+}
+
+test("the page is served with a locked-down content security policy", async () => {
+  const res = await fetch(base + "/");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type")!, /text\/html/);
+  assert.match(res.headers.get("content-security-policy")!, /default-src 'none'/);
+  assert.equal(await res.text(), PAGE);
+  assert.ok(!PAGE.includes("innerHTML"), "replies must only ever be inserted as text");
+});
+
+test("the bot list shows names and models and never the instructions", async () => {
+  const bots = await getJson("/api/bots");
+  assert.deepEqual(bots, [{ id: bot.id, name: "Helper", model: "sonnet" }]);
+  assert.ok(!JSON.stringify(bots).includes("SECRET"));
+});
+
+test("a chat round trip: the reply streams over the wire while the bot is still working, and is stored when it finishes", async () => {
+  let release!: () => void;
+  const clientSawFirstPiece = new Promise<void>((r) => (release = r));
+  impl = async (req) => {
+    req.onText!("Hel");
+    await clientSawFirstPiece; // the bot cannot finish until the browser side has received the first piece
+    req.onText!("lo!");
+    return "Hello!";
+  };
+
+  const id = await newConversation();
+  const res = await post(`/api/conversations/${id}/messages`, { content: "hi" }, { signal: AbortSignal.timeout(5000) });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type")!, /text\/event-stream/);
+
+  const seen: Event[] = [];
+  for await (const event of events(res)) {
+    seen.push(event);
+    if (event.type === "text") release();
+  }
+  assert.deepEqual(seen.slice(0, 2), [{ type: "text", text: "Hel" }, { type: "text", text: "lo!" }]);
+  const done = seen[2]!;
+  assert.equal(done.type, "done");
+  assert.deepEqual([done.user.content, done.assistant.content], ["hi", "Hello!"]);
+
+  const stored = await getJson(`/api/conversations/${id}/messages`);
+  assert.deepEqual(stored.map((m: any) => [m.role, m.content]), [["user", "hi"], ["assistant", "Hello!"]]);
+  const list = await getJson(`/api/bots/${bot.id}/conversations`);
+  assert.deepEqual(list.map((c: any) => [c.id, c.preview]), [[id, "hi"]]);
+  assert.equal(seenRequests[0]!.cwd, bot.workspacePath, "the bot works in its own folder");
+});
+
+test("the conversation is still there after the server restarts", async () => {
+  const id = await newConversation();
+  await (await post(`/api/conversations/${id}/messages`, { content: "remember me" })).text();
+
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+  stack.db.close();
+  stack = build(join(tmp, "app.db"));
+  await serve(stack);
+
+  const stored = await getJson(`/api/conversations/${id}/messages`);
+  assert.deepEqual(stored.map((m: any) => m.content), ["remember me", "ok"]);
+  assert.equal((await getJson("/api/bots")).length, 1);
+});
+
+test("failures come back as a real status before the reply starts, and as an event once it has", async () => {
+  const id = await newConversation();
+  const send = (content: unknown) => post(`/api/conversations/${id}/messages`, { content });
+
+  impl = async () => {
+    throw new Error("OpenRouter 401: bad key");
+  };
+  const early = await send("hi");
+  assert.deepEqual([early.status, await early.json()], [502, { error: "OpenRouter 401: bad key" }]);
+
+  impl = async (req) => {
+    req.onText!("par");
+    throw new Error("connection dropped");
+  };
+  const late = await send("again");
+  assert.equal(late.status, 200);
+  const seen: Event[] = [];
+  for await (const e of events(late)) seen.push(e);
+  assert.deepEqual(seen, [{ type: "text", text: "par" }, { type: "error", message: "connection dropped" }]);
+
+  impl = async () => "   ";
+  assert.equal((await send("blank")).status, 502);
+  assert.equal((await send("")).status, 400);
+  assert.equal((await send(42)).status, 400);
+
+  const stored = await getJson(`/api/conversations/${id}/messages`);
+  assert.deepEqual(stored.map((m: any) => m.role), ["user", "user", "user"], "no reply was stored for any failure");
+
+  assert.equal((await post(`/api/conversations/00000000-0000-0000-0000-000000000000/messages`, { content: "x" })).status, 404);
+  assert.equal((await fetch(base + "/api/conversations/not-an-id/messages")).status, 404);
+  assert.equal((await fetch(base + "/nope")).status, 404);
+});
+
+test("a second message while the bot is still answering gets 409", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  impl = async () => {
+    await gate;
+    return "slow";
+  };
+  const id = await newConversation();
+  const first = post(`/api/conversations/${id}/messages`, { content: "one" });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await post(`/api/conversations/${id}/messages`, { content: "two" })).status, 409);
+  release();
+  assert.equal((await first).status, 200);
+});
+
+test("closing the browser tab stops the bot", async () => {
+  let aborted = false;
+  impl = async (req) => {
+    req.onText!("start");
+    await new Promise<void>((resolve) => req.signal!.addEventListener("abort", () => ((aborted = true), resolve())));
+    throw new Error("aborted"); // a real driver rejects when it is aborted
+  };
+  const id = await newConversation();
+  const ac = new AbortController();
+  const res = await post(`/api/conversations/${id}/messages`, { content: "go" }, { signal: ac.signal });
+  await assert.rejects(
+    (async () => {
+      for await (const e of events(res)) {
+        assert.equal(e.type, "text");
+        ac.abort(); // the tab closes mid-reply; the read in flight fails, as it does in a browser
+      }
+    })(),
+    { name: "AbortError" },
+  );
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(aborted, "the provider run received the abort");
+  const stored = await getJson(`/api/conversations/${id}/messages`);
+  assert.deepEqual(stored.map((m: any) => m.role), ["user"]);
+});
+
+test("requests are refused for a foreign Host, a non-JSON body, an oversized body and bad JSON", async () => {
+  const id = await newConversation();
+  const path = `/api/conversations/${id}/messages`;
+
+  // fetch will not let a script set Host, so use the raw client.
+  const status = await new Promise<number>((resolve, reject) => {
+    const url = new URL(base + "/api/bots");
+    request({ host: url.hostname, port: url.port, path: url.pathname, headers: { Host: "evil.example" } }, (r) => (r.resume(), resolve(r.statusCode!))).on("error", reject).end();
+  });
+  assert.equal(status, 403);
+
+  const plain = await fetch(base + path, { method: "POST", headers: { "Content-Type": "text/plain" }, body: '{"content":"hi"}' });
+  assert.equal(plain.status, 415);
+  assert.equal((await post(path, { content: "x".repeat(300 * 1024) })).status, 413);
+  const bad = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{oops" });
+  assert.equal(bad.status, 400);
+  assert.equal(seenRequests.length, 0, "the bot was never run for a refused request");
+});

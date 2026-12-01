@@ -18,7 +18,7 @@ const ALIASES: ModelInfo[] = [
 export function claudeDriver(command = "claude"): Driver {
   return {
     listModels: async () => ALIASES,
-    async run({ model, prompt, cwd, signal }) {
+    async run({ model, prompt, cwd, signal, onText }) {
       const { stdout } = await runProcess(command, ["-p", "--output-format", "json", "--model", model], {
         stdin: prompt,
         cwd,
@@ -27,6 +27,7 @@ export function claudeDriver(command = "claude"): Driver {
       const out: unknown = JSON.parse(stdout);
       if (!isRecord(out) || typeof out.result !== "string") throw new Error("claude returned no result text");
       if (out.is_error === true) throw new Error(`claude reported an error: ${out.result}`);
+      onText?.(out.result);
       return { text: out.result };
     },
   };
