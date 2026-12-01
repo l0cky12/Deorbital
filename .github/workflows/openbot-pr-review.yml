@@ -1,0 +1,29 @@
+name: Notify OpenBot Change Reviewer
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+permissions: {}
+jobs:
+  notify:
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send signed event
+        env:
+          SECRET: ${{ secrets.OPENBOT_WEBHOOK_SECRET }}
+          URL: https://signal.openbot.run/v1/webhooks/f84a263e-0a1f-42d4-8ca9-bad2171769e2
+          ACTION: ${{ github.event.action }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SECRET" ]; then echo "OPENBOT_WEBHOOK_SECRET not set"; exit 1; fi
+          body=$(jq -cn --arg a "$ACTION" --arg r "$REPO" --arg s "$SHA" --argjson n "$PR" \
+            '{type:"pull_request",data:{action:$a,repository:$r,number:$n,head_sha:$s,draft:false}}')
+          ts=$(date +%s)
+          id="gh-${{ github.run_id }}-${{ github.run_attempt }}"
+          sig=$(printf '%s.%s.%s' "$ts" "$id" "$body" | openssl dgst -sha256 -hmac "$SECRET" -hex | sed 's/^.* //')
+          curl -fsS -X POST "$URL" -H 'content-type: application/json' \
+            -H "x-openbot-timestamp: $ts" -H "x-openbot-delivery-id: $id" \
+            -H "x-openbot-signature: sha256=$sig" --data-binary "$body"
