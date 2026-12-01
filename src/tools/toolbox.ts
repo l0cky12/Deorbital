@@ -5,15 +5,23 @@ import type { Bot } from "../bots/bots.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ToolDefinition, ToolSet } from "../providers/types.ts";
+import { createAskUser } from "./ask-user.ts";
 import { createHttpTool, type HttpOptions } from "./http.ts";
+import type { Memories } from "../memory/memory.ts";
+import { createMemoryTool, MEMORY_SPEC } from "./memory.ts";
+import { sleep } from "./sleep.ts";
 import { createWebTools, type WebOptions } from "./web.ts";
 import { createWorkspaceFiles } from "./workspace-files.ts";
 
 export type ToolboxOptions = {
   web?: WebOptions;
   http?: HttpOptions;
+  /** Where the `memory` tool keeps its entries. Without it a bot cannot be given that tool. */
+  memories?: Memories;
   /** How often a call waiting for a person's answer rechecks it. */
   approvalPollMs?: number;
+  /** How long an `ask_user` question waits for an answer. Default: the same as an approval request. */
+  questionTtlMs?: number;
 };
 
 /** What every tool module offers: a risk, and a `prepare` that checks input and never acts. */
@@ -56,6 +64,7 @@ const SPECS: Record<ToolName, Omit<ToolDefinition, "name">> = {
       required: ["method", "url"],
     },
   },
+  memory: MEMORY_SPEC,
   workspace_files: {
     description: "Read, write or list files in your own workspace folder. Paths are relative to it.",
     parameters: {
@@ -68,23 +77,21 @@ const SPECS: Record<ToolName, Omit<ToolDefinition, "name">> = {
       required: ["op"],
     },
   },
+  ask_user: {
+    description:
+      "Ask your owner a question when you would otherwise have to guess, and wait for their answer. Give 2 to 6 short options. Returns the option they picked.",
+    parameters: {
+      type: "object",
+      properties: {
+        question: { type: "string", description: "The question, in plain words." },
+        options: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 6, description: "The answers they can pick from." },
+      },
+      required: ["question", "options"],
+    },
+  },
 };
 
 const refused = (reason: string, message: string): string => JSON.stringify({ ok: false, reason, message });
-
-const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
-  new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason);
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(signal!.reason);
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 
 /**
  * Turns a bot's granted tools into the `ToolSet` a provider offers its model. Every call goes through the
@@ -96,7 +103,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   const web = createWebTools(opts.web);
   const http = createHttpTool(opts.http);
 
-  function implementation(name: ToolName, bot: Pick<Bot, "workspacePath">): Gated {
+  function implementation(name: ToolName, bot: Pick<Bot, "id" | "workspacePath">, owner: OwnerId, signal?: AbortSignal): Gated {
     switch (name) {
       case "web_search":
         return web.search;
@@ -106,6 +113,12 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         return http;
       case "workspace_files":
         return createWorkspaceFiles({ workspace: bot.workspacePath });
+      case "ask_user":
+        return createAskUser(db, { ownerId: owner, botId: bot.id, ttlMs: opts.questionTtlMs, pollMs: approvalPollMs, signal });
+      case "memory": {
+        if (!opts.memories) throw new Error("the memory tool needs ToolboxOptions.memories");
+        return createMemoryTool(opts.memories, owner, bot.id);
+      }
       default: {
         const unhandled: never = name;
         throw new Error(`no implementation for tool ${unhandled}`);
@@ -114,10 +127,19 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   }
 
   return {
-    /** The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer. */
-    forBot(owner: OwnerId, bot: Pick<Bot, "id" | "tools" | "workspacePath">, signal?: AbortSignal): ToolSet | undefined {
-      if (bot.tools.length === 0) return undefined;
-      const granted = new Map(bot.tools.map((name) => [name as string, implementation(name, bot)]));
+    /**
+     * The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer.
+     * `memory: false` leaves the memory tool out, for a chat the owner turned memory off in.
+     */
+    forBot(
+      owner: OwnerId,
+      bot: Pick<Bot, "id" | "tools" | "workspacePath">,
+      signal?: AbortSignal,
+      turn: { memory?: boolean } = {},
+    ): ToolSet | undefined {
+      const tools = bot.tools.filter((name) => name !== "memory" || turn.memory !== false);
+      if (tools.length === 0) return undefined;
+      const granted = new Map(tools.map((name) => [name as string, implementation(name, bot, owner, signal)]));
 
       async function call(name: string, args: unknown): Promise<string> {
         const tool = granted.get(name);
@@ -163,7 +185,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       }
 
       return {
-        definitions: bot.tools.map((name) => ({ name, ...SPECS[name] })),
+        definitions: tools.map((name) => ({ name, ...SPECS[name] })),
         call,
       };
     },

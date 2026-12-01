@@ -17,8 +17,11 @@ import { createUsageApi } from "../src/web/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { loadAssets } from "../src/web/assets.ts";
+import { createMemories } from "../src/memory/memory.ts";
+import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const GOOD_KEY = "sk-or-v1-GOOD-KEY-MARKER-0123456789abcdef";
@@ -95,6 +98,8 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
     usage: createUsageApi(stack),
+    memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
+    aboutMe: createAboutMe(stack.db),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },
     allowedHosts: ["127.0.0.1", "localhost"],
   });
@@ -241,7 +246,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const list = (await api(base, "GET", "/api/bots")).json;
   assert.deepEqual(list, [{ id: made.json.id, name: "Coder", model: "sonnet" }], "the list stays short and shows no instructions");
   assert.deepEqual((await api(base, "GET", "/api/providers")).json[0].usedBy, ["Coder"]);
-  assert.deepEqual((await api(base, "GET", "/api/tools")).json, ["web_search", "web_browse", "http_request", "workspace_files"]);
+  assert.deepEqual((await api(base, "GET", "/api/tools")).json, ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory"]);
 
   // Defaults: no instructions and no tools.
   const bare = await api(base, "POST", "/api/bots", { name: "Bare", providerId: provider.id, model: "haiku" });
@@ -449,6 +454,8 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
     usage: createUsageApi(stack),
+    memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
+    aboutMe: createAboutMe(stack.db),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],
   });
@@ -487,4 +494,24 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   assert.ok(!got["/settings"]!.body.includes(GOOD_KEY));
   assert.match(got["/settings"]!.body, /\$\("provider-key"\)\.value = ""; \/\/ the key is not kept/, "the key is cleared once stored");
   for (const kind of ["openrouter", "claude_cli", "codex_cli"]) assert.ok(got["/settings"]!.body.includes(`value="${kind}"`), kind);
+});
+
+test("the about-me text is saved and read back, cleared by blank text, kept per owner, and refused when too long or not text", async () => {
+  const mine = await serve(LOCAL_OWNER);
+  const bobs = await serve(BOB);
+  assert.deepEqual((await api(mine, "GET", "/api/about-me")).json, { text: "" });
+
+  const saved = await api(mine, "PUT", "/api/about-me", { text: "I am a nurse. Keep answers short." });
+  assert.deepEqual([saved.status, saved.json], [200, { text: "I am a nurse. Keep answers short." }]);
+  assert.equal((await api(mine, "GET", "/api/about-me")).json.text, "I am a nurse. Keep answers short.");
+  assert.equal((await api(bobs, "GET", "/api/about-me")).json.text, "");
+
+  assert.equal((await api(mine, "PUT", "/api/about-me", { text: "x".repeat(5001) })).status, 400);
+  assert.equal((await api(mine, "PUT", "/api/about-me", { text: 7 })).status, 400);
+  assert.equal((await api(mine, "PUT", "/api/about-me", {})).status, 400);
+  assert.equal((await api(mine, "GET", "/api/about-me")).json.text, "I am a nurse. Keep answers short.");
+  assert.equal((await api(mine, "PUT", "/api/about-me", { text: "x".repeat(5000) })).status, 200);
+
+  assert.deepEqual((await api(mine, "PUT", "/api/about-me", { text: "  \n " })).json, { text: "" });
+  assert.equal((await api(mine, "GET", "/api/about-me")).json.text, "");
 });

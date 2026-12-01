@@ -14,6 +14,8 @@ import { claudeDriver } from "../src/providers/claude.ts";
 import { openRouterDriver } from "../src/providers/openrouter.ts";
 import type { Providers } from "../src/providers/providers.ts";
 import type { Usage } from "../src/providers/types.ts";
+import { createMemories } from "../src/memory/memory.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { setCap, usageByBot } from "../src/usage/usage.ts";
@@ -21,6 +23,7 @@ import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { loadAssets } from "../src/web/assets.ts";
+import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -182,6 +185,8 @@ test("over HTTP: the usage page and API show spend, the cap is set and validated
     schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
     approvals: createApprovalsApi({ db, bots }),
     usage: createUsageApi({ db, bots }),
+    memories: createMemoriesApi({ memories: createMemories(db), bots }),
+    aboutMe: createAboutMe(db),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],
   });
