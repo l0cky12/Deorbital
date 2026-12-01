@@ -75,7 +75,7 @@ function build() {
   const codex = join(tmp, "codex");
   writeFileSync(codex, `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(fixture("codex-models.json"))});\n`);
   chmodSync(codex, 0o755);
-  const providers = createProviders(vault, { openRouter: { baseUrl: `http://127.0.0.1:${stubPort}` }, codexCommand: codex });
+  const providers = createProviders(db, vault, { openRouter: { baseUrl: `http://127.0.0.1:${stubPort}` }, codexCommand: codex });
   const chat = createChat(db, bots, providers);
   return { db, vault, bots, providers, chat };
 }
