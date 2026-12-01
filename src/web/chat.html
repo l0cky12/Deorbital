@@ -26,10 +26,16 @@
   }
   .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-color: transparent; }
   .msg.assistant { align-self: flex-start; }
-  .msg.pending::after { content: "…"; color: var(--muted); animation: blink 1s steps(2, start) infinite; }
+  .msg.pending .body::after { content: "…"; color: var(--muted); animation: blink 1s steps(2, start) infinite; }
+  .msg .note { margin-top: 4px; color: var(--muted); font-size: .85rem; }
+  .msg.user .note { color: inherit; opacity: .8; }
+  .tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .tool { padding: 1px 8px; font-size: .82rem; background: transparent; color: inherit; opacity: .75; }
+  .tool:hover:not(:disabled), .tool:focus-visible { opacity: 1; }
+  .edit-box { width: 100%; min-width: min(60vw, 420px); }
   .msg.error { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
   @keyframes blink { to { visibility: hidden; } }
-  @media (prefers-reduced-motion: reduce) { .msg.pending::after { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .msg.pending .body::after { animation: none; } }
   .empty { margin: auto; text-align: center; color: var(--muted); max-width: 32ch; }
   .empty a { color: var(--accent); }
   #approvals { margin: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -42,6 +48,8 @@
   #composer { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
   #input { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
   #send { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
+  #stop { padding: 7px 16px; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -59,6 +67,7 @@
   <form id="composer">
     <textarea id="input" rows="1" placeholder="Message the bot…" aria-label="Message" disabled></textarea>
     <button id="send" type="submit" disabled>Send</button>
+    <button id="stop" type="button" hidden>Stop</button>
   </form>
 </main>
 <script>
@@ -74,8 +83,8 @@ async function api(path, init) {
   }
   return res;
 }
-const postJson = (path, body) =>
-  api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+const postJson = (path, body, signal) =>
+  api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}), signal });
 
 /**
  * A bot that wants to use a tool waits for a person. This is the person's answer box. It lives on the chat
@@ -133,6 +142,7 @@ function setBusy(busy) {
   $("new").disabled = busy || state.botId === null;
   $("bot").disabled = busy;
   $("conversation").disabled = busy;
+  for (const b of document.querySelectorAll(".tool")) b.disabled = busy;
 }
 
 function showEmpty(text, link) {
@@ -142,16 +152,57 @@ function showEmpty(text, link) {
 }
 
 /** Bot replies are untrusted text, so everything goes in through textContent, never as HTML. */
-function addMessage(role, text, extraClass) {
+function addMessage(role, text, extraClass, message) {
   const log = $("log");
   if (log.querySelector(".empty")) log.replaceChildren();
   const el = document.createElement("div");
   el.className = "msg " + role + (extraClass ? " " + extraClass : "");
-  el.textContent = text;
+  el.body = Object.assign(document.createElement("div"), { className: "body", textContent: text });
+  el.append(el.body);
+  if (message?.stopped) el.append(Object.assign(document.createElement("div"), { className: "note", textContent: "Stopped" }));
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.append(el);
   if (atBottom || role === "user") log.scrollTop = log.scrollHeight;
   return el;
+}
+
+function toolButton(label, onClick) {
+  const b = Object.assign(document.createElement("button"), { type: "button", className: "tool", textContent: label });
+  b.disabled = state.sending;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+/** Copy on every message, Edit on yours, and Regenerate (or Retry, when the bot never answered) on the last one. */
+function addTools(el, m, isLast) {
+  const tools = Object.assign(document.createElement("div"), { className: "tools" });
+  const copy = toolButton("Copy", async () => {
+    try {
+      await navigator.clipboard.writeText(m.content);
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = "Copy failed";
+    }
+    setTimeout(() => (copy.textContent = "Copy"), 1500);
+  });
+  tools.append(copy);
+  if (m.role === "user") tools.append(toolButton("Edit", () => startEdit(el, m)));
+  if (isLast) tools.append(toolButton(m.role === "assistant" ? "Regenerate" : "Retry", regenerate));
+  el.append(tools);
+}
+
+function startEdit(el, m) {
+  const box = Object.assign(document.createElement("textarea"), { className: "edit-box", value: m.content, rows: 3 });
+  const row = Object.assign(document.createElement("div"), { className: "tools" });
+  row.append(
+    toolButton("Save and resend", () => {
+      const text = box.value.trim();
+      if (text) resend(el, m, text);
+    }),
+    toolButton("Cancel", () => loadMessages().catch((err) => showEmpty(err.message))),
+  );
+  el.replaceChildren(box, row);
+  box.focus();
 }
 
 function stickToBottom() {
@@ -177,7 +228,7 @@ async function loadMessages() {
   const messages = await (await api("/api/conversations/" + state.conversationId + "/messages")).json();
   $("log").replaceChildren();
   if (messages.length === 0) showEmpty("Say something to start a conversation.");
-  for (const m of messages) addMessage(m.role, m.content);
+  messages.forEach((m, i) => addTools(addMessage(m.role, m.content, m.stopped ? "stopped" : "", m), m, i === messages.length - 1));
 }
 
 /** Controls stay disabled while a bot's conversations load, so a message can never go to the previous bot. */
@@ -200,23 +251,26 @@ async function refreshConversations(selectedId) {
   fillConversations(await (await api("/api/bots/" + state.botId + "/conversations")).json(), selectedId);
 }
 
-async function send(text) {
+/**
+ * Stream one turn into the log, then reload the stored conversation so message ids, the Stopped note and
+ * the buttons match what the server kept. `prepare` puts the log in the state the turn starts from.
+ */
+async function run(path, body, prepare) {
   setBusy(true);
-  addMessage("user", text);
+  prepare();
   const reply = addMessage("assistant", "", "pending");
-  const fail = (message) => {
-    reply.classList.remove("pending");
-    reply.classList.add("error");
-    reply.textContent = reply.textContent
-      ? reply.textContent + "\n\nThe reply stopped: " + message
-      : "No reply: " + message;
-  };
+  const cancel = new AbortController();
+  state.cancel = cancel;
+  $("send").hidden = true;
+  $("stop").hidden = false;
+  $("stop").disabled = false;
+  let failure = null;
   try {
     if (!state.conversationId) {
       const conversation = await (await postJson("/api/bots/" + state.botId + "/conversations")).json();
       state.conversationId = conversation.id;
     }
-    const res = await postJson("/api/conversations/" + state.conversationId + "/messages", { content: text });
+    const res = await postJson(path(state.conversationId), body, cancel.signal);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -232,22 +286,58 @@ async function send(text) {
         const event = JSON.parse(line.slice(5));
         if (event.type === "text") {
           reply.classList.remove("pending");
-          reply.textContent += event.text;
+          reply.body.textContent += event.text;
           stickToBottom();
         } else if (event.type === "error") {
-          fail(event.message);
+          failure = event.message;
         }
       }
     }
-    reply.classList.remove("pending");
   } catch (err) {
-    fail(err.message);
+    if (err.name !== "AbortError") failure = err.message;
   } finally {
-    if (state.conversationId) await refreshConversations(state.conversationId).catch(() => {});
+    state.cancel = null;
+    $("send").hidden = false;
+    $("stop").hidden = true;
+    const partial = reply.body.textContent;
+    if (state.conversationId) {
+      await refreshConversations(state.conversationId).catch(() => {});
+      await loadMessages().catch(() => {});
+    }
+    if (failure) {
+      addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
+    }
     setBusy(false);
     $("input").focus();
   }
 }
+
+const send = (text) =>
+  run((id) => "/api/conversations/" + id + "/messages", { content: text }, () => addMessage("user", text));
+
+const regenerate = () =>
+  run((id) => "/api/conversations/" + id + "/regenerate", {}, () => {
+    const last = $("log").lastElementChild;
+    if (last?.classList.contains("assistant")) last.remove(); // the stored reply stays until the new one replaces it
+  });
+
+const resend = (el, m, text) =>
+  run((id) => "/api/conversations/" + id + "/messages/" + m.id + "/edit", { content: text }, () => {
+    while (el.nextElementSibling) el.nextElementSibling.remove();
+    el.remove();
+    addMessage("user", text);
+  });
+
+$("stop").addEventListener("click", async () => {
+  $("stop").disabled = true;
+  const cancel = state.cancel;
+  try {
+    const { stopped } = await (await postJson("/api/conversations/" + state.conversationId + "/stop")).json();
+    if (!stopped) cancel?.abort(); // the request has not reached the bot yet: drop it
+  } catch {
+    cancel?.abort();
+  }
+});
 
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();

@@ -239,7 +239,73 @@ test("closing the browser tab stops the bot", async () => {
   await new Promise((r) => setTimeout(r, 200));
   assert.ok(aborted, "the provider run received the abort");
   const stored = await getJson(`/api/conversations/${id}/messages`);
-  assert.deepEqual(stored.map((m: any) => m.role), ["user"]);
+  assert.deepEqual(stored.map((m: any) => [m.role, m.content, m.stopped]), [["user", "go", false], ["assistant", "start", true]], "what arrived is kept, flagged stopped");
+});
+
+test("stop ends the reply mid-stream, keeps the part that arrived, and the page can show it as stopped", async () => {
+  impl = async (req) => {
+    req.onText!("half an ans");
+    await new Promise((_, reject) => req.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+    return "";
+  };
+  const id = await newConversation();
+  assert.deepEqual(await (await post(`/api/conversations/${id}/stop`, {})).json(), { stopped: false });
+
+  const res = await post(`/api/conversations/${id}/messages`, { content: "write" }, { signal: AbortSignal.timeout(5000) });
+  const seen: Event[] = [];
+  for await (const event of events(res)) {
+    seen.push(event);
+    if (event.type === "text") assert.deepEqual(await (await post(`/api/conversations/${id}/stop`, {})).json(), { stopped: true });
+  }
+  assert.deepEqual(seen.map((e) => e.type), ["text", "done"]);
+  assert.deepEqual([seen[1]!.assistant.content, seen[1]!.assistant.stopped], ["half an ans", true]);
+  const stored = await getJson(`/api/conversations/${id}/messages`);
+  assert.deepEqual(stored.map((m: any) => [m.role, m.stopped]), [["user", false], ["assistant", true]]);
+
+  impl = async (req) => {
+    await new Promise((_, reject) => req.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+    return "";
+  };
+  const earlyReply = post(`/api/conversations/${id}/messages`, { content: "again" }, { signal: AbortSignal.timeout(5000) });
+  await new Promise((r) => setTimeout(r, 50)); // no byte is sent until the bot speaks or is stopped
+  await post(`/api/conversations/${id}/stop`, {});
+  const earlySeen: Event[] = [];
+  for await (const e of events(await earlyReply)) earlySeen.push(e);
+  assert.deepEqual(earlySeen, [{ type: "stopped" }]);
+  assert.equal((await getJson(`/api/conversations/${id}/messages`)).length, 3, "only the user message was added");
+});
+
+test("regenerate and edit stream a new reply and do not leave duplicates behind", async () => {
+  const id = await newConversation();
+  const turn = async (path: string, body: unknown) => {
+    const seen: Event[] = [];
+    for await (const e of events(await post(path, body))) seen.push(e);
+    return seen;
+  };
+  const contents = async () => (await getJson(`/api/conversations/${id}/messages`)).map((m: any) => m.content);
+
+  impl = async () => "one";
+  await turn(`/api/conversations/${id}/messages`, { content: "q1" });
+  impl = async () => "two";
+  await turn(`/api/conversations/${id}/messages`, { content: "q2" });
+
+  impl = async (req) => (req.onText!("2b"), "2b");
+  const again = await turn(`/api/conversations/${id}/regenerate`, {});
+  assert.deepEqual(again.map((e) => e.type), ["text", "done"]);
+  assert.deepEqual(await contents(), ["q1", "one", "q2", "2b"]);
+
+  const first = (await getJson(`/api/conversations/${id}/messages`))[0];
+  impl = async () => "one, redone";
+  const edited = await turn(`/api/conversations/${id}/messages/${first.id}/edit`, { content: "q1 reworded" });
+  assert.equal(edited.at(-1)!.type, "done");
+  assert.deepEqual(await contents(), ["q1 reworded", "one, redone"]);
+
+  const bad = (path: string, body: unknown) => post(path, body).then((r) => r.status);
+  assert.equal(await bad(`/api/conversations/${id}/messages/999999/edit`, { content: "x" }), 404);
+  assert.equal(await bad(`/api/conversations/${id}/messages/${first.id}/edit`, { content: 5 }), 400);
+  assert.equal(await bad(`/api/conversations/00000000-0000-0000-0000-000000000000/regenerate`, {}), 404);
+  assert.equal(await bad(`/api/conversations/00000000-0000-0000-0000-000000000000/stop`, {}), 404);
+  assert.deepEqual(await contents(), ["q1 reworded", "one, redone"]);
 });
 
 test("requests are refused for a foreign Host, a non-JSON body, an oversized body and bad JSON", async () => {

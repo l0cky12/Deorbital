@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { BotId, Bots } from "../bots/bots.ts";
-import { ChatError, type Chat, type ConversationId } from "../chat/chat.ts";
+import { ChatError, type Chat, type ConversationId, type Message } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
@@ -49,11 +49,11 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 export function createWebServer(deps: WebDeps): Server {
   const { owner, bots, chat, settings, approvals, schedules } = deps;
 
-  /** Run the bot and stream its reply as server-sent events. Failures before the first byte get a real status. */
-  async function sendMessage(req: IncomingMessage, res: ServerResponse, id: ConversationId): Promise<void> {
-    const body = await readJson(req);
-    if (!isRecord(body) || typeof body.content !== "string") throw new HttpError(400, "content must be a string");
-
+  /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
+  async function streamTurn(
+    res: ServerResponse,
+    run: (opts: { signal: AbortSignal; onText: (text: string) => void }) => Promise<{ user: Message; assistant: Message }>,
+  ): Promise<void> {
     const abort = new AbortController();
     res.on("close", () => {
       if (!res.writableFinished) abort.abort(); // the browser went away: stop the bot, stop the spend
@@ -69,19 +69,27 @@ export function createWebServer(deps: WebDeps): Server {
     };
 
     try {
-      const { user, assistant } = await chat.send(owner, id, body.content, {
-        signal: abort.signal,
-        onText: (text) => emit({ type: "text", text }),
-      });
+      const { user, assistant } = await run({ signal: abort.signal, onText: (text) => emit({ type: "text", text }) });
+      if (abort.signal.aborted) return;
       emit({ type: "done", user, assistant });
       res.end();
     } catch (err) {
       if (abort.signal.aborted) return;
+      if (err instanceof ChatError && err.code === "stopped") {
+        emit({ type: "stopped" }); // stopped before the bot said anything: nothing to keep
+        return void res.end();
+      }
       const message = err instanceof Error ? err.message : "the bot failed";
       if (!started) throw err instanceof ChatError ? err : new HttpError(502, message); // what the provider said
       emit({ type: "error", message });
       res.end();
     }
+  }
+
+  async function messageBody(req: IncomingMessage): Promise<string> {
+    const body = await readJson(req);
+    if (!isRecord(body) || typeof body.content !== "string") throw new HttpError(400, "content must be a string");
+    return body.content;
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -152,7 +160,18 @@ export function createWebServer(deps: WebDeps): Server {
     } else if ((m = at("GET", `/api/conversations/${ID}/messages`))) {
       json(res, 200, chat.messages(owner, m[1] as ConversationId));
     } else if ((m = at("POST", `/api/conversations/${ID}/messages`))) {
-      await sendMessage(req, res, m[1] as ConversationId);
+      const id = m[1] as ConversationId;
+      const content = await messageBody(req);
+      await streamTurn(res, (opts) => chat.send(owner, id, content, opts));
+    } else if ((m = at("POST", `/api/conversations/${ID}/regenerate`))) {
+      const id = m[1] as ConversationId;
+      await streamTurn(res, (opts) => chat.regenerate(owner, id, opts));
+    } else if ((m = at("POST", `/api/conversations/${ID}/messages/([0-9]+)/edit`))) {
+      const [id, messageId] = [m[1] as ConversationId, Number(m[2])];
+      const content = await messageBody(req);
+      await streamTurn(res, (opts) => chat.edit(owner, id, messageId, content, opts));
+    } else if ((m = at("POST", `/api/conversations/${ID}/stop`))) {
+      json(res, 200, { stopped: chat.stop(owner, m[1] as ConversationId) });
     } else {
       throw new HttpError(404, "not found");
     }
