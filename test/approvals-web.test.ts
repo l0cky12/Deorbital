@@ -160,6 +160,7 @@ test("rules: every tool starts on its default, a rule can be set, changed and cl
     { tool: "web_browse", rule: null },
     { tool: "http_request", rule: null },
     { tool: "workspace_files", rule: null },
+    { tool: "ask_user", rule: null },
   ]);
   assert.equal(verdict("web_browse"), "pending"); // the default for an internet tool is to ask
 
