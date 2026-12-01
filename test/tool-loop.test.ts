@@ -14,11 +14,14 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { MAX_TOOL_ROUNDS, openRouterDriver } from "../src/providers/openrouter.ts";
 import { createProviders } from "../src/providers/providers.ts";
+import { createQueue } from "../src/queue/queue.ts";
+import { createScheduler } from "../src/scheduler/scheduler.ts";
 import type { ToolSet } from "../src/providers/types.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -268,7 +271,7 @@ async function app(openRouterBase: string, tools: ToolName[]) {
   const chat = createChat(db, bots, providers, toolbox);
   const settings = createSettingsApi({ vault, bots, providers });
   const base = await listen(
-    createWebServer({ owner: LOCAL_OWNER, bots, chat, settings, approvals: createApprovalsApi({ db, bots }), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
+    createWebServer({ owner: LOCAL_OWNER, bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots }), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
   );
   return { db, bot, chat, base };
 }

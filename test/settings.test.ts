@@ -10,6 +10,9 @@ import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createProviders } from "../src/providers/providers.ts";
+import { createQueue } from "../src/queue/queue.ts";
+import { createScheduler } from "../src/scheduler/scheduler.ts";
+import { createSchedulesApi } from "../src/web/schedules.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { loadAssets } from "../src/web/assets.ts";
@@ -88,6 +91,7 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     bots: stack.bots,
     chat: stack.chat,
     settings,
+    schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },
     allowedHosts: ["127.0.0.1", "localhost"],
@@ -440,6 +444,7 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
     bots: stack.bots,
     chat: stack.chat,
     settings: createSettingsApi(stack),
+    schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],

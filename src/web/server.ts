@@ -3,9 +3,11 @@ import type { BotId, Bots } from "../bots/bots.ts";
 import { ChatError, type Chat, type ConversationId } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
+import type { ScheduleId } from "../scheduler/scheduler.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { ApprovalsApi } from "./approvals.ts";
 import { HttpError, json, readJson } from "./http.ts";
+import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
 
 export type WebDeps = {
@@ -14,6 +16,7 @@ export type WebDeps = {
   bots: Pick<Bots, "list">;
   chat: Chat;
   settings: SettingsApi;
+  schedules: SchedulesApi;
   approvals: ApprovalsApi;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
@@ -44,7 +47,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, settings, approvals } = deps;
+  const { owner, bots, chat, settings, approvals, schedules } = deps;
 
   /** Run the bot and stream its reply as server-sent events. Failures before the first byte get a real status. */
   async function sendMessage(req: IncomingMessage, res: ServerResponse, id: ConversationId): Promise<void> {
@@ -124,6 +127,14 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, { removed: m[1] });
     } else if ((m = at("GET", `/api/providers/${ID}/models`))) {
       json(res, 200, await settings.models(owner, m[1] as ProviderId, abortOnClose(res)));
+    } else if ((m = at("GET", `/api/bots/${ID}/schedules`))) {
+      json(res, 200, schedules.list(owner, m[1] as BotId));
+    } else if ((m = at("POST", `/api/bots/${ID}/schedules`))) {
+      json(res, 201, schedules.create(owner, m[1] as BotId, await readJson(req)));
+    } else if ((m = at("PATCH", `/api/schedules/${ID}`))) {
+      json(res, 200, schedules.setEnabled(owner, m[1] as ScheduleId, await readJson(req)));
+    } else if ((m = at("DELETE", `/api/schedules/${ID}`))) {
+      json(res, 200, schedules.remove(owner, m[1] as ScheduleId));
     } else if ((m = at("GET", `/api/bots/${ID}/approvals`))) {
       json(res, 200, approvals.pending(owner, m[1] as BotId));
     } else if ((m = at("POST", "/api/approvals/([0-9]+)"))) {

@@ -11,8 +11,11 @@ import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
+import { createQueue } from "../src/queue/queue.ts";
+import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -42,6 +45,7 @@ async function serve(owner: OwnerId): Promise<string> {
     bots: stack.bots,
     chat: createChat(stack.db, stack.bots, { run: unused }),
     settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused } }),
+    schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
     assets: {},
     allowedHosts: ["127.0.0.1"],
