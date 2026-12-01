@@ -3,9 +3,27 @@ import type { ProviderId } from "../vault/vault.ts";
 /** One selectable model, in the same shape for every provider. `id` is what the provider expects as its model name. */
 export type ModelInfo = { id: string; name: string; contextLength: number | null };
 
+/** A function the model may call. `parameters` is a JSON Schema object. */
+export type ToolDefinition = { name: string; description: string; parameters: Record<string, unknown> };
+
+/**
+ * Tools a driver offers the model, and how a call runs. `call` resolves with the text the model reads
+ * as the result: a refused or failed call is a result, not a rejection, so the model can react to it. Only an aborted turn rejects.
+ */
+export type ToolSet = {
+  definitions: ToolDefinition[];
+  call(name: string, args: unknown): Promise<string>;
+};
+
 export type RunRequest = {
   model: string;
   prompt: string;
+  /**
+   * OpenRouter loops: it sends these as function definitions, runs each call the model makes through `call`,
+   * and sends the results back until the model answers. Then `onText` gets the answer once, as the CLI
+   * drivers do. The CLI drivers ignore this field: they run their own tools under their own safety model.
+   */
+  tools?: ToolSet;
   /** The bot's workspace. Used by the CLI drivers; OpenRouter has no working directory. */
   cwd?: string;
   signal?: AbortSignal;

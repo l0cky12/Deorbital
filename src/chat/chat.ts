@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { Providers } from "../providers/providers.ts";
+import type { Toolbox } from "../tools/toolbox.ts";
 
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
@@ -47,7 +48,12 @@ export function buildPrompt(instructions: string, history: Pick<Message, "role" 
 
 type MessageRow = { id: number; role: Role; content: string; created_at: string };
 
-export function createChat(db: DatabaseSync, bots: Pick<Bots, "get">, providers: Pick<Providers, "run">) {
+export function createChat(
+  db: DatabaseSync,
+  bots: Pick<Bots, "get">,
+  providers: Pick<Providers, "run">,
+  toolbox?: Pick<Toolbox, "forBot">,
+) {
   const busy = new Set<ConversationId>();
 
   function conversation(owner: OwnerId, id: ConversationId): { botId: BotId } {
@@ -126,6 +132,7 @@ export function createChat(db: DatabaseSync, bots: Pick<Bots, "get">, providers:
           cwd: bot.workspacePath,
           signal: opts.signal,
           onText: opts.onText,
+          tools: toolbox?.forBot(owner, bot, opts.signal),
         });
         if (reply.text.trim() === "") throw new ChatError("empty_reply", "the bot sent an empty reply");
         return { user, assistant: append(owner, id, "assistant", reply.text) };

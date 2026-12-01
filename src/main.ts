@@ -5,6 +5,7 @@ import { createChat } from "./chat/chat.ts";
 import { openDb } from "./db/open.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
 import { createProviders } from "./providers/providers.ts";
+import { createToolbox } from "./tools/toolbox.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createVault } from "./vault/vault.ts";
 import { loadAssets } from "./web/assets.ts";
@@ -26,12 +27,17 @@ const providers = createProviders(vault, {
   codexCommand: env.DEORBITAL_CODEX_COMMAND,
   openRouter: env.DEORBITAL_OPENROUTER_URL ? { baseUrl: env.DEORBITAL_OPENROUTER_URL } : undefined,
 });
+const privateNetworks = env.DEORBITAL_ALLOW_PRIVATE_NETWORKS === "1";
+const toolbox = createToolbox(db, {
+  web: { searchEndpoint: env.DEORBITAL_SEARCH_URL, allowPrivateNetworks: privateNetworks },
+  http: { allowPrivateNetworks: privateNetworks },
+});
 const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });
 
 const server = createWebServer({
   owner: LOCAL_OWNER,
   bots,
-  chat: createChat(db, bots, providers),
+  chat: createChat(db, bots, providers, toolbox),
   settings: createSettingsApi({ vault, bots, providers }),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
