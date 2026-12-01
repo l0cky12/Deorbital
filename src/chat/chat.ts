@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
+import { createAboutMe } from "../profile/about-me.ts";
 import type { Providers } from "../providers/providers.ts";
 import type { Toolbox } from "../tools/toolbox.ts";
 
@@ -10,7 +11,15 @@ export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
 /** `stopped` marks a reply the user cut off. `content` is what had arrived by then. */
 export type Message = { id: number; role: Role; content: string; createdAt: string; stopped: boolean };
-export type Conversation = { id: ConversationId; botId: BotId; createdAt: string; preview: string | null };
+export type Conversation = {
+  id: ConversationId;
+  botId: BotId;
+  createdAt: string;
+  /** The name the user gave it, or null. */
+  title: string | null;
+  preview: string | null;
+  archived: boolean;
+};
 
 export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply" | "stopped";
 /** An expected failure. Callers can show the message. */
@@ -23,14 +32,20 @@ export class ChatError extends Error {
 }
 
 const MAX_MESSAGE_CHARS = 20_000;
+const MAX_TITLE_CHARS = 200;
 /** Older turns are dropped from the prompt past this, so a long chat keeps working. They stay stored. */
 const MAX_HISTORY_CHARS = 60_000;
 
 /**
- * The single prompt a driver receives: the bot's instructions, as much recent conversation as fits, then the
- * new message. Providers keep no session, so every reply is built from what is stored.
+ * The single prompt a driver receives: what the owner wrote about themselves, the bot's instructions, as much
+ * recent conversation as fits, then the new message. Providers keep no session, so every reply is built from what is stored.
  */
-export function buildPrompt(instructions: string, history: Pick<Message, "role" | "content">[], message: string): string {
+export function buildPrompt(
+  instructions: string,
+  history: Pick<Message, "role" | "content">[],
+  message: string,
+  aboutMe = "",
+): string {
   const turns = history.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`);
   const kept: string[] = [];
   let used = 0;
@@ -40,6 +55,7 @@ export function buildPrompt(instructions: string, history: Pick<Message, "role" 
     kept.unshift(turns[i]!);
   }
   return [
+    aboutMe.trim() === "" ? "" : `About the person you are talking to:\n${aboutMe.trim()}`,
     instructions.trim(),
     kept.length > 0 ? `Conversation so far:\n${kept.join("\n\n")}\n\nThe user's new message:` : "",
     message,
@@ -63,6 +79,7 @@ export function createChat(
 ) {
   /** The conversations a bot is answering now, each with the way to stop it. */
   const running = new Map<ConversationId, AbortController>();
+  const aboutMe = createAboutMe(db);
 
   function conversation(owner: OwnerId, id: ConversationId): { botId: BotId } {
     const row = db.prepare("SELECT bot_id FROM conversations WHERE owner_id = ? AND id = ?").get(owner, id) as
@@ -123,7 +140,7 @@ export function createChat(
       try {
         text = (
           await providers.run(owner, bot.selection, {
-            prompt: buildPrompt(bot.instructions, history, user.content),
+            prompt: buildPrompt(bot.instructions, history, user.content, aboutMe.get(owner)),
             cwd: bot.workspacePath,
             signal,
             onText: (chunk) => {
@@ -169,19 +186,58 @@ export function createChat(
       const row = db
         .prepare("INSERT INTO conversations (id, owner_id, bot_id) VALUES (?, ?, ?) RETURNING created_at")
         .get(id, owner, botId) as { created_at: string };
-      return { id, botId, createdAt: row.created_at, preview: null };
+      return { id, botId, createdAt: row.created_at, title: null, preview: null, archived: false };
     },
 
-    /** Newest first. `preview` is the start of the first message. */
-    list(owner: OwnerId, botId: BotId): Conversation[] {
+    /** Newest first. `preview` is the start of the first message. Archived chats are left out unless asked for. */
+    list(owner: OwnerId, botId: BotId, opts: { archived?: boolean } = {}): Conversation[] {
       const rows = db
         .prepare(
-          `SELECT c.id, c.created_at,
+          `SELECT c.id, c.created_at, c.title, c.archived_at,
                   (SELECT content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id LIMIT 1) AS preview
-             FROM conversations c WHERE c.owner_id = ? AND c.bot_id = ? ORDER BY c.created_at DESC, c.rowid DESC`,
+             FROM conversations c
+            WHERE c.owner_id = ? AND c.bot_id = ? AND (c.archived_at IS NOT NULL) = ?
+            ORDER BY c.created_at DESC, c.rowid DESC`,
         )
-        .all(owner, botId) as { id: string; created_at: string; preview: string | null }[];
-      return rows.map((r) => ({ id: r.id as ConversationId, botId, createdAt: r.created_at, preview: r.preview?.slice(0, 80) ?? null }));
+        .all(owner, botId, opts.archived ? 1 : 0) as {
+        id: string;
+        created_at: string;
+        title: string | null;
+        archived_at: string | null;
+        preview: string | null;
+      }[];
+      return rows.map((r) => ({
+        id: r.id as ConversationId,
+        botId,
+        createdAt: r.created_at,
+        title: r.title,
+        preview: r.preview?.slice(0, 80) ?? null,
+        archived: r.archived_at !== null,
+      }));
+    },
+
+    /** Change the name (`null` clears it) and/or the archived flag. Only the fields given change. */
+    update(owner: OwnerId, id: ConversationId, patch: { title?: string | null; archived?: boolean }): void {
+      conversation(owner, id);
+      let title = patch.title;
+      if (typeof title === "string") {
+        title = title.trim();
+        if (title === "") throw new ChatError("invalid", "a name cannot be empty");
+        if (title.length > MAX_TITLE_CHARS) throw new ChatError("invalid", `a name is at most ${MAX_TITLE_CHARS} characters`);
+      }
+      if (title !== undefined) db.prepare("UPDATE conversations SET title = ? WHERE owner_id = ? AND id = ?").run(title, owner, id);
+      if (patch.archived !== undefined) {
+        db.prepare(
+          "UPDATE conversations SET archived_at = CASE WHEN ? THEN coalesce(archived_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) END WHERE owner_id = ? AND id = ?",
+        ).run(patch.archived ? 1 : 0, owner, id);
+      }
+    },
+
+    /** Delete the conversation and, by cascade, its messages. A chat the bot is answering in cannot be deleted. */
+    remove(owner: OwnerId, id: ConversationId): void {
+      conversation(owner, id);
+      if (running.has(id)) throw new ChatError("busy", "the bot is still answering in this chat");
+      db.prepare("DELETE FROM conversations WHERE owner_id = ? AND id = ?").run(owner, id);
     },
 
     /**

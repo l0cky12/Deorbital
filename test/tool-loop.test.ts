@@ -23,6 +23,7 @@ import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const CHAT_PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
@@ -271,7 +272,7 @@ async function app(openRouterBase: string, tools: ToolName[]) {
   const chat = createChat(db, bots, providers, toolbox);
   const settings = createSettingsApi({ vault, bots, providers });
   const base = await listen(
-    createWebServer({ owner: LOCAL_OWNER, bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots }), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
+    createWebServer({ owner: LOCAL_OWNER, bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots }), aboutMe: createAboutMe(db), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
   );
   return { db, bot, chat, base };
 }

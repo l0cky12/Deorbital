@@ -7,6 +7,7 @@ import { createBots, type Bot } from "../src/bots/bots.ts";
 import { buildPrompt, createChat, ChatError, type ConversationId } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
 import type { Providers } from "../src/providers/providers.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
@@ -73,6 +74,33 @@ test("a message is stored with the bot's reply, and the bot is run with its own 
   assert.deepEqual(selection, bot.selection);
   assert.equal(req.cwd, bot.workspacePath);
   assert.equal(req.prompt, "You are a helpful bot.\n\nhi bot");
+});
+
+test("the owner's about-me text reaches the bot ahead of its instructions without being typed in the chat, and only for that owner", async () => {
+  const { db, chat, bot, calls } = setup();
+  const aboutMe = createAboutMe(db);
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+
+  await chat.send(LOCAL_OWNER, conv.id, "hello");
+  assert.equal(calls[0]![2].prompt, "You are a helpful bot.\n\nhello");
+
+  aboutMe.set(LOCAL_OWNER, "  I am a nurse in Leeds.  ");
+  aboutMe.set(BOB, "Bob's secret");
+  await chat.send(LOCAL_OWNER, conv.id, "hello again");
+  const prompt = calls[1]![2].prompt;
+  assert.ok(prompt.startsWith("About the person you are talking to:\nI am a nurse in Leeds.\n\nYou are a helpful bot.\n\n"), prompt);
+  assert.ok(!prompt.includes("Bob's secret"));
+
+  aboutMe.set(LOCAL_OWNER, "");
+  await chat.send(LOCAL_OWNER, conv.id, "and now");
+  assert.ok(!calls[2]![2].prompt.includes("nurse"));
+});
+
+test("buildPrompt puts about-me first, then instructions, then the conversation", () => {
+  assert.equal(
+    buildPrompt("Be brief.", [{ role: "user", content: "a" }], "b", "I like tea."),
+    "About the person you are talking to:\nI like tea.\n\nBe brief.\n\nConversation so far:\nUser: a\n\nThe user's new message:\n\nb",
+  );
 });
 
 test("each reply sees the earlier conversation, and it all survives a restart", async () => {
@@ -356,4 +384,73 @@ test("buildPrompt: instructions, then as much recent history as fits, then the n
   assert.ok(!prompt.includes("oldest"), "the oldest turns are dropped first");
   assert.ok(prompt.includes("Assistant: newest") && prompt.endsWith("now"));
   assert.ok(prompt.length < 65_000);
+});
+
+test("a chat can be renamed, and an empty or overlong name is refused", async () => {
+  const { chat, bot } = setup();
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  await chat.send(LOCAL_OWNER, conv.id, "first words");
+
+  chat.update(LOCAL_OWNER, conv.id, { title: "  Trip plan  " });
+  assert.deepEqual(chat.list(LOCAL_OWNER, bot.id).map((c) => [c.title, c.preview]), [["Trip plan", "first words"]]);
+
+  assert.throws(() => chat.update(LOCAL_OWNER, conv.id, { title: "   " }), code("invalid"));
+  assert.throws(() => chat.update(LOCAL_OWNER, conv.id, { title: "x".repeat(201) }), code("invalid"));
+  assert.equal(chat.list(LOCAL_OWNER, bot.id)[0]!.title, "Trip plan");
+
+  chat.update(LOCAL_OWNER, conv.id, { title: null });
+  assert.equal(chat.list(LOCAL_OWNER, bot.id)[0]!.title, null);
+});
+
+test("an archived chat leaves the normal list, stays in the archived list with its messages, and can come back", async () => {
+  const { chat, bot } = setup();
+  const keep = chat.start(LOCAL_OWNER, bot.id);
+  const old = chat.start(LOCAL_OWNER, bot.id);
+  await chat.send(LOCAL_OWNER, old.id, "old news");
+
+  chat.update(LOCAL_OWNER, old.id, { archived: true });
+  assert.deepEqual(chat.list(LOCAL_OWNER, bot.id).map((c) => c.id), [keep.id]);
+  const archived = chat.list(LOCAL_OWNER, bot.id, { archived: true });
+  assert.deepEqual(archived.map((c) => [c.id, c.archived, c.preview]), [[old.id, true, "old news"]]);
+  assert.equal(chat.messages(LOCAL_OWNER, old.id).length, 2);
+
+  chat.update(LOCAL_OWNER, old.id, { archived: false });
+  assert.deepEqual(chat.list(LOCAL_OWNER, bot.id).map((c) => c.id), [old.id, keep.id]);
+  assert.deepEqual(chat.list(LOCAL_OWNER, bot.id, { archived: true }), []);
+});
+
+test("deleting a chat removes its messages, and another owner's chat cannot be touched", async () => {
+  const { chat, db, bot } = setup();
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  const other = chat.start(LOCAL_OWNER, bot.id);
+  await chat.send(LOCAL_OWNER, conv.id, "bye");
+  await chat.send(LOCAL_OWNER, other.id, "stay");
+
+  assert.throws(() => chat.remove(BOB, conv.id), code("not_found"));
+  assert.throws(() => chat.update(BOB, conv.id, { title: "mine now" }), code("not_found"));
+  assert.equal(chat.list(LOCAL_OWNER, bot.id).length, 2);
+
+  chat.remove(LOCAL_OWNER, conv.id);
+  assert.deepEqual(chat.list(LOCAL_OWNER, bot.id).map((c) => c.id), [other.id]);
+  assert.throws(() => chat.messages(LOCAL_OWNER, conv.id), code("not_found"));
+  assert.equal((db.prepare("SELECT count(*) AS n FROM messages WHERE conversation_id = ?").get(conv.id) as { n: number }).n, 0);
+  assert.equal((db.prepare("SELECT count(*) AS n FROM messages WHERE conversation_id = ?").get(other.id) as { n: number }).n, 2);
+  assert.throws(() => chat.remove(LOCAL_OWNER, conv.id), code("not_found"));
+});
+
+test("a chat the bot is answering in cannot be deleted", async () => {
+  const { chat, bot, reply } = setup();
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  reply(async () => {
+    await gate;
+    return ["done"];
+  });
+  const sending = chat.send(LOCAL_OWNER, conv.id, "slow one");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.throws(() => chat.remove(LOCAL_OWNER, conv.id), code("busy"));
+  release();
+  await sending;
+  chat.remove(LOCAL_OWNER, conv.id);
 });

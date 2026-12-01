@@ -41,6 +41,17 @@
   <a class="nav" href="/settings" aria-current="page">Settings</a>
 </header>
 <main>
+  <section class="card" aria-labelledby="about-title">
+    <h2 id="about-title">About me</h2>
+    <p class="hint">Anything every bot should know about you: who you are, how you like answers, what you work on. It is added before each bot's own instructions, so you never have to repeat it in a chat. Up to 5,000 characters.</p>
+    <form id="about-form" autocomplete="off">
+      <label for="about-text" class="muted">About me</label>
+      <textarea id="about-text" maxlength="5000" placeholder="For example: I'm a nurse in Leeds. Keep answers short and use metric units."></textarea>
+      <div class="actions"><button id="about-save" class="primary" type="submit">Save</button></div>
+      <p id="about-status" class="status" role="status"></p>
+    </form>
+  </section>
+
   <section class="card" aria-labelledby="providers-title">
     <h2 id="providers-title">Providers</h2>
     <p class="hint">Where your bots get their models. An OpenRouter key is checked with OpenRouter, then stored encrypted, and is never shown again. The Claude and Codex command-line tools use their own login.</p>
@@ -69,6 +80,7 @@
       <h3 id="bot-form-title">New bot</h3>
       <label>Name <input id="bot-name" required maxlength="80"></label>
       <label>Instructions <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea></label>
+      <p class="hint" style="margin-top:4px">Your <a href="#about-title">About me</a> text comes first, then these instructions. This bot sees both.</p>
       <label>Provider <select id="bot-provider" required></select></label>
       <label>Model <input id="bot-model" required list="models" maxlength="200" placeholder="Pick from the list or type a model name"></label>
       <datalist id="models"></datalist>
@@ -111,7 +123,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
-const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files" };
+const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions" };
 const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
 const state = { providers: [], editingId: null };
 
@@ -153,6 +165,28 @@ function confirmClick(button, armedText, action) {
     timer = setTimeout(() => { delete button.dataset.armed; button.textContent = label; }, 4000);
   });
 }
+
+// ---------- about me
+
+async function loadAboutMe() {
+  $("about-text").value = (await (await api("/api/about-me")).json()).text;
+}
+
+$("about-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const status = $("about-status");
+  $("about-save").disabled = true;
+  say(status, "Saving…");
+  try {
+    const saved = await (await send("PUT", "/api/about-me", { text: $("about-text").value })).json();
+    $("about-text").value = saved.text;
+    say(status, saved.text === "" ? "Cleared. Bots no longer get an About me text." : "Saved. Every bot sees this from its next reply.", "ok");
+  } catch (err) {
+    say(status, err.message, "error");
+  } finally {
+    $("about-save").disabled = false;
+  }
+});
 
 // ---------- providers
 
@@ -443,6 +477,7 @@ async function loadRules(botId) {
 $("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error")); });
 
 (async function start() {
+  loadAboutMe().catch((err) => say($("about-status"), "Could not load: " + err.message, "error"));
   try {
     allTools = await (await api("/api/tools")).json();
     $("provider-key").required = true;
