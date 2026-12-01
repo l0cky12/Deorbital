@@ -241,3 +241,4 @@ test("requests are refused for a foreign Host, a non-JSON body, an oversized bod
   const bad = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{oops" });
   assert.equal(bad.status, 400);
   assert.equal(seenRequests.length, 0, "the bot was never run for a refused request");
+});

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import zlib from "node:zlib";
@@ -345,3 +346,4 @@ describe("web_search", () => {
     }
   });
 
+});
