@@ -54,6 +54,10 @@ The sandbox gets a fixed environment, a read-only root, and a read-only `.git` i
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
 
+## Chat attachments (v3)
+
+Use the **+** button in the chat to attach files to a message. Each file is saved in the bot's workspace under `attachments/<id>/`, without the execute bit, and is never run. The message tells the bot the path, so its file tools can read it, and the transcript lists the files. Defaults: up to 5 files of 5 MB each, limited to common document, data, image and source extensions (no shell scripts or programs). Set `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB` and `DEORBITAL_ATTACHMENT_TYPES` (comma-separated extensions, replacing the default list) to change them. Files stay on disk when a message or chat is deleted.
+
 ## What is not in v1
 
 - Shell access.

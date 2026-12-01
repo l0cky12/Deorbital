@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createBots } from "./bots/bots.ts";
+import { DEFAULT_EXTENSIONS } from "./chat/attachments.ts";
 import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
@@ -29,6 +30,16 @@ const backupHours = Number(env.DEORBITAL_BACKUP_HOURS ?? 24);
 const backupKeep = Number(env.DEORBITAL_BACKUP_KEEP ?? 7);
 if (!(backupHours >= 0 && backupHours <= 24 * 24)) throw new Error(`DEORBITAL_BACKUP_HOURS must be from 0 to 576, got "${env.DEORBITAL_BACKUP_HOURS}"`);
 if (!Number.isInteger(backupKeep) || backupKeep < 1) throw new Error(`DEORBITAL_BACKUP_KEEP must be a whole number, 1 or more, got "${env.DEORBITAL_BACKUP_KEEP}"`);
+
+// Chat attachments: at most DEORBITAL_ATTACHMENT_MAX_FILES files per message (default 5), each at most
+// DEORBITAL_ATTACHMENT_MAX_MB megabytes (default 5), of the types in DEORBITAL_ATTACHMENT_TYPES (extensions, comma separated).
+const attachmentMaxFiles = Number(env.DEORBITAL_ATTACHMENT_MAX_FILES ?? 5);
+const attachmentMaxMb = Number(env.DEORBITAL_ATTACHMENT_MAX_MB ?? 5);
+if (!Number.isInteger(attachmentMaxFiles) || attachmentMaxFiles < 0) throw new Error(`DEORBITAL_ATTACHMENT_MAX_FILES must be a whole number, 0 or more, got "${env.DEORBITAL_ATTACHMENT_MAX_FILES}"`);
+if (!(attachmentMaxMb > 0 && attachmentMaxMb <= 100)) throw new Error(`DEORBITAL_ATTACHMENT_MAX_MB must be above 0 and at most 100, got "${env.DEORBITAL_ATTACHMENT_MAX_MB}"`);
+const attachmentTypes = env.DEORBITAL_ATTACHMENT_TYPES
+  ? env.DEORBITAL_ATTACHMENT_TYPES.split(",").map((t) => `.${t.trim().replace(/^\./, "").toLowerCase()}`).filter((t) => t !== ".")
+  : DEFAULT_EXTENSIONS;
 
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, "app.db"));
@@ -59,7 +70,11 @@ const scheduler = createScheduler(db, createQueue(db), bots);
 const server = createWebServer({
   owner: LOCAL_OWNER,
   bots,
-  chat: createChat(db, bots, providers, toolbox),
+  chat: createChat(db, bots, providers, toolbox, {
+    maxFiles: attachmentMaxFiles,
+    maxBytes: Math.floor(attachmentMaxMb * 1024 * 1024),
+    extensions: attachmentTypes,
+  }),
   settings: createSettingsApi({ vault, bots, providers }),
   schedules: createSchedulesApi({ scheduler }),
   approvals: createApprovalsApi({ db, bots }),

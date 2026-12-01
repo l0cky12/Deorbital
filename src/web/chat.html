@@ -41,6 +41,15 @@
   #approval-note { margin: 0; color: var(--error-text); background: var(--error-bg); padding: 6px 10px; border-radius: 8px; font-size: .95rem; }
   #composer { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
   #input { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
+  #attach { padding: 7px 10px; align-self: flex-end; }
+  #files[hidden] { display: none; }
+  #files { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; margin: 0; list-style: none; }
+  .file { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 4px 2px 10px; font-size: .9rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+  .file .label { overflow-wrap: anywhere; }
+  .file small { color: var(--muted); white-space: nowrap; }
+  .file button { border: 0; background: none; padding: 0 6px; font-size: 1.1rem; line-height: 1.4; color: var(--muted); }
+  .msg .file { margin: 6px 4px 0 0; color: var(--text); }
+  .msg.user .file { border-color: transparent; }
   #send { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
 </style>
 </head>
@@ -56,7 +65,10 @@
 <main>
   <div id="log" role="log" aria-live="polite"></div>
   <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
+  <ul id="files" aria-label="Files to send" hidden></ul>
   <form id="composer">
+    <input id="picker" type="file" multiple hidden>
+    <button id="attach" type="button" aria-label="Attach files" title="Attach files" disabled>+</button>
     <textarea id="input" rows="1" placeholder="Message the bot…" aria-label="Message" disabled></textarea>
     <button id="send" type="submit" disabled>Send</button>
   </form>
@@ -64,7 +76,7 @@
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { botId: null, conversationId: null, sending: false };
+const state = { botId: null, conversationId: null, sending: false, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -130,6 +142,8 @@ function setBusy(busy) {
   const ready = !busy && state.botId !== null;
   $("input").disabled = !ready;
   $("send").disabled = !ready;
+  $("attach").disabled = !ready || state.limits.maxFiles === 0;
+  for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
   $("new").disabled = busy || state.botId === null;
   $("bot").disabled = busy;
   $("conversation").disabled = busy;
@@ -141,13 +155,65 @@ function showEmpty(text, link) {
   $("log").replaceChildren(p);
 }
 
+const sizeText = (n) => (n < 1024 ? n + " B" : n < 1024 * 1024 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB");
+
+/** A file name is whatever the user's computer called it, so it goes in as text. */
+function fileChip(name, size, onRemove) {
+  const chip = Object.assign(document.createElement(onRemove ? "li" : "span"), { className: "file" });
+  chip.append(Object.assign(document.createElement("span"), { className: "label", textContent: name }));
+  chip.append(Object.assign(document.createElement("small"), { textContent: sizeText(size) }));
+  if (onRemove) {
+    const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "Remove " + name });
+    remove.setAttribute("aria-label", "Remove " + name);
+    remove.addEventListener("click", onRemove);
+    chip.append(remove);
+  }
+  return chip;
+}
+
+function renderFiles() {
+  const list = $("files");
+  list.hidden = state.files.length === 0;
+  list.replaceChildren(...state.files.map((f) => fileChip(f.name, f.size, () => {
+    state.files = state.files.filter((x) => x !== f);
+    renderFiles();
+  })));
+  $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files…" : "Message the bot…";
+}
+
+function pickFiles(picked) {
+  const notes = [];
+  for (const f of picked) {
+    const ext = f.name.includes(".") ? f.name.slice(f.name.lastIndexOf(".")).toLowerCase() : "";
+    if (!state.limits.extensions.includes(ext)) notes.push(f.name + " is not an allowed file type");
+    else if (f.size === 0) notes.push(f.name + " is empty");
+    else if (f.size > state.limits.maxBytes) notes.push(f.name + " is larger than " + sizeText(state.limits.maxBytes));
+    else if (state.files.length >= state.limits.maxFiles) notes.push("at most " + state.limits.maxFiles + " files per message");
+    else state.files.push(f);
+  }
+  renderFiles();
+  if (notes.length > 0) addMessage("assistant", "Not attached: " + [...new Set(notes)].join("; ") + ".", "error");
+}
+
+const toBase64 = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(",") + 1));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
 /** Bot replies are untrusted text, so everything goes in through textContent, never as HTML. */
-function addMessage(role, text, extraClass) {
+function addMessage(role, text, extraClass, attachments = []) {
   const log = $("log");
   if (log.querySelector(".empty")) log.replaceChildren();
   const el = document.createElement("div");
   el.className = "msg " + role + (extraClass ? " " + extraClass : "");
   el.textContent = text;
+  if (attachments.length > 0) {
+    el.append(document.createElement("br"));
+    for (const a of attachments) el.append(fileChip(a.name, a.size));
+  }
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.append(el);
   if (atBottom || role === "user") log.scrollTop = log.scrollHeight;
@@ -177,7 +243,7 @@ async function loadMessages() {
   const messages = await (await api("/api/conversations/" + state.conversationId + "/messages")).json();
   $("log").replaceChildren();
   if (messages.length === 0) showEmpty("Say something to start a conversation.");
-  for (const m of messages) addMessage(m.role, m.content);
+  for (const m of messages) addMessage(m.role, m.content, "", m.attachments);
 }
 
 /** Controls stay disabled while a bot's conversations load, so a message can never go to the previous bot. */
@@ -200,9 +266,9 @@ async function refreshConversations(selectedId) {
   fillConversations(await (await api("/api/bots/" + state.botId + "/conversations")).json(), selectedId);
 }
 
-async function send(text) {
+async function send(text, files) {
   setBusy(true);
-  addMessage("user", text);
+  addMessage("user", text, "", files);
   const reply = addMessage("assistant", "", "pending");
   const fail = (message) => {
     reply.classList.remove("pending");
@@ -216,7 +282,8 @@ async function send(text) {
       const conversation = await (await postJson("/api/bots/" + state.botId + "/conversations")).json();
       state.conversationId = conversation.id;
     }
-    const res = await postJson("/api/conversations/" + state.conversationId + "/messages", { content: text });
+    const attachments = await Promise.all(files.map(async (f) => ({ name: f.name, data: await toBase64(f) })));
+    const res = await postJson("/api/conversations/" + state.conversationId + "/messages", { content: text, attachments });
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -253,14 +320,22 @@ $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
   if (!text || state.sending || !state.botId) return;
+  const files = state.files;
   $("input").value = "";
-  send(text);
+  state.files = [];
+  renderFiles();
+  send(text, files);
 });
 $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     $("composer").requestSubmit();
   }
+});
+$("attach").addEventListener("click", () => $("picker").click());
+$("picker").addEventListener("change", (e) => {
+  pickFiles([...e.target.files]);
+  e.target.value = "";
 });
 $("bot").addEventListener("change", (e) => selectBot(e.target.value).catch((err) => showEmpty(err.message)));
 $("conversation").addEventListener("change", async (e) => {
@@ -284,6 +359,8 @@ $("new").addEventListener("click", () => {
 (async function start() {
   setBusy(true);
   try {
+    state.limits = await (await api("/api/attachment-limits")).json();
+    $("picker").accept = state.limits.extensions.join(",");
     const bots = await (await api("/api/bots")).json();
     if (bots.length === 0) return showEmpty("No bots yet.", { href: "/settings", text: "Add a provider and create a bot in Settings." });
     $("bot").replaceChildren(...bots.map((b) => new Option(b.name + " · " + b.model, b.id)));

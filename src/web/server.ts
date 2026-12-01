@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { BotId, Bots } from "../bots/bots.ts";
+import { requestBytes, type AttachmentInput } from "../chat/attachments.ts";
 import { ChatError, type Chat, type ConversationId } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
@@ -37,6 +38,18 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/** Files arrive as `{ name, data }` with `data` in base64. Their size and type are checked by the chat. */
+function parseAttachments(value: unknown): AttachmentInput[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new HttpError(400, "attachments must be a list");
+  return value.map((a) => {
+    if (!isRecord(a) || typeof a.name !== "string" || typeof a.data !== "string") {
+      throw new HttpError(400, "each attachment needs a name and base64 data");
+    }
+    return { name: a.name, data: Buffer.from(a.data, "base64") };
+  });
+}
+
 /** An abort signal that fires if the browser goes away before the response is finished. */
 function abortOnClose(res: ServerResponse): AbortSignal {
   const abort = new AbortController();
@@ -51,8 +64,9 @@ export function createWebServer(deps: WebDeps): Server {
 
   /** Run the bot and stream its reply as server-sent events. Failures before the first byte get a real status. */
   async function sendMessage(req: IncomingMessage, res: ServerResponse, id: ConversationId): Promise<void> {
-    const body = await readJson(req);
+    const body = await readJson(req, requestBytes(chat.limits));
     if (!isRecord(body) || typeof body.content !== "string") throw new HttpError(400, "content must be a string");
+    const attachments = parseAttachments(body.attachments);
 
     const abort = new AbortController();
     res.on("close", () => {
@@ -71,6 +85,7 @@ export function createWebServer(deps: WebDeps): Server {
     try {
       const { user, assistant } = await chat.send(owner, id, body.content, {
         signal: abort.signal,
+        attachments,
         onText: (text) => emit({ type: "text", text }),
       });
       emit({ type: "done", user, assistant });
@@ -116,6 +131,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.updateBot(owner, m[1] as BotId, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}`))) {
       json(res, 200, settings.removeBot(owner, m[1] as BotId));
+    } else if (at("GET", "/api/attachment-limits")) {
+      json(res, 200, chat.limits);
     } else if (at("GET", "/api/tools")) {
       json(res, 200, settings.tools());
     } else if (at("GET", "/api/providers")) {
