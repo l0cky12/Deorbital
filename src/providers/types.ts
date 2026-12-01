@@ -9,6 +9,11 @@ export type RunRequest = {
   /** The bot's workspace. Used by the CLI drivers; OpenRouter has no working directory. */
   cwd?: string;
   signal?: AbortSignal;
+  /**
+   * Called with each piece of the reply as it arrives. OpenRouter streams token by token. The CLI drivers
+   * call it once with the whole reply. `run` still resolves with the full text either way.
+   */
+  onText?: (chunk: string) => void;
 };
 
 export type RunResult = { text: string };

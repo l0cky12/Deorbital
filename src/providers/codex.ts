@@ -29,13 +29,14 @@ export function codexDriver(command = "codex"): Driver {
       const { stdout } = await runProcess(command, ["debug", "models"], { signal });
       return parseModels(JSON.parse(stdout));
     },
-    async run({ model, prompt, cwd, signal }) {
+    async run({ model, prompt, cwd, signal, onText }) {
       const dir = await mkdtemp(join(tmpdir(), "deorbital-codex-"));
       try {
         const answerFile = join(dir, "answer.txt");
         await runProcess(command, ["exec", "-m", model, "-o", answerFile], { stdin: prompt, cwd, signal });
         const text = await readFile(answerFile, "utf8").catch(() => "");
         if (text === "") throw new Error("codex finished without a final message");
+        onText?.(text);
         return { text };
       } finally {
         await rm(dir, { recursive: true, force: true });
