@@ -1,0 +1,174 @@
+import { InvalidBot, type Bot, type BotId, type BotPatch, type Bots, type NewBot } from "../bots/bots.ts";
+import { TOOLS, type ToolName } from "../bots/tools.ts";
+import type { OwnerId } from "../db/owner.ts";
+import { KeyRejected } from "../providers/openrouter.ts";
+import type { Providers } from "../providers/providers.ts";
+import { isRecord, type ModelInfo } from "../providers/types.ts";
+import { PROVIDER_KINDS, type NewProvider, type Provider, type ProviderId, type ProviderKind, type Vault } from "../vault/vault.ts";
+import { HttpError } from "./http.ts";
+
+/** What the page sees of a provider. There is no secret in it, only whether one is stored. */
+export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; hasKey: boolean; usedBy: string[] };
+export type BotView = {
+  id: BotId;
+  name: string;
+  instructions: string;
+  providerId: ProviderId;
+  model: string;
+  tools: ToolName[];
+  workspacePath: string;
+  createdAt: string;
+};
+
+export type SettingsDeps = {
+  vault: Pick<Vault, "add" | "get" | "list" | "remove">;
+  bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove">;
+  providers: Pick<Providers, "listModels" | "verifyKey">;
+};
+
+const text = (value: unknown, what: string, max: number): string => {
+  if (typeof value !== "string") throw new HttpError(400, `${what} must be text`);
+  if (value.length > max) throw new HttpError(400, `${what} is at most ${max} characters`);
+  return value;
+};
+
+function parseNewProvider(body: unknown): NewProvider {
+  if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+  const name = text(body.name, "name", 80).trim();
+  if (name === "") throw new HttpError(400, "a provider needs a name");
+  const kind = PROVIDER_KINDS.find((k) => k === body.kind);
+  if (!kind) throw new HttpError(400, `kind must be one of ${PROVIDER_KINDS.join(", ")}`);
+  if (kind === "openrouter") {
+    const apiKey = text(body.apiKey, "apiKey", 512).trim();
+    if (apiKey === "") throw new HttpError(400, "OpenRouter needs an API key");
+    return { name, kind, apiKey };
+  }
+  if (body.apiKey !== undefined && body.apiKey !== "") throw new HttpError(400, `${kind} uses its own login and takes no API key`);
+  return { name, kind };
+}
+
+function parseTools(value: unknown): ToolName[] {
+  if (!Array.isArray(value) || !value.every((t) => typeof t === "string")) throw new HttpError(400, "tools must be a list of names");
+  return value as ToolName[]; // the bots module rejects names it does not know
+}
+
+function parseNewBot(body: unknown): NewBot {
+  if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+  return {
+    name: text(body.name, "name", 200),
+    instructions: text(body.instructions ?? "", "instructions", 20_000),
+    selection: { providerId: text(body.providerId, "providerId", 100) as ProviderId, model: text(body.model, "model", 200) },
+    tools: parseTools(body.tools ?? []),
+  };
+}
+
+const toBotView = (b: Bot): BotView => ({
+  id: b.id,
+  name: b.name,
+  instructions: b.instructions,
+  providerId: b.selection.providerId,
+  model: b.selection.model,
+  tools: b.tools,
+  workspacePath: b.workspacePath,
+  createdAt: b.createdAt,
+});
+
+/** Run a bots-module call, turning "you sent something wrong" into a 400 and leaving real bugs alone. */
+function asRequest<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof InvalidBot) throw new HttpError(400, err.message);
+    throw err;
+  }
+}
+
+/**
+ * The calls behind the settings page. Every one takes the owner and only ever touches that owner's records.
+ * No call returns a secret: the vault has no way to hand one out except to a driver.
+ */
+export function createSettingsApi({ vault, bots, providers }: SettingsDeps) {
+  const usedBy = (owner: OwnerId, id: ProviderId): string[] =>
+    bots.list(owner).filter((b) => b.selection.providerId === id).map((b) => b.name);
+
+  const toProviderView = (owner: OwnerId, p: Provider): ProviderView => ({ ...p, hasKey: p.kind === "openrouter", usedBy: usedBy(owner, p.id) });
+
+  function ownedProvider(owner: OwnerId, id: ProviderId): Provider {
+    const provider = vault.get(owner, id);
+    if (!provider) throw new HttpError(404, "no such provider");
+    return provider;
+  }
+
+  return {
+    tools: (): readonly ToolName[] => TOOLS,
+
+    listProviders: (owner: OwnerId): ProviderView[] => vault.list(owner).map((p) => toProviderView(owner, p)),
+
+    /** Checks an OpenRouter key with OpenRouter first, so a typo never reaches the vault. */
+    async addProvider(owner: OwnerId, body: unknown, signal?: AbortSignal): Promise<ProviderView> {
+      const input = parseNewProvider(body);
+      if (vault.list(owner).some((p) => p.name === input.name)) throw new HttpError(409, `you already have a provider named "${input.name}"`);
+      if (input.kind === "openrouter") {
+        try {
+          await providers.verifyKey(input.apiKey, signal);
+        } catch (err) {
+          if (err instanceof KeyRejected) throw new HttpError(400, `${err.message}. Check the key and try again. Nothing was saved.`);
+          throw new HttpError(502, `Could not check the key with OpenRouter, so nothing was saved. ${err instanceof Error ? err.message : ""}`.trim());
+        }
+      }
+      return toProviderView(owner, vault.add(owner, input));
+    },
+
+    removeProvider(owner: OwnerId, id: ProviderId): void {
+      ownedProvider(owner, id);
+      const users = usedBy(owner, id);
+      if (users.length > 0) throw new HttpError(409, `${users.join(", ")} still use${users.length === 1 ? "s" : ""} this provider. Change or delete ${users.length === 1 ? "that bot" : "those bots"} first.`);
+      vault.remove(owner, id);
+    },
+
+    async models(owner: OwnerId, id: ProviderId, signal?: AbortSignal): Promise<ModelInfo[]> {
+      ownedProvider(owner, id);
+      try {
+        return await providers.listModels(owner, id, signal);
+      } catch (err) {
+        throw new HttpError(502, `Could not load the model list. ${err instanceof Error ? err.message : ""}`.trim());
+      }
+    },
+
+    getBot(owner: OwnerId, id: BotId): BotView {
+      const bot = bots.get(owner, id);
+      if (!bot) throw new HttpError(404, "no such bot");
+      return toBotView(bot);
+    },
+
+    createBot: (owner: OwnerId, body: unknown): BotView => toBotView(asRequest(() => bots.create(owner, parseNewBot(body)))),
+
+    updateBot(owner: OwnerId, id: BotId, body: unknown): BotView {
+      if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+      const current = bots.get(owner, id);
+      if (!current) throw new HttpError(404, "no such bot");
+      const patch: BotPatch = {};
+      if (body.name !== undefined) patch.name = text(body.name, "name", 200);
+      if (body.instructions !== undefined) patch.instructions = text(body.instructions, "instructions", 20_000);
+      if (body.tools !== undefined) patch.tools = parseTools(body.tools);
+      if (body.providerId !== undefined || body.model !== undefined) {
+        patch.selection = {
+          providerId: body.providerId === undefined ? current.selection.providerId : (text(body.providerId, "providerId", 100) as ProviderId),
+          model: body.model === undefined ? current.selection.model : text(body.model, "model", 200),
+        };
+      }
+      const updated = asRequest(() => bots.update(owner, id, patch));
+      if (!updated) throw new HttpError(404, "no such bot");
+      return toBotView(updated);
+    },
+
+    /** Deletes the bot and its chats. Its workspace folder stays on disk, and its path is returned so the page can say so. */
+    removeBot(owner: OwnerId, id: BotId): { id: BotId; name: string; workspacePath: string } {
+      const bot = bots.remove(owner, id);
+      if (!bot) throw new HttpError(404, "no such bot");
+      return { id: bot.id, name: bot.name, workspacePath: bot.workspacePath };
+    },
+  };
+}
+
+export type SettingsApi = ReturnType<typeof createSettingsApi>;

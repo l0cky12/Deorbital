@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Deorbital</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  main { width: 100%; max-width: 760px; margin: 0 auto; padding: 8px 0 40px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 16px; }
+  h2 { margin: 0 0 4px; font-size: 1.1rem; }
+  h3 { margin: 20px 0 8px; font-size: 1rem; }
+  .hint { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+  .rows { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .row .grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+  .badge { display: inline-block; white-space: nowrap; font-size: .78rem; padding: 1px 8px; margin-right: 4px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); }
+  .row-actions { display: flex; gap: 8px; margin-left: auto; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  .empty-note { color: var(--muted); margin: 12px 0 0; }
+  form label { display: block; margin: 10px 0 0; font-size: .9rem; color: var(--muted); }
+  form input, form select, form textarea { display: block; width: 100%; margin-top: 4px; color: var(--text); }
+  form textarea { min-height: 7em; resize: vertical; }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0 0; padding: 8px 12px 10px; }
+  legend { padding: 0 6px; font-size: .9rem; color: var(--muted); }
+  fieldset label { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 0 0; color: var(--text); font-size: 1rem; }
+  fieldset input { width: auto; margin: 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
+  .danger[data-armed] { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
+  .status { min-height: 1.5em; margin: 10px 0 0; color: var(--muted); font-size: .95rem; overflow-wrap: anywhere; }
+  .status.error { background: var(--error-bg); color: var(--error-text); padding: 6px 10px; border-radius: 8px; }
+  .status.ok { background: var(--ok-bg); color: var(--ok-text); padding: 6px 10px; border-radius: 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Deorbital</h1>
+  <a class="nav" href="/">Chat</a>
+  <a class="nav" href="/settings" aria-current="page">Settings</a>
+</header>
+<main>
+  <section class="card" aria-labelledby="providers-title">
+    <h2 id="providers-title">Providers</h2>
+    <p class="hint">Where your bots get their models. An OpenRouter key is checked with OpenRouter, then stored encrypted, and is never shown again. The Claude and Codex command-line tools use their own login.</p>
+    <ul id="providers" class="rows"></ul>
+    <form id="provider-form" autocomplete="off">
+      <h3>Add a provider</h3>
+      <label>Name <input id="provider-name" required maxlength="80" placeholder="For example: My OpenRouter"></label>
+      <label>Type
+        <select id="provider-kind">
+          <option value="openrouter">OpenRouter (API key)</option>
+          <option value="claude_cli">Claude CLI</option>
+          <option value="codex_cli">Codex CLI</option>
+        </select>
+      </label>
+      <label id="key-label">API key <input id="provider-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…"></label>
+      <div class="actions"><button id="provider-add" class="primary" type="submit">Add provider</button></div>
+      <p id="provider-status" class="status" role="status"></p>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="bots-title">
+    <h2 id="bots-title">Bots</h2>
+    <p class="hint">A bot has a name, instructions, a model from one of your providers, and the tools it may use. Each gets its own workspace folder.</p>
+    <ul id="bots" class="rows"></ul>
+    <form id="bot-form" autocomplete="off">
+      <h3 id="bot-form-title">New bot</h3>
+      <label>Name <input id="bot-name" required maxlength="80"></label>
+      <label>Instructions <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea></label>
+      <label>Provider <select id="bot-provider" required></select></label>
+      <label>Model <input id="bot-model" required list="models" maxlength="200" placeholder="Pick from the list or type a model name"></label>
+      <datalist id="models"></datalist>
+      <p id="model-hint" class="hint"></p>
+      <fieldset><legend>Tools it may use</legend><div id="tools"></div></fieldset>
+      <p id="workspace-note" class="hint" style="margin-top:12px"></p>
+      <div class="actions">
+        <button id="bot-submit" class="primary" type="submit">Create bot</button>
+        <button id="bot-cancel" type="button" hidden>Cancel</button>
+      </div>
+      <p id="bot-status" class="status" role="status"></p>
+    </form>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
+const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files" };
+const state = { providers: [], editingId: null };
+
+async function api(path, init) {
+  const res = await fetch(path, init);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || res.statusText);
+  }
+  return res;
+}
+const send = (method, path, body) =>
+  api(path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+/** Everything from the server goes in through textContent, never as HTML. */
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+function say(node, text, kind) {
+  node.textContent = text;
+  node.className = "status" + (kind ? " " + kind : "");
+}
+
+/** Deleting asks twice: the first click arms the button, the second does it. It disarms after a few seconds. */
+function confirmClick(button, armedText, action) {
+  const label = button.textContent;
+  let timer;
+  button.addEventListener("click", async () => {
+    if (button.dataset.armed) {
+      clearTimeout(timer);
+      delete button.dataset.armed;
+      button.textContent = label;
+      return action();
+    }
+    button.dataset.armed = "1";
+    button.textContent = armedText;
+    timer = setTimeout(() => { delete button.dataset.armed; button.textContent = label; }, 4000);
+  });
+}
+
+// ---------- providers
+
+function renderProviders() {
+  const list = $("providers");
+  if (state.providers.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No providers yet. Add one below." }));
+  list.replaceChildren(...state.providers.map((p) => {
+    const remove = el("button", { type: "button", className: "danger", textContent: "Remove", disabled: p.usedBy.length > 0 });
+    if (p.usedBy.length > 0) remove.title = "Used by " + p.usedBy.join(", ");
+    confirmClick(remove, "Click again to remove", async () => {
+      try {
+        await send("DELETE", "/api/providers/" + p.id);
+        say($("provider-status"), "Removed " + p.name + ".", "ok");
+        await loadProviders();
+      } catch (err) {
+        say($("provider-status"), err.message, "error");
+      }
+    });
+    return el("li", { className: "row" },
+      el("span", { className: "grow" }, el("strong", { textContent: p.name }), " ", el("span", { className: "badge", textContent: KIND_LABEL[p.kind] || p.kind }),
+        p.hasKey ? el("span", { className: "badge", textContent: "key saved" }) : "",
+        p.usedBy.length ? el("span", { className: "muted", textContent: " · used by " + p.usedBy.join(", ") }) : ""),
+      el("span", { className: "row-actions" }, remove));
+  }));
+}
+
+async function loadProviders() {
+  state.providers = await (await api("/api/providers")).json();
+  renderProviders();
+  fillProviderSelect($("bot-provider").value);
+}
+
+$("provider-kind").addEventListener("change", () => {
+  const needsKey = $("provider-kind").value === "openrouter";
+  $("key-label").hidden = !needsKey;
+  $("provider-key").required = needsKey;
+  if (!needsKey) $("provider-key").value = "";
+});
+
+$("provider-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const kind = $("provider-kind").value;
+  const body = { name: $("provider-name").value, kind };
+  if (kind === "openrouter") body.apiKey = $("provider-key").value;
+  const status = $("provider-status");
+  $("provider-add").disabled = true;
+  say(status, kind === "openrouter" ? "Checking the key with OpenRouter…" : "Adding…");
+  try {
+    const added = await (await send("POST", "/api/providers", body)).json();
+    $("provider-name").value = "";
+    $("provider-key").value = ""; // the key is not kept on the page once it is stored
+    say(status, "Added " + added.name + ".", "ok");
+    await loadProviders();
+  } catch (err) {
+    say(status, err.message, "error");
+  } finally {
+    $("provider-add").disabled = false;
+  }
+});
+
+// ---------- bots
+
+function fillProviderSelect(selectedId) {
+  const select = $("bot-provider");
+  select.replaceChildren(...state.providers.map((p) => new Option(p.name + " (" + (KIND_LABEL[p.kind] || p.kind) + ")", p.id)));
+  const none = state.providers.length === 0;
+  select.disabled = none;
+  $("bot-submit").disabled = none;
+  if (none) say($("bot-status"), "Add a provider first, then you can create a bot.");
+  else if (/^Add a provider first/.test($("bot-status").textContent)) say($("bot-status"), "");
+  if (selectedId && state.providers.some((p) => p.id === selectedId)) select.value = selectedId;
+  loadModels(select.value);
+}
+
+let modelsRequest = 0;
+async function loadModels(providerId) {
+  const mine = ++modelsRequest;
+  $("models").replaceChildren();
+  $("model-hint").textContent = "";
+  if (!providerId) return;
+  $("model-hint").textContent = "Loading models…";
+  try {
+    const models = await (await api("/api/providers/" + providerId + "/models")).json();
+    if (mine !== modelsRequest) return;
+    $("models").replaceChildren(...models.map((m) => el("option", { value: m.id, label: m.name })));
+    $("model-hint").textContent = models.length + " models available. Pick one or type a name.";
+  } catch (err) {
+    if (mine !== modelsRequest) return;
+    $("model-hint").textContent = "Could not load the model list (" + err.message + "). You can still type a model name.";
+  }
+}
+$("bot-provider").addEventListener("change", () => loadModels($("bot-provider").value));
+
+function renderTools(tools, checked) {
+  $("tools").replaceChildren(...tools.map((t) =>
+    el("label", {}, el("input", { type: "checkbox", value: t, checked: checked.includes(t) }), TOOL_LABEL[t] || t)));
+}
+const checkedTools = () => [...$("tools").querySelectorAll("input:checked")].map((i) => i.value);
+let allTools = [];
+
+function resetBotForm() {
+  state.editingId = null;
+  $("bot-form").reset();
+  $("bot-form-title").textContent = "New bot";
+  $("bot-submit").textContent = "Create bot";
+  $("bot-cancel").hidden = true;
+  $("workspace-note").textContent = "A workspace folder is created for the bot automatically.";
+  renderTools(allTools, []);
+  fillProviderSelect("");
+}
+$("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-status"), ""); });
+
+async function loadBots() {
+  const bots = await (await api("/api/bots")).json();
+  const list = $("bots");
+  if (bots.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No bots yet." }));
+  list.replaceChildren(...bots.map((b) => {
+    const edit = el("button", { type: "button", textContent: "Edit" });
+    edit.addEventListener("click", () => editBot(b.id).catch((err) => say($("bot-status"), err.message, "error")));
+    const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(del, "Click again to delete", async () => {
+      try {
+        const gone = await (await send("DELETE", "/api/bots/" + b.id)).json();
+        if (state.editingId === b.id) resetBotForm();
+        say($("bot-status"), "Deleted " + gone.name + ". Its chats are gone. Its workspace folder stays at " + gone.workspacePath + ".", "ok");
+        await Promise.all([loadBots(), loadProviders()]);
+      } catch (err) {
+        say($("bot-status"), err.message, "error");
+      }
+    });
+    return el("li", { className: "row" }, el("span", { className: "grow" }, el("strong", { textContent: b.name }), el("span", { className: "muted", textContent: " · " + b.model })), el("span", { className: "row-actions" }, edit, del));
+  }));
+}
+
+async function editBot(id) {
+  const bot = await (await api("/api/bots/" + id)).json();
+  state.editingId = id;
+  $("bot-form-title").textContent = "Edit " + bot.name;
+  $("bot-submit").textContent = "Save changes";
+  $("bot-cancel").hidden = false;
+  $("bot-name").value = bot.name;
+  $("bot-instructions").value = bot.instructions;
+  fillProviderSelect(bot.providerId);
+  $("bot-model").value = bot.model;
+  renderTools(allTools, bot.tools);
+  $("workspace-note").textContent = "Workspace folder: " + bot.workspacePath;
+  say($("bot-status"), "");
+  $("bot-form").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("bot-name").focus();
+}
+
+$("bot-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = {
+    name: $("bot-name").value,
+    instructions: $("bot-instructions").value,
+    providerId: $("bot-provider").value,
+    model: $("bot-model").value,
+    tools: checkedTools(),
+  };
+  const editing = state.editingId;
+  const status = $("bot-status");
+  $("bot-submit").disabled = true;
+  say(status, editing ? "Saving…" : "Creating…");
+  try {
+    const bot = await (await (editing ? send("PATCH", "/api/bots/" + editing, body) : send("POST", "/api/bots", body))).json();
+    resetBotForm();
+    say(status, editing ? "Saved " + bot.name + "." : "Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".", "ok");
+    await Promise.all([loadBots(), loadProviders()]);
+  } catch (err) {
+    say(status, err.message, "error");
+  } finally {
+    $("bot-submit").disabled = state.providers.length === 0;
+  }
+});
+
+(async function start() {
+  try {
+    allTools = await (await api("/api/tools")).json();
+    $("provider-key").required = true;
+    await loadProviders();
+    resetBotForm();
+    await loadBots();
+  } catch (err) {
+    say($("bot-status"), "Could not load settings: " + err.message, "error");
+  }
+})();
+</script>
+</body>
+</html>

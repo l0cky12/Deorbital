@@ -4,46 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deorbital</title>
+<link rel="stylesheet" href="/app.css">
 <style>
-  :root {
-    --bg: #f6f6f4; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #deded9;
-    --accent: #2f5bea; --accent-text: #ffffff; --error-bg: #fdecea; --error-text: #8a1f17;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #141415; --surface: #1e1e20; --text: #ececea; --muted: #9a9a94; --line: #2f2f33;
-      --accent: #5b82ff; --accent-text: #0d0d10; --error-bg: #3a1a17; --error-text: #ffb4ab;
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body {
-    background: var(--bg); color: var(--text);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    display: flex; flex-direction: column;
-  }
-  header {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
-    padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface);
-  }
-  header h1 { margin: 0 8px 0 0; font-size: 1.05rem; letter-spacing: .02em; }
-  select, button, textarea {
-    font: inherit; color: inherit; background: var(--surface);
-    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
-  }
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; }
   header select { flex: 1 1 180px; min-width: 0; max-width: 280px; }
   #new { order: 3; margin-left: auto; }
+  a.nav { order: 3; }
   .break { display: none; }
   @media (max-width: 560px) {
     header h1 { flex: 1; margin: 0; }
-    #new { order: 0; margin-left: 0; }
+    #new, a.nav { order: 0; margin-left: 0; }
     .break { display: block; flex-basis: 100%; height: 0; }
     header select { flex: 1 1 140px; max-width: none; }
   }
-  button { cursor: pointer; }
-  button:hover:not(:disabled) { border-color: var(--accent); }
-  button:disabled { opacity: .5; cursor: default; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 760px; margin: 0 auto; }
   #log { flex: 1; overflow-y: auto; padding: 20px 16px; display: flex; flex-direction: column; gap: 12px; }
   .msg {
@@ -57,8 +31,9 @@
   @keyframes blink { to { visibility: hidden; } }
   @media (prefers-reduced-motion: reduce) { .msg.pending::after { animation: none; } }
   .empty { margin: auto; text-align: center; color: var(--muted); max-width: 32ch; }
-  form { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
-  textarea { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
+  .empty a { color: var(--accent); }
+  #composer { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
+  #input { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
   #send { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
 </style>
 </head>
@@ -66,6 +41,7 @@
 <header>
   <h1>Deorbital</h1>
   <button id="new" type="button">New chat</button>
+  <a class="nav" href="/settings">Settings</a>
   <span class="break"></span>
   <select id="bot" aria-label="Bot"></select>
   <select id="conversation" aria-label="Conversation"></select>
@@ -103,8 +79,10 @@ function setBusy(busy) {
   $("conversation").disabled = busy;
 }
 
-function showEmpty(text) {
-  $("log").replaceChildren(Object.assign(document.createElement("p"), { className: "empty", textContent: text }));
+function showEmpty(text, link) {
+  const p = Object.assign(document.createElement("p"), { className: "empty", textContent: text });
+  if (link) p.append(" ", Object.assign(document.createElement("a"), { href: link.href, textContent: link.text }));
+  $("log").replaceChildren(p);
 }
 
 /** Bot replies are untrusted text, so everything goes in through textContent, never as HTML. */
@@ -249,7 +227,7 @@ $("new").addEventListener("click", () => {
   setBusy(true);
   try {
     const bots = await (await api("/api/bots")).json();
-    if (bots.length === 0) return showEmpty("No bots yet. Create one first, then it shows up here.");
+    if (bots.length === 0) return showEmpty("No bots yet.", { href: "/settings", text: "Add a provider and create a bot in Settings." });
     $("bot").replaceChildren(...bots.map((b) => new Option(b.name + " · " + b.model, b.id)));
     await selectBot(bots[0].id);
   } catch (err) {

@@ -2,7 +2,7 @@ import type { OwnerId } from "../db/owner.ts";
 import type { Vault } from "../vault/vault.ts";
 import { claudeDriver } from "./claude.ts";
 import { codexDriver } from "./codex.ts";
-import { openRouterDriver, type OpenRouterOptions } from "./openrouter.ts";
+import { checkApiKey, openRouterDriver, type OpenRouterOptions } from "./openrouter.ts";
 import type { Driver, ModelInfo, ModelSelection, RunRequest, RunResult } from "./types.ts";
 
 export type ProviderOptions = {
@@ -34,6 +34,9 @@ export function createProviders(vault: Vault, opts: ProviderOptions = {}) {
   }
 
   return {
+    /** Check an OpenRouter key before it goes in the vault. Rejects with KeyRejected if the key is bad. */
+    verifyKey: (apiKey: string, signal?: AbortSignal): Promise<void> => checkApiKey({ ...opts.openRouter, apiKey }, signal),
+
     listModels: (owner: OwnerId, providerId: ModelSelection["providerId"], signal?: AbortSignal): Promise<ModelInfo[]> =>
       withDriver(owner, providerId, (d) => d.listModels(signal)),
 
