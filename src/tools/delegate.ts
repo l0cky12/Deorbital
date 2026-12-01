@@ -46,7 +46,7 @@ export function createDelegateTool(
         }
         return {
           ok: true,
-          summary: `Hand a task to ${bot}: ${task.trim().slice(0, 80)}`,
+          summary: `Hand a task to ${target.name}: ${task.trim()}`, // the whole task, so an approval is never given for text you cannot read
           async run() {
             try {
               const { helper, summary } = await handoffs.delegate({ owner: who.owner, from: who.bot, helperId: target.id, task: task.trim(), signal: who.signal });

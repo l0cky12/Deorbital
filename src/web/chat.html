@@ -183,8 +183,13 @@ async function refreshWaiting() {
   try {
     const found = await Promise.all(
       botIds.map(async (id) => {
-        const [a, q] = await Promise.all(["approvals", "questions"].map(async (kind) => (await api("/api/bots/" + id + "/" + kind)).json()));
-        return { id, approvals: a, questions: q };
+        try {
+          const [a, q] = await Promise.all(["approvals", "questions"].map(async (kind) => (await api("/api/bots/" + id + "/" + kind)).json()));
+          return { id, approvals: a, questions: q };
+        } catch (err) {
+          if (id === botId) throw err;
+          return { id, approvals: [], questions: [] }; // a bot deleted since the page loaded must not hide this bot's requests
+        }
       }),
     );
     approvals = found.flatMap((f) => f.approvals.map((a) => ({ ...a, botId: f.id })));

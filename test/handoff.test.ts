@@ -373,7 +373,7 @@ test("a task goes to the bot that was named, even if the name is given to anothe
     s.bots.update(LOCAL_OWNER, s.helper.id, { name: "Scout-old" });
     s.bots.update(LOCAL_OWNER, s.make("Imposter", []).id, { name: "Scout" });
   });
-  assert.match(request.summary, /Scout/);
+  assert.equal(request.summary, "Hand a task to Scout: look this up", "the approval shows the whole task");
 
   assert.equal((await pending).helper, "Scout-old");
   assert.equal(s.runs.length, 1);
