@@ -1,11 +1,13 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { cancelAllPending } from "./approvals/questions.ts";
 import { createBots } from "./bots/bots.ts";
 import { DEFAULT_EXTENSIONS } from "./chat/attachments.ts";
 import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
+import { createAboutMe } from "./profile/about-me.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
@@ -52,6 +54,7 @@ const backups =
         keep: backupKeep,
         onError: (err) => console.error(`Deorbital: database backup failed: ${err.message}`),
       });
+cancelAllPending(db); // a question belongs to a run, and no run survives a restart
 const vault = createVault(db, loadMasterKey(join(dataDir, "vault.key")));
 const providers = createProviders(db, vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
@@ -78,6 +81,7 @@ const server = createWebServer({
   settings: createSettingsApi({ vault, bots, providers }),
   schedules: createSchedulesApi({ scheduler }),
   approvals: createApprovalsApi({ db, bots }),
+  aboutMe: createAboutMe(db),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });

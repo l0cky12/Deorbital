@@ -17,6 +17,7 @@ import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const BOB = "bob" as OwnerId;
@@ -47,6 +48,7 @@ async function serve(owner: OwnerId): Promise<string> {
     settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
+    aboutMe: createAboutMe(stack.db),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });
@@ -160,6 +162,7 @@ test("rules: every tool starts on its default, a rule can be set, changed and cl
     { tool: "web_browse", rule: null },
     { tool: "http_request", rule: null },
     { tool: "workspace_files", rule: null },
+    { tool: "ask_user", rule: null },
   ]);
   assert.equal(verdict("web_browse"), "pending"); // the default for an internet tool is to ask
 
