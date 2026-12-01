@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { inTransaction } from "../db/transaction.ts";
 import { createAboutMe } from "../profile/about-me.ts";
 import type { Providers } from "../providers/providers.ts";
 import type { Toolbox } from "../tools/toolbox.ts";
 
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
-export type Message = { id: number; role: Role; content: string; createdAt: string };
+/** `stopped` marks a reply the user cut off. `content` is what had arrived by then. */
+export type Message = { id: number; role: Role; content: string; createdAt: string; stopped: boolean };
 export type Conversation = {
   id: ConversationId;
   botId: BotId;
@@ -19,7 +21,7 @@ export type Conversation = {
   archived: boolean;
 };
 
-export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply";
+export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply" | "stopped";
 /** An expected failure. Callers can show the message. */
 export class ChatError extends Error {
   code: ChatErrorCode;
@@ -62,7 +64,12 @@ export function buildPrompt(
     .join("\n\n");
 }
 
-type MessageRow = { id: number; role: Role; content: string; created_at: string };
+type MessageRow = { id: number; role: Role; content: string; created_at: string; stopped: number };
+type Reply = { user: Message; assistant: Message };
+type RunOpts = { onText?: (chunk: string) => void; signal?: AbortSignal };
+
+/** What a turn needs once the stored conversation is in order: the earlier turns, the user's message, and the reply it replaces. */
+type Prepared = { history: Message[]; user: Message; replaces?: number };
 
 export function createChat(
   db: DatabaseSync,
@@ -70,7 +77,8 @@ export function createChat(
   providers: Pick<Providers, "run">,
   toolbox?: Pick<Toolbox, "forBot">,
 ) {
-  const busy = new Set<ConversationId>();
+  /** The conversations a bot is answering now, each with the way to stop it. */
+  const running = new Map<ConversationId, AbortController>();
   const aboutMe = createAboutMe(db);
 
   function conversation(owner: OwnerId, id: ConversationId): { botId: BotId } {
@@ -81,21 +89,92 @@ export function createChat(
     return { botId: row.bot_id as BotId };
   }
 
-  const toMessage = (r: MessageRow): Message => ({ id: r.id, role: r.role, content: r.content, createdAt: r.created_at });
+  const toMessage = (r: MessageRow): Message => ({
+    id: r.id,
+    role: r.role,
+    content: r.content,
+    createdAt: r.created_at,
+    stopped: r.stopped === 1,
+  });
 
   function messages(owner: OwnerId, id: ConversationId): Message[] {
     conversation(owner, id);
     const rows = db
-      .prepare("SELECT id, role, content, created_at FROM messages WHERE owner_id = ? AND conversation_id = ? ORDER BY id")
+      .prepare("SELECT id, role, content, created_at, stopped FROM messages WHERE owner_id = ? AND conversation_id = ? ORDER BY id")
       .all(owner, id) as MessageRow[];
     return rows.map(toMessage);
   }
 
-  function append(owner: OwnerId, id: ConversationId, role: Role, content: string): Message {
+  function append(owner: OwnerId, id: ConversationId, role: Role, content: string, stopped = false): Message {
     const row = db
-      .prepare("INSERT INTO messages (owner_id, conversation_id, role, content) VALUES (?, ?, ?, ?) RETURNING id, role, content, created_at")
-      .get(owner, id, role, content) as MessageRow;
+      .prepare(
+        "INSERT INTO messages (owner_id, conversation_id, role, content, stopped) VALUES (?, ?, ?, ?, ?) RETURNING id, role, content, created_at, stopped",
+      )
+      .get(owner, id, role, content, stopped ? 1 : 0) as MessageRow;
     return toMessage(row);
+  }
+
+  /** Delete the conversation's messages from `fromId` on. */
+  function truncate(owner: OwnerId, id: ConversationId, fromId: number): void {
+    db.prepare("DELETE FROM messages WHERE owner_id = ? AND conversation_id = ? AND id >= ?").run(owner, id, fromId);
+  }
+
+  /**
+   * Run the bot for one turn and store its reply. A stop (or the browser leaving) keeps what the bot had said
+   * so far, flagged `stopped`. A turn that replaces an old reply swaps it only once the new one is stored, so
+   * a failed or empty regeneration leaves the old reply alone.
+   */
+  async function turn(owner: OwnerId, id: ConversationId, opts: RunOpts, prepare: () => Prepared): Promise<Reply> {
+    const { botId } = conversation(owner, id);
+    const bot = bots.get(owner, botId);
+    if (!bot) throw new ChatError("not_found", "no such bot");
+    if (running.has(id)) throw new ChatError("busy", "the bot is still answering the last message");
+
+    const stopper = new AbortController();
+    running.set(id, stopper);
+    try {
+      const { history, user, replaces } = prepare();
+      const signal = opts.signal ? AbortSignal.any([opts.signal, stopper.signal]) : stopper.signal;
+      let partial = "";
+      let text: string;
+      try {
+        text = (
+          await providers.run(owner, bot.selection, {
+            prompt: buildPrompt(bot.instructions, history, user.content, aboutMe.get(owner)),
+            cwd: bot.workspacePath,
+            signal,
+            onText: (chunk) => {
+              partial += chunk;
+              opts.onText?.(chunk);
+            },
+            tools: toolbox?.forBot(owner, bot, signal),
+          })
+        ).text;
+      } catch (err) {
+        if (!signal.aborted) throw err;
+        text = partial;
+      }
+      const stopped = signal.aborted;
+      if (text.trim() === "") {
+        throw stopped
+          ? new ChatError("stopped", "stopped before the bot said anything")
+          : new ChatError("empty_reply", "the bot sent an empty reply");
+      }
+      const assistant = inTransaction(db, () => {
+        if (replaces !== undefined) truncate(owner, id, replaces);
+        return append(owner, id, "assistant", text, stopped);
+      });
+      return { user, assistant };
+    } finally {
+      running.delete(id);
+    }
+  }
+
+  function validText(content: string): string {
+    const text = content.trim();
+    if (text === "") throw new ChatError("invalid", "write a message first");
+    if (text.length > MAX_MESSAGE_CHARS) throw new ChatError("invalid", `a message is at most ${MAX_MESSAGE_CHARS} characters`);
+    return text;
   }
 
   return {
@@ -157,7 +236,7 @@ export function createChat(
     /** Delete the conversation and, by cascade, its messages. A chat the bot is answering in cannot be deleted. */
     remove(owner: OwnerId, id: ConversationId): void {
       conversation(owner, id);
-      if (busy.has(id)) throw new ChatError("busy", "the bot is still answering in this chat");
+      if (running.has(id)) throw new ChatError("busy", "the bot is still answering in this chat");
       db.prepare("DELETE FROM conversations WHERE owner_id = ? AND id = ?").run(owner, id);
     },
 
@@ -165,36 +244,55 @@ export function createChat(
      * Store the user's message, run the bot, store its reply. `onText` gets the reply as it arrives. If the bot
      * fails the user's message stays and no reply is stored. One conversation answers one message at a time.
      */
-    async send(
-      owner: OwnerId,
-      id: ConversationId,
-      content: string,
-      opts: { onText?: (chunk: string) => void; signal?: AbortSignal } = {},
-    ): Promise<{ user: Message; assistant: Message }> {
-      const text = content.trim();
-      if (text === "") throw new ChatError("invalid", "write a message first");
-      if (text.length > MAX_MESSAGE_CHARS) throw new ChatError("invalid", `a message is at most ${MAX_MESSAGE_CHARS} characters`);
-      const { botId } = conversation(owner, id);
-      const bot = bots.get(owner, botId);
-      if (!bot) throw new ChatError("not_found", "no such bot");
-      if (busy.has(id)) throw new ChatError("busy", "the bot is still answering the last message");
-
-      busy.add(id);
-      try {
+    async send(owner: OwnerId, id: ConversationId, content: string, opts: RunOpts = {}): Promise<Reply> {
+      const text = validText(content);
+      return turn(owner, id, opts, () => {
         const history = messages(owner, id);
-        const user = append(owner, id, "user", text);
-        const reply = await providers.run(owner, bot.selection, {
-          prompt: buildPrompt(bot.instructions, history, text, aboutMe.get(owner)),
-          cwd: bot.workspacePath,
-          signal: opts.signal,
-          onText: opts.onText,
-          tools: toolbox?.forBot(owner, bot, opts.signal),
+        return { history, user: append(owner, id, "user", text) };
+      });
+    },
+
+    /**
+     * Answer the last user message again from the same history. The new reply takes the old one's place, so
+     * nothing is stored twice. When the last message has no reply yet (the bot failed), this just retries it.
+     */
+    async regenerate(owner: OwnerId, id: ConversationId, opts: RunOpts = {}): Promise<Reply> {
+      return turn(owner, id, opts, () => {
+        const all = messages(owner, id);
+        const last = all.at(-1);
+        if (!last) throw new ChatError("invalid", "there is nothing to answer yet");
+        if (last.role === "user") return { history: all.slice(0, -1), user: last };
+        const user = all.at(-2);
+        if (user?.role !== "user") throw new ChatError("invalid", "there is no message to answer again");
+        return { history: all.slice(0, -2), user, replaces: last.id };
+      });
+    },
+
+    /**
+     * Replace a sent user message with new text and answer it. The message and everything after it are
+     * dropped first, so the conversation continues from that point.
+     */
+    async edit(owner: OwnerId, id: ConversationId, messageId: number, content: string, opts: RunOpts = {}): Promise<Reply> {
+      const text = validText(content);
+      return turn(owner, id, opts, () => {
+        const all = messages(owner, id);
+        const at = all.findIndex((m) => m.id === messageId);
+        if (at < 0) throw new ChatError("not_found", "no such message");
+        if (all[at]!.role !== "user") throw new ChatError("invalid", "only your own messages can be edited");
+        const user = inTransaction(db, () => {
+          truncate(owner, id, messageId);
+          return append(owner, id, "user", text);
         });
-        if (reply.text.trim() === "") throw new ChatError("empty_reply", "the bot sent an empty reply");
-        return { user, assistant: append(owner, id, "assistant", reply.text) };
-      } finally {
-        busy.delete(id);
-      }
+        return { history: all.slice(0, at), user };
+      });
+    },
+
+    /** Stop the bot's answer in this conversation. The part it had said is kept. False when nothing was running. */
+    stop(owner: OwnerId, id: ConversationId): boolean {
+      conversation(owner, id);
+      const stopper = running.get(id);
+      stopper?.abort();
+      return stopper !== undefined;
     },
   };
 }

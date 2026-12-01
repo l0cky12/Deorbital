@@ -23,6 +23,7 @@ beforeEach(() => {
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 type Call = Parameters<Providers["run"]>;
+type Req = Call[2];
 
 /** A provider that records every call and replies with whatever `script` says (a list of streamed pieces). */
 function setup() {
@@ -233,6 +234,144 @@ test("conversations list newest first with a preview, and deleting the bot delet
   assert.ok(bots.remove(LOCAL_OWNER, bot.id));
   assert.equal(db.prepare("SELECT count(*) AS n FROM conversations").get()?.n, 0);
   assert.equal(db.prepare("SELECT count(*) AS n FROM messages").get()?.n, 0);
+});
+
+/** A provider that says `said`, then waits until it is aborted, as a bot does when the user presses Stop. */
+function stoppable(said: string[]) {
+  return async (req: Req) => {
+    for (const p of said) req.onText?.(p);
+    await new Promise((_, reject) => req.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+    return { text: "" };
+  };
+}
+
+test("stop keeps what the bot had said, marks it stopped, and the conversation carries on", async () => {
+  const { db, bots, bot } = setup();
+  let run: (req: Req) => Promise<{ text: string }> = stoppable(["Once ", "upon"]);
+  const chat = createChat(db, bots, { run: (_o, _s, req) => run(req) });
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  assert.equal(chat.stop(LOCAL_OWNER, conv.id), false, "nothing is running yet");
+
+  const pending = chat.send(LOCAL_OWNER, conv.id, "tell a story");
+  assert.equal(chat.stop(LOCAL_OWNER, conv.id), true);
+  const { user, assistant } = await pending;
+  assert.deepEqual([assistant.content, assistant.stopped, user.stopped], ["Once upon", true, false]);
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id), [user, assistant]);
+  assert.equal(chat.stop(LOCAL_OWNER, conv.id), false, "the conversation is free again");
+
+  run = async () => ({ text: "A new story." });
+  const next = await chat.send(LOCAL_OWNER, conv.id, "another");
+  assert.equal(next.assistant.stopped, false);
+  assert.equal(chat.messages(LOCAL_OWNER, conv.id).length, 4);
+  assert.throws(() => chat.stop(BOB, conv.id), code("not_found"));
+});
+
+test("stopping before the bot says anything stores no reply and leaves the message; a dropped connection keeps the partial", async () => {
+  const { db, bots, bot } = setup();
+  let run = stoppable([]);
+  const chat = createChat(db, bots, { run: (_o, _s, req) => run(req) });
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+
+  const early = chat.send(LOCAL_OWNER, conv.id, "hello");
+  chat.stop(LOCAL_OWNER, conv.id);
+  await assert.rejects(early, code("stopped"));
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id).map((m) => [m.role, m.content]), [["user", "hello"]]);
+
+  run = stoppable(["partial"]);
+  const browser = new AbortController();
+  const dropped = chat.send(LOCAL_OWNER, conv.id, "again", { signal: browser.signal });
+  browser.abort();
+  assert.equal((await dropped).assistant.content, "partial");
+  assert.equal(chat.messages(LOCAL_OWNER, conv.id).at(-1)!.stopped, true);
+});
+
+test("regenerate answers the last message again from the same history and replaces the stored reply", async () => {
+  const { chat, bot, calls, reply } = setup();
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  reply(["Paris"]);
+  await chat.send(LOCAL_OWNER, conv.id, "capital of France?");
+  reply(["about 2 million"]);
+  const second = await chat.send(LOCAL_OWNER, conv.id, "population?");
+
+  reply(["roughly 2.1 million"]);
+  const pieces: string[] = [];
+  const again = await chat.regenerate(LOCAL_OWNER, conv.id, { onText: (p) => pieces.push(p) });
+
+  assert.deepEqual(pieces, ["roughly 2.1 million"]);
+  assert.equal(again.user.id, second.user.id, "the same user message is answered");
+  assert.equal(calls[2]![2].prompt, calls[1]![2].prompt, "the prompt is the one the first answer was built from");
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id).map((m) => m.content), [
+    "capital of France?",
+    "Paris",
+    "population?",
+    "roughly 2.1 million",
+  ]);
+  assert.ok(again.assistant.id > second.assistant.id);
+});
+
+test("a failed regeneration keeps the old reply, and regenerate retries a message the bot never answered", async () => {
+  const { chat, bot, reply } = setup();
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  await assert.rejects(chat.regenerate(LOCAL_OWNER, conv.id), code("invalid"));
+
+  reply(["first try"]);
+  await chat.send(LOCAL_OWNER, conv.id, "question");
+  reply(async () => {
+    throw new Error("provider down");
+  });
+  await assert.rejects(chat.regenerate(LOCAL_OWNER, conv.id), /provider down/);
+  reply(["  "]);
+  await assert.rejects(chat.regenerate(LOCAL_OWNER, conv.id), code("empty_reply"));
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id).map((m) => m.content), ["question", "first try"]);
+
+  reply(async () => {
+    throw new Error("down again");
+  });
+  await assert.rejects(chat.send(LOCAL_OWNER, conv.id, "unanswered"), /down again/);
+  reply(["late answer"]);
+  await chat.regenerate(LOCAL_OWNER, conv.id);
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id).map((m) => m.content), ["question", "first try", "unanswered", "late answer"]);
+});
+
+test("a regeneration that is stopped replaces the old reply with the partial one", async () => {
+  const { db, bots, bot } = setup();
+  let run: (req: Req) => Promise<{ text: string }> = async () => ({ text: "full answer" });
+  const chat = createChat(db, bots, { run: (_o, _s, req) => run(req) });
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  await chat.send(LOCAL_OWNER, conv.id, "q");
+
+  run = stoppable(["half"]);
+  const pending = chat.regenerate(LOCAL_OWNER, conv.id);
+  chat.stop(LOCAL_OWNER, conv.id);
+  await pending;
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id).map((m) => [m.content, m.stopped]), [["q", false], ["half", true]]);
+});
+
+test("editing a sent message drops it and everything after, then answers the new text from the earlier history", async () => {
+  const { chat, bot, calls, reply } = setup();
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  reply(["A1"]);
+  await chat.send(LOCAL_OWNER, conv.id, "first");
+  reply(["A2"]);
+  const second = await chat.send(LOCAL_OWNER, conv.id, "second");
+  reply(["A3"]);
+  await chat.send(LOCAL_OWNER, conv.id, "third");
+
+  reply(["A2 edited"]);
+  const edited = await chat.edit(LOCAL_OWNER, conv.id, second.user.id, "  second, reworded ");
+  assert.equal(edited.user.content, "second, reworded");
+  assert.equal(
+    calls[3]![2].prompt,
+    "You are a helpful bot.\n\nConversation so far:\nUser: first\n\nAssistant: A1\n\nThe user's new message:\n\nsecond, reworded",
+  );
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id).map((m) => m.content), ["first", "A1", "second, reworded", "A2 edited"]);
+
+  const all = chat.messages(LOCAL_OWNER, conv.id);
+  await assert.rejects(chat.edit(LOCAL_OWNER, conv.id, all[1]!.id, "nope"), code("invalid"));
+  await assert.rejects(chat.edit(LOCAL_OWNER, conv.id, 999_999, "nope"), code("not_found"));
+  await assert.rejects(chat.edit(LOCAL_OWNER, conv.id, all[0]!.id, "   "), code("invalid"));
+  await assert.rejects(chat.edit(BOB, conv.id, all[0]!.id, "mine now"), code("not_found"));
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id), all, "the rejected edits changed nothing");
 });
 
 test("buildPrompt: instructions, then as much recent history as fits, then the new message", () => {
