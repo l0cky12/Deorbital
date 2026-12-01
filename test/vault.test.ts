@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -152,6 +152,6 @@ test("a database shipped at 0001 gains the providers table on next open and keep
   assert.equal(db.prepare("SELECT count(*) AS n FROM providers").get()?.n, 0);
   assert.deepEqual(
     db.prepare("SELECT name FROM schema_migrations ORDER BY name").all().map((m) => m.name),
-    ["0001_users.sql", "0002_providers.sql"],
+    readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort(),
   );
 });
