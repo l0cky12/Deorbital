@@ -4,13 +4,14 @@ import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { Providers } from "../providers/providers.ts";
 import type { Toolbox } from "../tools/toolbox.ts";
+import { CapReached, enforceCap, recordUsage } from "../usage/usage.ts";
 
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
 export type Message = { id: number; role: Role; content: string; createdAt: string };
 export type Conversation = { id: ConversationId; botId: BotId; createdAt: string; preview: string | null };
 
-export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply";
+export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply" | "capped";
 /** An expected failure. Callers can show the message. */
 export class ChatError extends Error {
   code: ChatErrorCode;
@@ -123,6 +124,12 @@ export function createChat(
       if (!bot) throw new ChatError("not_found", "no such bot");
       if (busy.has(id)) throw new ChatError("busy", "the bot is still answering the last message");
 
+      try {
+        enforceCap(db, owner, bot);
+      } catch (err) {
+        throw err instanceof CapReached ? new ChatError("capped", err.message) : err;
+      }
+
       busy.add(id);
       try {
         const history = messages(owner, id);
@@ -134,6 +141,7 @@ export function createChat(
           onText: opts.onText,
           tools: toolbox?.forBot(owner, bot, opts.signal),
         });
+        recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         if (reply.text.trim() === "") throw new ChatError("empty_reply", "the bot sent an empty reply");
         return { user, assistant: append(owner, id, "assistant", reply.text) };
       } finally {

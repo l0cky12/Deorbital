@@ -15,6 +15,7 @@ import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
+import { createUsageApi } from "../src/web/usage.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -279,6 +280,7 @@ test("the schedules API creates, lists, toggles and deletes, and answers a mista
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db, bots }),
+    usage: createUsageApi({ db, bots }),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });

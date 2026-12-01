@@ -13,6 +13,7 @@ import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
+import { createUsageApi } from "../src/web/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { loadAssets } from "../src/web/assets.ts";
@@ -93,6 +94,7 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     settings,
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
+    usage: createUsageApi(stack),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },
     allowedHosts: ["127.0.0.1", "localhost"],
   });
@@ -446,6 +448,7 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
     settings: createSettingsApi(stack),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
+    usage: createUsageApi(stack),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],
   });

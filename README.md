@@ -54,6 +54,12 @@ The sandbox gets a fixed environment, a read-only root, and a read-only `.git` i
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
 
+## Usage and spend caps (v3)
+
+Every answered message records the tokens and cost its provider reported. OpenRouter and the Claude CLI report both. The Codex CLI reports neither, so its runs show as runs with no cost. The **Usage** page (`/usage`) lists each bot's spend today and over the last 7 days, in US dollars. Days start at midnight in the computer's time zone.
+
+Each bot can have a daily cap, set on that page. Once today's reported cost reaches the cap, the bot stops answering (the chat returns HTTP 402) and leaves one alert for the day. It runs again tomorrow, or when you raise or remove the cap. A run that starts under the cap can finish over it, because its cost is only known afterwards.
+
 ## What is not in v1
 
 - Shell access.

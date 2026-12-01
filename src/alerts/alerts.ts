@@ -7,18 +7,18 @@ import type { OwnerId } from "../db/owner.ts";
  * - `countUnread`  the badge number.
  * - `listAlerts`   the alert list, newest first. Page with `before`. Pass `unread: true` for the inbox view.
  * - `markRead` / `markAllRead`  clear one alert, or all of them.
- * - `Alert.kind` + `Alert.subjectId`  where an alert links to: the job page or the provider page.
+ * - `Alert.kind` + `Alert.subjectId`  where an alert links to: the job page, the provider page, or the bot.
  *
  * Producers call `recordJobFailure` or `recordProviderError` once per failure. `message` and `detail`
  * are shown to the owner as written, so never put credentials in them.
  */
-export type AlertKind = "job_failed" | "provider_error";
+export type AlertKind = "job_failed" | "provider_error" | "cap_reached";
 
 export type Alert = {
   id: number;
   ownerId: OwnerId;
   kind: AlertKind;
-  /** The failing job's id for `job_failed`, the provider's id for `provider_error`. */
+  /** The failing job's id for `job_failed`, the provider's id for `provider_error`, the bot's id for `cap_reached`. */
   subjectId: string;
   message: string;
   detail: unknown;
@@ -48,6 +48,11 @@ export function recordJobFailure(db: DatabaseSync, f: Failure): number {
 /** Record that a provider call errored. Returns the new alert's id. */
 export function recordProviderError(db: DatabaseSync, f: Failure): number {
   return insert(db, "provider_error", f);
+}
+
+/** Record that a bot reached its daily spend cap and was stopped. Returns the new alert's id. */
+export function recordCapReached(db: DatabaseSync, f: Failure): number {
+  return insert(db, "cap_reached", f);
 }
 
 /** One owner's alerts, newest first. Page by passing the last id you saw as `before`. */

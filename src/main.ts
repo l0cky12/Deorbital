@@ -16,6 +16,7 @@ import { loadAssets } from "./web/assets.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
 import { createSettingsApi } from "./web/settings.ts";
+import { createUsageApi } from "./web/usage.ts";
 
 // Configuration comes from the environment, read once here.
 const env = process.env;
@@ -63,6 +64,7 @@ const server = createWebServer({
   settings: createSettingsApi({ vault, bots, providers }),
   schedules: createSchedulesApi({ scheduler }),
   approvals: createApprovalsApi({ db, bots }),
+  usage: createUsageApi({ db, bots }),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });

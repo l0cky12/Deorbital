@@ -9,6 +9,7 @@ import type { ApprovalsApi } from "./approvals.ts";
 import { HttpError, json, readJson } from "./http.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
+import type { UsageApi } from "./usage.ts";
 
 export type WebDeps = {
   /** Deorbital ships single-user: every request acts as this owner. */
@@ -18,13 +19,14 @@ export type WebDeps = {
   settings: SettingsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
+  usage: UsageApi;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
   allowedHosts: readonly string[];
 };
 
-const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502 };
+const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502, capped: 402 };
 const ID = "([0-9a-f-]{36})";
 
 const CSP = [
@@ -47,7 +49,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, settings, approvals, schedules } = deps;
+  const { owner, bots, chat, settings, approvals, schedules, usage } = deps;
 
   /** Run the bot and stream its reply as server-sent events. Failures before the first byte get a real status. */
   async function sendMessage(req: IncomingMessage, res: ServerResponse, id: ConversationId): Promise<void> {
@@ -145,6 +147,10 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.setRule(owner, m[1] as BotId, m[2]!, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}/rules/([a-z_]+)`))) {
       json(res, 200, approvals.clearRule(owner, m[1] as BotId, m[2]!));
+    } else if (at("GET", "/api/usage")) {
+      json(res, 200, usage.list(owner));
+    } else if ((m = at("PUT", `/api/bots/${ID}/cap`))) {
+      json(res, 200, usage.setCap(owner, m[1] as BotId, await readJson(req)));
     } else if ((m = at("GET", `/api/bots/${ID}/conversations`))) {
       json(res, 200, chat.list(owner, m[1] as BotId));
     } else if ((m = at("POST", `/api/bots/${ID}/conversations`))) {
