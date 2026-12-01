@@ -21,7 +21,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT m
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, "app.db"));
 const vault = createVault(db, loadMasterKey(join(dataDir, "vault.key")));
-const providers = createProviders(vault, {
+const providers = createProviders(db, vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
   codexCommand: env.DEORBITAL_CODEX_COMMAND,
   openRouter: env.DEORBITAL_OPENROUTER_URL ? { baseUrl: env.DEORBITAL_OPENROUTER_URL } : undefined,
