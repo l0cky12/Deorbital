@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -7,6 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
+
+const REAL_MIGRATIONS = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).length;
 
 let tmp: string;
 beforeEach(() => {
@@ -35,7 +37,7 @@ test("a fresh file database gets the schema and the local owner, and reopening c
   const users = first.prepare("SELECT id FROM users").all();
   assert.deepEqual(users.map((u) => u.id), [LOCAL_OWNER]);
   const applied = first.prepare("SELECT name, applied_at FROM schema_migrations").all();
-  assert.equal(applied.length, 1);
+  assert.equal(applied.length, REAL_MIGRATIONS);
   first.close();
 
   const second = openDb(path);
@@ -46,7 +48,7 @@ test("a fresh file database gets the schema and the local owner, and reopening c
 
 test("a migration that adds an owned table applies, and the database enforces the owner", () => {
   const db = openDb(join(tmp, "app.db"));
-  assert.deepEqual(migrate(db, migrationsWith({ "0002_notes.sql": NOTES_OK })), ["0002_notes.sql"]);
+  assert.deepEqual(migrate(db, migrationsWith({ "0099_notes.sql": NOTES_OK })), ["0099_notes.sql"]);
 
   const insert = db.prepare("INSERT INTO notes (id, owner_id, body) VALUES (?, ?, ?)");
   insert.run("n1", LOCAL_OWNER, "mine");
@@ -72,24 +74,24 @@ for (const [why, sql] of [
 ] as const) {
   test(`a migration whose table ${why} is rejected and leaves no trace`, () => {
     const db = openDb(join(tmp, "app.db"));
-    assert.throws(() => migrate(db, migrationsWith({ "0002_bad.sql": sql })), /must have "owner_id/);
+    assert.throws(() => migrate(db, migrationsWith({ "0099_bad.sql": sql })), /must have "owner_id/);
 
     const table = db.prepare("SELECT 1 AS x FROM sqlite_master WHERE name = 'notes'").get();
     assert.equal(table, undefined);
-    const recorded = db.prepare("SELECT 1 AS x FROM schema_migrations WHERE name = '0002_bad.sql'").get();
+    const recorded = db.prepare("SELECT 1 AS x FROM schema_migrations WHERE name = '0099_bad.sql'").get();
     assert.equal(recorded, undefined);
 
     // Fixing the migration lets the same database move forward.
-    assert.deepEqual(migrate(db, migrationsWith({ "0002_bad.sql": NOTES_OK })), ["0002_bad.sql"]);
+    assert.deepEqual(migrate(db, migrationsWith({ "0099_bad.sql": NOTES_OK })), ["0099_bad.sql"]);
   });
 }
 
 test("a database that is ahead of this build's migrations refuses to open", () => {
   const path = join(tmp, "app.db");
   const db = openDb(path);
-  migrate(db, migrationsWith({ "0002_notes.sql": NOTES_OK }));
+  migrate(db, migrationsWith({ "0099_notes.sql": NOTES_OK }));
   db.close();
-  assert.throws(() => openDb(path), /0002_notes\.sql/);
+  assert.throws(() => openDb(path), /0099_notes\.sql/);
 });
 
 test("a second connection to a migrated file database applies nothing", () => {
@@ -99,6 +101,6 @@ test("a second connection to a migrated file database applies nothing", () => {
   for (const db of [a, b]) db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
   const ranA = migrate(a);
   const ranB = migrate(b);
-  assert.equal(ranA.length + ranB.length, 1);
+  assert.equal(ranA.length + ranB.length, REAL_MIGRATIONS);
   assert.equal(a.prepare("SELECT count(*) AS n FROM users").get()?.n, 1);
 });
