@@ -34,7 +34,11 @@ export type RunRequest = {
   onText?: (chunk: string) => void;
 };
 
-export type RunResult = { text: string };
+/** What a run cost, as the provider reported it. A field is null when the provider did not say. */
+export type Usage = { inputTokens: number | null; outputTokens: number | null; costUsd: number | null };
+
+/** `usage` is absent when the provider reports nothing, as the Codex CLI does. */
+export type RunResult = { text: string; usage?: Usage };
 
 export type Driver = {
   listModels(signal?: AbortSignal): Promise<ModelInfo[]>;
@@ -46,3 +50,19 @@ export type ModelSelection = { providerId: ProviderId; model: string };
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+
+const count = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+
+/** Read a usage report: token counts under either name, and a cost in US dollars. Undefined if it holds none of them. */
+export function parseUsage(v: unknown, names: { input: string; output: string; cost: string }): Usage | undefined {
+  if (!isRecord(v)) return undefined;
+  const usage = { inputTokens: count(v[names.input]), outputTokens: count(v[names.output]), costUsd: count(v[names.cost]) };
+  return usage.inputTokens === null && usage.outputTokens === null && usage.costUsd === null ? undefined : usage;
+}
+
+/** Total two reports. A field stays null only when neither report had it. */
+export function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | undefined {
+  if (!a || !b) return a ?? b;
+  const sum = (x: number | null, y: number | null): number | null => (x === null && y === null ? null : (x ?? 0) + (y ?? 0));
+  return { inputTokens: sum(a.inputTokens, b.inputTokens), outputTokens: sum(a.outputTokens, b.outputTokens), costUsd: sum(a.costUsd, b.costUsd) };
+}
