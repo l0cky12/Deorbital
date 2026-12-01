@@ -43,3 +43,4 @@ export function createProviders(vault: Vault, opts: ProviderOptions = {}) {
     },
   };
 }
+export type Providers = ReturnType<typeof createProviders>;
