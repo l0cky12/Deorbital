@@ -17,6 +17,7 @@ import { createVault } from "../src/vault/vault.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const BOB = "bob" as OwnerId;
@@ -279,6 +280,7 @@ test("the schedules API creates, lists, toggles and deletes, and answers a mista
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db, bots }),
+    aboutMe: createAboutMe(db),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });

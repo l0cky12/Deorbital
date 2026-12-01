@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { BotId, Bots } from "../bots/bots.ts";
 import { ChatError, type Chat, type ConversationId } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { MAX_ABOUT_ME, type AboutMe } from "../profile/about-me.ts";
 import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
 import type { ProviderId } from "../vault/vault.ts";
@@ -18,6 +19,7 @@ export type WebDeps = {
   settings: SettingsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
+  aboutMe: AboutMe;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
@@ -47,7 +49,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, settings, approvals, schedules } = deps;
+  const { owner, bots, chat, settings, approvals, schedules, aboutMe } = deps;
 
   /** Run the bot and stream its reply as server-sent events. Failures before the first byte get a real status. */
   async function sendMessage(req: IncomingMessage, res: ServerResponse, id: ConversationId): Promise<void> {
@@ -116,6 +118,14 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.updateBot(owner, m[1] as BotId, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}`))) {
       json(res, 200, settings.removeBot(owner, m[1] as BotId));
+    } else if (at("GET", "/api/about-me")) {
+      json(res, 200, { text: aboutMe.get(owner) });
+    } else if (at("PUT", "/api/about-me")) {
+      const body = await readJson(req);
+      if (!isRecord(body) || typeof body.text !== "string") throw new HttpError(400, "text must be a string");
+      if (body.text.length > MAX_ABOUT_ME) throw new HttpError(400, `about me is at most ${MAX_ABOUT_ME} characters`);
+      aboutMe.set(owner, body.text);
+      json(res, 200, { text: aboutMe.get(owner) });
     } else if (at("GET", "/api/tools")) {
       json(res, 200, settings.tools());
     } else if (at("GET", "/api/providers")) {
