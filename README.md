@@ -114,6 +114,8 @@ Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`
 
 Each run gets a new chat, named after the schedule, such as "Scheduled (0 9 * * 1-5): Check the nightly build". The bell on the chat page lists each finished or failed run, and clicking it opens that chat.
 
+To try a schedule without waiting for its time, press **Run now** on its row. It adds one run to the bot's queue at once, the same run a due schedule adds, with the same rules, spend cap and new chat. It works on a schedule that is off, and it does not change when the schedule next runs. While the bot is busy the run waits its turn, and the row says **Queued**, then **Running**. Pressing Run now again while that run is still in line does not add a second one.
+
 Nobody is at the keyboard during a scheduled run, so every tool call waits for your approval, even for a tool whose rule is allow. A tool whose rule is block stays blocked. Bots on the Claude or Codex CLI run their own tools under the CLI's own settings, so these approvals do not apply to them, in a scheduled run or in a chat. The bot's daily spend cap applies, and a bot over its cap does not run: the job fails with the reason. A run cut off by a restart or a crash runs again when Deorbital starts, in the same chat, without posting the prompt twice.
 
 ## Not connected yet
