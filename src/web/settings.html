@@ -2148,7 +2148,8 @@ async function loadDevices() {
     const rename = el("button", { type: "button", className: "quiet", textContent: "Rename" });
     const li = row(el("strong", { textContent: d.name }),
       [el("span", { textContent: d.platform }), el("span", { className: "badge" + (active ? " ok" : ""), textContent: active ? "Active" : "Revoked" }),
-        ...(active ? [el("span", { className: "badge" + (d.connected ? " ok" : ""), textContent: d.connected ? "Connected" : "Not connected" })] : [])],
+        ...(active ? [el("span", { className: "badge" + (d.connection ? " ok" : ""), textContent: d.connection ? "Connected" : "Not connected" })] : []),
+        ...(active && d.connection ? [el("span", { textContent: "Screen " + d.connection.screen.width + " × " + d.connection.screen.height })] : [])],
       rename);
     li.querySelector(".row-main").append(el("span", { className: "row-meta", textContent: "Paired " + when(d.createdAt) + ", " + seen + (active ? "." : ". Revoked " + when(d.revokedAt) + ".") }));
     rename.addEventListener("click", () => renameDevice(li, d));

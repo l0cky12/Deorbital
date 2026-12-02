@@ -39,7 +39,8 @@ async function answer(id, result) {
   log({ event: "answered", id, status: res.status });
 }
 
-const stream = await fetch(`${base}/api/devices/${device.id}/link`, { headers: headers("") });
+const hello = JSON.stringify({ platform: "Linux (fake)", screen: { width: Number(width), height: Number(height) } });
+const stream = await fetch(`${base}/api/devices/${device.id}/link`, { headers: { ...headers(hello), "x-deorbital-hello": hello } });
 if (stream.status !== 200) throw new Error(`the stream answered ${stream.status}: ${await stream.text()}`);
 log({ event: "connected" });
 

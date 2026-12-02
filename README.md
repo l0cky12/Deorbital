@@ -218,14 +218,54 @@ A paired laptop keeps one stream open to Deorbital. The server sends it one acti
 
   The direction is `to-server` or `to-laptop`, so a message cannot be sent back to its sender. The laptop id stops a message being used on another laptop. The timestamp is whole seconds since 1970 and must be within 5 minutes of the server's clock.
 - **Sequence numbers** stop replays and reordering. Each direction counts on its own, from 1. The server refuses a number that is not above the last one it accepted from that laptop, with `409` and a message that names that last number. Gaps are fine. The last numbers are kept in the database, so a replay after a restart is refused too. The laptop must check the server's numbers the same way.
-- **The stream.** `GET /api/devices/<id>/link` opens it, as server-sent events. The laptop signs an empty body and sends three headers: `X-Deorbital-Timestamp`, `X-Deorbital-Sequence` and `X-Deorbital-Signature`. A laptop has one stream: opening a new one closes the old one. Each event's data is `{"seq", "timestamp", "body", "signature"}`, where `body` is JSON text, either `{"type": "action", "id": "...", "action": {...}}` or `{"type": "stop"}`. A `: ping` comment arrives every 20 seconds to keep proxies from closing the stream.
-- **A result.** `POST /api/devices/<id>/link` with the same three headers and a JSON body, `{"id": "<action id>", "result": ...}` or `{"id": "<action id>", "error": "..."}`, up to 8 MiB. A result for an action the server is not waiting for gets `409`. A bad signature, a stale timestamp, or an unknown or revoked laptop gets `401`.
+- **The stream.** `GET /api/devices/<id>/link` opens it, as server-sent events. The laptop says what it is in an `X-Deorbital-Hello` header, `{"platform": "Linux X11", "screen": {"width": 1920, "height": 1080}}`, signs that header's text as the body, and sends three more headers: `X-Deorbital-Timestamp`, `X-Deorbital-Sequence` and `X-Deorbital-Signature`. A missing or malformed hello gets `400` and leaves the sequence number unused. A laptop has one stream: opening a new one closes the old one. Each event's data is `{"seq", "timestamp", "body", "signature"}`, where `body` is JSON text, either `{"type": "action", "id": "...", "action": {...}}` or `{"type": "stop"}`. A `: ping` comment arrives every 20 seconds to keep proxies from closing the stream.
+- **A result.** `POST /api/devices/<id>/link` with the three signature headers and a JSON body, `{"id": "<action id>", "result": ...}` or `{"id": "<action id>", "error": "..."}`, up to 8 MiB. A result for an action the server is not waiting for gets `409`. A bad signature, a stale timestamp, or an unknown or revoked laptop gets `401`.
 - **When the stream drops**, the server gives up on that laptop's actions, and the laptop must stop what it is doing. On `{"type": "stop"}` it must stop too.
 - **Stop everything** in the Devices card, or `POST /api/devices/stop`, is the kill switch. It works on the first click. It ends every run's hold on the laptops, drops the actions in flight and waiting, denies every request to use the `computer` tool that waits for your approval, and tells each connected laptop to stop. It answers `{"stoppedActions", "deniedApprovals", "laptopsTold"}` and is written to the activity log.
 - **Check** in the Devices card, or `POST /api/devices/<id>/ping`, sends the laptop one `{"type": "ping"}` action and waits up to 15 seconds. It answers `{"result", "ms"}`, `409` when the laptop is not connected or answers with an error, and `504` when it does not answer in time.
 - **Revoke** rejects the laptop's actions, tells it to stop, closes its stream, and refuses its next request.
 
-The kill switch and the check need a session. `GET /api/devices` also says whether each laptop is `connected`.
+The kill switch and the check need a session. `GET /api/devices` also gives each laptop's `connection`: the hello it sent when its stream opened, or `null` when it is not connected. The Devices card shows the screen size.
+
+## The Linux laptop client
+
+`client/` is the program that runs on a laptop and carries out the [computer tool's](#computer-use) actions. It runs on Linux with an X11 desktop, with Node 22.18 or newer and no npm packages. It does not run on Wayland, which lets no program read the screen or send input to other programs without a portal, or on macOS or Windows.
+
+**Install.** Copy this repository to the laptop, and install xdotool and ImageMagick:
+
+```
+sudo apt install xdotool imagemagick        # Debian or Ubuntu
+sudo dnf install xdotool ImageMagick        # Fedora
+```
+
+**Pair.** In Settings, under **Devices**, press **Pair a laptop**. On the laptop, run:
+
+```
+node client/main.ts pair https://deorbital.example.ts.net BCDF-GHJK --name "Work laptop"
+```
+
+The name defaults to the laptop's host name. The laptop's key goes in `~/.config/deorbital-client/device.json`, readable by you only. Pairing again replaces it; revoke the old entry in the Devices card.
+
+**Run.** From a terminal on the laptop's desktop, as yourself and never as root:
+
+```
+node client/main.ts run
+```
+
+The client checks for xdotool and ImageMagick, X11 and a non-root user, and says what to fix if one is missing. It then opens the link and sends the platform and screen size. While it runs, a red bar across the top of the screen says the laptop is under remote control. The bar lets clicks through. The terminal prints each action as it is carried out.
+
+- **Screenshots** are JPEG, scaled down to fit 1280 by 800, after each action.
+- **Input** goes through xdotool, at the screen point under the screenshot point.
+- **Never-capture list.** `~/.config/deorbital-client/never-capture.txt` lists windows the bot must never see, one per line, such as `KeePassXC` or `My Bank`. A line matches a window whose title, class or program name contains it, ignoring case. The client paints a matching window black in every screenshot, refuses clicks on it, and refuses typing while it has the keyboard. Changes apply to the next action.
+
+**Stop.** Any of these stops the action that is running, at once, and lets go of any key or button it held down:
+
+- **Ctrl+Alt+Shift+Esc** on the laptop stops the client. The client refuses to start if another program already uses that key.
+- **Ctrl+C** in the client's terminal does the same.
+- **Stop everything** in the Devices card stops the action, and the client stays connected for the next one.
+- **The link dropping**, or the server going away, stops the client. Run it again to reconnect.
+
+**Tests.** `npm run test:client` runs the client on a throwaway Xvfb display, at a free display number, and checks in an `xev` window's own log that each click, key and scroll arrived where it should. It needs `sudo apt install xvfb x11-utils xdotool imagemagick`.
 
 ## Computer use
 
