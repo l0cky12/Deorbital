@@ -21,19 +21,19 @@ let tmp: string;
 beforeEach(() => void (tmp = mkdtempSync(join(tmpdir(), "deorbital-starter-"))));
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
-function setup(models: () => Promise<ModelInfo[]> = async () => OPENROUTER) {
+function setup(models: (signal?: AbortSignal) => Promise<ModelInfo[]> = async () => OPENROUTER, lookupTimeoutMs?: number) {
   const db = openDb(join(tmp, "app.db"));
   db.prepare("INSERT OR IGNORE INTO users (id, name) VALUES (?, ?)").run(BOB, "Bob");
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
   const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
   const providers = {
-    listModels: async () => models(),
+    listModels: async (_owner: OwnerId, _id: string, signal?: AbortSignal) => models(signal),
     verifyKey: async () => {},
     getFallback: () => undefined,
     setFallback: () => {},
   };
   const errors: string[] = [];
-  const starter = createStarter({ db, bots, providers, onError: (m) => errors.push(m) });
+  const starter = createStarter({ db, bots, providers, onError: (m) => errors.push(m), lookupTimeoutMs });
   const settings = createSettingsApi({ vault, bots, providers, starter });
   const add = (owner: OwnerId, body: object) => settings.addProvider(owner, body);
   const openRouter = (owner: OwnerId, name = "or") => add(owner, { name, kind: "openrouter", apiKey: "key" });
@@ -150,6 +150,61 @@ test("when none of the models Milo prefers is listed, no model is guessed", asyn
   assert.equal((await openRouter(LOCAL_OWNER)).starterBot, null);
   assert.deepEqual(bots.list(LOCAL_OWNER), []);
   assert.equal(errors.length, 1);
+});
+
+test("a failure in Milo's own bookkeeping never fails the provider add", async () => {
+  const { db, bots, vault, errors, openRouter } = setup();
+  db.exec("DROP TABLE starter_bot_offered");
+  const added = await openRouter(LOCAL_OWNER);
+
+  assert.equal(added.starterBot, null);
+  assert.deepEqual(vault.list(LOCAL_OWNER).map((p) => p.name), ["or"], "the provider was saved");
+  assert.deepEqual(bots.list(LOCAL_OWNER), []);
+  assert.equal(errors.length, 1);
+});
+
+test("a model lookup that stalls is given up on, the provider is kept, and the next provider tries again", async () => {
+  let stall = true;
+  const { bots, vault, errors, openRouter } = setup(
+    (signal) =>
+      stall
+        ? new Promise<ModelInfo[]>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)))
+        : Promise.resolve(OPENROUTER),
+    30,
+  );
+  const first = await openRouter(LOCAL_OWNER, "first");
+  assert.equal(first.starterBot, null);
+  assert.deepEqual(vault.list(LOCAL_OWNER).map((p) => p.name), ["first"]);
+  assert.equal(errors.length, 1);
+
+  stall = false;
+  assert.equal((await openRouter(LOCAL_OWNER, "second")).starterBot, "Milo");
+  assert.equal(bots.list(LOCAL_OWNER).length, 1);
+});
+
+test("two adds at once where only the second can find a model still end up with Milo", async () => {
+  let call = 0;
+  const { bots, openRouter } = setup(async () => (call++ === 0 ? ["fake/alpha"].map(model) : OPENROUTER));
+  const [a, b] = await Promise.all([openRouter(LOCAL_OWNER, "a"), openRouter(LOCAL_OWNER, "b")]);
+
+  assert.deepEqual([a.starterBot, b.starterBot].filter((name) => name !== null), ["Milo"]);
+  assert.equal(bots.list(LOCAL_OWNER).length, 1);
+});
+
+test("an owner who makes a bot while the model lookup runs gets no Milo, now or later", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const { bots, vault, openRouter, add } = setup(async () => (await gate, OPENROUTER));
+  const pending = openRouter(LOCAL_OWNER, "first");
+  const provider = vault.add(LOCAL_OWNER, { name: "other", kind: "claude_cli" });
+  const mine = bots.create(LOCAL_OWNER, { name: "Mine", instructions: "x", selection: { providerId: provider.id, model: "sonnet" }, tools: [] });
+  release();
+
+  assert.equal((await pending).starterBot, null);
+  assert.deepEqual(bots.list(LOCAL_OWNER).map((b) => b.name), ["Mine"]);
+  bots.remove(LOCAL_OWNER, mine.id);
+  assert.equal((await add(LOCAL_OWNER, { name: "again", kind: "claude_cli" })).starterBot, null);
+  assert.deepEqual(bots.list(LOCAL_OWNER), []);
 });
 
 test("starterModel takes the first preferred model that is listed, and never the first model in the list", () => {
