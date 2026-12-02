@@ -773,6 +773,12 @@ async function refreshWaiting() {
     }
     return [frame];
   };
+  const target = (detail) => {
+    if (!detail || detail.target === undefined || /^(screenshot|wait)$/.test(detail.action.type)) return [];
+    const t = detail.target;
+    if (t === null) return [el("span", { textContent: "Goes to no window: the bare desktop." })];
+    return [el("span", {}, "In ", el("strong", { textContent: t.program || t.class || "an unnamed program" }), t.title ? ", window “" + t.title + "”" : "", ".")];
+  };
   const stopAll = async () => {
     try {
       await postJson("/api/devices/stop", {});
@@ -807,7 +813,7 @@ async function refreshWaiting() {
           ...(a.tool === "computer" ? [button("Stop everything", "danger", stopAll)] : []),
         ],
         ...(a.alwaysAllow === "shared_rule" ? [el("span", { textContent: "All MCP tools share one rule. Change it in Settings." })] : []),
-        ...(a.tool === "computer" ? [...screen(a.detail), el("span", { textContent: "Clicks and key presses cannot be undone. Stop everything ends this run and denies its waiting requests." })] : [])),
+        ...(a.tool === "computer" ? [...target(a.detail), ...screen(a.detail), el("span", { textContent: "Clicks and key presses cannot be undone. Stop everything ends this run and denies its waiting requests." })] : [])),
       ),
     );
   });
@@ -1687,7 +1693,7 @@ async function refreshConversations(selectedId) {
 const ACTIVITY_CLIP = 280;
 /** A log can span years, so its times always carry the year. */
 const activityWhen = (iso) => new Date(iso).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-const OUTCOME_WORDS = { ran: "Ran", failed: "Tool error", blocked: "Blocked by your settings", denied: "Not run: you denied it", timed_out: "Not run: nobody answered in time" };
+const OUTCOME_WORDS = { ran: "Ran", failed: "Tool error", blocked: "Blocked by your settings", denied: "Not run: you denied it", timed_out: "Not run: nobody answered in time", refused: "Refused" };
 const RUN_START_WORDS = { wake: "Woken from outside", trigger: "Started by a trigger", trigger_limited: "Dropped: over the hourly limit" };
 function activityResult(e) {
   if (e.kind === "approval") return e.timedOut ? "Nobody answered in time" : e.decision === "approved" ? "You approved" : "You denied";
@@ -1714,6 +1720,8 @@ function activityItem(e) {
     });
     kids.push(more);
   }
+  if (e.window) kids.push(el("p", { className: "act-asked", textContent: "Window: " + e.window }));
+  if (e.reason) kids.push(el("p", { className: "act-asked", textContent: "Why: " + e.reason }));
   if (e.screenshotId) kids.push(el("a", { href: "/api/screenshots/" + e.screenshotId, target: "_blank", rel: "noopener", textContent: "The screen after it" }));
   return el("li", {}, ...kids);
 }

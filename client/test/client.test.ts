@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { LOCAL_OWNER } from "../../src/db/owner.ts";
-import { parseActionResult } from "../../src/devices/actions.ts";
+import { parseActionResult, type LaptopAction } from "../../src/devices/actions.ts";
 import type { DeviceId } from "../../src/devices/devices.ts";
 import { LinkError } from "../../src/devices/link.ts";
 import { startLinkServer, type LinkServer } from "../../test/link-server.ts";
@@ -68,12 +68,14 @@ async function pairAndRun(): Promise<DeviceId> {
   return id;
 }
 
+const actStep = (action: LaptopAction) => ({ type: "act", action, allowed: [{ app: "Xev" }] });
+
 const typedA = (): number => xev.events("KeyPress").filter((e) => e.key === "a").length;
 
 /** Starts a long run of typing through the link and waits until keys are arriving. The action is still running. */
 async function startTyping(id: DeviceId): Promise<{ typing: Promise<unknown> }> {
   await xdotool(display.env, "mousemove", "800", "600"); // with no window manager, keys go to the window under the mouse
-  const typing = server.link.session(LOCAL_OWNER, id).act({ type: "type", text: "a".repeat(500) });
+  const typing = server.link.session(LOCAL_OWNER, id).act(actStep({ type: "type", text: "a".repeat(500) }));
   typing.catch(() => {}); // each test asserts how it ends
   await until(() => typedA() >= 5, "keys arrive in the xev window");
   return { typing }; // wrapped, so awaiting this function does not wait for the typing
@@ -123,28 +125,40 @@ test("pair, connect with the platform and screen size, show the banner, and carr
   );
 
   const session = server.link.session(LOCAL_OWNER, id);
-  const shot = parseActionResult(await session.act({ type: "screenshot" }));
+  const shot = parseActionResult(await session.act(actStep({ type: "screenshot" })));
   assert.ok(shot.ok, JSON.stringify(shot));
   assert.deepEqual([shot.screenshot.width, shot.screenshot.height], [1280, 720]);
   const banner = await pixel(display.env, shot.screenshot.data, 470, 6); // left of its text
   assert.ok(banner.r > 140 && banner.r > banner.g + 80 && banner.r > banner.b + 80, `the red remote-control banner is on screen, top middle: ${JSON.stringify(banner)}`);
   assert.ok((await pixel(display.env, shot.screenshot.data, 640, 360)).g > 200, "the rest of the screen shows the white xev window");
 
-  const clicked = parseActionResult(await session.act({ type: "click", x: 640, y: 360 }));
+  const clicked = parseActionResult(await session.act(actStep({ type: "click", x: 640, y: 360 })));
   assert.ok(clicked.ok, JSON.stringify(clicked));
   assert.deepEqual(
     xev.events("ButtonPress").map((e) => [e.root, e.button]),
     [[{ x: 960, y: 540 }, 1]],
     "the click reached the window at the screen point under the screenshot point",
   );
-  const onBanner = parseActionResult(await session.act({ type: "click", x: 640, y: 5 }));
+  const onBanner = parseActionResult(await session.act(actStep({ type: "click", x: 640, y: 5 })));
   assert.ok(onBanner.ok);
   assert.deepEqual(xev.events("ButtonPress").at(-1)?.root, { x: 960, y: 8 }, "a click on the banner goes through it to the window under it");
 
   assert.deepEqual(await session.act({ type: "ping" }), { pong: true }, "the Devices page's check still works");
-  const bad = parseActionResult(await session.act({ type: "click", x: 1, y: 1, button: "back" }));
+  const bad = parseActionResult(await session.act(actStep({ type: "click", x: 1, y: 1, button: "back" } as unknown as LaptopAction)));
   assert.deepEqual(bad, { ok: false, error: "not a valid action: button must be one of left, right, middle" });
   assert.match(running!.output(), /Doing \{"type":"click","x":640,"y":360\}/, "the owner can read each action in the terminal");
+
+  const located = await session.act({ type: "locate", aim: { x: 640, y: 360 } });
+  assert.deepEqual(located, { ok: true, target: { title: "Event log", class: "Xev", program: "" } }, "the server can ask which window an action would reach");
+  const outside = parseActionResult(await session.act({ type: "act", action: { type: "click", x: 640, y: 360 }, allowed: [{ app: "firefox" }] }));
+  assert.equal(outside.ok, false, "the laptop refuses an app the bot may not use, whatever the server asked");
+  assert.equal(xev.events("ButtonPress").length, 2);
+
+  await xdotool(display.env, "mousemove", "800", "600");
+  const secret = parseActionResult(await session.act(actStep({ type: "type_secret", text: "s3cret" })));
+  assert.ok(secret.ok);
+  assert.match(running!.output(), /Doing \{"type":"type_secret","text":"\(hidden\)"\}/);
+  assert.ok(!running!.output().includes("s3cret"), "the client never prints a secret's value");
 });
 
 test("the kill switch calls off the running action, and the client stays connected for the next one", async () => {
@@ -158,7 +172,7 @@ test("the kill switch calls off the running action, and the client stays connect
   await until(() => running!.output().includes("Deorbital said stop"), "the client says the server stopped it");
 
   assert.ok(server.link.connection(id), "still connected");
-  const shot = parseActionResult(await server.link.session(LOCAL_OWNER, id).act({ type: "screenshot" }));
+  const shot = parseActionResult(await server.link.session(LOCAL_OWNER, id).act(actStep({ type: "screenshot" })));
   assert.ok(shot.ok, "a new action works after the stop");
 });
 

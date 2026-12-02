@@ -3,6 +3,7 @@ import { createLimiter, type Limiter } from "../auth/limiter.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { deviceInput, InvalidDevice, type Device, type DeviceId, type Devices } from "../devices/devices.ts";
 import type { Link } from "../devices/link.ts";
+import { InvalidSecret, type ComputerSecrets } from "../devices/secrets.ts";
 import type { Hello } from "../devices/link-signature.ts";
 import { isRecord } from "../providers/types.ts";
 import { addressOf, heldBack } from "./auth.ts";
@@ -11,6 +12,8 @@ import { HttpError, json, readJson } from "./http.ts";
 export type DevicesDeps = {
   devices: Pick<Devices, "list" | "startPairing" | "claim" | "rename" | "revoke">;
   link: Pick<Link, "connection">;
+  /** Secrets a bot can type on a laptop. The API takes values and only ever gives back names. */
+  secrets: Pick<ComputerSecrets, "names" | "set" | "remove">;
   /** Wrong pairing codes per address. Its own, so a laptop's wrong guesses never slow the owner's sign-in. */
   limiter?: Limiter;
 };
@@ -25,7 +28,7 @@ function invalidDeviceAs400<T>(fn: () => T): T {
 }
 
 /** The calls behind the Devices card, and the route a laptop calls to pair. */
-export function createDevicesApi({ devices, link, limiter = createLimiter() }: DevicesDeps) {
+export function createDevicesApi({ devices, link, secrets, limiter = createLimiter() }: DevicesDeps) {
   const found = (device: Device | undefined): Device => {
     if (!device) throw new HttpError(404, "no such laptop");
     return device;
@@ -65,6 +68,25 @@ export function createDevicesApi({ devices, link, limiter = createLimiter() }: D
     },
 
     revoke: (owner: OwnerId, id: DeviceId): Device => found(devices.revoke(owner, id)),
+
+    secrets: (owner: OwnerId): { names: string[] } => ({ names: secrets.names(owner) }),
+
+    /** Body `{"name", "value"}`. Replaces a secret of that name. Answers with the names only. */
+    setSecret(owner: OwnerId, body: unknown): { names: string[] } {
+      if (!isRecord(body) || typeof body.name !== "string" || typeof body.value !== "string") throw new HttpError(400, "send the secret's name and value as text");
+      try {
+        secrets.set(owner, body.name.trim(), body.value);
+      } catch (err) {
+        if (err instanceof InvalidSecret) throw new HttpError(400, err.message);
+        throw err;
+      }
+      return { names: secrets.names(owner) };
+    },
+
+    removeSecret(owner: OwnerId, name: string): { names: string[] } {
+      if (!secrets.remove(owner, name)) throw new HttpError(404, "no such secret");
+      return { names: secrets.names(owner) };
+    },
   };
 }
 

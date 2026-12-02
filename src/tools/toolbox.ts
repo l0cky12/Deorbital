@@ -48,18 +48,20 @@ type Gated = {
   untrusted?: boolean;
   /** Every call waits for a person, even under an `allow` rule. A `block` rule still blocks. */
   alwaysAsk?: boolean;
-  prepare(raw: unknown):
-    | { ok: false }
-    | {
-        ok: true;
-        summary: string;
-        /** What the approval card shows besides the summary. */
-        approval?: unknown;
-        run(): unknown;
-        /** Fields the activity entry keeps besides the summary, read once the call ended. An `outcome` here replaces the toolbox's. */
-        logged?(): Record<string, unknown>;
-      };
+  prepare(raw: unknown): Prepared | Promise<Prepared>;
 };
+
+type Prepared =
+  | { ok: false }
+  | {
+      ok: true;
+      summary: string;
+      /** What the approval card shows besides the summary. */
+      approval?: unknown;
+      run(): unknown;
+      /** Fields the activity entry keeps besides the summary, read once the call ended. An `outcome` here replaces the toolbox's. */
+      logged?(): Record<string, unknown>;
+    };
 
 /**
  * Every tool but `mcp`, which stands for whatever tools the MCP servers offer, and `computer`, whose definition
@@ -301,7 +303,8 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       async function call(name: string, args: unknown): Promise<string> {
         const tool = granted.get(name);
         if (!tool) return refused("unknown_tool", `you have no tool named ${name}`);
-        const prepared = tool.prepare(args);
+        const pending = tool.prepare(args);
+        const prepared = pending instanceof Promise ? await pending : pending;
         if (!prepared.ok) return JSON.stringify(prepared);
 
         const subject = { ownerId: owner, botId: bot.id, tool: tool.ruleTool ?? name };

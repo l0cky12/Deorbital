@@ -104,7 +104,7 @@ async function app(owner: OwnerId = LOCAL_OWNER) {
       chat,
       settings: createSettingsApi({ vault, bots, providers }),
       schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
-      approvals: createApprovalsApi({ db, bots }),
+      approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
       memories: createMemoriesApi({ memories: createMemories(db), bots }),
       usage: createUsageApi({ db, bots }),
       search: createSearch(db),

@@ -1,3 +1,4 @@
+import { InvalidAction, parseAppRules, type AppRule } from "../devices/actions.ts";
 import { InvalidBot, type Bot, type BotId, type BotPatch, type Bots, type ComputerSettings, type NewBot } from "../bots/bots.ts";
 import { TOOLS, type ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
@@ -68,15 +69,22 @@ function parseSkillNames(value: unknown, known: readonly SkillSummary[]): string
   return value;
 }
 
-/** `{"deviceId", "maxSteps", "maxMinutes", "maxSpendUsd"}`, every field given. The bots module checks the ranges and the laptop. */
+/** `{"deviceId", "maxSteps", "maxMinutes", "maxSpendUsd", "allowedApps"}`, every field given. The bots module checks the ranges and the laptop. */
 function parseComputer(value: unknown): ComputerSettings {
   if (!isRecord(value)) throw new HttpError(400, "computer must be an object");
-  const { deviceId, maxSteps, maxMinutes, maxSpendUsd } = value;
+  const { deviceId, maxSteps, maxMinutes, maxSpendUsd, allowedApps } = value;
   if (deviceId !== null && typeof deviceId !== "string") throw new HttpError(400, "computer.deviceId must be a laptop's id or null");
   for (const [name, v] of Object.entries({ maxSteps, maxMinutes, maxSpendUsd })) {
     if (typeof v !== "number") throw new HttpError(400, `computer.${name} must be a number`);
   }
-  return { deviceId: deviceId as DeviceId | null, maxSteps: maxSteps as number, maxMinutes: maxMinutes as number, maxSpendUsd: maxSpendUsd as number };
+  let apps: AppRule[];
+  try {
+    apps = parseAppRules(allowedApps);
+  } catch (err) {
+    if (err instanceof InvalidAction) throw new HttpError(400, `computer.allowedApps: ${err.message}`);
+    throw err;
+  }
+  return { deviceId: deviceId as DeviceId | null, maxSteps: maxSteps as number, maxMinutes: maxMinutes as number, maxSpendUsd: maxSpendUsd as number, allowedApps: apps };
 }
 
 function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {

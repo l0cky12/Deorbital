@@ -1,7 +1,8 @@
 import { execFile, spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Action, ActionResult, Button, Direction, Screenshot } from "../src/devices/actions.ts";
+import type { Aim, Button, Direction, LaptopAction, Screenshot, Target } from "../src/devices/actions.ts";
 import { readNeverCapture } from "./config.ts";
+import type { Platform } from "./steps.ts";
 import type { Rect, WindowId, X11 } from "./x11.ts";
 
 /** Screenshots are scaled down to fit this box, which keeps them small for the model. Research used 1280 by 800. */
@@ -78,17 +79,6 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
     return found;
   }
 
-  async function refuseIfPrivate(at: { x: number; y: number }, signal: AbortSignal): Promise<void> {
-    for (const r of (await privateWindows(signal)).values()) {
-      if (at.x >= r.x && at.x < r.x + r.width && at.y >= r.y && at.y < r.y + r.height) throw new Error("that point is on a window the owner never shows to the bot");
-    }
-  }
-
-  async function refuseIfTypingIntoPrivate(signal: AbortSignal): Promise<void> {
-    const target = await x.keyboardTarget();
-    if (target !== undefined && (await privateWindows(signal)).has(target)) throw new Error("the keyboard is on a window the owner never shows to the bot");
-  }
-
   /** The whole screen as a JPEG scaled to `shot`, with every never-capture window painted black. */
   async function screenshot(signal: AbortSignal): Promise<Screenshot> {
     const blank = [...(await privateWindows(signal)).values()].flatMap((r) => ["-draw", `rectangle ${r.x},${r.y} ${r.x + r.width - 1},${r.y + r.height - 1}`]);
@@ -124,42 +114,37 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
     await sleep(SETTLE_MS, undefined, { signal });
   }
 
-  async function carryOut(action: Action, signal: AbortSignal): Promise<void> {
+  async function carryOut(action: LaptopAction, signal: AbortSignal): Promise<void> {
     switch (action.type) {
       case "screenshot":
         return;
       case "click": {
         const at = toScreen(action.x, action.y);
-        await refuseIfPrivate(at, signal);
         return xdotool(["mousemove", String(at.x), String(at.y), "click", BUTTONS[action.button ?? "left"]], signal);
       }
       case "double_click": {
         const at = toScreen(action.x, action.y);
-        await refuseIfPrivate(at, signal);
         return xdotool(["mousemove", String(at.x), String(at.y), "click", "--repeat", "2", "--delay", "80", "1"], signal);
       }
       case "move": {
         const at = toScreen(action.x, action.y);
-        await refuseIfPrivate(at, signal);
         return xdotool(["mousemove", String(at.x), String(at.y)], signal);
       }
       case "scroll": {
         const at = toScreen(action.x, action.y);
-        await refuseIfPrivate(at, signal);
         return xdotool(["mousemove", String(at.x), String(at.y), "click", "--repeat", String(action.amount), "--delay", "30", WHEEL[action.direction]], signal);
       }
       case "type":
-        await refuseIfTypingIntoPrivate(signal);
+      case "type_secret":
         return xdotool(["type", "--delay", String(TYPE_DELAY_MS), "--", action.text], signal);
       case "key":
-        await refuseIfTypingIntoPrivate(signal);
         return xdotool(["key", action.keys], signal);
       case "wait":
         return void (await sleep(action.ms, undefined, { signal }));
     }
   }
 
-  return {
+  const desktop = {
     screen,
     shot,
     /** The screen's size now, when it is no longer the size this desktop maps screenshots to. */
@@ -167,23 +152,24 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
       const now = await x.rectOf(x.root);
       return now.width === screen.width && now.height === screen.height ? undefined : { width: now.width, height: now.height };
     },
-    /**
-     * Carries out one action and takes the screenshot after it. A refusal or a failed tool is an `ok: false` result.
-     * Rejects only when `signal` aborts, because then nobody wants the result, and only once every key and button the
-     * stopped action held down is let go.
-     */
-    async act(action: Action, signal: AbortSignal): Promise<ActionResult> {
+    async windowAt(aim: Aim): Promise<Target> {
+      const top = aim === "keyboard" ? await x.keyboardTarget() : await x.windowAt(toScreen(aim.x, aim.y), opts.banner);
+      return top === undefined || top === x.root ? null : x.describe(top);
+    },
+    /** Rejects only once every key and button a stopped action held down is let go. */
+    async act(action: LaptopAction, signal: AbortSignal) {
       try {
         await carryOut(action, signal);
-        return { ok: true, screenshot: await screenshot(signal) };
+        return { ok: true as const, screenshot: await screenshot(signal) };
       } catch (err) {
-        if (!signal.aborted) return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        if (!signal.aborted) return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
         await sleep(RELEASE_AFTER_MS); // xdotool has exited; let the server take what it sent before it died
         await x.releaseHeld();
         throw signal.reason;
       }
     },
   };
+  return desktop satisfies Platform;
 }
 
 export type Desktop = ReturnType<typeof createDesktop>;
