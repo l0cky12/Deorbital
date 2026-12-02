@@ -6,176 +6,458 @@
 <title>Settings · Deorbital</title>
 <link rel="stylesheet" href="/app.css">
 <style>
-  main { width: 100%; max-width: 760px; margin: 0 auto; padding: 8px 0 40px; }
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 16px; }
-  h2 { margin: 0 0 4px; font-size: 1.1rem; }
-  h3 { margin: 20px 0 8px; font-size: 1rem; }
-  .hint { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
-  .rows { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
-  .row .grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
-  .badge { display: inline-block; white-space: nowrap; font-size: .78rem; padding: 1px 8px; margin-right: 4px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); }
-  .row-actions { display: flex; gap: 8px; margin-left: auto; }
-  .muted { color: var(--muted); font-size: .9rem; }
-  .empty-note { color: var(--muted); margin: 12px 0 0; }
-  form label { display: block; margin: 10px 0 0; font-size: .9rem; color: var(--muted); }
-  form input, form select, form textarea { display: block; width: 100%; margin-top: 4px; color: var(--text); }
-  form textarea { min-height: 7em; resize: vertical; }
-  fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0 0; padding: 8px 12px 10px; }
-  legend { padding: 0 6px; font-size: .9rem; color: var(--muted); }
-  fieldset label { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 0 0; color: var(--text); font-size: 1rem; }
-  fieldset input { width: auto; margin: 0; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
-  .danger[data-armed] { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
-  .status { min-height: 1.5em; margin: 10px 0 0; color: var(--muted); font-size: .95rem; overflow-wrap: anywhere; }
-  .status.error { background: var(--error-bg); color: var(--error-text); padding: 6px 10px; border-radius: 8px; }
-  .status.ok { background: var(--ok-bg); color: var(--ok-text); padding: 6px 10px; border-radius: 8px; }
-  #fallback-models:empty { display: none; }
+  /* 1. Structure. A section list on the left, one section on the right. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
+  :root { color-scheme: light dark; --nav: 256px; }
   [hidden] { display: none !important; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  #app { display: grid; grid-template-columns: var(--nav) minmax(0, 1fr); min-height: 100vh; }
+  #side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 12px; padding: 12px; overflow-y: auto; }
+  .back { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; align-self: flex-start; }
+  .find { position: relative; flex: none; }
+  .find .i { position: absolute; top: 12px; left: 12px; pointer-events: none; }
+  #nav-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; }
+  #nav-groups { display: flex; flex-direction: column; gap: 16px; padding-top: 4px; }
+  .group-label { margin: 0 0 4px; padding: 0 8px; }
+  .nav-list { list-style: none; margin: 0; padding: 0; }
+  .nav-row { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 8px; }
+  #nav-none { margin: 0; padding: 0 8px; }
+  .side-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; }
+  .brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+  .brand .i { width: 24px; height: 24px; }
+
+  #pane { min-width: 0; padding: 32px 32px 64px; }
+  .bar { display: none; }
+  .sec, .leave { width: 100%; max-width: 45rem; margin-inline: auto; }
+  .sec h1 { margin: 0; }
+  .intro { margin: 8px 0 0; max-width: 65ch; }
+  .help { margin: 0; max-width: 65ch; }
+  .card-label { margin: 24px 0 8px; }
+  .sub { margin: 32px 0 0; }
+  .sub + .card-label { margin-top: 12px; }
+  .card { margin: 0; container-type: inline-size; }
+  .card > * + * { border-top: 1px solid var(--line); }
+  .card-note { margin: 8px 0 0; max-width: 65ch; }
+  .sec > .status { margin: 8px 0 0; }
+  .sec > .status:empty { margin: 0; }
+
+  /* A setting is its name (and any help) on the left and its control on the right, until the card is too narrow. */
+  .set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 18rem); align-items: center; gap: 8px 24px; padding: 12px 16px; }
+  .set.wide { grid-template-columns: minmax(0, 1fr); }
+  .set-name { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .set > :is(input, select, textarea) { width: 100%; }
+  .set > :is(button, .btn) { justify-self: end; }
+  .set textarea { min-height: 8lh; resize: vertical; }
+  .set .now { margin: 0; overflow-wrap: anywhere; }
+  @container (max-width: 519.98px) {
+    .set { grid-template-columns: minmax(0, 1fr); }
+    .set > :is(button, .btn) { justify-self: start; }
+  }
+  .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 16px; }
+  .card-foot .status { flex: 1 1 12rem; margin: 0; }
+  .form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin-top: 16px; }
+  .form-foot .status { flex: 1 1 12rem; margin: 0; }
+  #fallback-models { margin: 0; padding: 12px 16px; border-radius: 0; }
+  #fallback-models:empty { display: none; }
+  #skills-hint { margin: 0; padding: 12px 16px; }
+
+  /* Lists inside cards: one row per item, quiet actions on the right. */
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 56px; padding: 12px 16px; }
+  .rows > li + li { border-top: 1px solid var(--line); }
+  .row-main { flex: 1 1 16rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .row-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .rows > li.editing { flex-direction: column; align-items: stretch; }
+  .rows > li.editing textarea { width: 100%; min-height: 4lh; resize: vertical; }
+  .rows > li.editing .row-actions { justify-content: flex-end; }
+  .rows select { width: 12rem; max-width: 100%; margin-left: auto; }
+  #import-notes:empty { display: none; }
+  .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
+  .switches > label + label, .switches > label + p { border-top: 1px solid var(--line); }
+  .switches > p { margin: 0; padding: 12px 16px; }
+
+  .leave { position: sticky; top: 16px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; padding: 12px 16px; }
+  .leave p { flex: 1 1 16rem; margin: 0; }
+  .leave-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
+  .sec h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+  .sub { font-size: 18px; line-height: 24px; font-weight: 600; }
+  .card-label, .group-label, .help, .card-note, .status, .back, .badge, .row-meta, #nav-none, .empty-note, .switches > p, #skills-hint { font-size: 13px; line-height: 20px; }
+  .card-label { font-weight: 600; }
+  .bar-title, .brand, .primary { font-weight: 600; }
+  .nav-row[aria-current="page"] { font-weight: 600; }
+  code, .mono { font-family: var(--mono); font-size: 13px; }
+  .danger[data-armed], strong { font-weight: 600; }
+
+  /* 3. Colour. The nav and the page are the bench (bg); cards are surface. The accent is for the primary action,
+     focus, and the unsaved-changes bar that waits on the person. Muted text never sits on a fill. */
+  #side, #pane, .bar { background: var(--bg); }
+  #pane { border-left: 1px solid var(--line); }
+  .back, .group-label, .intro, .help, .card-label, .card-note, .status, .row-meta, #nav-none, .empty-note, .find .i, .nav-row .i,
+  .switches > p, #skills-hint { color: var(--muted); }
+  .nav-row, .nav-row[aria-current="page"] .i, .back:hover { color: var(--text); }
+  .nav-row[aria-current="page"] { background: var(--tint); }
+  .card { background: var(--surface); border: 1px solid var(--line); }
+  #nav-search { background: var(--surface); }
+  a { color: var(--accent); }
+  .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  .danger { color: var(--error-text); }
+  .badge { background: var(--hover); color: var(--text); }
+  .status.error { background: var(--error-bg); color: var(--error-text); }
+  .status.ok { color: var(--ok-text); }
+  .leave { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--text); }
+  #scrim { background: var(--scrim); }
+
+  /* 4. Details. Radius 8 for controls and rows, 12 for cards, the search field and bars, 4 for chips. Flat with 1px lines;
+     only the drawer floats. Every pressable thing has hover, active and focus states. */
+  input, select, textarea { min-height: 36px; padding: 5px 12px; }
+  input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+  input:hover:not(:disabled, :focus), select:hover:not(:disabled), textarea:hover:not(:focus) { border-color: var(--muted); }
+  #nav-search { border-radius: 12px; }
+  #nav-search::-webkit-search-cancel-button { cursor: pointer; }
+  .card, .leave { border-radius: 12px; }
+  button, .btn { min-height: 32px; padding: 3px 12px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); text-decoration: none; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  button:active:not(:disabled), .btn:active { background: var(--bg); }
+  .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); border-color: transparent; }
+  .primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 72%, var(--text)); }
+  .primary:disabled { background: var(--tint); color: var(--muted); opacity: 1; }
+  .quiet, .danger, .nav-row, .back, .icon-btn { border: 0; border-radius: 8px; background: transparent; text-decoration: none; cursor: pointer; }
+  .quiet { color: var(--text); }
+  :is(.quiet, .danger, .nav-row, .back, .icon-btn):hover:not(:disabled):not([aria-current="page"]) { background: var(--hover); }
+  :is(.quiet, .danger, .nav-row, .back, .icon-btn):active:not(:disabled) { background: var(--tint); }
+  .icon-btn { display: inline-grid; place-items: center; flex: none; width: 40px; min-height: 40px; padding: 0; color: var(--text); }
+  .round { width: 36px; min-height: 36px; border-radius: 999px; background: var(--hover); }
+  .badge { display: inline-block; padding: 0 8px; border-radius: 4px; white-space: nowrap; }
+  .status.error { padding: 4px 8px; border-radius: 8px; }
+  input[type="checkbox"] { appearance: none; position: relative; flex: none; width: 28px; height: 16px; min-height: 0; margin: 0 0 0 auto; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
+  input[type="checkbox"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s ease; }
+  input[type="checkbox"]:checked { background: var(--text); box-shadow: none; }
+  input[type="checkbox"]:checked::before { background: var(--surface); transform: translateX(12px); }
+  input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+  input[type="file"] { padding: 4px; }
+  input[type="file"]::file-selector-button { min-height: 26px; margin-right: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+  .switches > label:hover, .hit:hover { background: var(--hover); }
+  .hit { display: inline-grid; place-items: center; min-width: 44px; min-height: 32px; border-radius: 8px; cursor: pointer; }
+  .card.switches > label:first-child { border-radius: 11px 11px 0 0; }
+  .card.switches > label:last-child { border-radius: 0 0 11px 11px; }
+  .card.switches > label:only-child { border-radius: 11px; }
+  .card > .switches > label:last-child { border-radius: 0 0 11px 11px; }
+
+  /* Under 720px the section list is the chat page's drawer, opened from a bar that names the page. */
+  @media (max-width: 719.98px) {
+    #app { grid-template-columns: minmax(0, 1fr); }
+    #side { position: fixed; z-index: 20; inset: 0 auto 0 0; width: min(var(--nav), 88vw); height: auto; visibility: hidden; transform: translateX(-100%);
+      border-right: 0; box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
+    body.nav-open #side { visibility: visible; transform: none; transition: transform .2s ease; } /* visible at once, so the search can take focus */
+    #scrim { position: fixed; z-index: 19; inset: 0; }
+    #pane { padding: 0 16px 48px; }
+    .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; min-height: 56px; margin: 0 -16px 24px; padding: 8px; border-bottom: 1px solid var(--line); }
+    .leave { top: 64px; }
+  }
+  @media (min-width: 720px) { #scrim { display: none; } }
+  @media (prefers-reduced-motion: reduce) { #side, input[type="checkbox"]::before { transition: none; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Deorbital</h1>
-  <a class="nav" href="/">Chat</a>
-  <a class="nav" href="/usage">Usage</a>
-  <a class="nav" href="/settings" aria-current="page">Settings</a>
-</header>
-<main>
-  <section class="card" aria-labelledby="about-title">
-    <h2 id="about-title">About me</h2>
-    <p class="hint">Anything every bot should know about you: who you are, how you like answers, what you work on. It is added before each bot's own instructions, so you never have to repeat it in a chat. Up to 5,000 characters.</p>
-    <form id="about-form" autocomplete="off">
-      <label for="about-text" class="muted">About me</label>
-      <textarea id="about-text" maxlength="5000" placeholder="For example: I'm a nurse in Leeds. Keep answers short and use metric units."></textarea>
-      <div class="actions"><button id="about-save" class="primary" type="submit">Save</button></div>
-      <p id="about-status" class="status" role="status"></p>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-2.8-2.2-5-5-5"/><circle cx="12" cy="12" r="1.5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M9 16v-5M14 16V7M19 16v-3"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 4v4M9 13v2M15 13v2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M7 3h10a1 1 0 0 1 1 1v17l-6-4-6 4V4a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></symbol>
+</svg>
+<div id="app">
+<nav id="side" aria-label="Settings">
+  <a class="back" href="/"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>Back to chat</a>
+  <div class="find" role="search">
+    <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+    <input id="nav-search" type="search" placeholder="Search settings" aria-label="Search settings" aria-controls="nav-groups" autocomplete="off" spellcheck="false">
+  </div>
+  <div id="nav-groups">
+    <div class="group"><p class="group-label" id="g-you">You</p><ul class="nav-list" aria-labelledby="g-you">
+      <li><a class="nav-row" href="#/settings/about" data-slug="about"><svg class="i" aria-hidden="true"><use href="#i-user"/></svg>About me</a></li>
+    </ul></div>
+    <div class="group"><p class="group-label" id="g-models">Models</p><ul class="nav-list" aria-labelledby="g-models">
+      <li><a class="nav-row" href="#/settings/providers" data-slug="providers"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg>Providers</a></li>
+      <li><a class="nav-row" href="#/settings/fallback" data-slug="fallback"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg>Fallback model</a></li>
+    </ul></div>
+    <div class="group"><p class="group-label" id="g-bots">Bots</p><ul class="nav-list" aria-labelledby="g-bots">
+      <li><a class="nav-row" href="#/settings/bots" data-slug="bots"><svg class="i" aria-hidden="true"><use href="#i-bot"/></svg>Bots</a></li>
+      <li><a class="nav-row" href="#/settings/schedules" data-slug="schedules"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Schedules</a></li>
+    </ul></div>
+    <div class="group"><p class="group-label" id="g-memory">Memory and tools</p><ul class="nav-list" aria-labelledby="g-memory">
+      <li><a class="nav-row" href="#/settings/memories" data-slug="memories"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Memories</a></li>
+      <li><a class="nav-row" href="#/settings/permissions" data-slug="permissions"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Tool permissions</a></li>
+    </ul></div>
+    <div class="group"><p class="group-label" id="g-data">Data</p><ul class="nav-list" aria-labelledby="g-data">
+      <li><a class="nav-row" href="#/settings/data" data-slug="data"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg>Your data</a></li>
+    </ul></div>
+  </div>
+  <p id="nav-none" role="status" hidden></p>
+  <div class="side-foot">
+    <span class="brand"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>Deorbital</span>
+    <a class="icon-btn round" href="/usage" aria-label="Usage" title="Usage"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg></a>
+  </div>
+</nav>
+<div id="scrim" hidden></div>
+
+<main id="pane">
+  <div class="bar">
+    <button id="open-nav" class="icon-btn" type="button" aria-label="Open the settings list" aria-controls="side" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button>
+    <span class="bar-title">Settings</span>
+  </div>
+
+  <div id="leave" class="leave" role="alert" hidden>
+    <p id="leave-text"></p>
+    <div class="leave-actions">
+      <button id="leave-stay" class="primary" type="button">Keep editing</button>
+      <button id="leave-go" class="danger" type="button">Discard changes</button>
+    </div>
+  </div>
+
+  <section class="sec" data-slug="about" data-words="profile who you are answers units preferences" aria-labelledby="about-title" hidden>
+    <h1 id="about-title" tabindex="-1">About me</h1>
+    <p class="intro">Anything every bot should know about you: who you are, how you like answers, what you work on.</p>
+    <h2 class="card-label">Shared with every bot</h2>
+    <form id="about-form" class="card" autocomplete="off" data-name="About me">
+      <div class="set wide">
+        <div class="set-name">
+          <label for="about-text">About me</label>
+          <p class="help">It is added before each bot's own instructions, so you never have to repeat it in a chat. Up to 5,000 characters.</p>
+        </div>
+        <textarea id="about-text" maxlength="5000" placeholder="For example: I'm a nurse in Leeds. Keep answers short and use metric units."></textarea>
+      </div>
+      <div class="card-foot">
+        <p id="about-status" class="status" role="status"></p>
+        <button id="about-save" class="primary" type="submit">Save</button>
+      </div>
     </form>
   </section>
 
-  <section class="card" aria-labelledby="providers-title">
-    <h2 id="providers-title">Providers</h2>
-    <p class="hint">Where your bots get their models. An OpenRouter key is checked with OpenRouter, then stored encrypted, and is never shown again. The Claude and Codex command-line tools use their own login.</p>
-    <ul id="providers" class="rows"></ul>
-    <form id="provider-form" autocomplete="off">
-      <h3>Add a provider</h3>
-      <label>Name <input id="provider-name" required maxlength="80" placeholder="For example: My OpenRouter"></label>
-      <label>Type
+  <section class="sec" data-slug="providers" data-words="openrouter claude codex cli api key login" aria-labelledby="providers-title" hidden>
+    <h1 id="providers-title" tabindex="-1">Providers</h1>
+    <p class="intro">Where your bots get their models. The Claude and Codex command-line tools use their own login.</p>
+    <h2 class="card-label" id="providers-label">Your providers</h2>
+    <div class="card"><ul id="providers" class="rows" aria-labelledby="providers-label"><li class="empty-note">Loading…</li></ul></div>
+    <h2 class="card-label">Add a provider</h2>
+    <form id="provider-form" class="card" autocomplete="off" data-name="the new provider">
+      <div class="set">
+        <div class="set-name"><label for="provider-name">Name</label></div>
+        <input id="provider-name" required maxlength="80" placeholder="For example: My OpenRouter">
+      </div>
+      <div class="set">
+        <div class="set-name"><label for="provider-kind">Type</label></div>
         <select id="provider-kind">
           <option value="openrouter">OpenRouter (API key)</option>
           <option value="claude_cli">Claude CLI</option>
           <option value="codex_cli">Codex CLI</option>
         </select>
-      </label>
-      <label id="key-label">API key <input id="provider-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…"></label>
-      <div class="actions"><button id="provider-add" class="primary" type="submit">Add provider</button></div>
-      <p id="provider-status" class="status" role="status"></p>
+      </div>
+      <div class="set" id="key-label">
+        <div class="set-name">
+          <label for="provider-key">API key</label>
+          <p class="help">Checked with OpenRouter, then stored encrypted. It is never shown again.</p>
+        </div>
+        <input id="provider-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…">
+      </div>
+      <div class="card-foot">
+        <p id="provider-status" class="status" role="status"></p>
+        <button id="provider-add" class="primary" type="submit">Add provider</button>
+      </div>
     </form>
   </section>
 
-  <section class="card" aria-labelledby="fallback-title">
-    <h2 id="fallback-title">Fallback model</h2>
-    <p class="hint">A bot tries this model when its own provider has run out of retries.</p>
-    <p class="hint">A task one bot hands to another only falls back to an OpenRouter model, because the Claude and Codex command-line tools do not keep to the helper bot's tools.</p>
-    <p id="fallback-current" role="status">Loading…</p>
-    <form id="fallback-form" autocomplete="off">
-      <label id="fallback-provider-label" hidden>Provider <select id="fallback-provider"></select></label>
-      <label id="fallback-model-label" hidden>Model <select id="fallback-model"></select></label>
-      <p id="fallback-models" class="status" role="status"></p>
-      <div class="actions">
-        <button id="fallback-save" class="primary" type="submit" hidden>Save fallback</button>
+  <section class="sec" data-slug="fallback" data-words="retry retries backup another model out of retries" aria-labelledby="fallback-title" hidden>
+    <h1 id="fallback-title" tabindex="-1">Fallback model</h1>
+    <p class="intro">A bot tries this model when its own provider has run out of retries.</p>
+    <h2 class="card-label">Fallback</h2>
+    <form id="fallback-form" class="card" autocomplete="off" data-name="the fallback model">
+      <div class="set">
+        <p id="fallback-current" class="now" role="status">Loading…</p>
         <button id="fallback-off" type="button" hidden>Turn off</button>
       </div>
-      <p id="fallback-status" class="status" role="status"></p>
-    </form>
-  </section>
-
-  <section class="card" aria-labelledby="bots-title">
-    <h2 id="bots-title">Bots</h2>
-    <p class="hint">A bot has a name, instructions, a model from one of your providers, and the tools it may use. Each gets its own workspace folder.</p>
-    <ul id="bots" class="rows"></ul>
-    <form id="bot-form" autocomplete="off">
-      <h3 id="bot-form-title">New bot</h3>
-      <label>Name <input id="bot-name" required maxlength="80"></label>
-      <label>Instructions <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea></label>
-      <p class="hint" style="margin-top:4px">Your <a href="#about-title">About me</a> text comes first, then these instructions. This bot sees both.</p>
-      <label>Provider <select id="bot-provider" required></select></label>
-      <label>Model <input id="bot-model" required list="models" maxlength="200" placeholder="Pick from the list or type a model name"></label>
-      <datalist id="models"></datalist>
-      <p id="model-hint" class="hint"></p>
-      <fieldset><legend>Tools it may use</legend><div id="tools"></div></fieldset>
-      <fieldset><legend>Skills it may use</legend>
-        <div id="skills"></div>
-        <p id="skills-hint" class="hint"></p>
-      </fieldset>
-      <p id="workspace-note" class="hint" style="margin-top:12px"></p>
-      <div class="actions">
-        <button id="bot-submit" class="primary" type="submit">Create bot</button>
-        <button id="bot-cancel" type="button" hidden>Cancel</button>
+      <div class="set" id="fallback-provider-label" hidden>
+        <div class="set-name">
+          <label for="fallback-provider">Provider</label>
+          <p class="help">A task one bot hands to another only falls back to an OpenRouter model, because the Claude and Codex command-line tools do not keep to the helper bot's tools.</p>
+        </div>
+        <select id="fallback-provider"></select>
       </div>
-      <p id="bot-status" class="status" role="status"></p>
-    </form>
-  </section>
-  <section class="card" aria-labelledby="sched-title">
-    <h2 id="sched-title">Schedules</h2>
-    <p class="hint">Give a bot a prompt to run on a timetable. Each run is added to the bot's queue. A run missed while Deorbital was off is added once when it starts again. Run now adds one run at once, even when the schedule is off, and does not change its next run. Each run's result goes in a new chat named after the schedule. Times are in the server's time zone: <span id="sched-zone">loading…</span>.</p>
-    <p class="hint">Scheduled runs use the bot's tool rules, the same as a chat you start.</p>
-    <label for="sched-bot" class="muted">Bot</label>
-    <select id="sched-bot"></select>
-    <ul id="sched-list" class="rows"></ul>
-    <form id="sched-form" autocomplete="off">
-      <h3>New schedule</h3>
-      <label>When <input id="sched-cron" required maxlength="100" placeholder="0 9 * * 1-5" spellcheck="false"></label>
-      <p class="hint" style="margin-top:4px">Five fields: minute, hour, day of month, month, day of week. <code>0 9 * * 1-5</code> is 9:00 every weekday. <code>*/15 * * * *</code> is every 15 minutes.</p>
-      <label>Prompt <textarea id="sched-prompt" required placeholder="What the bot should do each time."></textarea></label>
-      <div class="actions"><button id="sched-add" class="primary" type="submit">Add schedule</button></div>
-      <p id="sched-status" class="status" role="status"></p>
+      <div class="set" id="fallback-model-label" hidden>
+        <div class="set-name"><label for="fallback-model">Model</label></div>
+        <select id="fallback-model"></select>
+      </div>
+      <p id="fallback-models" class="status" role="status"></p>
+      <div class="card-foot">
+        <p id="fallback-status" class="status" role="status"></p>
+        <button id="fallback-save" class="primary" type="submit" hidden>Save fallback</button>
+      </div>
     </form>
   </section>
 
-  <section class="card" aria-labelledby="mem-title">
-    <h2 id="mem-title">Memories</h2>
-    <p class="hint">Short notes a bot saves for itself when it has the Memory tool. They are not added to every chat: the bot looks them up when it needs them. You can fix a note or forget it. A bot's memory has a size limit, so it has to forget before it saves more.</p>
-    <label for="mem-bot" class="muted">Bot</label>
-    <select id="mem-bot"></select>
-    <p id="mem-usage" class="muted"></p>
-    <ul id="mem-list" class="rows"></ul>
+  <section class="sec" data-slug="bots" data-words="create edit delete name instructions model tools skills workspace folder" aria-labelledby="bots-title" hidden>
+    <h1 id="bots-title" tabindex="-1">Bots</h1>
+    <p class="intro">A bot has a name, instructions, a model from one of your providers, and the tools it may use. Each gets its own workspace folder.</p>
+    <h2 class="card-label" id="bots-label">Your bots</h2>
+    <div class="card"><ul id="bots" class="rows" aria-labelledby="bots-label"><li class="empty-note">Loading…</li></ul></div>
+    <form id="bot-form" autocomplete="off" data-name="the new bot">
+      <h2 id="bot-form-title" class="sub">New bot</h2>
+      <h2 class="card-label">Name and model</h2>
+      <div class="card">
+        <div class="set">
+          <div class="set-name"><label for="bot-name">Name</label></div>
+          <input id="bot-name" required maxlength="80">
+        </div>
+        <div class="set wide">
+          <div class="set-name">
+            <label for="bot-instructions">Instructions</label>
+            <p class="help">Your <a href="#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p>
+          </div>
+          <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea>
+        </div>
+        <div class="set">
+          <div class="set-name"><label for="bot-provider">Provider</label></div>
+          <select id="bot-provider" required></select>
+        </div>
+        <div class="set">
+          <div class="set-name"><label for="bot-model">Model</label><p id="model-hint" class="help"></p></div>
+          <input id="bot-model" required list="models" maxlength="200" placeholder="Pick or type a model">
+        </div>
+        <datalist id="models"></datalist>
+        <div class="set">
+          <div class="set-name"><span>Workspace folder</span><p id="workspace-note" class="help"></p></div>
+        </div>
+      </div>
+      <h2 class="card-label" id="tools-label">Tools it may use</h2>
+      <div class="card switches" id="tools" role="group" aria-labelledby="tools-label"></div>
+      <h2 class="card-label" id="skills-label">Skills it may use</h2>
+      <div class="card">
+        <p id="skills-hint"></p>
+        <div id="skills" class="switches" role="group" aria-labelledby="skills-label"></div>
+      </div>
+      <div class="form-foot">
+        <p id="bot-status" class="status" role="status"></p>
+        <button id="bot-cancel" class="quiet" type="button" hidden>Cancel</button>
+        <button id="bot-submit" class="primary" type="submit">Create bot</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="sec" data-slug="schedules" data-words="cron timetable run now every weekday time zone queue" aria-labelledby="sched-title" hidden>
+    <h1 id="sched-title" tabindex="-1">Schedules</h1>
+    <p class="intro">Give a bot a prompt to run on a timetable. Each run is added to the bot's queue, and its result goes in a new chat named after the schedule. Scheduled runs use the bot's tool rules, the same as a chat you start.</p>
+    <h2 class="card-label">Bot</h2>
+    <div class="card">
+      <div class="set">
+        <div class="set-name"><label for="sched-bot">Show schedules for</label><p class="help">Times are in the server's time zone: <span id="sched-zone">loading…</span>.</p></div>
+        <select id="sched-bot"></select>
+      </div>
+    </div>
+    <h2 class="card-label" id="sched-label">This bot's schedules</h2>
+    <div class="card"><ul id="sched-list" class="rows" aria-labelledby="sched-label"><li class="empty-note">Loading…</li></ul></div>
+    <p class="card-note">Run now adds one run at once, even when the schedule is off, and does not change its next run. A run missed while Deorbital was off is added once when it starts again.</p>
+    <p id="sched-status" class="status" role="status"></p>
+    <h2 class="card-label">New schedule</h2>
+    <form id="sched-form" class="card" autocomplete="off" data-name="the new schedule">
+      <div class="set">
+        <div class="set-name">
+          <label for="sched-cron">When</label>
+          <p class="help">Five fields: minute, hour, day of month, month, day of week. <code>0 9 * * 1-5</code> is 9:00 every weekday. <code>*/15 * * * *</code> is every 15 minutes.</p>
+        </div>
+        <input id="sched-cron" class="mono" required maxlength="100" placeholder="0 9 * * 1-5" spellcheck="false">
+      </div>
+      <div class="set wide">
+        <div class="set-name"><label for="sched-prompt">Prompt</label></div>
+        <textarea id="sched-prompt" required placeholder="What the bot should do each time."></textarea>
+      </div>
+      <div class="card-foot"><button id="sched-add" class="primary" type="submit">Add schedule</button></div>
+    </form>
+  </section>
+
+  <section class="sec" data-slug="memories" data-words="memory remember notes forget fix" aria-labelledby="mem-title" hidden>
+    <h1 id="mem-title" tabindex="-1">Memories</h1>
+    <p class="intro">Short notes a bot saves for itself when it has the Memory tool. They are not added to every chat: the bot looks them up when it needs them. You can fix a note or forget it.</p>
+    <h2 class="card-label">Bot</h2>
+    <div class="card">
+      <div class="set">
+        <div class="set-name"><label for="mem-bot">Show memories of</label><p id="mem-usage" class="help"></p></div>
+        <select id="mem-bot"></select>
+      </div>
+    </div>
+    <h2 class="card-label" id="mem-label">What it remembers</h2>
+    <div class="card"><ul id="mem-list" class="rows" aria-labelledby="mem-label" data-name="a memory"><li class="empty-note">Loading…</li></ul></div>
+    <p class="card-note">A bot's memory has a size limit, so it has to forget before it saves more.</p>
     <p id="mem-status" class="status" role="status"></p>
   </section>
 
-  <section class="card" aria-labelledby="perm-title">
-    <h2 id="perm-title">Tool permissions</h2>
-    <p class="hint">What a bot may do with each tool. “Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” follows the tool’s built-in rule: tools that stay in the bot’s workspace run on their own, and tools that reach the internet ask you first.</p>
-    <label for="perm-bot" class="muted">Bot</label>
-    <select id="perm-bot"></select>
-    <ul id="perm-rules" class="rows"></ul>
+  <section class="sec" data-slug="permissions" data-words="allow ask me first approval block default rules tools" aria-labelledby="perm-title" hidden>
+    <h1 id="perm-title" tabindex="-1">Tool permissions</h1>
+    <p class="intro">What a bot may do with each tool. “Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” follows the tool’s built-in rule: tools that stay in the bot’s workspace run on their own, and tools that reach the internet ask you first.</p>
+    <h2 class="card-label">Bot</h2>
+    <div class="card">
+      <div class="set">
+        <div class="set-name"><label for="perm-bot">Set rules for</label></div>
+        <select id="perm-bot"></select>
+      </div>
+    </div>
+    <h2 class="card-label" id="perm-label">Rules</h2>
+    <div class="card"><ul id="perm-rules" class="rows" aria-labelledby="perm-label"><li class="empty-note">Loading…</li></ul></div>
     <p id="perm-status" class="status" role="status"></p>
   </section>
 
-  <section class="card" aria-labelledby="data-title">
-    <h2 id="data-title">Your data</h2>
-    <p class="hint">Export your providers (names only), bots, tool rules, fallback model and conversations. API keys and other secrets are never included. The JSON file can be imported on another install. The Markdown file is for reading. Importing adds what is missing and leaves everything already here as it is, so it is safe to import the same file twice. A provider that needs an API key must be added here first, with the same name.</p>
-    <div class="actions">
-      <a class="nav" id="export-json" href="/api/export?format=json" download>Download JSON</a>
-      <a class="nav" id="export-md" href="/api/export?format=markdown" download>Download Markdown</a>
+  <section class="sec" data-slug="data" data-words="export import download backup json markdown file" aria-labelledby="data-title" hidden>
+    <h1 id="data-title" tabindex="-1">Your data</h1>
+    <p class="intro">Export your providers (names only), bots, tool rules, fallback model and conversations. API keys and other secrets are never included.</p>
+    <h2 class="card-label">Export</h2>
+    <div class="card">
+      <div class="set">
+        <div class="set-name"><span>JSON</span><p class="help">Can be imported on another install.</p></div>
+        <a class="btn" id="export-json" href="/api/export?format=json" download>Download JSON</a>
+      </div>
+      <div class="set">
+        <div class="set-name"><span>Markdown</span><p class="help">For reading.</p></div>
+        <a class="btn" id="export-md" href="/api/export?format=markdown" download>Download Markdown</a>
+      </div>
     </div>
-    <form id="import-form">
-      <h3>Import</h3>
-      <label>Export file (JSON) <input id="import-file" type="file" accept="application/json,.json" required></label>
-      <div class="actions"><button id="import-go" class="primary" type="submit">Import</button></div>
-      <p id="import-status" class="status" role="status"></p>
+    <h2 class="card-label">Import</h2>
+    <form id="import-form" class="card" data-name="the import">
+      <div class="set">
+        <div class="set-name">
+          <label for="import-file">Export file (JSON)</label>
+          <p class="help">Importing adds what is missing and leaves everything already here as it is, so it is safe to import the same file twice. A provider that needs an API key must be added here first, with the same name.</p>
+        </div>
+        <input id="import-file" type="file" accept="application/json,.json" required>
+      </div>
+      <div class="card-foot">
+        <p id="import-status" class="status" role="status"></p>
+        <button id="import-go" class="primary" type="submit">Import</button>
+      </div>
       <ul id="import-notes" class="rows"></ul>
     </form>
   </section>
 </main>
+</div>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
 const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools" };
 const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
-const state = { providers: [], editingId: null, fallback: null };
+const state = { providers: [], editingId: null, fallback: null, aboutMe: "" };
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -198,6 +480,12 @@ function say(node, text, kind) {
   node.textContent = text;
   node.className = "status" + (kind ? " " + kind : "");
 }
+/** A list row: its words on the left (a title and a muted meta line), its actions on the right. */
+function row(main, meta, ...actions) {
+  return el("li", {}, el("span", { className: "row-main" }, main, meta ? el("span", { className: "row-meta" }, ...[meta].flat()) : ""),
+    actions.length ? el("span", { className: "row-actions" }, ...actions) : "");
+}
+const empty = (text) => el("li", { className: "empty-note", textContent: text });
 
 /** Deleting asks twice: the first click arms the button, the second does it. It disarms after a few seconds. */
 function confirmClick(button, armedText, action) {
@@ -216,10 +504,161 @@ function confirmClick(button, armedText, action) {
   });
 }
 
+// ---------- sections, the nav and its search
+
+/** One entry per section, read from the page: its slug, its element, its nav row, and the words the nav search matches. */
+const SECTIONS = [...document.querySelectorAll("section[data-slug]")].map((section) => {
+  const link = document.querySelector('.nav-row[data-slug="' + section.dataset.slug + '"]');
+  return { slug: section.dataset.slug, section, link, label: link.textContent.trim(), words: "" };
+});
+const bySlug = new Map(SECTIONS.map((s) => [s.slug, s]));
+let current = null;
+
+/** `#/settings/<slug>` names a section. An older `#<element-id>` link opens the section that holds that element. */
+function route(hash) {
+  const m = /^#\/settings\/([a-z]+)$/.exec(hash);
+  if (m && bySlug.has(m[1])) return { slug: m[1] };
+  const target = hash.length > 1 && document.getElementById(decodeURIComponent(hash.slice(1)));
+  const section = target && target.closest("section[data-slug]");
+  return section ? { slug: section.dataset.slug, target } : { slug: SECTIONS[0].slug };
+}
+
+function show(slug) {
+  current = slug;
+  for (const s of SECTIONS) {
+    s.section.hidden = s.slug !== slug;
+    if (s.slug === slug) s.link.setAttribute("aria-current", "page");
+    else s.link.removeAttribute("aria-current");
+  }
+  document.title = bySlug.get(slug).label + " · Settings · Deorbital";
+  hideLeave();
+  window.scrollTo(0, 0);
+}
+
+/** Open a section the person asked for, unless the open one holds an edit that is not saved yet. */
+function go(slug, push) {
+  const fromDrawer = document.body.classList.contains("nav-open");
+  setNav(false);
+  if (slug === current) return;
+  if (dirtyHere().length) return askLeave(slug);
+  if (push) history.pushState(null, "", "#/settings/" + slug);
+  show(slug);
+  if (fromDrawer) bySlug.get(slug).section.querySelector("h1").focus();
+}
+
+$("nav-groups").addEventListener("click", (e) => {
+  const link = e.target.closest(".nav-row");
+  if (!link || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  go(link.dataset.slug, true);
+});
+window.addEventListener("hashchange", () => {
+  const { slug, target } = route(location.hash);
+  if (slug !== current && dirtyHere().length) {
+    history.replaceState(null, "", "#/settings/" + current); // the edit stays on screen, so the address does too
+    return askLeave(slug);
+  }
+  if (slug !== current) show(slug);
+  if (target) { history.replaceState(null, "", "#/settings/" + slug); target.scrollIntoView({ block: "start" }); }
+});
+
+/** Every word typed must appear in a section's name, its extra words, or its text. Groups with no match hide. */
+function filterNav() {
+  const words = $("nav-search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  for (const s of SECTIONS) {
+    const match = words.every((w) => s.words.includes(w));
+    s.link.parentElement.hidden = !match;
+    if (match) shown++;
+  }
+  for (const group of document.querySelectorAll("#nav-groups .group")) group.hidden = !group.querySelector("li:not([hidden])");
+  $("nav-none").hidden = shown > 0;
+  $("nav-none").textContent = shown ? "" : "No settings match “" + $("nav-search").value.trim() + "”.";
+}
+/** Read once, before any list loads, so a bot's name in a list does not make every section match it. */
+for (const s of SECTIONS) s.words = (s.label + " " + s.section.dataset.words + " " + s.section.textContent).toLowerCase().replace(/\s+/g, " ");
+$("nav-search").addEventListener("input", filterNav);
+$("nav-search").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    const first = SECTIONS.find((s) => !s.link.parentElement.hidden);
+    if (first) { e.preventDefault(); go(first.slug, true); }
+  } else if (e.key === "Escape" && $("nav-search").value) {
+    e.stopPropagation();
+    $("nav-search").value = "";
+    filterNav();
+  }
+});
+
+/** Under 720px the nav is a drawer. While it is open the page behind it cannot be reached. */
+function setNav(open) {
+  const wasOpen = document.body.classList.contains("nav-open");
+  document.body.classList.toggle("nav-open", open);
+  $("scrim").hidden = !open;
+  $("pane").inert = open;
+  $("open-nav").setAttribute("aria-expanded", String(open));
+  if (open) $("nav-search").focus();
+  else if (wasOpen) $("open-nav").focus();
+}
+$("open-nav").addEventListener("click", () => setNav(true));
+$("scrim").addEventListener("click", () => setNav(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("nav-open")) setNav(false); });
+matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false));
+
+// ---------- edits not saved yet
+
+/**
+ * The forms (and the memory list, while a memory is being edited) that hold the person's typing until they save.
+ * Each says how to put back what the server holds. A form is dirty from its first edit until it is saved or put back.
+ */
+const GUARDED = {
+  "about-form": () => { $("about-text").value = state.aboutMe; },
+  "provider-form": () => { $("provider-form").reset(); syncKeyField(); },
+  "fallback-form": () => resetFallbackForm(),
+  "bot-form": () => resetBotForm(),
+  "sched-form": () => $("sched-form").reset(),
+  "mem-list": () => loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")),
+  "import-form": () => $("import-form").reset(),
+};
+const dirty = new Set();
+for (const id of Object.keys(GUARDED)) {
+  const mark = () => dirty.add(id);
+  $(id).addEventListener("input", mark);
+  $(id).addEventListener("change", mark);
+}
+const clean = (id) => dirty.delete(id);
+const dirtyHere = () => [...dirty].filter((id) => $(id).closest("section").dataset.slug === current);
+
+let leavingTo = null;
+function askLeave(slug) {
+  leavingTo = slug;
+  const names = dirtyHere().map((id) => id === "bot-form" && state.editingId ? "this bot" : $(id).dataset.name);
+  $("leave-text").textContent = "Your changes to " + names.join(" and ") + " are not saved.";
+  $("leave").hidden = false;
+  $("leave-stay").focus();
+}
+function hideLeave() {
+  leavingTo = null;
+  $("leave").hidden = true;
+}
+$("leave-stay").addEventListener("click", () => {
+  const first = $(dirtyHere()[0]);
+  hideLeave();
+  const field = first && first.querySelector("input:not([type=checkbox]), textarea, select");
+  if (field) field.focus();
+});
+$("leave-go").addEventListener("click", () => {
+  const to = leavingTo;
+  for (const id of dirtyHere()) { GUARDED[id](); clean(id); }
+  hideLeave();
+  if (to) go(to, true);
+});
+window.addEventListener("beforeunload", (e) => { if (dirty.size) e.preventDefault(); });
+
 // ---------- about me
 
 async function loadAboutMe() {
-  $("about-text").value = (await (await api("/api/about-me")).json()).text;
+  state.aboutMe = (await (await api("/api/about-me")).json()).text;
+  $("about-text").value = state.aboutMe;
 }
 
 $("about-form").addEventListener("submit", async (e) => {
@@ -229,7 +668,9 @@ $("about-form").addEventListener("submit", async (e) => {
   say(status, "Saving…");
   try {
     const saved = await (await send("PUT", "/api/about-me", { text: $("about-text").value })).json();
+    state.aboutMe = saved.text;
     $("about-text").value = saved.text;
+    clean("about-form");
     say(status, saved.text === "" ? "Cleared. Bots no longer get an About me text." : "Saved. Every bot sees this from its next reply.", "ok");
   } catch (err) {
     say(status, err.message, "error");
@@ -242,10 +683,10 @@ $("about-form").addEventListener("submit", async (e) => {
 
 function renderProviders() {
   const list = $("providers");
-  if (state.providers.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No providers yet. Add one below." }));
+  if (state.providers.length === 0) return list.replaceChildren(empty("No providers yet. Add one below."));
   list.replaceChildren(...state.providers.map((p) => {
     const remove = el("button", { type: "button", className: "danger", textContent: "Remove", disabled: p.usedBy.length > 0 });
-    if (p.usedBy.length > 0) remove.title = "Used by " + p.usedBy.join(", ");
+    if (p.usedBy.length > 0) remove.title = "Used by " + p.usedBy.join(", ") + ". Move those bots to another provider first.";
     confirmClick(remove, "Click again to remove", async () => {
       try {
         await send("DELETE", "/api/providers/" + p.id);
@@ -255,11 +696,10 @@ function renderProviders() {
         say($("provider-status"), err.message, "error");
       }
     });
-    return el("li", { className: "row" },
-      el("span", { className: "grow" }, el("strong", { textContent: p.name }), " ", el("span", { className: "badge", textContent: KIND_LABEL[p.kind] || p.kind }),
-        p.hasKey ? el("span", { className: "badge", textContent: "key saved" }) : "",
-        p.usedBy.length ? el("span", { className: "muted", textContent: " · used by " + p.usedBy.join(", ") }) : ""),
-      el("span", { className: "row-actions" }, remove));
+    const meta = [el("span", { className: "badge", textContent: KIND_LABEL[p.kind] || p.kind })];
+    if (p.hasKey) meta.push(el("span", { textContent: "Key saved" }));
+    meta.push(el("span", { textContent: p.usedBy.length ? "Used by " + p.usedBy.join(", ") : "Not used by any bot" }));
+    return row(el("span", { textContent: p.name }), meta, remove);
   }));
 }
 
@@ -270,12 +710,13 @@ async function loadProviders() {
   loadFallback().catch((err) => say($("fallback-status"), "Could not load the fallback: " + err.message, "error"));
 }
 
-$("provider-kind").addEventListener("change", () => {
+function syncKeyField() {
   const needsKey = $("provider-kind").value === "openrouter";
   $("key-label").hidden = !needsKey;
   $("provider-key").required = needsKey;
   if (!needsKey) $("provider-key").value = "";
-});
+}
+$("provider-kind").addEventListener("change", syncKeyField);
 
 $("provider-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -289,6 +730,7 @@ $("provider-form").addEventListener("submit", async (e) => {
     const added = await (await send("POST", "/api/providers", body)).json();
     $("provider-name").value = "";
     $("provider-key").value = ""; // the key is not kept on the page once it is stored
+    clean("provider-form");
     say(status, "Added " + added.name + ".", "ok");
     await loadProviders();
   } catch (err) {
@@ -337,6 +779,14 @@ function showFallback(fallback) {
   return loadFallbackModels(select.value);
 }
 
+/** Put the pickers back on the saved fallback (or the first provider when it is off). */
+function resetFallbackForm() {
+  if (state.providers.length === 0) return;
+  $("fallback-provider").value = state.fallback ? state.fallback.providerId : state.providers[0].id;
+  fallbackModelsFor = null;
+  showFallback(state.fallback);
+}
+
 let fallbackModelsRequest = 0;
 let fallbackModelsFor = null;
 let fallbackChanging = false;
@@ -379,6 +829,7 @@ async function changeFallback(request, pending, done) {
   say(status, pending);
   try {
     const { fallback } = await (await request()).json();
+    clean("fallback-form");
     await showFallback(fallback);
     say(status, done, "ok");
   } catch (err) {
@@ -436,9 +887,14 @@ async function loadModels(providerId) {
 }
 $("bot-provider").addEventListener("change", () => loadModels($("bot-provider").value));
 
+/** An on/off setting: its name (and any help) on the left, the switch on the right. */
+function switchRow(value, checked, name, help) {
+  const box = el("input", { type: "checkbox", value, checked });
+  box.setAttribute("role", "switch");
+  return el("label", {}, el("span", { className: "set-name" }, el("span", { textContent: name }), help ? el("span", { className: "help", textContent: help }) : ""), box);
+}
 function renderTools(tools, checked) {
-  $("tools").replaceChildren(...tools.map((t) =>
-    el("label", {}, el("input", { type: "checkbox", value: t, checked: checked.includes(t) }), TOOL_LABEL[t] || t)));
+  $("tools").replaceChildren(...tools.map((t) => switchRow(t, checked.includes(t), TOOL_LABEL[t] || t)));
 }
 const checkedTools = () => [...$("tools").querySelectorAll("input:checked")].map((i) => i.value);
 let allTools = [];
@@ -448,8 +904,8 @@ function renderSkills(skills, checked) {
   const missing = checked.filter((n) => !names.has(n)).map((n) => ({ name: n, description: "No longer in the skills folder." }));
   const all = [...skills, ...missing];
   $("skills").replaceChildren(...(all.length === 0
-    ? [el("p", { className: "muted", textContent: "No skills found." })]
-    : all.map((s) => el("label", {}, el("input", { type: "checkbox", value: s.name, checked: checked.includes(s.name) }), el("strong", { textContent: s.name }), el("span", { className: "muted", textContent: " · " + s.description })))));
+    ? [el("p", { textContent: "No skills found." })]
+    : all.map((s) => switchRow(s.name, checked.includes(s.name), s.name, s.description))));
 }
 const checkedSkills = () => [...$("skills").querySelectorAll("input:checked")].map((i) => i.value);
 let allSkills = [];
@@ -457,6 +913,7 @@ let allSkills = [];
 function resetBotForm() {
   state.editingId = null;
   $("bot-form").reset();
+  clean("bot-form");
   $("bot-form-title").textContent = "New bot";
   $("bot-submit").textContent = "Create bot";
   $("bot-cancel").hidden = true;
@@ -473,9 +930,9 @@ async function loadBots() {
   fillMemoryBots(bots);
   fillPermissionBots(bots);
   const list = $("bots");
-  if (bots.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No bots yet." }));
+  if (bots.length === 0) return list.replaceChildren(empty("No bots yet. Create your first one below."));
   list.replaceChildren(...bots.map((b) => {
-    const edit = el("button", { type: "button", textContent: "Edit" });
+    const edit = el("button", { type: "button", className: "quiet", textContent: "Edit" });
     edit.addEventListener("click", () => editBot(b.id).catch((err) => say($("bot-status"), err.message, "error")));
     const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
     confirmClick(del, "Click again to delete", async () => {
@@ -488,7 +945,7 @@ async function loadBots() {
         say($("bot-status"), err.message, "error");
       }
     });
-    return el("li", { className: "row" }, el("span", { className: "grow" }, el("strong", { textContent: b.name }), el("span", { className: "muted", textContent: " · " + b.model })), el("span", { className: "row-actions" }, edit, del));
+    return row(el("span", { textContent: b.name }), el("code", { textContent: b.model }), edit, del);
   }));
 }
 
@@ -504,10 +961,10 @@ async function editBot(id) {
   $("bot-model").value = bot.model;
   renderTools(allTools, bot.tools);
   renderSkills(allSkills, bot.skills);
-  $("workspace-note").textContent = "Workspace folder: " + bot.workspacePath;
+  $("workspace-note").textContent = bot.workspacePath;
   say($("bot-status"), "");
   $("bot-form").scrollIntoView({ behavior: "smooth", block: "start" });
-  $("bot-name").focus();
+  $("bot-name").focus({ preventScroll: true });
 }
 
 $("bot-form").addEventListener("submit", async (e) => {
@@ -538,19 +995,25 @@ $("bot-form").addEventListener("submit", async (e) => {
 
 // ---------- schedules
 
-function fillScheduleBots(bots) {
-  const select = $("sched-bot");
+/** A bot picker with no bots to pick is hidden, not shown empty; the list under it says what to do. */
+function fillBotPicker(select, bots) {
   const before = select.value;
   select.replaceChildren(...bots.map((b) => new Option(b.name, b.id)));
   if (bots.some((b) => b.id === before)) select.value = before;
+  select.disabled = bots.length === 0;
+  select.closest(".card").hidden = bots.length === 0;
+  select.closest(".card").previousElementSibling.hidden = bots.length === 0;
+}
+
+function fillScheduleBots(bots) {
+  fillBotPicker($("sched-bot"), bots);
   const none = bots.length === 0;
-  select.disabled = none;
   $("sched-add").disabled = none;
   if (none) {
-    $("sched-list").replaceChildren(el("li", { className: "empty-note", textContent: "Create a bot to schedule it." }));
+    $("sched-list").replaceChildren(empty("Create a bot to schedule it."));
     return;
   }
-  showSchedulesOf(select.value);
+  showSchedulesOf($("sched-bot").value);
 }
 
 let schedulesRequest = 0;
@@ -573,7 +1036,7 @@ function pollSchedules(botId) {
 /** Show another bot's schedules. The old rows go at once, so no button acts on the bot that was shown before. */
 function showSchedulesOf(botId) {
   schedulesShown = { key: "", inLine: false, runs: new Map() };
-  $("sched-list").replaceChildren(el("li", { className: "empty-note", textContent: "Loading…" }));
+  $("sched-list").replaceChildren(empty("Loading…"));
   loadSchedules(botId).catch((err) => say($("sched-status"), err.message, "error"));
 }
 
@@ -606,9 +1069,11 @@ async function loadSchedules(botId, poll = false) {
   }
   schedulesShown = { key, inLine, runs: new Map() };
   $("sched-zone").textContent = timeZone;
-  if (schedules.length === 0) return $("sched-list").replaceChildren(el("li", { className: "empty-note", textContent: "No schedules for this bot." }));
+  if (schedules.length === 0) return $("sched-list").replaceChildren(empty("No schedules for this bot yet. Add one below."));
   $("sched-list").replaceChildren(...schedules.map((s) => {
-    const toggle = el("input", { type: "checkbox", checked: s.enabled, "aria-label": "Run \"" + s.prompt.slice(0, 40) + "\"" });
+    const toggle = el("input", { type: "checkbox", checked: s.enabled });
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", "Run “" + s.prompt.slice(0, 40) + "” on its timetable");
     toggle.addEventListener("change", async () => {
       toggle.disabled = true;
       try {
@@ -621,7 +1086,7 @@ async function loadSchedules(botId, poll = false) {
       toggle.disabled = false;
       await loadSchedules(botId).catch(() => {}); // show what the server holds, including the new next run
     });
-    const run = el("button", { type: "button", textContent: "Run now" });
+    const run = el("button", { type: "button", className: "quiet", textContent: "Run now" });
     run.addEventListener("click", async () => {
       run.disabled = true;
       try {
@@ -645,14 +1110,11 @@ async function loadSchedules(botId, poll = false) {
       }
     });
     const badge = el("span", { className: "badge", role: "status" });
-    const row = { badge, run };
-    schedulesShown.runs.set(s.id, row);
-    showRun(row, s.inLine);
-    const next = s.enabled ? "next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" }) : "paused";
-    return el("li", { className: "row" },
-      el("label", { className: "muted" }, toggle, " On"),
-      el("span", { className: "grow" }, el("code", { textContent: s.cron }), el("span", { className: "muted", textContent: " · " + next + " " }), badge, el("br"), s.prompt),
-      el("span", { className: "row-actions" }, run, del));
+    const shown = { badge, run };
+    schedulesShown.runs.set(s.id, shown);
+    showRun(shown, s.inLine);
+    const next = s.enabled ? "Next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" }) : "Paused";
+    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], run, del, el("label", { className: "hit" }, toggle));
   }));
 }
 
@@ -665,6 +1127,7 @@ $("sched-form").addEventListener("submit", async (e) => {
   try {
     await send("POST", "/api/bots/" + botId + "/schedules", { cron: $("sched-cron").value, prompt: $("sched-prompt").value });
     $("sched-form").reset();
+    clean("sched-form");
     say($("sched-status"), "Schedule added.", "ok");
     await loadSchedules(botId);
   } catch (err) {
@@ -676,17 +1139,13 @@ $("sched-form").addEventListener("submit", async (e) => {
 // ---------- memories
 
 function fillMemoryBots(bots) {
-  const select = $("mem-bot");
-  const before = select.value;
-  select.replaceChildren(...bots.map((b) => new Option(b.name, b.id)));
-  if (bots.some((b) => b.id === before)) select.value = before;
-  select.disabled = bots.length === 0;
+  fillBotPicker($("mem-bot"), bots);
   if (bots.length === 0) {
     $("mem-usage").textContent = "";
-    $("mem-list").replaceChildren(el("li", { className: "empty-note", textContent: "Create a bot to see its memories." }));
+    $("mem-list").replaceChildren(empty("Create a bot to see its memories."));
     return;
   }
-  loadMemories(select.value).catch((err) => say($("mem-status"), err.message, "error"));
+  loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error"));
 }
 
 let memoriesRequest = 0;
@@ -694,13 +1153,13 @@ async function loadMemories(botId) {
   const mine = ++memoriesRequest;
   const { memories, usedChars, limitChars } = await (await api("/api/bots/" + botId + "/memories")).json();
   if (mine !== memoriesRequest) return;
+  clean("mem-list");
   $("mem-usage").textContent = memories.length + (memories.length === 1 ? " memory" : " memories") + " · " + usedChars + " of " + limitChars + " characters used";
-  if (memories.length === 0) return $("mem-list").replaceChildren(el("li", { className: "empty-note", textContent: "Nothing remembered yet." }));
+  if (memories.length === 0) return $("mem-list").replaceChildren(empty("Nothing remembered yet. A bot with the Memory tool saves notes here as it works."));
   $("mem-list").replaceChildren(...memories.map((m) => {
-    const text = el("span", { className: "grow", textContent: m.content });
-    const edit = el("button", { type: "button", textContent: "Edit" });
+    const edit = el("button", { type: "button", className: "quiet", textContent: "Edit" });
     const forget = el("button", { type: "button", className: "danger", textContent: "Forget" });
-    const row = el("li", { className: "row" }, text, el("span", { className: "row-actions" }, edit, forget));
+    const item = row(el("span", { textContent: m.content }), null, edit, forget);
     confirmClick(forget, "Click again to forget", async () => {
       try {
         await send("DELETE", "/api/memories/" + m.id);
@@ -712,9 +1171,10 @@ async function loadMemories(botId) {
       }
     });
     edit.addEventListener("click", () => {
-      const box = el("textarea", { value: m.content, maxlength: 500, "aria-label": "Memory text", className: "grow" });
+      const box = el("textarea", { value: m.content, maxLength: 500 });
+      box.setAttribute("aria-label", "Memory text");
       const save = el("button", { type: "button", className: "primary", textContent: "Save" });
-      const cancel = el("button", { type: "button", textContent: "Cancel" });
+      const cancel = el("button", { type: "button", className: "quiet", textContent: "Cancel" });
       save.addEventListener("click", async () => {
         save.disabled = true;
         try {
@@ -727,10 +1187,11 @@ async function loadMemories(botId) {
         }
       });
       cancel.addEventListener("click", () => loadMemories(botId).catch((err) => say($("mem-status"), err.message, "error")));
-      row.replaceChildren(box, el("span", { className: "row-actions" }, save, cancel));
+      item.className = "editing";
+      item.replaceChildren(box, el("span", { className: "row-actions" }, cancel, save));
       box.focus();
     });
-    return row;
+    return item;
   }));
 }
 $("mem-bot").addEventListener("change", () => { say($("mem-status"), ""); loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")); });
@@ -738,16 +1199,12 @@ $("mem-bot").addEventListener("change", () => { say($("mem-status"), ""); loadMe
 // ---------- tool permissions
 
 function fillPermissionBots(bots) {
-  const select = $("perm-bot");
-  const before = select.value;
-  select.replaceChildren(...bots.map((b) => new Option(b.name, b.id)));
-  if (bots.some((b) => b.id === before)) select.value = before;
-  select.disabled = bots.length === 0;
+  fillBotPicker($("perm-bot"), bots);
   if (bots.length === 0) {
-    $("perm-rules").replaceChildren(el("li", { className: "empty-note", textContent: "Create a bot to set its permissions." }));
+    $("perm-rules").replaceChildren(empty("Create a bot to set its permissions."));
     return;
   }
-  loadRules(select.value).catch((err) => say($("perm-status"), err.message, "error"));
+  loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error"));
 }
 
 let rulesRequest = 0;
@@ -756,8 +1213,8 @@ async function loadRules(botId) {
   const rules = await (await api("/api/bots/" + botId + "/rules")).json();
   if (mine !== rulesRequest) return;
   $("perm-rules").replaceChildren(...rules.map((r) => {
-    const select = el("select", { "aria-label": (TOOL_LABEL[r.tool] || r.tool) + " rule" },
-      ...RULE_CHOICES.map(([value, label]) => new Option(label, value)));
+    const select = el("select", {}, ...RULE_CHOICES.map(([value, label]) => new Option(label, value)));
+    select.setAttribute("aria-label", (TOOL_LABEL[r.tool] || r.tool) + " rule");
     select.value = r.rule || "";
     select.addEventListener("change", async () => {
       select.disabled = true;
@@ -771,7 +1228,7 @@ async function loadRules(botId) {
         select.disabled = false;
       }
     });
-    return el("li", { className: "row" }, el("span", { className: "grow", textContent: TOOL_LABEL[r.tool] || r.tool }), select);
+    return el("li", {}, el("span", { className: "row-main", textContent: TOOL_LABEL[r.tool] || r.tool }), select);
   }));
 }
 $("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error")); });
@@ -793,9 +1250,10 @@ $("import-form").addEventListener("submit", async (e) => {
     const c = r.created, h = r.alreadyHad;
     say(status, "Imported " + c.bots + " bots, " + c.providers + " providers and " + c.conversations + " conversations" + (c.fallback ? ", and the fallback model" : "") +
       ". Already here, left as they were: " + h.bots + " bots, " + h.providers + " providers, " + h.conversations + " conversations.", r.skipped.length ? "" : "ok");
-    notes.replaceChildren(...r.skipped.map((n) => el("li", { className: "row", textContent: n })),
-      ...r.ignored.map((n) => el("li", { className: "row muted", textContent: "This version does not read “" + n + "” in the file, so it was left out." })));
+    notes.replaceChildren(...r.skipped.map((n) => el("li", { textContent: n })),
+      ...r.ignored.map((n) => el("li", { className: "empty-note", textContent: "This version does not read “" + n + "” in the file, so it was left out." })));
     $("import-form").reset();
+    clean("import-form");
     await Promise.all([loadProviders(), loadBots()]);
   } catch (err) {
     say(status, err.message, "error");
@@ -803,6 +1261,12 @@ $("import-form").addEventListener("submit", async (e) => {
     $("import-go").disabled = false;
   }
 });
+
+{
+  const { slug, target } = route(location.hash);
+  show(slug);
+  if (target) { history.replaceState(null, "", "#/settings/" + slug); target.scrollIntoView({ block: "start" }); }
+}
 
 (async function start() {
   loadAboutMe().catch((err) => say($("about-status"), "Could not load: " + err.message, "error"));
