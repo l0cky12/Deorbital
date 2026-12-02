@@ -320,3 +320,20 @@ test("the app will not start with sign-in off on a HOST other than loopback", ()
   assert.notEqual(run.status, 0);
   assert.match(run.stderr, /DEORBITAL_NO_SIGN_IN=1 is only allowed when HOST is 127\.0\.0\.1, ::1 or localhost, got "0\.0\.0\.0"/);
 });
+
+test("an export holds neither the password hash nor the sessions", async () => {
+  await serve(true);
+  await auth.setPassword(LOCAL_OWNER, PASSWORD);
+  const cookie = await signIn();
+  const res = await send("GET", "/api/export?format=json", { cookie });
+  assert.equal(res.status, 200);
+  const exported = await res.text();
+  const secrets = [
+    ...(db.prepare("SELECT hash FROM owner_passwords").all() as { hash: string }[]).map((r) => r.hash),
+    ...(db.prepare("SELECT token_hash FROM sessions").all() as { token_hash: string }[]).map((r) => r.token_hash),
+    cookie.split("=")[1]!,
+  ];
+  assert.equal(secrets.length, 3);
+  for (const secret of secrets) assert.equal(exported.includes(secret), false);
+  assert.doesNotMatch(exported, /scrypt\$/);
+});

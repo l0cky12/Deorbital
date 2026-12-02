@@ -4,7 +4,7 @@ Deorbital is a self-hosted, open-source, web-first personal agent app. You run i
 
 ## Status
 
-Deorbital runs. You can start it, add a provider, create bots, chat, run bots on a schedule, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
+Deorbital runs. You can start it, sign in, add a provider, create bots, chat, run bots on a schedule, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
 
 Some features are written and tested but not yet connected to the running app: coding jobs with isolation. [Not connected yet](#not-connected-yet) says what that means. The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
 
@@ -20,7 +20,7 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Deorbital has no runtime 
    npm start
    ```
 
-2. Open <http://127.0.0.1:3000>. With no bots yet, the page shows two steps.
+2. The terminal prints a setup code. Open <http://127.0.0.1:3000>, which takes you to the sign-in page, enter the code and choose a password of 12 to 128 characters. With no bots yet, the page then shows two steps.
 3. **Add a provider** in Settings. Pick one:
    - **OpenRouter**: paste an API key. Deorbital checks it with OpenRouter, then stores it encrypted. It is never shown again.
    - **Claude CLI** or **Codex CLI**: install the tool and sign in to it first. Deorbital runs `claude` or `codex` from your `PATH` and uses that login. Set `DEORBITAL_CLAUDE_COMMAND` or `DEORBITAL_CODEX_COMMAND` to use another command.
@@ -33,7 +33,7 @@ Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits 
 
 | Path | What it is |
 | --- | --- |
-| `app.db` | Bots, chats, settings, memories, schedules, usage. |
+| `app.db` | Bots, chats, settings, memories, schedules, usage, the hash of your password and the sign-in sessions. |
 | `vault.key` | The key that encrypts provider API keys. Not part of any backup or export. |
 | `backups/` | Snapshots of `app.db`. |
 | `workspaces/` | One folder per bot, for its files. |
@@ -47,6 +47,7 @@ Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits 
 | `PORT` | `3000` | Port to listen on. |
 | `HOST` | `127.0.0.1` | Address to listen on. |
 | `DEORBITAL_DATA_DIR` | `data` | Where the data lives. |
+| `DEORBITAL_NO_SIGN_IN` | off | Set to `1` to turn [sign-in](#sign-in) off. Allowed only when `HOST` is `127.0.0.1`, `::1` or `localhost`. |
 | `DEORBITAL_ALLOWED_HOSTS` | none | Extra host names the server accepts, for a proxy or another name. |
 | `DEORBITAL_WAKE_SECRET` | off | Turns on [wake on webhook](#wake-on-webhook-v3). At least 32 characters. |
 | `DEORBITAL_BACKUP_HOURS` | `24` | Hours between database snapshots. `0` turns them off. |
@@ -57,9 +58,21 @@ Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits 
 | `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
 
-**There is no sign-in.** Deorbital is for one person. Anyone who can open the page can chat with your bots, spend your provider credits, and approve what they ask to do. Keep `HOST` on `127.0.0.1`. If you must reach it from elsewhere, put it behind a proxy that adds its own authentication and add the host name to `DEORBITAL_ALLOWED_HOSTS`.
-
 **Working on Deorbital.** Run `npm install` once, then `npm test` and `npm run typecheck`.
+
+## Sign-in
+
+Deorbital is for one person, and only that person can use the page and its API. Anyone else who reaches the port gets a `401`, and a browser goes to the sign-in page.
+
+- **First start.** With no password set, the terminal prints a setup code. The sign-in page asks for it and for a new password, so a stranger who reaches the port first cannot claim the app. The code is kept in memory only and stops working once a password is set.
+- **The password** is 12 to 128 characters. Only an scrypt hash of it is kept, in `app.db`.
+- **Sessions.** Signing in keeps this browser signed in for 30 days. The cookie cannot be read by the page's scripts, is not sent from other sites, and is marked `Secure` when the request came over HTTPS. Sign out, or sign out of all devices, in Settings under **Account**.
+- **Wrong passwords.** After each wrong password or setup code in a row, the address must wait before the next try: 1 second, then 2, 4, and so on, up to 15 minutes. A right password clears the wait.
+- **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It also sets the first password, in place of the setup code. Nothing is sent anywhere.
+- **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1`, `::1` or `localhost`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
+- **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count.
+- **Backups and exports.** A backup of `app.db` holds the password hash and the sessions, so restoring one brings back the password you had then. An export holds neither.
+- The [wake route](#wake-on-webhook-v3) needs no session. It checks its own signature.
 
 ## How a bot works
 
@@ -235,6 +248,6 @@ Use the **+** button in the chat to attach files to a message. Each file is save
 - Shell access.
 - Computer use.
 - Screen control.
-- Accounts and sign-in. It is built for one person on their own machine, and anyone who can reach the port can use it. See the quickstart warning.
+- Accounts for more than one person. It is built for one person on their own machine, with one password. See [Sign-in](#sign-in).
 
 A hosted version of Deorbital is possible later. For now it is self-hosted only.
