@@ -37,8 +37,12 @@ for (let i = 0; i < rest.length; i++) {
 }
 
 // ---- HTTP helpers
+const COOKIE_FILE = join(RUN_DIR, "session.cookie");
+const session = () => (existsSync(COOKIE_FILE) ? readFileSync(COOKIE_FILE, "utf8").trim() : undefined);
 async function http(base, method, path, body) {
-  const res = await fetch(base + path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body });
+  const headers = body === undefined ? {} : { "Content-Type": "application/json" };
+  if (base === S.APP_URL && session()) headers.Cookie = session();
+  const res = await fetch(base + path, { method, headers, body });
   const text = await res.text();
   return { status: res.status, text };
 }
@@ -84,6 +88,7 @@ async function browserStart() {
   writeFileSync(join(RUN_DIR, "browser.env"), `BROWSER_PID=${child.pid}\nCDP_PORT=${port}\n`);
   const { browser, page } = await connect();
   await page.setViewportSize({ width: Number(opt.width ?? 1440), height: Number(opt.height ?? 900) });
+  await shareSession(page);
   await browser.close();
   console.log(`browser pid ${child.pid} on CDP port ${port}`);
 }
@@ -121,6 +126,33 @@ async function browserCmd() {
   } catch (err) { die(String(err.message ?? err).split("\n")[0] + (/strict mode/.test(err.message) ? " (more than one element matches: narrow the locator or add --nth)" : "")); } finally { await browser.close(); } // closes this connection only; the browser keeps running
 }
 
+/** Put the run's session cookie in the browser, so pages open signed in. */
+async function shareSession(page) {
+  const cookie = session();
+  if (!cookie) return;
+  const eq = cookie.indexOf("=");
+  await page.context().addCookies([{ name: cookie.slice(0, eq), value: cookie.slice(eq + 1), url: S.APP_URL }]);
+}
+
+// Set the run's password with the setup code the app printed, or sign in with it, and keep the session for `api`, `seed` and the browser.
+async function signin() {
+  const post = async (path, body) => {
+    const res = await fetch(S.APP_URL + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return { res, text: await res.text() };
+  };
+  const status = JSON.parse((await http(S.APP_URL, "GET", "/api/auth/status")).text);
+  let out;
+  if (status.setupNeeded) {
+    const code = readFileSync(join(RUN_DIR, "logs/app.log"), "utf8").match(/setup code: (\S+)/)?.[1] ?? die("no setup code in logs/app.log");
+    out = await post("/api/auth/setup", { code, password: S.PASSWORD });
+  } else out = await post("/api/auth/login", { password: S.PASSWORD });
+  if (!out.res.ok) die(`sign-in failed: HTTP ${out.res.status} ${out.text}`);
+  const cookie = out.res.headers.get("set-cookie")?.split(";")[0] ?? die("no session cookie in the answer");
+  writeFileSync(COOKIE_FILE, cookie + "\n", { mode: 0o600 });
+  if (existsSync(join(RUN_DIR, "browser.env"))) { const { browser, page } = await connect(); await shareSession(page); await browser.close(); }
+  console.log(status.setupNeeded ? "set the password with the setup code; signed in" : "signed in");
+}
+
 async function seed() {
   const app = (m, p, b) => http(S.APP_URL, m, p, b === undefined ? undefined : JSON.stringify(b));
   const prov = JSON.parse((await app("POST", "/api/providers", { name: "Fake OR", kind: "openrouter", apiKey: "good-key" })).text);
@@ -151,7 +183,8 @@ const HELP = `commands:
   browser-stop                                stop it (cleanup.sh does too)
   goto <path>                                 e.g. goto /settings
   click|hover|fill|press|select|check|uncheck|wait|text|count|snapshot|screenshot   see the locator flags at the top of this file
-  api <METHOD> <path> [json]                  call the app's HTTP API and print status and body
+  signin                                      set the run's password (first time) or sign in; api, seed and the browser then use the session
+  api <METHOD> <path> [json]                  call the app's HTTP API with the run's session and print status and body
   fake script <json-array> | log | queue | reset | default <json>   script and inspect the fake OpenRouter
   wake <botId> <message> [--unsigned]         send a correctly signed wake webhook (the run launched with a wake secret)
   seed                                        add provider "Fake OR" and bots Alpha (no tools) and Tooly (http_request, ask_user, memory) through the API
@@ -162,6 +195,7 @@ switch (cmd) {
   case "browser-stop": { const f = join(RUN_DIR, "browser.env"); if (existsSync(f)) { try { process.kill(-Number(parseEnv(f).BROWSER_PID)); } catch {} (await import("node:fs")).rmSync(f); } console.log("browser stopped"); break; }
   case "api": { const [m, p, b] = pos; if (!m || !p) die("api <METHOD> <path> [json]"); process.exitCode = show(await http(S.APP_URL, m.toUpperCase(), p, b)) >= 400 ? 1 : 0; break; }
   case "fake": { const [sub, body] = pos; const m = { script: ["POST", "/control/script"], log: ["GET", "/control/log"], queue: ["GET", "/control/queue"], reset: ["POST", "/control/reset"], default: ["POST", "/control/default"] }[sub]; if (!m) die(HELP); show(await http(S.FAKE_URL, m[0], m[1], body)); break; }
+  case "signin": await signin(); break;
   case "seed": await seed(); break;
   case "wake": await wake(); break;
   case "env": console.log(readFileSync(join(RUN_DIR, "state.env"), "utf8")); break;
