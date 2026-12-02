@@ -877,7 +877,7 @@ function renderNotifications() {
   count.textContent = String(unseen);
   $("bell").setAttribute("aria-label", unseen > 0 ? "Notifications, " + unseen + " new" : "Notifications");
   document.title = unseen > 0 ? "(" + unseen + ") Deorbital" : "Deorbital";
-  const key = open ? JSON.stringify(notes) + state.bots.length + state.botId : null;
+  const key = open ? JSON.stringify(notes) + state.bots.length + state.botId + state.conversationId : null;
   if (key === null || key === shownNotes) return (shownNotes = key); // unchanged: keep rows steady under the pointer
   shownNotes = key;
   if (notes.length === 0) {
@@ -887,12 +887,14 @@ function renderNotifications() {
     const kind = el("b", { className: n.kind, textContent: KIND_LABEL[n.kind] });
     const meta = el("small", {}, kind, " · " + botName(n.botId) + " · " + stamp(n.at));
     const text = el("span", { textContent: n.text });
-    if (n.botId === state.botId || !botOf(n.botId)) return el("li", {}, el("div", { className: "note" }, text, meta));
-    const go = el("button", { type: "button", className: "note go", title: "Go to " + botName(n.botId) }, text, meta);
+    // A finished job opens the chat it ran in, where its result is. Anything else opens its bot.
+    const here = n.botId === state.botId && (!n.conversationId || n.conversationId === state.conversationId);
+    if (here || !botOf(n.botId)) return el("li", {}, el("div", { className: "note" }, text, meta));
+    const go = el("button", { type: "button", className: "note go", title: n.conversationId ? "Open the chat it ran in" : "Go to " + botName(n.botId) }, text, meta);
     go.addEventListener("click", () => {
       if (state.sending) return;
       closePop();
-      selectBot(n.botId).catch((err) => showProblem(err.message));
+      selectBot(n.botId, n.conversationId).catch((err) => showProblem(err.message));
     });
     return el("li", {}, go);
   }));
@@ -906,6 +908,7 @@ async function refreshNotifications() {
   } catch {
     return; // the next poll tries again
   }
+  const known = new Set(notes.map((n) => n.key));
   notes = fresh;
   renderNotifications();
   const key = JSON.stringify(fresh);
@@ -914,7 +917,10 @@ async function refreshNotifications() {
   const first = notesKey === null;
   notesKey = key;
   renderBots();
-  if (!first && !state.turn) refreshSummaries();
+  if (first || state.turn) return;
+  refreshSummaries();
+  // A job that just finished in the chat you are looking at: show its reply without a reload.
+  if (state.conversationId && fresh.some((n) => n.conversationId === state.conversationId && !known.has(n.key))) loadMessages().catch(() => {});
 }
 
 $("bell").addEventListener("click", () => {
@@ -1401,9 +1407,14 @@ function fillConversations(list, selectedId) {
   refreshSummaries([state.botId], list);
 }
 
+/** Counts loads of the open chat. A turn starting also bumps it, so an older response never replaces a newer log. */
+let loadSeq = 0;
 async function loadMessages(focusMessageId) {
   if (!state.conversationId) return showStart();
-  const messages = await (await api("/api/conversations/" + state.conversationId + "/messages")).json();
+  const id = state.conversationId;
+  const mine = ++loadSeq;
+  const messages = await (await api("/api/conversations/" + id + "/messages")).json();
+  if (mine !== loadSeq || id !== state.conversationId) return; // a newer load, a sent message, or another chat took over while this one loaded
   $("log").replaceChildren();
   if (messages.length === 0) showStart();
   messages.forEach((m, i) => addTools(addMessage(m.role, m.content, m.stopped ? "stopped" : "", m), m, i === messages.length - 1));
@@ -1642,6 +1653,7 @@ $("activity-close").addEventListener("click", () => $("activity").close());
 async function run(path, body, prepare) {
   setBusy(true);
   state.turn = true;
+  loadSeq++;
   renderBots(); // the bot's row says it is writing
   prepare();
   const reply = addMessage("assistant", "", "pending");

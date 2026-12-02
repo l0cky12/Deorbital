@@ -48,9 +48,16 @@ const toSchedule = (r: Row): Schedule => ({
   createdAt: r.created_at,
 });
 
+/** Each run gets a chat of its own, named after the schedule: its timetable and the start of its prompt. */
+function chatTitle(s: Pick<Schedule, "cron" | "prompt">): string {
+  const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+  return clip(`Scheduled (${s.cron}): ${clip(s.prompt.trim().split("\n")[0]!, 80)}`, 200); // a chat name is at most 200 characters
+}
+
 /**
  * Time-based triggers. A schedule is a cron expression and a prompt for one bot. When it comes due, the
- * scheduler adds a job to the queue, and the job runs like any other. The scheduler runs nothing itself.
+ * scheduler adds a job to the queue, and the job runs like any other, in a new chat named after the schedule.
+ * The scheduler runs nothing itself.
  *
  * - Times are read in the host's time zone, the process's `TZ`. A server moved to another zone changes
  *   when schedules run. During a clock change a time in the repeated hour runs twice, and a time in the
@@ -82,7 +89,7 @@ export function createScheduler(
       const moved = db
         .prepare("UPDATE schedules SET next_run_at = ? WHERE id = ? AND enabled = 1 AND next_run_at = ?")
         .run(next, s.id, s.nextRunAt);
-      return moved.changes === 1 ? queue.enqueue({ ownerId: s.ownerId, botId: s.botId, prompt: s.prompt }) : undefined;
+      return moved.changes === 1 ? queue.enqueue({ ownerId: s.ownerId, botId: s.botId, prompt: s.prompt, title: chatTitle(s) }) : undefined;
     });
   }
 
