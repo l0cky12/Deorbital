@@ -158,6 +158,9 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   const { approvalPollMs = 500 } = opts;
   const web = createWebTools(opts.web);
   const http = createHttpTool(opts.http);
+  // The app's own API is on a private address. A run that asks for every tool (a woken run or a helper) gets HTTP
+  // that reaches only public addresses, so one approved call cannot create a schedule or change a rule through it.
+  const publicHttp = opts.http?.allowPrivateNetworks ? createHttpTool({ ...opts.http, allowPrivateNetworks: false }) : http;
   const skills = opts.skills;
 
   /**
@@ -190,14 +193,14 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
     };
   }
 
-  function implementation(name: BuiltinTool, bot: Pick<Bot, "id" | "workspacePath">, owner: OwnerId, signal?: AbortSignal): Gated {
+  function implementation(name: BuiltinTool, bot: Pick<Bot, "id" | "workspacePath">, owner: OwnerId, source: RunSource, signal?: AbortSignal): Gated {
     switch (name) {
       case "web_search":
         return web.search;
       case "web_browse":
         return web.browse;
       case "http_request":
-        return http;
+        return asksForEveryTool(source) ? publicHttp : http;
       case "workspace_files":
         return createWorkspaceFiles({ workspace: bot.workspacePath });
       case "ask_user":
@@ -248,8 +251,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
      * The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer.
      * `memory: false` leaves the memory tool out, for a chat the owner turned memory off in.
      * `source` is where the run came from, and decides whether even a tool set to `allow` waits for an answer.
-     * A `handoff` run is a bot another bot handed a task: it gets only the tools in `HELPER_ALLOWED`, and no
-     * `http_request` while private networks are allowed, because the app's own API would be in reach and can create a schedule.
+     * A `handoff` run is a bot another bot handed a task: it gets only the tools in `HELPER_ALLOWED`.
      */
     forBot(
       owner: OwnerId,
@@ -262,7 +264,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
       const tools = bot.tools.filter(
         (name): name is BuiltinTool =>
-          name !== "mcp" && (name !== "memory" || turn.memory !== false) && (!helper || (HELPER_ALLOWED[name] && !(name === "http_request" && opts.http?.allowPrivateNetworks))) && (name !== DELEGATE || delegate !== undefined),
+          name !== "mcp" && (name !== "memory" || turn.memory !== false) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),
       );
       const mcpTools = bot.tools.includes("mcp") && (!helper || HELPER_ALLOWED.mcp) ? (opts.mcp?.tools ?? []) : [];
       const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
@@ -271,7 +273,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         tools
           .filter((name) => name !== DELEGATE)
           .map((name) => {
-            const impl = implementation(name, bot, owner, signal);
+            const impl = implementation(name, bot, owner, turn.source, signal);
             return [name as string, UNTRUSTED_TOOLS.includes(name) ? { ...impl, untrusted: true } : impl];
           }),
       );

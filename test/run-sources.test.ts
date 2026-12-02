@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
-import { listPending, resolveApproval, setRule, type Rule } from "../src/approvals/approvals.ts";
+import { listPending, resolveApproval, setRule, type Rule, type RunSource } from "../src/approvals/approvals.ts";
 import { createBots, type Bot } from "../src/bots/bots.ts";
 import { createChat, type ConversationId } from "../src/chat/chat.ts";
 import { migrate, MIGRATIONS_DIR } from "../src/db/migrate.ts";
@@ -279,4 +281,43 @@ test("upgrading a database from before job sources marks scheduled jobs 'schedul
     { prompt: "handed over", source: "handoff" },
     { prompt: "written without a source", source: "handoff" },
   ]);
+});
+
+test("while private networks are allowed, an approved HTTP call from a woken run or a helper still cannot reach a private address such as the app's own API", async () => {
+  const db = openDb(join(tmp, "app.db"));
+  stops.push(() => db.close());
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const provider = vault.add(owner, { name: "or", kind: "openrouter", apiKey: "sk-test" });
+  const bot = bots.create(owner, { name: "Caller", instructions: "You are Caller.", selection: { providerId: provider.id, model: "m" }, tools: ["http_request"] });
+  setRule(db, { ownerId: owner, botId: bot.id, tool: "http_request", rule: "allow" });
+  const toolbox = createToolbox(db, { http: { allowPrivateNetworks: true }, approvalPollMs: 5 });
+
+  const local = createServer((_req, res) => res.end("the app's own API"));
+  await new Promise<void>((r) => local.listen(0, "127.0.0.1", r));
+  stops.push(() => {
+    local.closeAllConnections();
+    local.close();
+  });
+  const url = `http://127.0.0.1:${(local.address() as AddressInfo).port}/api/schedules`;
+
+  /** One POST to the local server from a run of `source`. The owner approves any request it makes. */
+  const post = async (source: RunSource): Promise<{ ok: boolean; reason?: string }> => {
+    const pending = toolbox.forBot(owner, bot, undefined, { source })!.call("http_request", { method: "POST", url, body: "{}" });
+    if (source === "wake" || source === "handoff") {
+      let asked = listPending(db, { ownerId: owner })[0];
+      while (!asked) {
+        await new Promise((r) => setTimeout(r, 5));
+        asked = listPending(db, { ownerId: owner })[0];
+      }
+      resolveApproval(db, { ownerId: owner, id: asked.id, decision: "approved" });
+    }
+    const reply = JSON.parse(await pending) as { result?: { ok: boolean; reason?: string }; ok: boolean; reason?: string };
+    return reply.result ?? reply; // what came back from outside is wrapped as untrusted
+  };
+
+  assert.equal((await post("chat")).ok, true);
+  assert.equal((await post("schedule")).ok, true);
+  assert.equal((await post("wake")).reason, "blocked_address", "approved, then refused at the private address");
+  assert.equal((await post("handoff")).reason, "blocked_address");
 });

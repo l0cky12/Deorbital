@@ -52,7 +52,7 @@ Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits 
 | `DEORBITAL_BACKUP_HOURS` | `24` | Hours between database snapshots. `0` turns them off. |
 | `DEORBITAL_BACKUP_KEEP` | `7` | How many snapshots to keep. |
 | `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB`, `DEORBITAL_ATTACHMENT_TYPES` | `5`, `5`, a built-in list | Limits on [chat attachments](#chat-attachments-v3). |
-| `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools reach loopback and private addresses. |
+| `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools reach loopback and private addresses. Woken runs and helpers still reach only public addresses with the HTTP tool. |
 | `DEORBITAL_SEARCH_URL` | built in | The endpoint the web search tool uses. |
 | `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
@@ -158,6 +158,7 @@ The server answers `202` with `{"conversationId": "..."}` at once and adds the m
 - Every call must be signed. An unsigned, wrongly signed or misdirected call gets `401` and starts nothing. A timestamp more than five minutes off, or a signature seen before, also gets `401`.
 - The path is part of what is signed, so a call signed for one bot cannot be replayed against another.
 - The message comes from outside, not from you, so every tool call in a woken run waits for your approval, even for a tool whose rule is `allow`. A rule of `block` still blocks. A request nobody answers in time is denied.
+- While `DEORBITAL_ALLOW_PRIVATE_NETWORKS` is on, a woken run's HTTP calls still reach only public addresses. Deorbital's own API is on a private address, and one approved call to it could create a schedule or change a tool rule. Helpers work the same way.
 - The Claude and Codex drivers run their own tools under their own safety model, so this approval step does not reach them.
 - Behind a proxy or on another host name, add that name to `DEORBITAL_ALLOWED_HOSTS`.
 
