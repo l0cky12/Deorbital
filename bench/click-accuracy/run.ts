@@ -17,6 +17,7 @@ const W = 1280;
 const H = 800;
 const BAR = 0.8;
 const MAX_TOKENS = 4000;
+const MAX_INPUT_TOKENS = 10000; // a 1280x800 screenshot plus the prompt measured about 1,700
 
 type Bbox = { x: number; y: number; w: number; h: number };
 type Task = { id: string; instruction: string; bbox: Bbox };
@@ -102,20 +103,28 @@ async function pricing(model: string) {
   const m = list.find((x) => x.id === model);
   if (!m) throw new Error(`${model} is not on OpenRouter`);
   const p = m.pricing ?? {};
-  // Free only when prompt and completion are present and exactly zero, and any image or request charge is too.
-  // A missing or unparseable price counts as paid.
-  const zero = (v: unknown) => v !== undefined && v !== null && v !== "" && Number(v) === 0;
-  const free = zero(p.prompt) && zero(p.completion) && ["image", "request"].every((k) => p[k] === undefined || zero(p[k]));
-  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-  // Worst-case cost of one call: 5000 input tokens and the full max_tokens of output.
-  const bound = 5000 * n(p.prompt) + MAX_TOKENS * n(p.completion) + n(p.request) + 2 * n(p.image);
-  return { free, bound };
+  // Every price this harness relies on must be a valid number. A missing or unparseable one stops the run,
+  // with or without a cap, because the cost of a call could not be bounded.
+  const price = (k: string, required: boolean) => {
+    const v = p[k];
+    if (v === undefined || v === null || v === "") { if (required) throw new Error(`${model}: no ${k} price listed`); return 0; }
+    const x = Number(v);
+    if (!Number.isFinite(x) || x < 0) throw new Error(`${model}: invalid ${k} price ${JSON.stringify(v)}`);
+    return x;
+  };
+  const prompt = price("prompt", true), completion = price("completion", true), image = price("image", false), request = price("request", false);
+  const free = prompt === 0 && completion === 0 && image === 0 && request === 0;
+  // Worst-case cost of one call: MAX_INPUT_TOKENS in and the full MAX_TOKENS out, plus per-request and image charges.
+  // The request also carries provider.max_price at these prices, so OpenRouter cannot route it to a dearer provider.
+  const bound = MAX_INPUT_TOKENS * prompt + MAX_TOKENS * completion + request + 2 * image;
+  return { free, bound, perMillion: { prompt: prompt * 1e6, completion: completion * 1e6 } };
 }
 
-async function callModel(model: string, task: Task, key: string, budget: Budget | null) {
+async function callModel(model: string, task: Task, key: string, budget: Budget | null, maxPrice: { prompt: number; completion: number } | null) {
   const png = readFileSync(join(FIX, `${task.id}.png`)).toString("base64");
   const body = {
     model, temperature: 0, max_tokens: MAX_TOKENS, usage: { include: true }, tools: [COMPUTER_TOOL], tool_choice: "auto",
+    ...(maxPrice ? { provider: { max_price: maxPrice } } : {}),
     messages: [
       { role: "system", content: SYSTEM },
       { role: "user", content: [
@@ -126,7 +135,7 @@ async function callModel(model: string, task: Task, key: string, budget: Budget 
   };
   for (let retries = 0; ; retries++) {
     // Checked before every billable attempt, the first and the retries included.
-    if (budget && budget.spent + budget.bound > budget.cap) throw new CapReached();
+    if (budget && budget.spent + budget.bound > budget.cap) throw new CapReached(`another call could pass the $${budget.cap} cap`);
     const t0 = performance.now();
     const res = await fetch(`${BASE}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) });
     const text = await res.text();
@@ -134,7 +143,13 @@ async function callModel(model: string, task: Task, key: string, budget: Budget 
     let json: any = {};
     try { json = JSON.parse(text); } catch { /* non-JSON body: scored as an http error */ }
     const cost = Number(json?.usage?.cost ?? 0);
-    if (budget) { budget.spent += cost; budget.bound = Math.max(budget.bound, cost); }
+    if (budget) {
+      // A paid answer that does not report its cost, or reports more input than the bound assumes, ends the run.
+      if (res.status === 200 && !Number.isFinite(Number(json?.usage?.cost))) throw new CapReached("response reported no usage.cost");
+      if ((json?.usage?.prompt_tokens ?? 0) > MAX_INPUT_TOKENS) throw new CapReached(`prompt used more than ${MAX_INPUT_TOKENS} tokens`);
+      budget.spent += cost;
+      budget.bound = Math.max(budget.bound, cost);
+    }
     if ((res.status === 429 || res.status >= 500) && retries < 3) { await new Promise((r) => setTimeout(r, 15000)); continue; }
     return { status: res.status, json, ms, cost, retries };
   }
@@ -165,15 +180,15 @@ async function run() {
   const capArg = arg("--max-spend");
   const cap = capArg === undefined ? null : Number(capArg);
   if (cap !== null && !(Number.isFinite(cap) && cap > 0)) throw new Error("--max-spend must be a positive number of USD");
-  const { free, bound } = await pricing(model);
-  if (!free && cap === null) throw new Error(`${model} is paid, or its price is unknown. Pass --max-spend <usd> once the owner has approved it.`);
+  const { free, bound, perMillion } = await pricing(model);
+  if (!free && cap === null) throw new Error(`${model} is paid. Pass --max-spend <usd> once the owner has approved it.`);
   const budget: Budget | null = free ? null : { spent: 0, cap: cap!, bound };
   const tasks: Task[] = JSON.parse(readFileSync(join(FIX, "tasks.json"), "utf8"));
   const steps: Step[] = [];
   for (const task of tasks) {
     let r;
-    try { r = await callModel(model, task, key, budget); } catch (e) {
-      if (e instanceof CapReached) { console.log(`stopped: spent $${budget!.spent.toFixed(5)}, another call could pass the $${cap} cap`); break; }
+    try { r = await callModel(model, task, key, budget, free ? null : perMillion); } catch (e) {
+      if (e instanceof CapReached) { console.log(`stopped after $${budget!.spent.toFixed(5)}: ${e.message}`); break; }
       throw e;
     }
     const { status, json, ms, cost, retries } = r;
