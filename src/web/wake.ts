@@ -36,8 +36,8 @@ export type WakeDeps = {
 
 /**
  * Wake a bot from outside. A signed call starts a new conversation with the message and runs the bot on it
- * in the background, answering at once with the conversation's id. Nobody is at the keyboard, so every tool
- * call in the run waits for a person's approval, whatever the bot's rules say. A rule of `block` still blocks.
+ * in the background, answering at once with the conversation's id. The message comes from outside, so every
+ * tool call in the run waits for a person's approval, whatever the bot's rules say. A rule of `block` still blocks.
  */
 export function createWakeApi(deps: WakeDeps) {
   const now = deps.now ?? (() => new Date());
@@ -80,7 +80,7 @@ export function createWakeApi(deps: WakeDeps) {
 
       const conversation = deps.chat.start(owner, botId);
       recordAction(deps.db, { ownerId: owner, botId, action: "wake", detail: { conversationId: conversation.id } });
-      deps.chat.send(owner, conversation.id, message, { approveEveryTool: true }).catch(onRunError);
+      deps.chat.send(owner, conversation.id, message, { source: "wake" }).catch(onRunError);
       return { conversationId: conversation.id };
     },
   };

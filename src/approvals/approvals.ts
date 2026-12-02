@@ -18,6 +18,23 @@ const DEFAULT_RULE: Record<Risk, Rule> = {
 
 export const DEFAULT_APPROVAL_TTL_MS = 15 * 60_000;
 
+/** Where a run came from. The code that starts a run names it, never anything in the prompt. */
+export type RunSource = "chat" | "schedule" | "wake" | "handoff";
+
+/**
+ * How each source's tool calls are approved. `bot_rules`: the bot's rules decide, as in a chat the owner
+ * started. A schedule's prompt is the owner's own text. `ask_every_tool`: even an `allow` waits for the
+ * owner, because somebody else wrote the message: an outside caller, or another bot.
+ */
+const APPROVAL_BY_SOURCE: Record<RunSource, "bot_rules" | "ask_every_tool"> = {
+  chat: "bot_rules",
+  schedule: "bot_rules",
+  wake: "ask_every_tool",
+  handoff: "ask_every_tool",
+};
+
+export const asksForEveryTool = (source: RunSource): boolean => APPROVAL_BY_SOURCE[source] === "ask_every_tool";
+
 type Subject = { ownerId: OwnerId; botId: string; tool: string };
 
 export type Verdict =
@@ -78,7 +95,7 @@ export function listRules(db: DatabaseSync, q: { ownerId: OwnerId; botId: string
  * Ask whether a bot may run a tool now. The tool layer calls this before every gated call.
  *
  * An explicit rule wins. Otherwise the default comes from `risk`, and no risk means approval.
- * `requireApproval` turns an `allow` into a request for a person, for a caller nobody at the keyboard started.
+ * `requireApproval` turns an `allow` into a request for a person, for a run whose source `asksForEveryTool`.
  * It never loosens a `block`.
  * `pending` means the action must not run yet: wait for `getApproval` to say `approved`.
  */

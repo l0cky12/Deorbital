@@ -5,8 +5,8 @@ import { LOCAL_OWNER } from "../../src/db/owner.ts";
 import { createQueue } from "../../src/queue/queue.ts";
 
 const queue = createQueue(openDb(process.argv[2]!));
-queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "first" });
-queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "second" });
+queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "first", source: "schedule" });
+queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "second", source: "schedule" });
 const job = queue.claimNext({ ownerId: LOCAL_OWNER, botId: "b1" });
 console.log(`claimed ${job?.id}`);
 setInterval(() => {}, 1000);

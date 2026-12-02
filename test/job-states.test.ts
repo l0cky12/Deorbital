@@ -33,10 +33,10 @@ function put(kind: Kind, status: JobStatus, botId = "b1", prompt = `${kind} ${st
   const finished = ["succeeded", "failed", "cancelled"].includes(status) ? "2026-01-01T00:00:01.000Z" : null;
   const row = db
     .prepare(
-      `INSERT INTO jobs (owner_id, bot_id, prompt, status, approval_id, error, delegated_by, started_at, finished_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO jobs (owner_id, bot_id, prompt, status, approval_id, error, source, delegated_by, started_at, finished_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
-    .get(owner, botId, prompt, status, status === "awaiting_approval" ? 1 : null, status === "failed" ? "broke" : null, kind === "handoff" ? "boss" : null, started, finished) as { id: number };
+    .get(owner, botId, prompt, status, status === "awaiting_approval" ? 1 : null, status === "failed" ? "broke" : null, kind === "handoff" ? "handoff" : "schedule", kind === "handoff" ? "boss" : null, started, finished) as { id: number };
   return row.id;
 }
 const statusOf = (id: number): JobStatus => (db.prepare("SELECT status FROM jobs WHERE id = ?").get(id) as { status: JobStatus }).status;

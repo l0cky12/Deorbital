@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { RunSource } from "../approvals/approvals.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
@@ -79,8 +80,8 @@ export function buildPrompt(
 
 type MessageRow = { id: number; role: Role; content: string; created_at: string; stopped: number };
 type Reply = { user: Message; assistant: Message };
-/** `approveEveryTool`: even a tool the owner set to `allow` waits for an answer, for a turn nobody started in person. */
-type RunOpts = { onText?: (chunk: string) => void; signal?: AbortSignal; approveEveryTool?: boolean };
+/** `source`: where the run came from, `chat` unless said. `jobId`: the queued job the turn runs, if a job started it. */
+type RunOpts = { onText?: (chunk: string) => void; signal?: AbortSignal; source?: RunSource; jobId?: number };
 
 /** What a turn needs once the stored conversation is in order: the earlier turns, the user's message, and the reply it replaces. */
 type Prepared = { history: Message[]; user: Message; replaces?: number };
@@ -187,7 +188,7 @@ export function createChat(
             partial += chunk;
             opts.onText?.(chunk);
           },
-          tools: toolbox?.forBot(owner, bot, signal, { memory, approveEveryTool: opts.approveEveryTool }),
+          tools: toolbox?.forBot(owner, bot, signal, { memory, source: opts.source ?? "chat" }),
         });
         recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         text = reply.text;

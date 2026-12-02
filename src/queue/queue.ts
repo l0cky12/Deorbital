@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { RunSource } from "../approvals/approvals.ts";
 import type { ConversationId } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 
@@ -29,6 +30,15 @@ import type { OwnerId } from "../db/owner.ts";
  */
 export type JobStatus = "queued" | "running" | "awaiting_approval" | "succeeded" | "failed" | "cancelled";
 
+/** The sources a job can come from. A new one joins by adding its name here. */
+const JOB_SOURCES = ["schedule", "handoff"] as const satisfies readonly RunSource[];
+export type JobSource = (typeof JOB_SOURCES)[number];
+
+export type NewJob = { ownerId: OwnerId; botId: string; prompt: string; title?: string; scheduleId?: string; conversationId?: ConversationId } & (
+  | { source: "schedule" }
+  | { source: "handoff"; delegatedBy: string }
+);
+
 export type Job = {
   /** Also the queue order. Report and alert modules key a job by `String(id)`. */
   id: number;
@@ -36,6 +46,8 @@ export type Job = {
   botId: string;
   prompt: string;
   status: JobStatus;
+  /** Where the job came from. It decides how the job's tool calls are approved. */
+  source: JobSource;
   /** The latest approval this job asked for. Null if it never asked. */
   approvalId: number | null;
   /** Set exactly when `status` is `failed`. */
@@ -44,7 +56,7 @@ export type Job = {
   delegatedBy: string | null;
   /** The short result a helper returned. Set only on a delegated job that succeeded. */
   summary: string | null;
-  /** The chat the job runs in, once it has started. Null for handed-over jobs, which run without one. */
+  /** The chat the job runs in: set when it was added, or once it has started. Null for handed-over jobs, which run without one. */
   conversationId: ConversationId | null;
   /** The name its chat gets. Null to leave the chat unnamed. */
   title: string | null;
@@ -79,6 +91,7 @@ type Row = {
   bot_id: string;
   prompt: string;
   status: JobStatus;
+  source: string;
   approval_id: number | null;
   error: string | null;
   delegated_by: string | null;
@@ -98,16 +111,21 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
   };
 
   return {
-    /** Add a job to the back of a bot's line. Throws if `prompt` is blank. */
-    enqueue(j: { ownerId: OwnerId; botId: string; prompt: string; delegatedBy?: string; title?: string; scheduleId?: string }): Job {
+    /**
+     * Add a job to the back of a bot's line. Throws if `prompt` is blank. With `conversationId` the job runs in
+     * that chat instead of a new one.
+     */
+    enqueue(j: NewJob): Job {
       return one(
-        "INSERT INTO jobs (owner_id, bot_id, prompt, delegated_by, title, schedule_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
+        "INSERT INTO jobs (owner_id, bot_id, prompt, source, delegated_by, title, schedule_id, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
         j.ownerId,
         j.botId,
         j.prompt,
-        j.delegatedBy ?? null,
+        j.source,
+        j.source === "handoff" ? j.delegatedBy : null,
         j.title ?? null,
         j.scheduleId ?? null,
+        j.conversationId ?? null,
       )!;
     },
 
@@ -257,6 +275,12 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
 
 export type Queue = ReturnType<typeof createQueue>;
 
+/**
+ * A name this build does not know reads as `handoff`, the source that asks for every tool. It never throws:
+ * a job is read right after it is claimed, and a throw there would leave it running and its bot busy.
+ */
+const parseSource = (name: string): JobSource => JOB_SOURCES.find((s) => s === name) ?? "handoff";
+
 function toJob(r: Row): Job {
   return {
     id: r.id,
@@ -264,6 +288,7 @@ function toJob(r: Row): Job {
     botId: r.bot_id,
     prompt: r.prompt,
     status: r.status,
+    source: parseSource(r.source),
     approvalId: r.approval_id,
     error: r.error,
     delegatedBy: r.delegated_by,

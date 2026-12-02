@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { listActivity } from "../src/activity/log.ts";
-import { listPending, resolveApproval, setRule } from "../src/approvals/approvals.ts";
+import { listPending, resolveApproval, setRule, type RunSource } from "../src/approvals/approvals.ts";
 import { createBots } from "../src/bots/bots.ts";
 import type { ToolName } from "../src/bots/tools.ts";
 import { createChat } from "../src/chat/chat.ts";
@@ -159,34 +159,34 @@ const calls = (note: string) => (existsSync(note) ? readFileSync(note, "utf8").s
 test("toolbox: only a bot granted mcp is offered the servers' tools", async () => {
   const mcp = await connected();
   const granted = setup(["mcp", "workspace_files"], mcp);
-  const names = granted.toolbox.forBot(LOCAL_OWNER, granted.bot)!.definitions.map((d) => d.name);
+  const names = granted.toolbox.forBot(LOCAL_OWNER, granted.bot, undefined, { source: "chat" })!.definitions.map((d) => d.name);
   assert.ok(names.includes("workspace_files") && names.includes("mcp_fx_echo") && !names.includes("mcp"));
-  const def = granted.toolbox.forBot(LOCAL_OWNER, granted.bot)!.definitions.find((d) => d.name === "mcp_fx_echo")!;
+  const def = granted.toolbox.forBot(LOCAL_OWNER, granted.bot, undefined, { source: "chat" })!.definitions.find((d) => d.name === "mcp_fx_echo")!;
   assert.deepEqual(def.parameters, { type: "object", properties: { text: { type: "string" } } });
 
   const other = join(tmp, "other");
   mkdirSync(other);
   const plain = setup(["workspace_files"], mcp, undefined, other);
-  assert.deepEqual(plain.toolbox.forBot(LOCAL_OWNER, plain.bot)!.definitions.map((d) => d.name), ["workspace_files"]);
-  assert.equal(parse(await plain.toolbox.forBot(LOCAL_OWNER, plain.bot)!.call("mcp_fx_echo", {})).reason, "unknown_tool");
+  assert.deepEqual(plain.toolbox.forBot(LOCAL_OWNER, plain.bot, undefined, { source: "chat" })!.definitions.map((d) => d.name), ["workspace_files"]);
+  assert.equal(parse(await plain.toolbox.forBot(LOCAL_OWNER, plain.bot, undefined, { source: "chat" })!.call("mcp_fx_echo", {})).reason, "unknown_tool");
 });
 
 test("toolbox: a bot granted only mcp, with no server connected, gets no tools", () => {
   const { toolbox, bot } = setup(["mcp"], { tools: [], close() {} });
-  assert.equal(toolbox.forBot(LOCAL_OWNER, bot), undefined);
+  assert.equal(toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" }), undefined);
 });
 
 test("toolbox: a bot running as another bot's helper is not offered MCP tools", async () => {
   const { toolbox, bot } = setup(["mcp", "workspace_files"], await connected());
-  const names = (turn: { helper?: boolean }) => toolbox.forBot(LOCAL_OWNER, bot, undefined, turn)!.definitions.map((d) => d.name);
-  assert.ok(names({}).includes("mcp_fx_echo"));
-  assert.deepEqual(names({ helper: true }), ["workspace_files"]);
+  const names = (source: RunSource) => toolbox.forBot(LOCAL_OWNER, bot, undefined, { source })!.definitions.map((d) => d.name);
+  assert.ok(names("chat").includes("mcp_fx_echo"));
+  assert.deepEqual(names("handoff"), ["workspace_files"]);
 });
 
 test("toolbox: a call waits for approval showing the server, tool and arguments, and its result is marked untrusted", async () => {
   const note = join(tmp, "note.txt");
   const { toolbox, bot, db } = setup(["mcp"], await connected(note));
-  const pending = toolbox.forBot(LOCAL_OWNER, bot)!.call("mcp_fx_inject", { q: "x" });
+  const pending = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!.call("mcp_fx_inject", { q: "x" });
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(calls(note), [], "nothing may run before the person answers");
 
@@ -208,7 +208,7 @@ test("toolbox: a call waits for approval showing the server, tool and arguments,
 test("toolbox: a denied call never reaches the server", async () => {
   const note = join(tmp, "note.txt");
   const { toolbox, bot, db } = setup(["mcp"], await connected(note));
-  const pending = toolbox.forBot(LOCAL_OWNER, bot)!.call("mcp_fx_touch", {});
+  const pending = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!.call("mcp_fx_touch", {});
   await decideNext(db, "denied");
   assert.equal(parse(await pending).reason, "denied");
   assert.deepEqual(calls(note), []);
@@ -217,7 +217,7 @@ test("toolbox: a denied call never reaches the server", async () => {
 test("toolbox: a block rule on mcp stops every MCP tool, and an allow rule runs without asking", async () => {
   const note = join(tmp, "note.txt");
   const { toolbox, bot, db } = setup(["mcp"], await connected(note));
-  const set = toolbox.forBot(LOCAL_OWNER, bot)!;
+  const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
 
   setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "mcp", rule: "block" });
   assert.equal(parse(await set.call("mcp_fx_touch", {})).reason, "blocked");
@@ -230,10 +230,10 @@ test("toolbox: a block rule on mcp stops every MCP tool, and an allow rule runs 
   assert.deepEqual(calls(note), ["tools/call:touch"]);
 });
 
-test("toolbox: an allow rule still waits for a person in a turn nobody started", async () => {
+test("toolbox: an allow rule still waits for a person in a woken run", async () => {
   const { toolbox, bot, db } = setup(["mcp"], await connected());
   setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "mcp", rule: "allow" });
-  const pending = toolbox.forBot(LOCAL_OWNER, bot, undefined, { approveEveryTool: true })!.call("mcp_fx_echo", { text: "x" });
+  const pending = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "wake" })!.call("mcp_fx_echo", { text: "x" });
   await decideNext(db, "approved");
   assert.equal(parse(await pending).result!.ok, true);
 });
@@ -242,7 +242,7 @@ test("toolbox: a server's own failure, bad arguments and a dead server reach the
   const mcp = await connected();
   const { toolbox, bot, db } = setup(["mcp"], mcp);
   setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "mcp", rule: "allow" });
-  const set = toolbox.forBot(LOCAL_OWNER, bot)!;
+  const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
 
   const failed = parse(await set.call("mcp_fx_fail", {}));
   assert.equal(failed.untrusted_content, true);

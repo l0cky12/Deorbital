@@ -17,8 +17,8 @@ export type WorkerDeps = {
  * answers the job's prompt in a chat of its own. Handed-over jobs are left to the bot that asked for them.
  *
  * - A job runs like a chat message (`chat.send`), so the bot's daily cap and provider fallback apply.
- * - Nobody is at the keyboard, so every tool call waits for the owner's approval even when its rule is
- *   `allow`, the same as a woken run (`approveEveryTool`). A rule of `block` still blocks.
+ * - Its tool calls are approved as the job's stored `source` says: a scheduled job follows the bot's rules,
+ *   and any other source asks for every tool. The prompt has no say.
  * - A job's chat is opened and linked to it in one step. A job run again after a restart answers the message
  *   it already posted, and one whose reply was stored before the restart just finishes.
  * - The owner stopping the reply cancels the job. Any other error fails it, with the error as its reason.
@@ -43,10 +43,10 @@ export function startWorker(deps: WorkerDeps, tickMs: number = DEFAULT_TICK_MS):
 
   /** The bot's reply to the job's prompt, asking for it only if the chat does not hold one yet. */
   async function answer(job: Job, id: ConversationId): Promise<Message> {
-    const unattended = { approveEveryTool: true };
+    const run = { source: job.source, jobId: job.id };
     const last = deps.chat.messages(job.ownerId, id).at(-1);
-    if (last === undefined) return (await deps.chat.send(job.ownerId, id, job.prompt, unattended)).assistant;
-    if (last.role === "user") return (await deps.chat.regenerate(job.ownerId, id, unattended)).assistant;
+    if (last === undefined) return (await deps.chat.send(job.ownerId, id, job.prompt, run)).assistant;
+    if (last.role === "user") return (await deps.chat.regenerate(job.ownerId, id, run)).assistant;
     return last;
   }
 

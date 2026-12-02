@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { checkTool, getApproval, type Risk } from "../approvals/approvals.ts";
+import { asksForEveryTool, checkTool, getApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
 import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
 import type { ToolName } from "../bots/tools.ts";
@@ -247,23 +247,24 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
     /**
      * The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer.
      * `memory: false` leaves the memory tool out, for a chat the owner turned memory off in.
-     * `approveEveryTool` makes even a tool the person set to `allow` wait for an answer, for a turn nobody started in person.
-     * `helper: true` is for a bot another bot handed a task: it gets only the tools in `HELPER_ALLOWED`, and no
+     * `source` is where the run came from, and decides whether even a tool set to `allow` waits for an answer.
+     * A `handoff` run is a bot another bot handed a task: it gets only the tools in `HELPER_ALLOWED`, and no
      * `http_request` while private networks are allowed, because the app's own API would be in reach and can create a schedule.
      */
     forBot(
       owner: OwnerId,
       bot: Pick<Bot, "id" | "name" | "tools" | "skills" | "workspacePath">,
-      signal?: AbortSignal,
-      turn: { memory?: boolean; approveEveryTool?: boolean; helper?: boolean } = {},
+      signal: AbortSignal | undefined,
+      turn: { memory?: boolean; source: RunSource },
     ): ToolSet | undefined {
+      const helper = turn.source === "handoff";
       const peers = opts.handoffs && bot.tools.includes(DELEGATE) ? opts.handoffs.helpers(owner, bot) : [];
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
       const tools = bot.tools.filter(
         (name): name is BuiltinTool =>
-          name !== "mcp" && (name !== "memory" || turn.memory !== false) && (!turn.helper || (HELPER_ALLOWED[name] && !(name === "http_request" && opts.http?.allowPrivateNetworks))) && (name !== DELEGATE || delegate !== undefined),
+          name !== "mcp" && (name !== "memory" || turn.memory !== false) && (!helper || (HELPER_ALLOWED[name] && !(name === "http_request" && opts.http?.allowPrivateNetworks))) && (name !== DELEGATE || delegate !== undefined),
       );
-      const mcpTools = bot.tools.includes("mcp") && (!turn.helper || HELPER_ALLOWED.mcp) ? (opts.mcp?.tools ?? []) : [];
+      const mcpTools = bot.tools.includes("mcp") && (!helper || HELPER_ALLOWED.mcp) ? (opts.mcp?.tools ?? []) : [];
       const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
       if (tools.length === 0 && enabled.length === 0 && mcpTools.length === 0) return undefined;
       const granted = new Map(
@@ -287,7 +288,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
 
         const subject = { ownerId: owner, botId: bot.id, tool: tool.ruleTool ?? name };
         const log = (outcome: Outcome): void => void recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome } });
-        const verdict = checkTool(db, { ...subject, risk: tool.risk, summary: prepared.summary, requireApproval: turn.approveEveryTool });
+        const verdict = checkTool(db, { ...subject, risk: tool.risk, summary: prepared.summary, requireApproval: asksForEveryTool(turn.source) });
         if (verdict.outcome === "block") {
           log("blocked");
           return refused("blocked", "your owner does not allow this tool");

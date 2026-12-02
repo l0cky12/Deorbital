@@ -22,9 +22,9 @@ const statuses = (jobs: Job[]) => jobs.map((j) => `${j.prompt}:${j.status}`);
 
 test("a busy bot holds the next job until it is free, and bots do not block each other", () => {
   const q = createQueue(openDb(dbPath));
-  q.enqueue({ ownerId, botId: "b1", prompt: "one" });
-  q.enqueue({ ownerId, botId: "b1", prompt: "two" });
-  q.enqueue({ ownerId, botId: "b2", prompt: "other bot" });
+  q.enqueue({ ownerId, botId: "b1", prompt: "one", source: "schedule" });
+  q.enqueue({ ownerId, botId: "b1", prompt: "two", source: "schedule" });
+  q.enqueue({ ownerId, botId: "b2", prompt: "other bot", source: "schedule" });
 
   const first = q.claimNext(bot("b1"))!;
   assert.equal(first.prompt, "one");
@@ -38,8 +38,8 @@ test("a busy bot holds the next job until it is free, and bots do not block each
 
 test("a job waiting on an approval keeps its bot busy, and resumes", () => {
   const q = createQueue(openDb(dbPath));
-  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a" });
-  q.enqueue({ ownerId, botId: "b1", prompt: "b" });
+  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a", source: "schedule" });
+  q.enqueue({ ownerId, botId: "b1", prompt: "b", source: "schedule" });
   q.claimNext(bot("b1"));
 
   assert.equal(q.awaitApproval({ ownerId, id: a.id, approvalId: 7 }), true);
@@ -54,8 +54,8 @@ test("a job waiting on an approval keeps its bot busy, and resumes", () => {
 
 test("status lifecycle: finished jobs are final, failures carry their error, queued jobs can be cancelled", () => {
   const q = createQueue(openDb(dbPath));
-  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a" });
-  const b = q.enqueue({ ownerId, botId: "b1", prompt: "b" });
+  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a", source: "schedule" });
+  const b = q.enqueue({ ownerId, botId: "b1", prompt: "b", source: "schedule" });
   assert.equal(a.status, "queued");
   assert.equal(a.startedAt, null);
 
@@ -82,7 +82,7 @@ test("hooks fire after each state change, once, with the saved job", () => {
     onFinish: (j) => events.push(`finish ${j.id} ${j.status} ${j.error ?? ""}`.trim()),
   };
   const q = createQueue(db, hooks);
-  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a" });
+  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a", source: "schedule" });
   assert.deepEqual(events, [], "enqueue fires nothing");
   q.claimNext(bot("b1"));
   assert.equal(q.claimNext(bot("b1")), null);
@@ -97,7 +97,7 @@ test("a throwing hook does not undo the saved state", () => {
       throw new Error("report module down");
     },
   });
-  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a" });
+  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a", source: "schedule" });
   q.claimNext(bot("b1"));
   assert.throws(() => q.finish({ ownerId, id: a.id, outcome: { status: "succeeded" } }), /report module down/);
   assert.equal(q.get(ownerId, a.id)!.status, "succeeded");
@@ -105,8 +105,8 @@ test("a throwing hook does not undo the saved state", () => {
 
 test("claimNext never starts a job ahead of an older handed-over job, and takes the next one once it is done", () => {
   const q = createQueue(openDb(dbPath));
-  const handed = q.enqueue({ ownerId, botId: "b1", prompt: "handed over", delegatedBy: "boss" });
-  q.enqueue({ ownerId, botId: "b1", prompt: "scheduled" });
+  const handed = q.enqueue({ ownerId, botId: "b1", prompt: "handed over", source: "handoff", delegatedBy: "boss" });
+  q.enqueue({ ownerId, botId: "b1", prompt: "scheduled", source: "schedule" });
 
   assert.equal(q.claimNext(bot("b1")), null, "the handoff is first in line, and only claim starts it");
   assert.equal(q.claim({ ownerId, id: handed.id })!.id, handed.id);
@@ -117,8 +117,8 @@ test("claimNext never starts a job ahead of an older handed-over job, and takes 
 test("restart mid-run: nothing is lost, the running job goes first again, order holds", () => {
   const db1 = openDb(dbPath);
   const q1 = createQueue(db1);
-  const a = q1.enqueue({ ownerId, botId: "b1", prompt: "a" });
-  const b = q1.enqueue({ ownerId, botId: "b1", prompt: "b" });
+  const a = q1.enqueue({ ownerId, botId: "b1", prompt: "a", source: "schedule" });
+  const b = q1.enqueue({ ownerId, botId: "b1", prompt: "b", source: "schedule" });
   q1.claimNext(bot("b1"));
   db1.close();
 
@@ -137,8 +137,8 @@ test("restart mid-run: nothing is lost, the running job goes first again, order 
 test("a job waiting on an approval goes back in line after a restart, because the run that waited is gone", () => {
   const db1 = openDb(dbPath);
   const q1 = createQueue(db1);
-  const a = q1.enqueue({ ownerId, botId: "b1", prompt: "a" });
-  q1.enqueue({ ownerId, botId: "b1", prompt: "b" });
+  const a = q1.enqueue({ ownerId, botId: "b1", prompt: "a", source: "schedule" });
+  q1.enqueue({ ownerId, botId: "b1", prompt: "b", source: "schedule" });
   q1.claimNext(bot("b1"));
   q1.awaitApproval({ ownerId, id: a.id, approvalId: 3 });
   db1.close();
@@ -175,12 +175,12 @@ test("a process killed mid-job loses nothing: two jobs enqueued, restart, both s
 test("the database refuses what the queue never does", () => {
   const db = openDb(dbPath);
   const q = createQueue(db);
-  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a" });
-  const b = q.enqueue({ ownerId, botId: "b1", prompt: "b" });
+  const a = q.enqueue({ ownerId, botId: "b1", prompt: "a", source: "schedule" });
+  const b = q.enqueue({ ownerId, botId: "b1", prompt: "b", source: "schedule" });
   q.claimNext(bot("b1"));
 
-  assert.throws(() => q.enqueue({ ownerId, botId: "b1", prompt: "  \n " }), /CHECK/, "blank prompt");
-  assert.throws(() => q.enqueue({ ownerId: "nobody" as OwnerId, botId: "b1", prompt: "x" }), /FOREIGN KEY/, "unknown owner");
+  assert.throws(() => q.enqueue({ ownerId, botId: "b1", prompt: "  \n ", source: "schedule" }), /CHECK/, "blank prompt");
+  assert.throws(() => q.enqueue({ ownerId: "nobody" as OwnerId, botId: "b1", prompt: "x", source: "schedule" }), /FOREIGN KEY/, "unknown owner");
   assert.throws(
     () => db.prepare("UPDATE jobs SET status = 'running', started_at = 'now' WHERE id = ?").run(b.id),
     /UNIQUE/,
@@ -194,7 +194,7 @@ test("one owner cannot see or move another owner's jobs", () => {
   db.prepare("INSERT INTO users (id, name) VALUES ('other', 'Other')").run();
   const other = "other" as OwnerId;
   const q = createQueue(db);
-  const mine = q.enqueue({ ownerId, botId: "b1", prompt: "mine" });
+  const mine = q.enqueue({ ownerId, botId: "b1", prompt: "mine", source: "schedule" });
 
   assert.equal(q.get(other, mine.id), null);
   assert.deepEqual(q.list(other, "b1"), []);

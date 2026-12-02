@@ -55,11 +55,11 @@ function setup(opts: { helperTools?: ToolName[]; waitMs?: number; extraBots?: st
     providers,
     pollMs: 5,
     waitMs: opts.waitMs,
-    toolsFor: (o, b, signal) => toolbox.forBot(o, b, signal, { helper: true, approveEveryTool: true }),
+    toolsFor: (o, b, signal) => toolbox.forBot(o, b, signal, { source: "handoff" }),
   });
   const toolbox = createToolbox(db, { handoffs, approvalPollMs: 5 });
   const delegate = async (args: unknown, who: Bot = owner, signal?: AbortSignal) => {
-    const set = toolbox.forBot(LOCAL_OWNER, who, signal)!;
+    const set = toolbox.forBot(LOCAL_OWNER, who, signal, { source: "chat" })!;
     return JSON.parse(await set.call("delegate", args)) as { ok: boolean; reason?: string; message?: string; helper?: string; summary?: string };
   };
   const jobs = (bot: Bot = helper) => queue.list(LOCAL_OWNER, bot.id);
@@ -124,7 +124,7 @@ test("a helper never gets the delegate tool, even when its bot is granted it", a
   assert.equal(JSON.parse(await helperTools.call("delegate", { bot: "Boss", task: "again" })).reason, "unknown_tool");
   assert.equal(s.jobs(s.owner).length, 0, "no second handoff was created");
 
-  const asHelper = s.toolbox.forBot(LOCAL_OWNER, { ...s.helper, tools: ["delegate"] }, undefined, { helper: true });
+  const asHelper = s.toolbox.forBot(LOCAL_OWNER, { ...s.helper, tools: ["delegate"] }, undefined, { source: "handoff" });
   assert.equal(asHelper, undefined, "a helper granted only delegate has no tools at all");
 });
 
@@ -249,15 +249,15 @@ test("bad input is refused: an unknown helper, the bot itself, a blank task", as
 
 test("the model is offered the other bots by name, and never itself", () => {
   const s = setup({ extraBots: ["Writer"] });
-  const def = s.toolbox.forBot(LOCAL_OWNER, s.owner)!.definitions.find((d) => d.name === "delegate")!;
+  const def = s.toolbox.forBot(LOCAL_OWNER, s.owner, undefined, { source: "chat" })!.definitions.find((d) => d.name === "delegate")!;
   assert.deepEqual((def.parameters as { properties: { bot: { enum: string[] } } }).properties.bot.enum, ["Scout", "Writer"]);
 });
 
 test("a bot with no peers is not offered delegate, and neither is a toolbox without handoffs", async () => {
   const s = setup();
-  assert.equal(createToolbox(s.db).forBot(LOCAL_OWNER, s.owner), undefined, "no handoffs wired");
+  assert.equal(createToolbox(s.db).forBot(LOCAL_OWNER, s.owner, undefined, { source: "chat" }), undefined, "no handoffs wired");
   s.bots.remove(LOCAL_OWNER, s.helper.id);
-  assert.equal(s.toolbox.forBot(LOCAL_OWNER, s.owner), undefined, "no other bots");
+  assert.equal(s.toolbox.forBot(LOCAL_OWNER, s.owner, undefined, { source: "chat" }), undefined, "no other bots");
 });
 
 test("the helper's usage counts against its own cap, and a capped helper is not run", async () => {
@@ -278,10 +278,10 @@ test("the helper's usage counts against its own cap, and a capped helper is not 
 
 test("claim starts one handed-over job only when its bot is idle", () => {
   const s = setup();
-  const a = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "a", delegatedBy: "boss" });
-  const b = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b2", prompt: "b", delegatedBy: "boss" });
-  const c = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "c", delegatedBy: "boss" });
-  const scheduled = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b3", prompt: "from a schedule" });
+  const a = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "a", source: "handoff", delegatedBy: "boss" });
+  const b = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b2", prompt: "b", source: "handoff", delegatedBy: "boss" });
+  const c = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "c", source: "handoff", delegatedBy: "boss" });
+  const scheduled = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: "b3", prompt: "from a schedule", source: "schedule" });
   assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: scheduled.id }), null, "claim is only for handed-over jobs");
   assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: a.id })!.status, "running");
   assert.equal(s.queue.claim({ ownerId: LOCAL_OWNER, id: c.id }), null, "b1 is busy");
@@ -294,13 +294,13 @@ test("claim starts one handed-over job only when its bot is idle", () => {
 test("cancelDelegated cancels handed-over jobs left from a previous run and nothing else", () => {
   const s = setup();
   const q = s.queue;
-  const waiting = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "waiting", delegatedBy: "boss" });
-  const running = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b2", prompt: "running", delegatedBy: "boss" });
+  const waiting = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "waiting", source: "handoff", delegatedBy: "boss" });
+  const running = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b2", prompt: "running", source: "handoff", delegatedBy: "boss" });
   q.claim({ ownerId: LOCAL_OWNER, id: running.id });
-  const done = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b3", prompt: "done", delegatedBy: "boss" });
+  const done = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b3", prompt: "done", source: "handoff", delegatedBy: "boss" });
   q.claim({ ownerId: LOCAL_OWNER, id: done.id });
   q.finish({ ownerId: LOCAL_OWNER, id: done.id, outcome: { status: "succeeded", summary: "kept" } });
-  const scheduled = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b4", prompt: "from a schedule" });
+  const scheduled = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b4", prompt: "from a schedule", source: "schedule" });
 
   assert.equal(q.cancelDelegated(), 2);
   assert.equal(q.get(LOCAL_OWNER, waiting.id)!.status, "cancelled");
@@ -313,8 +313,8 @@ test("cancelDelegated cancels handed-over jobs left from a previous run and noth
 test("handed-over jobs start in the order they were made, and only through claim", () => {
   const s = setup();
   const q = s.queue;
-  const older = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "older", delegatedBy: "boss" });
-  const newer = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "newer", delegatedBy: "boss" });
+  const older = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "older", source: "handoff", delegatedBy: "boss" });
+  const newer = q.enqueue({ ownerId: LOCAL_OWNER, botId: "b1", prompt: "newer", source: "handoff", delegatedBy: "boss" });
 
   assert.equal(q.claim({ ownerId: LOCAL_OWNER, id: newer.id }), null, "the older handoff goes first");
   assert.equal(q.claimNext({ ownerId: LOCAL_OWNER, botId: "b1" }), null, "claimNext leaves handed-over jobs to their own run");
@@ -328,7 +328,7 @@ test("a bot on a CLI provider is not offered as a helper and is refused by name"
   const cli = createVault(s.db, loadMasterKey(join(tmp, "vault.key"))).add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
   const coder = s.bots.create(LOCAL_OWNER, { name: "Coder", instructions: "x", selection: { providerId: cli.id, model: "m" }, tools: [] });
 
-  const set = s.toolbox.forBot(LOCAL_OWNER, s.owner)!;
+  const set = s.toolbox.forBot(LOCAL_OWNER, s.owner, undefined, { source: "chat" })!;
   assert.match(set.definitions.find((d) => d.name === "delegate")!.description, /Scout/);
   assert.doesNotMatch(set.definitions.find((d) => d.name === "delegate")!.description, /Coder/);
   const refused = await s.handoffs.delegate({ owner: LOCAL_OWNER, from: s.owner, helperId: coder.id, task: "go" }).catch((e: { code: string }) => e);
@@ -384,7 +384,7 @@ test("a helper is not given http_request while private networks are allowed, and
   const s = setup({ helperTools: ["http_request", "workspace_files"] });
   const offered = (allowPrivateNetworks: boolean) =>
     createToolbox(s.db, { handoffs: s.handoffs, http: { allowPrivateNetworks }, approvalPollMs: 5 })
-      .forBot(LOCAL_OWNER, s.helper, undefined, { helper: true })!
+      .forBot(LOCAL_OWNER, s.helper, undefined, { source: "handoff" })!
       .definitions.map((d) => d.name);
   assert.deepEqual(offered(false), ["http_request", "workspace_files"]);
   assert.deepEqual(offered(true), ["workspace_files"]);
