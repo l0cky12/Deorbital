@@ -11,20 +11,22 @@
   [hidden] { display: none !important; }
   .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
   .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sr { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   #app { display: grid; grid-template-columns: var(--nav) minmax(0, 1fr); min-height: 100vh; }
   #side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 12px; padding: 12px; overflow-y: auto; }
   .back { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; align-self: flex-start; }
   .find { position: relative; flex: none; }
-  .find .i { position: absolute; top: 12px; left: 12px; pointer-events: none; }
-  #nav-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; }
+  .find > .i { position: absolute; top: 12px; left: 12px; pointer-events: none; }
+  #nav-search { display: block; width: 100%; height: 40px; padding: 0 40px 0 36px; }
+  #nav-clear { position: absolute; top: 4px; right: 4px; width: 32px; min-height: 32px; }
   #nav-groups { display: flex; flex-direction: column; gap: 16px; padding-top: 4px; }
   .group-label { margin: 0 0 4px; padding: 0 8px; }
   .nav-list { list-style: none; margin: 0; padding: 0; }
   .nav-row { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 8px; }
   #nav-none { margin: 0; padding: 0 8px; }
   .side-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; }
+  .usage { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; }
   .brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 4px; }
   .brand .i { width: 24px; height: 24px; }
 
@@ -49,16 +51,14 @@
   .set-name { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
   .set > :is(input, select, textarea) { width: 100%; }
   .set > :is(button, .btn) { justify-self: end; }
+  .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
   .set textarea { min-height: 8lh; resize: vertical; }
-  .set .now { margin: 0; overflow-wrap: anywhere; }
   @container (max-width: 519.98px) {
     .set { grid-template-columns: minmax(0, 1fr); }
     .set > :is(button, .btn) { justify-self: start; }
   }
   .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 16px; }
   .card-foot .status { flex: 1 1 12rem; margin: 0; }
-  .form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin-top: 16px; }
-  .form-foot .status { flex: 1 1 12rem; margin: 0; }
   #fallback-models { margin: 0; padding: 12px 16px; border-radius: 0; }
   #fallback-models:empty { display: none; }
   #skills-hint { margin: 0; padding: 12px 16px; }
@@ -73,7 +73,9 @@
   .rows > li.editing { flex-direction: column; align-items: stretch; }
   .rows > li.editing textarea { width: 100%; min-height: 4lh; resize: vertical; }
   .rows > li.editing .row-actions { justify-content: flex-end; }
-  .rows select { width: 12rem; max-width: 100%; margin-left: auto; }
+  .rows select { flex: none; width: 11rem; max-width: 100%; margin-left: auto; }
+  .rows > li.rule > .row-main { flex-basis: 8rem; }
+  .row-actions .danger { margin-left: 12px; }
   #import-notes:empty { display: none; }
   .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
   .switches > label + label, .switches > label + p { border-top: 1px solid var(--line); }
@@ -86,7 +88,7 @@
   /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
   .sec h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
   .sub { font-size: 18px; line-height: 24px; font-weight: 600; }
-  .card-label, .group-label, .help, .card-note, .status, .back, .badge, .row-meta, #nav-none, .empty-note, .switches > p, #skills-hint { font-size: 13px; line-height: 20px; }
+  .card-label, .group-label, .help, .card-note, .status, .back, .usage, .badge, .row-meta, #nav-none, .empty-note, .switches > p, #skills-hint { font-size: 13px; line-height: 20px; }
   .card-label { font-weight: 600; }
   .bar-title, .brand, .primary { font-weight: 600; }
   .nav-row[aria-current="page"] { font-weight: 600; }
@@ -97,9 +99,11 @@
      focus, and the unsaved-changes bar that waits on the person. Muted text never sits on a fill. */
   #side, #pane, .bar { background: var(--bg); }
   #pane { border-left: 1px solid var(--line); }
-  .back, .group-label, .intro, .help, .card-label, .card-note, .status, .row-meta, #nav-none, .empty-note, .find .i, .nav-row .i,
+  .back, .usage, .group-label, .intro, .help, .card-label, .card-note, .status, .row-meta, #nav-none, .empty-note, .find > .i, .nav-row .i, #nav-clear,
   .switches > p, #skills-hint { color: var(--muted); }
-  .nav-row, .nav-row[aria-current="page"] .i, .back:hover { color: var(--text); }
+  .nav-row, .nav-row[aria-current="page"] .i, .back:hover, .usage:hover, #nav-clear:hover { color: var(--text); }
+  .empty-note.error { color: var(--error-text); }
+  [aria-invalid="true"] { border-color: var(--error-text); }
   .nav-row[aria-current="page"] { background: var(--tint); }
   .card { background: var(--surface); border: 1px solid var(--line); }
   #nav-search { background: var(--surface); }
@@ -118,7 +122,7 @@
   input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   input:hover:not(:disabled, :focus), select:hover:not(:disabled), textarea:hover:not(:focus) { border-color: var(--muted); }
   #nav-search { border-radius: 12px; }
-  #nav-search::-webkit-search-cancel-button { cursor: pointer; }
+  #nav-search::-webkit-search-cancel-button { appearance: none; display: none; }
   .card, .leave { border-radius: 12px; }
   button, .btn { min-height: 32px; padding: 3px 12px; }
   .btn { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); text-decoration: none; white-space: nowrap; }
@@ -127,12 +131,11 @@
   .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); border-color: transparent; }
   .primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 72%, var(--text)); }
   .primary:disabled { background: var(--tint); color: var(--muted); opacity: 1; }
-  .quiet, .danger, .nav-row, .back, .icon-btn { border: 0; border-radius: 8px; background: transparent; text-decoration: none; cursor: pointer; }
+  .quiet, .danger, .nav-row, .back, .usage, .icon-btn { border: 0; border-radius: 8px; background: transparent; text-decoration: none; cursor: pointer; }
   .quiet { color: var(--text); }
-  :is(.quiet, .danger, .nav-row, .back, .icon-btn):hover:not(:disabled):not([aria-current="page"]) { background: var(--hover); }
-  :is(.quiet, .danger, .nav-row, .back, .icon-btn):active:not(:disabled) { background: var(--tint); }
+  :is(.quiet, .danger, .nav-row, .back, .usage, .icon-btn):hover:not(:disabled):not([aria-current="page"]) { background: var(--hover); }
+  :is(.quiet, .danger, .nav-row, .back, .usage, .icon-btn):active:not(:disabled) { background: var(--tint); }
   .icon-btn { display: inline-grid; place-items: center; flex: none; width: 40px; min-height: 40px; padding: 0; color: var(--text); }
-  .round { width: 36px; min-height: 36px; border-radius: 999px; background: var(--hover); }
   .badge { display: inline-block; padding: 0 8px; border-radius: 4px; white-space: nowrap; }
   .status.error { padding: 4px 8px; border-radius: 8px; }
   input[type="checkbox"] { appearance: none; position: relative; flex: none; width: 28px; height: 16px; min-height: 0; margin: 0 0 0 auto; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
@@ -140,8 +143,10 @@
   input[type="checkbox"]:checked { background: var(--text); box-shadow: none; }
   input[type="checkbox"]:checked::before { background: var(--surface); transform: translateX(12px); }
   input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
-  input[type="file"] { padding: 4px; }
-  input[type="file"]::file-selector-button { min-height: 26px; margin-right: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+  .file-pick { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .file-pick .btn { cursor: pointer; }
+  .file-pick .btn:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #import-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .switches > label:hover, .hit:hover { background: var(--hover); }
   .hit { display: inline-grid; place-items: center; min-width: 44px; min-height: 32px; border-radius: 8px; cursor: pointer; }
   .card.switches > label:first-child { border-radius: 11px 11px 0 0; }
@@ -156,7 +161,7 @@
       border-right: 0; box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
     body.nav-open #side { visibility: visible; transform: none; transition: transform .2s ease; } /* visible at once, so the search can take focus */
     #scrim { position: fixed; z-index: 19; inset: 0; }
-    #pane { padding: 0 16px 48px; }
+    #pane { padding: 0 16px 48px; border-left: 0; }
     .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; min-height: 56px; margin: 0 -16px 24px; padding: 8px; border-bottom: 1px solid var(--line); }
     .leave { top: 64px; }
   }
@@ -167,6 +172,7 @@
 <body>
 <svg class="sprite" aria-hidden="true">
   <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
   <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-2.8-2.2-5-5-5"/><circle cx="12" cy="12" r="1.5"/></symbol>
@@ -186,6 +192,7 @@
   <div class="find" role="search">
     <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
     <input id="nav-search" type="search" placeholder="Search settings" aria-label="Search settings" aria-controls="nav-groups" autocomplete="off" spellcheck="false">
+    <button id="nav-clear" class="icon-btn" type="button" aria-label="Clear the search" title="Clear the search" hidden><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <div id="nav-groups">
     <div class="group"><p class="group-label" id="g-you">You</p><ul class="nav-list" aria-labelledby="g-you">
@@ -210,7 +217,7 @@
   <p id="nav-none" role="status" hidden></p>
   <div class="side-foot">
     <span class="brand"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>Deorbital</span>
-    <a class="icon-btn round" href="/usage" aria-label="Usage" title="Usage"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg></a>
+    <a class="usage" href="/usage"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>Usage</a>
   </div>
 </nav>
 <div id="scrim" hidden></div>
@@ -218,7 +225,7 @@
 <main id="pane">
   <div class="bar">
     <button id="open-nav" class="icon-btn" type="button" aria-label="Open the settings list" aria-controls="side" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button>
-    <span class="bar-title">Settings</span>
+    <span class="bar-title" id="bar-title">Settings</span>
   </div>
 
   <div id="leave" class="leave" role="alert" hidden>
@@ -236,7 +243,7 @@
     <form id="about-form" class="card" autocomplete="off" data-name="About me">
       <div class="set wide">
         <div class="set-name">
-          <label for="about-text">About me</label>
+          <label for="about-text" class="sr">About me</label>
           <p class="help">It is added before each bot's own instructions, so you never have to repeat it in a chat. Up to 5,000 characters.</p>
         </div>
         <textarea id="about-text" maxlength="5000" placeholder="For example: I'm a nurse in Leeds. Keep answers short and use metric units."></textarea>
@@ -284,12 +291,16 @@
   <section class="sec" data-slug="fallback" data-words="retry retries backup another model out of retries" aria-labelledby="fallback-title" hidden>
     <h1 id="fallback-title" tabindex="-1">Fallback model</h1>
     <p class="intro">A bot tries this model when its own provider has run out of retries.</p>
-    <h2 class="card-label">Fallback</h2>
-    <form id="fallback-form" class="card" autocomplete="off" data-name="the fallback model">
-      <div class="set">
-        <p id="fallback-current" class="now" role="status">Loading…</p>
+    <form id="fallback-form" autocomplete="off" data-name="the fallback model">
+    <h2 class="card-label">Current fallback</h2>
+    <div class="card">
+      <div class="set status-row">
+        <div id="fallback-current" class="set-name" role="status"><span>Loading…</span></div>
         <button id="fallback-off" type="button" hidden>Turn off</button>
       </div>
+    </div>
+    <h2 class="card-label">Choose a fallback</h2>
+    <div class="card">
       <div class="set" id="fallback-provider-label" hidden>
         <div class="set-name">
           <label for="fallback-provider">Provider</label>
@@ -306,6 +317,7 @@
         <p id="fallback-status" class="status" role="status"></p>
         <button id="fallback-save" class="primary" type="submit" hidden>Save fallback</button>
       </div>
+    </div>
     </form>
   </section>
 
@@ -338,21 +350,19 @@
           <input id="bot-model" required list="models" maxlength="200" placeholder="Pick or type a model">
         </div>
         <datalist id="models"></datalist>
-        <div class="set">
-          <div class="set-name"><span>Workspace folder</span><p id="workspace-note" class="help"></p></div>
-        </div>
       </div>
+      <p id="workspace-note" class="card-note"></p>
       <h2 class="card-label" id="tools-label">Tools it may use</h2>
       <div class="card switches" id="tools" role="group" aria-labelledby="tools-label"></div>
       <h2 class="card-label" id="skills-label">Skills it may use</h2>
       <div class="card">
-        <p id="skills-hint"></p>
         <div id="skills" class="switches" role="group" aria-labelledby="skills-label"></div>
-      </div>
-      <div class="form-foot">
-        <p id="bot-status" class="status" role="status"></p>
-        <button id="bot-cancel" class="quiet" type="button" hidden>Cancel</button>
-        <button id="bot-submit" class="primary" type="submit">Create bot</button>
+        <p id="skills-hint"></p>
+        <div class="card-foot">
+          <p id="bot-status" class="status" role="status"></p>
+          <button id="bot-cancel" class="quiet" type="button" hidden>Cancel</button>
+          <button id="bot-submit" class="primary" type="submit">Create bot</button>
+        </div>
       </div>
     </form>
   </section>
@@ -394,7 +404,7 @@
     <h2 class="card-label">Bot</h2>
     <div class="card">
       <div class="set">
-        <div class="set-name"><label for="mem-bot">Show memories of</label><p id="mem-usage" class="help"></p></div>
+        <div class="set-name"><label for="mem-bot">Show memories for</label><p id="mem-usage" class="help"></p></div>
         <select id="mem-bot"></select>
       </div>
     </div>
@@ -421,7 +431,7 @@
 
   <section class="sec" data-slug="data" data-words="export import download backup json markdown file" aria-labelledby="data-title" hidden>
     <h1 id="data-title" tabindex="-1">Your data</h1>
-    <p class="intro">Export your providers (names only), bots, tool rules, fallback model and conversations. API keys and other secrets are never included.</p>
+    <p class="intro">Export your providers (names only), bots, tool rules, fallback model and chats. API keys and other secrets are never included.</p>
     <h2 class="card-label">Export</h2>
     <div class="card">
       <div class="set">
@@ -440,7 +450,10 @@
           <label for="import-file">Export file (JSON)</label>
           <p class="help">Importing adds what is missing and leaves everything already here as it is, so it is safe to import the same file twice. A provider that needs an API key must be added here first, with the same name.</p>
         </div>
-        <input id="import-file" type="file" accept="application/json,.json" required>
+        <div class="file-pick">
+          <label class="btn"><input id="import-file" class="sr" type="file" accept="application/json,.json">Choose file</label>
+          <span id="import-name" class="help">No file chosen</span>
+        </div>
       </div>
       <div class="card-foot">
         <p id="import-status" class="status" role="status"></p>
@@ -457,7 +470,7 @@ const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
 const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools" };
 const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
-const state = { providers: [], editingId: null, fallback: null, aboutMe: "" };
+const state = { providers: [], editingId: null, fallback: null, aboutMe: "", skillsDir: "" };
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -518,9 +531,11 @@ let current = null;
 function route(hash) {
   const m = /^#\/settings\/([a-z]+)$/.exec(hash);
   if (m && bySlug.has(m[1])) return { slug: m[1] };
-  const target = hash.length > 1 && document.getElementById(decodeURIComponent(hash.slice(1)));
+  let id = "";
+  try { id = decodeURIComponent(hash.slice(1)); } catch { /* a malformed address opens the first section */ }
+  const target = id && document.getElementById(id);
   const section = target && target.closest("section[data-slug]");
-  return section ? { slug: section.dataset.slug, target } : { slug: SECTIONS[0].slug };
+  return section ? { slug: section.dataset.slug, target } : { slug: SECTIONS[0].slug, unknown: hash.length > 1 };
 }
 
 function show(slug) {
@@ -531,17 +546,21 @@ function show(slug) {
     else s.link.removeAttribute("aria-current");
   }
   document.title = bySlug.get(slug).label + " · Settings · Deorbital";
+  $("bar-title").textContent = bySlug.get(slug).label;
   hideLeave();
   window.scrollTo(0, 0);
 }
 
-/** Open a section the person asked for, unless the open one holds an edit that is not saved yet. */
+/**
+ * Open a section the person asked for, unless the open one holds an edit that is not saved yet. `push` adds a history
+ * entry (a click); without it the address is replaced (Back, Forward, a typed address).
+ */
 function go(slug, push) {
   const fromDrawer = document.body.classList.contains("nav-open");
   setNav(false);
   if (slug === current) return;
-  if (dirtyHere().length) return askLeave(slug);
-  if (push) history.pushState(null, "", "#/settings/" + slug);
+  if (dirtyHere().length) return askLeave(slug, push);
+  history[push ? "pushState" : "replaceState"](null, "", "#/settings/" + slug);
   show(slug);
   if (fromDrawer) bySlug.get(slug).section.querySelector("h1").focus();
 }
@@ -553,13 +572,14 @@ $("nav-groups").addEventListener("click", (e) => {
   go(link.dataset.slug, true);
 });
 window.addEventListener("hashchange", () => {
-  const { slug, target } = route(location.hash);
+  const { slug, target, unknown } = route(location.hash);
   if (slug !== current && dirtyHere().length) {
     history.replaceState(null, "", "#/settings/" + current); // the edit stays on screen, so the address does too
-    return askLeave(slug);
+    return askLeave(slug, false);
   }
   if (slug !== current) show(slug);
-  if (target) { history.replaceState(null, "", "#/settings/" + slug); target.scrollIntoView({ block: "start" }); }
+  if (target || unknown) history.replaceState(null, "", "#/settings/" + slug);
+  if (target) target.scrollIntoView({ block: "start" });
 });
 
 /** Every word typed must appear in a section's name, its extra words, or its text. Groups with no match hide. */
@@ -572,12 +592,14 @@ function filterNav() {
     if (match) shown++;
   }
   for (const group of document.querySelectorAll("#nav-groups .group")) group.hidden = !group.querySelector("li:not([hidden])");
+  $("nav-clear").hidden = !$("nav-search").value;
   $("nav-none").hidden = shown > 0;
   $("nav-none").textContent = shown ? "" : "No settings match “" + $("nav-search").value.trim() + "”.";
 }
 /** Read once, before any list loads, so a bot's name in a list does not make every section match it. */
 for (const s of SECTIONS) s.words = (s.label + " " + s.section.dataset.words + " " + s.section.textContent).toLowerCase().replace(/\s+/g, " ");
 $("nav-search").addEventListener("input", filterNav);
+$("nav-clear").addEventListener("click", () => { $("nav-search").value = ""; filterNav(); $("nav-search").focus(); });
 $("nav-search").addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     const first = SECTIONS.find((s) => !s.link.parentElement.hidden);
@@ -596,7 +618,7 @@ function setNav(open) {
   $("scrim").hidden = !open;
   $("pane").inert = open;
   $("open-nav").setAttribute("aria-expanded", String(open));
-  if (open) $("nav-search").focus();
+  if (open) bySlug.get(current).link.focus();
   else if (wasOpen) $("open-nav").focus();
 }
 $("open-nav").addEventListener("click", () => setNav(true));
@@ -611,26 +633,39 @@ matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false))
  * Each says how to put back what the server holds. A form is dirty from its first edit until it is saved or put back.
  */
 const GUARDED = {
-  "about-form": () => { $("about-text").value = state.aboutMe; },
-  "provider-form": () => { $("provider-form").reset(); syncKeyField(); },
-  "fallback-form": () => resetFallbackForm(),
-  "bot-form": () => resetBotForm(),
-  "sched-form": () => $("sched-form").reset(),
-  "mem-list": () => loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")),
-  "import-form": () => $("import-form").reset(),
+  "about-form": { status: "about-status", reset: () => { $("about-text").value = state.aboutMe; } },
+  "provider-form": { status: "provider-status", reset: () => { $("provider-form").reset(); syncKeyField(); } },
+  "fallback-form": { status: "fallback-status", reset: () => resetFallbackForm() },
+  "bot-form": { status: "bot-status", reset: () => state.editingId ? editBot(state.editingId).catch((err) => say($("bot-status"), err.message, "error")) : resetBotForm() },
+  "sched-form": { status: "sched-status", reset: () => $("sched-form").reset() },
+  "mem-list": { status: "mem-status", reset: () => loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")) },
+  "import-form": { status: "import-status", reset: () => $("import-form").reset() },
 };
 const dirty = new Set();
-for (const id of Object.keys(GUARDED)) {
-  const mark = () => dirty.add(id);
+for (const [id, { status }] of Object.entries(GUARDED)) {
+  /** The first edit after a save makes "Saved." untrue, so that line goes; a field marked wrong is unmarked as it is fixed. */
+  const mark = (e) => {
+    if (!dirty.has(id) && $(status).classList.contains("ok")) say($(status), "");
+    if (e.target.getAttribute("aria-invalid")) e.target.removeAttribute("aria-invalid");
+    dirty.add(id);
+  };
   $(id).addEventListener("input", mark);
   $(id).addEventListener("change", mark);
+}
+/** Point at the field a server error names, so the error is next to the thing that failed. */
+function markField(field) {
+  if (!field) return;
+  field.setAttribute("aria-invalid", "true");
+  field.focus();
 }
 const clean = (id) => dirty.delete(id);
 const dirtyHere = () => [...dirty].filter((id) => $(id).closest("section").dataset.slug === current);
 
 let leavingTo = null;
-function askLeave(slug) {
+let leavingPush = true;
+function askLeave(slug, push) {
   leavingTo = slug;
+  leavingPush = push;
   const names = dirtyHere().map((id) => id === "bot-form" && state.editingId ? "this bot" : $(id).dataset.name);
   $("leave-text").textContent = "Your changes to " + names.join(" and ") + " are not saved.";
   $("leave").hidden = false;
@@ -648,9 +683,10 @@ $("leave-stay").addEventListener("click", () => {
 });
 $("leave-go").addEventListener("click", () => {
   const to = leavingTo;
-  for (const id of dirtyHere()) { GUARDED[id](); clean(id); }
+  for (const id of dirtyHere()) { GUARDED[id].reset(); clean(id); }
   hideLeave();
-  if (to) go(to, true);
+  if (to) go(to, leavingPush);
+  bySlug.get(current).section.querySelector("h1").focus(); // the button that had focus is gone
 });
 window.addEventListener("beforeunload", (e) => { if (dirty.size) e.preventDefault(); });
 
@@ -685,8 +721,14 @@ function renderProviders() {
   const list = $("providers");
   if (state.providers.length === 0) return list.replaceChildren(empty("No providers yet. Add one below."));
   list.replaceChildren(...state.providers.map((p) => {
-    const remove = el("button", { type: "button", className: "danger", textContent: "Remove", disabled: p.usedBy.length > 0 });
-    if (p.usedBy.length > 0) remove.title = "Used by " + p.usedBy.join(", ") + ". Move those bots to another provider first.";
+    const meta = [el("span", { className: "badge", textContent: KIND_LABEL[p.kind] || p.kind })];
+    if (p.hasKey) meta.push(el("span", { textContent: "Key saved" }));
+    if (p.usedBy.length > 0) {
+      meta.push(el("span", { textContent: "Used by " + p.usedBy.join(", ") + ". Move them to another provider to remove it." }));
+      return row(el("span", { textContent: p.name }), meta);
+    }
+    meta.push(el("span", { textContent: "Not used by any bot" }));
+    const remove = el("button", { type: "button", className: "danger", textContent: "Remove" });
     confirmClick(remove, "Click again to remove", async () => {
       try {
         await send("DELETE", "/api/providers/" + p.id);
@@ -696,9 +738,6 @@ function renderProviders() {
         say($("provider-status"), err.message, "error");
       }
     });
-    const meta = [el("span", { className: "badge", textContent: KIND_LABEL[p.kind] || p.kind })];
-    if (p.hasKey) meta.push(el("span", { textContent: "Key saved" }));
-    meta.push(el("span", { textContent: p.usedBy.length ? "Used by " + p.usedBy.join(", ") : "Not used by any bot" }));
     return row(el("span", { textContent: p.name }), meta, remove);
   }));
 }
@@ -735,6 +774,7 @@ $("provider-form").addEventListener("submit", async (e) => {
     await loadProviders();
   } catch (err) {
     say(status, err.message, "error");
+    markField(/key/i.test(err.message) && kind === "openrouter" ? $("provider-key") : /name/i.test(err.message) ? $("provider-name") : null);
   } finally {
     $("provider-add").disabled = false;
   }
@@ -757,9 +797,9 @@ async function loadFallback() {
 function showFallback(fallback) {
   state.fallback = fallback;
   const provider = fallback && state.providers.find((p) => p.id === fallback.providerId);
-  $("fallback-current").replaceChildren(fallback
-    ? el("span", {}, el("strong", { textContent: "On: " }), el("code", { textContent: fallback.model }), " from " + (provider ? providerLabel(provider) : "a provider"))
-    : el("span", {}, el("strong", { textContent: "Off." }), " When a bot's provider runs out of retries, the reply fails and you get an alert."));
+  $("fallback-current").replaceChildren(...(fallback
+    ? [el("span", { textContent: "Fallback is on" }), el("span", { className: "help" }, el("code", { textContent: fallback.model }), " from " + (provider ? providerLabel(provider) : "a provider"))]
+    : [el("span", { textContent: "Fallback is off" }), el("span", { className: "help", textContent: "When a bot's provider runs out of retries, the reply fails and you get an alert." })]));
   $("fallback-off").hidden = !fallback;
   const none = state.providers.length === 0;
   $("fallback-provider-label").hidden = none;
@@ -904,7 +944,7 @@ function renderSkills(skills, checked) {
   const missing = checked.filter((n) => !names.has(n)).map((n) => ({ name: n, description: "No longer in the skills folder." }));
   const all = [...skills, ...missing];
   $("skills").replaceChildren(...(all.length === 0
-    ? [el("p", { textContent: "No skills found." })]
+    ? [el("p", {}, "No skills found. To add one, make a folder in ", state.skillsDir ? el("code", { textContent: state.skillsDir }) : "the skills folder", " with a ", el("code", { textContent: "SKILL.md" }), " file in it.")]
     : all.map((s) => switchRow(s.name, checked.includes(s.name), s.name, s.description))));
 }
 const checkedSkills = () => [...$("skills").querySelectorAll("input:checked")].map((i) => i.value);
@@ -917,7 +957,7 @@ function resetBotForm() {
   $("bot-form-title").textContent = "New bot";
   $("bot-submit").textContent = "Create bot";
   $("bot-cancel").hidden = true;
-  $("workspace-note").textContent = "A workspace folder is created for the bot automatically.";
+  $("workspace-note").replaceChildren("A workspace folder is created for the bot automatically.");
   renderTools(allTools, []);
   renderSkills(allSkills, []);
   fillProviderSelect("");
@@ -961,7 +1001,8 @@ async function editBot(id) {
   $("bot-model").value = bot.model;
   renderTools(allTools, bot.tools);
   renderSkills(allSkills, bot.skills);
-  $("workspace-note").textContent = bot.workspacePath;
+  $("workspace-note").replaceChildren("Workspace folder: ", el("code", { textContent: bot.workspacePath }));
+  clean("bot-form");
   say($("bot-status"), "");
   $("bot-form").scrollIntoView({ behavior: "smooth", block: "start" });
   $("bot-name").focus({ preventScroll: true });
@@ -1114,7 +1155,7 @@ async function loadSchedules(botId, poll = false) {
     schedulesShown.runs.set(s.id, shown);
     showRun(shown, s.inLine);
     const next = s.enabled ? "Next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" }) : "Paused";
-    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], run, del, el("label", { className: "hit" }, toggle));
+    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], run, el("label", { className: "hit" }, toggle), del);
   }));
 }
 
@@ -1132,6 +1173,7 @@ $("sched-form").addEventListener("submit", async (e) => {
     await loadSchedules(botId);
   } catch (err) {
     say($("sched-status"), err.message, "error");
+    markField(/field|cron|minute|hour|day|month|time/i.test(err.message) ? $("sched-cron") : null);
   } finally {
     $("sched-add").disabled = false;
   }
@@ -1154,7 +1196,7 @@ async function loadMemories(botId) {
   const { memories, usedChars, limitChars } = await (await api("/api/bots/" + botId + "/memories")).json();
   if (mine !== memoriesRequest) return;
   clean("mem-list");
-  $("mem-usage").textContent = memories.length + (memories.length === 1 ? " memory" : " memories") + " · " + usedChars + " of " + limitChars + " characters used";
+  $("mem-usage").textContent = memories.length + (memories.length === 1 ? " memory" : " memories") + " · " + usedChars.toLocaleString("en") + " of " + limitChars.toLocaleString("en") + " characters used";
   if (memories.length === 0) return $("mem-list").replaceChildren(empty("Nothing remembered yet. A bot with the Memory tool saves notes here as it works."));
   $("mem-list").replaceChildren(...memories.map((m) => {
     const edit = el("button", { type: "button", className: "quiet", textContent: "Edit" });
@@ -1228,12 +1270,16 @@ async function loadRules(botId) {
         select.disabled = false;
       }
     });
-    return el("li", {}, el("span", { className: "row-main", textContent: TOOL_LABEL[r.tool] || r.tool }), select);
+    return el("li", { className: "rule" }, el("span", { className: "row-main", textContent: TOOL_LABEL[r.tool] || r.tool }), select);
   }));
 }
 $("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error")); });
 
 // ---------- your data
+
+const showFileName = () => { $("import-name").textContent = $("import-file").files[0] ? $("import-file").files[0].name : "No file chosen"; };
+$("import-file").addEventListener("change", showFileName);
+$("import-form").addEventListener("reset", () => setTimeout(showFileName));
 
 $("import-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1248,8 +1294,9 @@ $("import-form").addEventListener("submit", async (e) => {
     const res = await api("/api/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: await file.text() });
     const r = await res.json();
     const c = r.created, h = r.alreadyHad;
-    say(status, "Imported " + c.bots + " bots, " + c.providers + " providers and " + c.conversations + " conversations" + (c.fallback ? ", and the fallback model" : "") +
-      ". Already here, left as they were: " + h.bots + " bots, " + h.providers + " providers, " + h.conversations + " conversations.", r.skipped.length ? "" : "ok");
+    const n = (count, word) => count + " " + word + (count === 1 ? "" : "s");
+    say(status, "Imported " + n(c.bots, "bot") + ", " + n(c.providers, "provider") + " and " + n(c.conversations, "chat") + (c.fallback ? ", and the fallback model" : "") +
+      ". Already here, left as they were: " + n(h.bots, "bot") + ", " + n(h.providers, "provider") + ", " + n(h.conversations, "chat") + ".", r.skipped.length ? "" : "ok");
     notes.replaceChildren(...r.skipped.map((n) => el("li", { textContent: n })),
       ...r.ignored.map((n) => el("li", { className: "empty-note", textContent: "This version does not read “" + n + "” in the file, so it was left out." })));
     $("import-form").reset();
@@ -1263,9 +1310,10 @@ $("import-form").addEventListener("submit", async (e) => {
 });
 
 {
-  const { slug, target } = route(location.hash);
+  const { slug, target, unknown } = route(location.hash);
   show(slug);
-  if (target) { history.replaceState(null, "", "#/settings/" + slug); target.scrollIntoView({ block: "start" }); }
+  if (target || unknown) history.replaceState(null, "", "#/settings/" + slug);
+  if (target) target.scrollIntoView({ block: "start" });
 }
 
 (async function start() {
@@ -1274,14 +1322,18 @@ $("import-form").addEventListener("submit", async (e) => {
     allTools = await (await api("/api/tools")).json();
     const found = await (await api("/api/skills")).json();
     allSkills = found.skills;
-    $("skills-hint").textContent = (found.dir ? "Skills are folders in " + found.dir + ", each with a SKILL.md. " : "") +
-      "A bot sees each enabled skill's name and description, and reads the rest only when it uses it. A skill is instructions the bot will follow, so read every SKILL.md yourself before you add it. Skills work with OpenRouter bots.";
+    state.skillsDir = found.dir || "";
+    $("skills-hint").replaceChildren(...(found.dir && found.skills.length ? ["Skills are folders in ", el("code", { textContent: found.dir }), ". "] : []),
+      "A bot sees each skill's name and description, reads the rest only when it uses it, and follows what it says, so read its ", el("code", { textContent: "SKILL.md" }), " before you turn it on. Skills work with OpenRouter bots.");
     $("provider-key").required = true;
     await loadProviders();
     resetBotForm();
     await loadBots();
   } catch (err) {
     say($("bot-status"), "Could not load settings: " + err.message, "error");
+    for (const id of ["providers", "bots", "sched-list", "mem-list", "perm-rules"]) {
+      if ($(id).textContent === "Loading…") $(id).replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load this: " + err.message + ". Reload the page to try again." }));
+    }
   }
 })();
 </script>

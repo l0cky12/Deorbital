@@ -1229,7 +1229,7 @@ function botMenuButton(b) {
       menuItem(["New chat with " + b.name], () => (b.id === state.botId ? openChat(null) : selectBot(b.id, null).catch((err) => showProblem(err.message)))),
       activityMenuItem(b.id),
       el("hr", {}),
-      el("a", { href: "/settings#/settings/bots", textContent: "Edit bots in Settings" }),
+      el("a", { href: "/settings#bots-title", textContent: "Edit bots in Settings" }),
     );
     showPop($("bot-menu"), more, "right");
   });
@@ -1982,11 +1982,11 @@ async function showWelcome() {
     problem = err.message;
   }
   const names = providers.slice(0, 2).map((p) => p.name).join(", ") + (providers.length > 2 ? " and " + (providers.length - 2) + " more" : "");
-  if (problem) setStep("provider", "todo", "Could not check your providers: " + problem, "/settings#/settings/providers", "Add a provider", true);
-  else if (providers.length === 0) setStep("provider", "todo", "Not added yet", "/settings#/settings/providers", "Add a provider", true);
-  else setStep("provider", "done", "Added: " + names, "/settings#/settings/providers", "Add another", false);
+  if (problem) setStep("provider", "todo", "Could not check your providers: " + problem, "/settings#provider-form", "Add a provider", true);
+  else if (providers.length === 0) setStep("provider", "todo", "Not added yet", "/settings#provider-form", "Add a provider", true);
+  else setStep("provider", "done", "Added: " + names, "/settings#provider-form", "Add another", false);
   if (providers.length === 0) setStep("bot", "locked", "Needs a provider first", null, "Create a bot", false);
-  else setStep("bot", "todo", "No bots yet", "/settings#/settings/bots", "Create a bot", true);
+  else setStep("bot", "todo", "No bots yet", "/settings#bot-form", "Create a bot", true);
   $("setup-progress").textContent = (providers.length === 0 ? "0" : "1") + " of 2 steps done";
   setView("welcome");
 }
