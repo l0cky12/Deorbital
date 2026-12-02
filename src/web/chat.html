@@ -594,7 +594,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
       <h2 id="activity-title">What the bot did</h2>
       <button id="activity-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
-    <p id="activity-about">Every call to Deorbital's tools, newest first, described the way an approval request shows it. Header values, request bodies and file contents are never kept. Claude and Codex bots run their own tools, which are not listed.</p>
+    <p id="activity-about">Every call to Deorbital's tools, newest first, described the way an approval request shows it. The web, HTTP and file tools never keep header values, request bodies or file contents. An MCP tool's entry includes its arguments. Claude and Codex bots run their own tools, which are not listed.</p>
     <div class="manage-bar">
       <div class="seg" role="group" aria-label="What to show">
         <button id="activity-all" type="button" aria-pressed="true">Everything</button>
@@ -1531,8 +1531,10 @@ $("manage-delete").addEventListener("click", async () => {
 });
 $("manage-close").addEventListener("click", () => $("manage").close());
 
-// activity rows: start. Only `el` and `stamp` from the page are used here, so the tests can run this block on a real response.
+// activity rows: start. Only `el` from the page is used here, so the tests can run this block on a real response.
 const ACTIVITY_CLIP = 280;
+/** A log can span years, so its times always carry the year. */
+const activityWhen = (iso) => new Date(iso).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const OUTCOME_WORDS = { ran: "Ran", failed: "Tool error", blocked: "Blocked by your settings", denied: "Not run: you denied it", timed_out: "Not run: nobody answered in time" };
 function activityResult(e) {
   if (e.kind === "approval") return e.timedOut ? "Nobody answered in time" : e.decision === "approved" ? "You approved" : "You denied";
@@ -1548,11 +1550,11 @@ function activityItem(e) {
     el("div", { className: "act-head" },
       el("code", { className: "act-tool", textContent: e.tool }),
       el("span", { className: "act-result", textContent: activityResult(e) }),
-      el("time", { dateTime: e.at, textContent: stamp(e.at) })),
+      el("time", { dateTime: e.at, textContent: activityWhen(e.at) })),
     text,
   ];
   if (asked.length > ACTIVITY_CLIP) {
-    const more = el("button", { type: "button", className: "quiet-link act-cut", textContent: "Shortened here. Show all " + asked.length.toLocaleString() + " characters" });
+    const more = el("button", { type: "button", className: "quiet-link act-cut", textContent: "Shortened here. Show the rest" });
     more.addEventListener("click", () => {
       text.textContent = asked;
       more.remove();

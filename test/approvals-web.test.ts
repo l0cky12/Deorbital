@@ -310,7 +310,7 @@ function pageRows() {
     };
     return Object.assign(node, props);
   };
-  const ctx = { el, stamp: (iso: string) => `at ${iso}` };
+  const ctx = { el };
   return runInNewContext(`${PAGE.slice(start, end)}\n({ activityItem, activityEmpty })`, ctx) as {
     activityItem(e: unknown): Fake;
     activityEmpty(kind: string | null, name: string): string;
@@ -326,13 +326,20 @@ test("activity page: each row shows when, which tool, how it ended and what it w
   recordAction(stack.db, { ownerId: LOCAL_OWNER, botId: bot.id, action: "wake", detail: { conversationId: "c1" } });
   const { activityItem } = pageRows();
 
-  const rows = (await activity(base, bot.id)).json.entries.map((e: View & { at: string }) => [textOf(activityItem(e)), e.at]);
-  assert.deepEqual(rows.map(([text, at]: string[]) => text.replace(at!, "AT")), [
-    "wake | Woken from outside | at AT | A signed request from outside started a run in a new chat.",
-    "workspace_files | Not run: you denied it | at AT | read plan.txt",
-    "workspace_files | You denied | at AT | read plan.txt",
-    "workspace_files | Blocked by your settings | at AT | list .",
-    "workspace_files | Ran | at AT | write 8 bytes to plan.txt",
+  const entries = (await activity(base, bot.id)).json.entries as (View & { at: string })[];
+  const year = String(new Date(entries[0]!.at).getFullYear());
+  const rows = entries.map((e) => {
+    const time = find(activityItem(e), "act-head")!.kids[2]!;
+    assert.equal(time.tag, "time");
+    assert.ok(time.textContent!.includes(year), "a log can span years, so the time shows the year");
+    return textOf(activityItem(e)).replace(time.textContent!, "WHEN");
+  });
+  assert.deepEqual(rows, [
+    "wake | Woken from outside | WHEN | A signed request from outside started a run in a new chat.",
+    "workspace_files | Not run: you denied it | WHEN | read plan.txt",
+    "workspace_files | You denied | WHEN | read plan.txt",
+    "workspace_files | Blocked by your settings | WHEN | list .",
+    "workspace_files | Ran | WHEN | write 8 bytes to plan.txt",
   ]);
 });
 
@@ -349,7 +356,7 @@ test("activity page: a long request is cut and says so, and markup in it stays t
   assert.equal(asked.textContent!.length, 281);
   assert.ok(asked.textContent!.endsWith("…"));
   const cut = find(row, "act-cut")!;
-  assert.equal(cut.textContent, `Shortened here. Show all ${entry.asked.length.toLocaleString()} characters`);
+  assert.equal(cut.textContent, "Shortened here. Show the rest");
 
   cut.click!();
   assert.equal(asked.textContent, entry.asked);
