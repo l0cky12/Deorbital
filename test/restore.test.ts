@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { createBots } from "../src/bots/bots.ts";
 import { backupNow } from "../src/db/backup.ts";
 import { openDb } from "../src/db/open.ts";
@@ -155,7 +156,6 @@ test("it refuses while the server has the database open, and changes nothing", a
 
 test("a damaged backup is refused with the reason, and the current database is unchanged", async () => {
   await dataFolderWithBackup();
-  mkdirSync(backups, { recursive: true });
   const bad = join(backups, "app-20261202T000000000Z.db");
   writeFileSync(bad, "this is not a database, and it is long enough to look like one ".repeat(100));
   const bytes = readFileSync(live);
@@ -217,6 +217,32 @@ test("a backup restores into a data folder that does not exist yet, as on a new 
   } finally {
     rmSync(external, { force: true });
   }
+});
+
+test("a backup from a newer build is refused, and the current database is unchanged", async () => {
+  const file = await dataFolderWithBackup();
+  const newer = new DatabaseSync(file);
+  newer.prepare("INSERT INTO schema_migrations (name) VALUES ('9999_from_the_future.sql')").run();
+  newer.close();
+  const bytes = readFileSync(live);
+  const run = restore("app-20261201T120000123Z.db");
+  assert.equal(run.code, 1);
+  assert.match(run.err, /newer Deorbital.*9999_from_the_future\.sql/);
+  assert.ok(readFileSync(live).equals(bytes));
+});
+
+test("a read-only backup restores into a database the server can write", async () => {
+  const file = await dataFolderWithBackup();
+  chmodSync(file, 0o444);
+  const run = restore("app-20261201T120000123Z.db");
+  assert.equal(run.code, 0, run.err);
+  const app = openApp();
+  try {
+    addBot(app, "Editor");
+  } finally {
+    app.db.close();
+  }
+  assert.deepEqual(botNames(live), ["Editor", "Researcher"]);
 });
 
 test("a missing backup is refused with the reason, and the current database is unchanged", async () => {
