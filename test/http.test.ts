@@ -312,7 +312,7 @@ describe("non-public addresses", () => {
   it("refuses loopback, private, link-local and encoded-integer addresses without sending anything", async () => {
     const site = await serve({ "/": json({}) });
     const port = new URL(site.origin).port;
-    for (const host of ["127.0.0.1", "[::1]", "10.0.0.1", "192.168.1.1", "169.254.169.254", "2130706433", "[::ffff:127.0.0.1]", "0.0.0.0"]) {
+    for (const host of ["127.0.0.1", "[::1]", "10.0.0.1", "192.168.1.1", "169.254.169.254", "2130706433", "[::ffff:127.0.0.1]", "[64:ff9b:1::7f00:1]", "0.0.0.0"]) {
       const prepared = strict.prepare({ method: "GET", url: `http://${host}:${port}/` });
       assert.ok(prepared.ok, `${host} passes input checks, because blocking is the network edge's job`);
       const f = failure(await prepared.run());

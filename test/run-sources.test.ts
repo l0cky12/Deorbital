@@ -305,11 +305,8 @@ test("while private networks are allowed, an approved HTTP call from a woken run
   const post = async (source: RunSource): Promise<{ ok: boolean; reason?: string }> => {
     const pending = toolbox.forBot(owner, bot, undefined, { source })!.call("http_request", { method: "POST", url, body: "{}" });
     if (source === "wake" || source === "handoff") {
-      let asked = listPending(db, { ownerId: owner })[0];
-      while (!asked) {
-        await new Promise((r) => setTimeout(r, 5));
-        asked = listPending(db, { ownerId: owner })[0];
-      }
+      const asked = listPending(db, { ownerId: owner })[0]; // the request is written before the call starts waiting
+      assert.ok(asked, `a ${source} run asks before the call`);
       resolveApproval(db, { ownerId: owner, id: asked.id, decision: "approved" });
     }
     const reply = JSON.parse(await pending) as { result?: { ok: boolean; reason?: string }; ok: boolean; reason?: string };

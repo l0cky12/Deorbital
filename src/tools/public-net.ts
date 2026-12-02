@@ -18,7 +18,8 @@ for (const [addr, bits] of [
 ] as const) {
   NON_PUBLIC.addSubnet(addr, bits, "ipv4");
 }
-for (const [addr, bits] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) {
+// 64:ff9b:1::/48 is the local-use translation prefix (RFC 8215): a local translator can turn it into a private IPv4 address.
+for (const [addr, bits] of [["::", 128], ["::1", 128], ["64:ff9b:1::", 48], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) {
   NON_PUBLIC.addSubnet(addr, bits, "ipv6");
 }
 

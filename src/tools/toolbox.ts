@@ -158,7 +158,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   const { approvalPollMs = 500 } = opts;
   const web = createWebTools(opts.web);
   const http = createHttpTool(opts.http);
-  // The app's own API is on a private address. A run that asks for every tool (a woken run or a helper) gets HTTP
+  // The app's own API listens on 127.0.0.1 by default. A run that asks for every tool (a woken run or a helper) gets HTTP
   // that reaches only public addresses, so one approved call cannot create a schedule or change a rule through it.
   const publicHttp = opts.http?.allowPrivateNetworks ? createHttpTool({ ...opts.http, allowPrivateNetworks: false }) : http;
   const skills = opts.skills;
