@@ -168,6 +168,16 @@
       <ul id="import-notes" class="rows"></ul>
     </form>
   </section>
+
+  <section class="card" id="account" aria-labelledby="account-title" hidden>
+    <h2 id="account-title">Account</h2>
+    <p class="hint">This browser stays signed in for 30 days. Signing out of all devices ends every session, this one too. To change your password, run <code>npm run reset-password</code> in the Deorbital folder.</p>
+    <div class="actions">
+      <button id="sign-out" type="button">Sign out</button>
+      <button id="sign-out-all" type="button">Sign out of all devices</button>
+    </div>
+    <p id="account-status" class="status" role="status"></p>
+  </section>
 </main>
 <script>
 "use strict";
@@ -179,6 +189,7 @@ const state = { providers: [], editingId: null, fallback: null };
 
 async function api(path, init) {
   const res = await fetch(path, init);
+  if (res.status === 401) location.assign("/login"); // signed out, perhaps in another tab
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || res.statusText);
@@ -804,7 +815,24 @@ $("import-form").addEventListener("submit", async (e) => {
   }
 });
 
+for (const [id, path] of [["sign-out", "/api/auth/logout"], ["sign-out-all", "/api/auth/logout-all"]]) {
+  $(id).addEventListener("click", async () => {
+    $(id).disabled = true;
+    try {
+      await api(path, { method: "POST" });
+      location.replace("/login");
+    } catch (err) {
+      say($("account-status"), "Could not sign out: " + err.message, "error");
+      $(id).disabled = false;
+    }
+  });
+}
+
 (async function start() {
+  api("/api/auth/status")
+    .then((res) => res.json())
+    .then((s) => { $("account").hidden = !s.signInRequired; })
+    .catch(() => {});
   loadAboutMe().catch((err) => say($("about-status"), "Could not load: " + err.message, "error"));
   try {
     allTools = await (await api("/api/tools")).json();
