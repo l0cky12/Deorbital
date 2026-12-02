@@ -79,13 +79,13 @@ function fromModel(raw: unknown, system: CoordinateSystem, latest: Latest | unde
   if (!isRecord(raw)) throw new InvalidAction("expected an object with action");
   const { action: type, x, y, button, text, key, direction, amount, ms } = raw;
   const wire: Record<string, unknown> = { type };
-  if (type === "click" || type === "double_click" || type === "move" || type === "scroll") {
-    if (!latest) throw new InvalidAction("take a screenshot first, so the point can be shown to your owner");
+  if (type !== "screenshot" && type !== "wait" && !latest) throw new InvalidAction("take a screenshot first, so your owner sees the screen you act on");
+  if (latest && (type === "click" || type === "double_click" || type === "move" || type === "scroll")) {
     if (!Number.isInteger(x) || !Number.isInteger(y) || (x as number) < 0 || (y as number) < 0) throw new InvalidAction("x and y must be whole numbers, 0 or more");
     if (system === "grid_1000" && ((x as number) > 1000 || (y as number) > 1000)) throw new InvalidAction("x and y must be from 0 to 1000");
     Object.assign(wire, toPixels(system, { x: x as number, y: y as number }, latest));
   }
-  if (type === "click" && button !== undefined) wire.button = button;
+  if (type === "click" && button !== undefined && button !== null) wire.button = button;
   if (type === "type") wire.text = text;
   if (type === "key") wire.keys = key;
   if (type === "scroll") Object.assign(wire, { direction, amount: amount ?? 3 });
@@ -157,8 +157,8 @@ export function createComputerTool(
   let session: LinkSession | undefined;
   let latest: Latest | undefined;
   let fresh: Screenshot | undefined;
-  /** The cost when the last round began, so the next round's cost can be guessed from the one before. */
-  let costAtLastRound = 0;
+  /** One action per round: a second one would aim at a screen the model has not seen. */
+  let actedThisRound = false;
 
   async function act(action: Action, s: LinkSession): Promise<{ ok: true; screenshotId: number; result: unknown } | ReturnType<typeof refuse>> {
     const timeout = AbortSignal.timeout(ACTION_TIMEOUT_MS);
@@ -187,13 +187,13 @@ export function createComputerTool(
 
   const loop: ScreenLoop = {
     maxRounds: settings.maxSteps,
-    stopReason(spent: Usage | undefined) {
-      if (session?.ended) return "Stopped: you pressed Stop, so nothing more was sent to the laptop.";
+    stopReason({ spent, last }) {
+      actedThisRound = false;
+      if (session?.ended) return "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.";
       if (now().getTime() - started >= settings.maxMinutes * 60_000) return `Stopped: this run reached its limit of ${settings.maxMinutes} minutes.`;
-      if (spent && spent.costUsd === null) return "Stopped: OpenRouter did not say what the last step cost, so the spend limit could not be checked.";
+      if (last !== undefined && (last === null || last.costUsd === null)) return "Stopped: OpenRouter did not say what the last step cost, so the spend limit could not be checked.";
       const cost = spent?.costUsd ?? 0;
-      const next = cost - costAtLastRound;
-      costAtLastRound = cost;
+      const next = last?.costUsd ?? 0;
       if (cost + next > settings.maxSpendUsd) return `Stopped: another step would pass this run's spend limit of ${usd(settings.maxSpendUsd)} (${usd(cost)} spent).`;
       const cap = getCap(db, owner, who.bot.id);
       if (cap !== null && spentToday(db, owner, who.bot.id, now()) + cost + next >= cap) return `Stopped: another step would reach ${who.bot.name}'s daily cap of ${usd(cap)}.`;
@@ -217,6 +217,7 @@ export function createComputerTool(
       risk: "irreversible" as const,
       alwaysAsk: true,
       prepare(raw: unknown) {
+        if (actedThisRound) return refuse("one_action_per_turn", "one action at a time: look at the new screenshot first, then call again");
         let action: Action;
         try {
           action = fromModel(raw, system, latest);
@@ -231,19 +232,24 @@ export function createComputerTool(
           throw err;
         }
         const s = session;
+        actedThisRound = true;
         const approval: ComputerApproval = { action, screenshotId: latest?.id ?? null, screen: latest ? { width: latest.width, height: latest.height } : null };
         let after: number | undefined;
+        let failed = false;
         return {
           ok: true as const,
           summary: describe(action, laptop.name),
           approval,
           async run() {
             const done = await act(action, s);
-            if (!done.ok) return done;
+            if (!done.ok) {
+              failed = true;
+              return done;
+            }
             after = done.screenshotId;
             return done.result;
           },
-          logged: () => ({ action, screenshotId: after ?? null }),
+          logged: () => ({ action, screenshotId: after ?? null, ...(failed ? { outcome: "failed" } : {}) }),
         };
       },
     },

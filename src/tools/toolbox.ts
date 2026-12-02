@@ -56,7 +56,7 @@ type Gated = {
         /** What the approval card shows besides the summary. */
         approval?: unknown;
         run(): unknown;
-        /** Fields the activity entry keeps besides the summary and outcome, read once the call ended. */
+        /** Fields the activity entry keeps besides the summary, read once the call ended. An `outcome` here replaces the toolbox's. */
         logged?(): Record<string, unknown>;
       };
 };

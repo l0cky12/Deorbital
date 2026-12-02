@@ -43,8 +43,11 @@ afterEach(async () => {
 type Part = { type: string; text?: string; image_url?: { url: string } };
 type Wire = { model: string; messages: { role: string; content?: string | Part[] | null; tool_call_id?: string }[]; tool_choice?: unknown; tools?: { function: { name: string; description: string } }[] };
 
-/** A stand-in OpenRouter. `answer` sees each request and returns the assistant message; every reply reports `cost`. */
-async function stubOpenRouter(answer: (body: Wire, n: number) => Record<string, unknown>, cost: number | null = 0.001) {
+/**
+ * A stand-in OpenRouter. `answer` sees each request and returns the assistant message. The n-th reply reports
+ * `costs[n - 1]`, or the last of `costs`; null reports no cost. `status` answers every request with that error instead.
+ */
+async function stubOpenRouter(answer: (body: Wire, n: number) => Record<string, unknown>, costs: (number | null)[], status?: number) {
   const seen: Wire[] = [];
   const server = createServer((req, res) => {
     let body = "";
@@ -52,6 +55,8 @@ async function stubOpenRouter(answer: (body: Wire, n: number) => Record<string, 
     req.on("end", () => {
       const wire = JSON.parse(body) as Wire;
       seen.push(wire);
+      if (status) return res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: `stub ${status}` } }));
+      const cost = costs[Math.min(seen.length, costs.length) - 1];
       const usage = { prompt_tokens: 100, completion_tokens: 10, ...(cost === null ? {} : { cost }) };
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ choices: [{ message: answer(wire, seen.length) }], usage }));
     });
@@ -106,6 +111,7 @@ function owner(db: ReturnType<typeof openDb>, decide: (a: Approval) => "approved
       resolveApproval(db, { ownerId: LOCAL_OWNER, id: a.id, decision });
     }
   }, 2);
+  timer.unref(); // a test that fails before stop() must not hold the runner open
   return { asked, stop: () => clearInterval(timer) };
 }
 
@@ -113,9 +119,9 @@ type Setup = { db: ReturnType<typeof openDb>; vault: Vault; bots: Bots; devices:
 
 async function setup(
   answer: (body: Wire, n: number) => Record<string, unknown>,
-  o: { model?: string; computer?: Partial<ComputerSettings>; cost?: number | null; laptop?: Parameters<typeof fakeLaptop>[2]; tools?: Bot["tools"] } = {},
+  o: { model?: string; computer?: Partial<ComputerSettings>; cost?: number | null; costs?: (number | null)[]; status?: number; laptop?: Parameters<typeof fakeLaptop>[2]; tools?: Bot["tools"] } = {},
 ): Promise<Setup & { seen: Wire[] }> {
-  const { base, seen } = await stubOpenRouter(answer, o.cost === undefined ? 0.001 : o.cost);
+  const { base, seen } = await stubOpenRouter(answer, o.costs ?? [o.cost === undefined ? 0.001 : o.cost], o.status);
   const db = openDb(join(tmp, "app.db"));
   const key = loadMasterKey(join(tmp, "vault.key"));
   const vault = createVault(db, key);
@@ -133,7 +139,7 @@ async function setup(
     computer: { ...DEFAULT_COMPUTER, deviceId: laptop.id, ...o.computer },
   });
   const toolbox = createToolbox(db, { approvalPollMs: 2, computer: { link, devices, now: () => clock.now } });
-  const chat = createChat(db, bots, createProviders(db, vault, { openRouter: { baseUrl: base } }), toolbox);
+  const chat = createChat(db, bots, createProviders(db, vault, { openRouter: { baseUrl: base }, retry: { maxRetries: 0 } }), toolbox);
   return { db, vault, bots, devices, link, chat, bot, laptop, clock, seen };
 }
 
@@ -196,15 +202,34 @@ test("a denied approval stops that action, and the model hears why", async () =>
   assert.equal(toolResults(s.seen[2]).at(-1)!.reason, "denied");
 });
 
-test("a pointer action before any screenshot, or off the screen, is refused without asking", async () => {
-  const s = await setup(script(computerCall({ action: "click", x: 5, y: 5 }), computerCall({ action: "screenshot" }), computerCall({ action: "click", x: 1280, y: 10 })));
+test("an action before any screenshot, or a point off the screen, is refused without asking", async () => {
+  const s = await setup(
+    script(
+      computerCall({ action: "click", x: 5, y: 5 }),
+      computerCall({ action: "type", text: "hello" }),
+      computerCall({ action: "screenshot" }),
+      computerCall({ action: "click", x: 1280, y: 10 }),
+      computerCall({ action: "click", x: 3, y: 4, button: null }),
+    ),
+  );
   const person = owner(s.db);
   await ask(s);
   person.stop();
   assert.match(String(toolResults(s.seen[1])[0].message), /take a screenshot first/);
-  assert.match(String(toolResults(s.seen[3]).at(-1)!.message), /off the 1280x800 screen/);
+  assert.match(String(toolResults(s.seen[2]).at(-1)!.message), /take a screenshot first/, "keys and text too, so the owner sees the screen they go to");
+  assert.match(String(toolResults(s.seen[4]).at(-1)!.message), /off the 1280x800 screen/);
+  assert.deepEqual(s.laptop.actions, [{ type: "screenshot" }, { type: "click", x: 3, y: 4 }], "a null button is a left click");
+  assert.equal(person.asked.length, 2);
+});
+
+test("one action per step: a second computer call in the same reply is refused, since it aims at a screen the model has not seen", async () => {
+  const both = { role: "assistant", content: null, tool_calls: [0, 1].map((i) => ({ id: `both_${i}`, type: "function", function: { name: "computer", arguments: JSON.stringify(i === 0 ? { action: "screenshot" } : { action: "wait", ms: 5 }) } })) };
+  const s = await setup(script(both));
+  const person = owner(s.db);
+  await ask(s);
+  person.stop();
   assert.deepEqual(s.laptop.actions, [{ type: "screenshot" }]);
-  assert.equal(person.asked.length, 1);
+  assert.equal(toolResults(s.seen[1])[1].reason, "one_action_per_turn");
 });
 
 test("only the newest screenshot is sent; older ones become a note, and the tool results stay as the trail", async () => {
@@ -267,6 +292,23 @@ test("a reply with no cost ends the run, because the spend limit cannot be check
   assert.equal(s.seen.length, 1);
 });
 
+test("a later step with no cost also ends the run, though earlier steps reported theirs", async () => {
+  const s = await setup(forever, { costs: [0.001, null] });
+  const person = owner(s.db);
+  assert.match(await ask(s), /did not say what the last step cost/);
+  person.stop();
+  assert.equal(s.seen.length, 2);
+});
+
+test("a computer run never falls back to the owner's fallback model", async () => {
+  const s = await setup(() => ({}), { status: 429 });
+  s.vault.add(LOCAL_OWNER, { name: "Second", kind: "openrouter", apiKey: "k2" });
+  const second = s.vault.list(LOCAL_OWNER).find((p) => p.name === "Second")!;
+  createProviders(s.db, s.vault).setFallback(LOCAL_OWNER, { providerId: second.id, model: "google/gemma-4-31b-it:free" });
+  await assert.rejects(ask(s));
+  assert.ok(s.seen.every((w) => w.model === "z-ai/glm-5.3-flash"), "only the bot's own model was asked");
+});
+
 test("Stop ends the run while an approval waits: the request is denied and nothing more is sent", async () => {
   const s = await setup(forever);
   const stop = createLinkApi({ db: s.db, devices: s.devices, link: s.link });
@@ -274,19 +316,21 @@ test("Stop ends the run while an approval waits: the request is denied and nothi
     stop.stop(LOCAL_OWNER);
     return "wait";
   });
-  assert.equal(await ask(s), "Stopped: you pressed Stop, so nothing more was sent to the laptop.");
+  assert.equal(await ask(s), "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.");
   person.stop();
   assert.deepEqual(s.laptop.actions, []);
   assert.equal(s.seen.length, 1);
 });
 
-test("the laptop's own error goes back to the model as the result", async () => {
+test("the laptop's own error goes back to the model as the result, and the log says the action failed", async () => {
   const s = await setup(script(computerCall({ action: "screenshot" })), { laptop: { result: () => ({ ok: false, error: "the screen is locked" }) } });
   const person = owner(s.db);
   await ask(s);
   person.stop();
   assert.deepEqual(toolResults(s.seen[1])[0], { ok: false, reason: "laptop_error", message: "the screen is locked" });
   assert.equal(images(s.seen[1]).length, 0);
+  const [entry] = listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, kind: "action" });
+  assert.deepEqual([(entry.detail as { outcome: string }).outcome, (entry.detail as { screenshotId: null }).screenshotId], ["failed", null]);
 });
 
 // ---- coordinates -----------------------------------------------------------------------------------------

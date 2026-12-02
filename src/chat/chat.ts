@@ -194,7 +194,7 @@ export function createChat(
             opts.onText?.(chunk);
           },
           tools: toolbox?.forBot(owner, bot, signal, { memory, source: opts.source ?? "chat" }),
-        }, { botId, jobId: opts.jobId, openRouterOnly: asksForEveryTool(opts.source ?? "chat") || bot.tools.includes("computer") });
+        }, { botId, jobId: opts.jobId, openRouterOnly: asksForEveryTool(opts.source ?? "chat") });
         recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         text = reply.text;
       } catch (err) {

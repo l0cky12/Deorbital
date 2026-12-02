@@ -179,14 +179,16 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
     const messages: WireMessage[] = [{ role: "user", content: prompt }];
     const maxRounds = tools.screen?.maxRounds ?? MAX_TOOL_ROUNDS;
     let usage: Usage | undefined;
+    let last: Usage | null | undefined;
     try {
       for (let round = 0; ; round++) {
-        const stop = tools.screen?.stopReason(usage);
+        const stop = tools.screen?.stopReason({ spent: usage, last });
         if (stop !== undefined) return { text: stop, usage };
         const final = round === maxRounds;
         const body = JSON.stringify({ model, messages, tools: functions, ...(final ? { tool_choice: "none" } : {}) });
         const turn = parseTurn(await call("/chat/completions", { method: "POST", body, signal }));
         usage = addUsage(usage, turn.usage);
+        last = turn.usage ?? null;
         if (turn.calls.length === 0) {
           if (turn.text === "") throw new Error("OpenRouter reply has no text");
           return { text: turn.text, usage };
