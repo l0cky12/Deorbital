@@ -1,12 +1,12 @@
 # Deorbital
 
-Deorbital is a self-hosted, open-source, web-first personal agent app. You run it on your own machine and open it in a browser. There you create bots that chat with you and, once scheduled runs are connected, keep working while you are away.
+Deorbital is a self-hosted, open-source, web-first personal agent app. You run it on your own machine and open it in a browser. There you create bots that chat with you and, on a schedule, keep working while you are away.
 
 ## Status
 
-Deorbital runs. You can start it, add a provider, create bots, chat, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
+Deorbital runs. You can start it, add a provider, create bots, chat, run bots on a schedule, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
 
-Some features are written and tested but not yet connected to the running app: scheduled runs and coding jobs with isolation. [Not connected yet](#not-connected-yet) says what that means. The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
+Some features are written and tested but not yet connected to the running app: coding jobs with isolation. [Not connected yet](#not-connected-yet) says what that means. The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
 
 ## Self-host quickstart
 
@@ -72,7 +72,7 @@ A bot is a persistent agent. Each bot has:
 - Its own workspace folder.
 - A task queue.
 
-You chat with a bot. The design also has a task queue per bot, for work that waits while the bot is busy or the machine is off. Today only handoffs and schedules put jobs in it, and only handoffs run (see [Not connected yet](#not-connected-yet)). A bot with the "Hand tasks to other bots" tool can give a small task to another of your bots (see Handoffs below).
+You chat with a bot. The design also has a task queue per bot, for work that waits while the bot is busy or the machine is off. Today handoffs and schedules put jobs in it (see [Schedules](#schedules-v2)). A bot with the "Hand tasks to other bots" tool can give a small task to another of your bots (see Handoffs below).
 
 The vault holds your provider credentials and injects them for the bot, so a secret never appears in a prompt. You can switch a bot to a different model.
 
@@ -100,13 +100,11 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Stack.** TypeScript end to end, in one repository, with a web app, an API server, and a SQLite database.
 
-v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did. Chatting, approving, handoffs and seeing what a bot did work today. Giving a bot a task to run later is the gap: see [Not connected yet](#not-connected-yet).
+v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did. Chatting, approving, handoffs, scheduled runs and seeing what a bot did work today. Giving a bot a one-off task to run later has no page yet: see [Not connected yet](#not-connected-yet).
 
 ## Schedules (v2)
 
-**Scheduled runs do not execute yet.** You can create schedules, and each one adds a job to the bot's queue when it comes due, but nothing in the running app takes jobs off that queue. See [Not connected yet](#not-connected-yet). What follows is how schedules are defined.
-
-Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`minute hour day-of-month month day-of-week`) and a prompt. Each time the schedule comes due, the prompt goes into that bot's queue as a job.
+Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`minute hour day-of-month month day-of-week`) and a prompt. Each time the schedule comes due, the prompt goes into that bot's queue as a job, and the bot runs it when it is free, one job at a time.
 
 - `0 9 * * 1-5` is 9:00 every weekday. `*/15 * * * *` is every 15 minutes.
 - Fields take `*`, numbers, ranges (`1-5`), steps (`*/5`, `10-30/5`) and comma lists. Day names such as `mon` are not supported. Sunday is `0` or `7`.
@@ -114,11 +112,13 @@ Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`
 - A schedule that came due while Deorbital was off adds one job when it starts, not one per missed time.
 - You can turn a schedule off or delete it. Deleting it leaves runs already in the queue.
 
+Each run gets a new chat, named after the schedule, such as "Scheduled (0 9 * * 1-5): Check the nightly build". The bell on the chat page lists each finished or failed run, and clicking it opens that chat.
+
+Nobody is at the keyboard during a scheduled run, so every tool call waits for your approval, even for a tool whose rule is allow. A tool whose rule is block stays blocked. The bot's daily spend cap applies, and a bot over its cap does not run: the job fails with the reason. A run cut off by a restart or a crash runs again when Deorbital starts, in the same chat, without posting the prompt twice.
+
 ## Not connected yet
 
 Some code for these is in the repository and has tests, but `src/main.ts` does not start it and the web app has no page for it. Do not expect it to work from a browser today.
-
-**The job queue worker.** Schedules add jobs to a bot's queue (and handoffs use the same queue). Handoff jobs are started by the handoff code. No code in `src/main.ts` starts a job from a schedule, runs it through the bot, and records how it ended, so scheduled prompts wait in the queue and never run. Jobs left `running` by a crash are also not recovered at start. The queue functions `claimNext` and `recover` exist and are tested.
 
 **Coding jobs.** The Claude and Codex drivers can run chats today. What is not connected is the job layer in `src/coding/`, meant to give each coding job its own branch, let the bot push only to that branch, open a pull request from one button, and end with a fixed-section report that says what the bot could not check. Nothing creates these jobs yet.
 
