@@ -301,7 +301,10 @@ const providerLabel = (p) => p.name + " (" + (KIND_LABEL[p.kind] || p.kind) + ")
 
 /** Removing a provider clears a fallback that named it, so this runs whenever the providers change. */
 async function loadFallback() {
-  const { fallback } = await (await api("/api/fallback")).json();
+  await showFallback((await (await api("/api/fallback")).json()).fallback);
+}
+
+function showFallback(fallback) {
   state.fallback = fallback;
   const provider = fallback && state.providers.find((p) => p.id === fallback.providerId);
   $("fallback-current").replaceChildren(fallback
@@ -312,6 +315,7 @@ async function loadFallback() {
   $("fallback-provider-label").hidden = none;
   $("fallback-save").hidden = none;
   if (none) {
+    fallbackModelsRequest++; // a model list still on its way is for a provider that is gone
     $("fallback-model-label").hidden = true;
     return say($("fallback-status"), "Add a provider first, then you can pick one of its models here.");
   }
@@ -320,10 +324,11 @@ async function loadFallback() {
   const before = select.value;
   select.replaceChildren(...state.providers.map((p) => new Option(providerLabel(p), p.id)));
   select.value = fallback ? fallback.providerId : state.providers.some((p) => p.id === before) ? before : state.providers[0].id;
-  await loadFallbackModels(select.value);
+  return loadFallbackModels(select.value);
 }
 
 let fallbackModelsRequest = 0;
+let fallbackChanging = false;
 async function loadFallbackModels(providerId) {
   const mine = ++fallbackModelsRequest;
   $("fallback-model-label").hidden = true;
@@ -337,7 +342,7 @@ async function loadFallbackModels(providerId) {
     const current = state.fallback && state.fallback.providerId === providerId ? state.fallback.model : "";
     $("fallback-model").value = models.some((m) => m.id === current) ? current : models[0].id;
     $("fallback-model-label").hidden = false;
-    $("fallback-save").disabled = false;
+    $("fallback-save").disabled = fallbackChanging;
     say($("fallback-status"), "");
   } catch (err) {
     if (mine !== fallbackModelsRequest) return;
@@ -346,35 +351,33 @@ async function loadFallbackModels(providerId) {
 }
 $("fallback-provider").addEventListener("change", () => loadFallbackModels($("fallback-provider").value));
 
-$("fallback-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
+/** One change at a time, so a slow save cannot land after a later Turn off and switch the fallback back on. */
+async function changeFallback(request, pending, done) {
+  if (fallbackChanging) return;
+  fallbackChanging = true;
   const status = $("fallback-status");
-  $("fallback-save").disabled = true;
-  say(status, "Saving…");
+  $("fallback-save").disabled = $("fallback-off").disabled = true;
+  say(status, pending);
   try {
-    await send("PUT", "/api/fallback", { providerId: $("fallback-provider").value, model: $("fallback-model").value });
-    await loadFallback();
-    say(status, "Saved. Bots use this model when their own provider runs out of retries.", "ok");
+    const { fallback } = await (await request()).json();
+    await showFallback(fallback);
+    say(status, done, "ok");
   } catch (err) {
     say(status, err.message, "error");
   } finally {
+    fallbackChanging = false;
+    $("fallback-off").disabled = false;
     $("fallback-save").disabled = $("fallback-model-label").hidden;
   }
-});
+}
 
-$("fallback-off").addEventListener("click", async () => {
-  const status = $("fallback-status");
-  $("fallback-off").disabled = true;
-  try {
-    await send("DELETE", "/api/fallback");
-    await loadFallback();
-    say(status, "Turned off. Bots no longer answer from another model.", "ok");
-  } catch (err) {
-    say(status, err.message, "error");
-  } finally {
-    $("fallback-off").disabled = false;
-  }
+$("fallback-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  changeFallback(() => send("PUT", "/api/fallback", { providerId: $("fallback-provider").value, model: $("fallback-model").value }),
+    "Saving…", "Saved. Bots use this model when their own provider runs out of retries.");
 });
+$("fallback-off").addEventListener("click", () =>
+  changeFallback(() => send("DELETE", "/api/fallback"), "Turning off…", "Turned off. Bots no longer answer from another model."));
 
 // ---------- bots
 

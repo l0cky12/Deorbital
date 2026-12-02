@@ -94,7 +94,7 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Handoffs.** Give a bot the "Hand tasks to other bots" tool and it can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on and cannot create schedules. A busy helper finishes its current job first. Every tool call the helper makes waits for your approval, and its cost counts against its own daily cap. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
 
-**Reliability.** Jobs and approvals are saved to disk and survive restarts. Failures send an alert. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot answers from that model instead. Removing the fallback's provider turns it off.
+**Reliability.** Jobs and approvals are saved to disk and survive restarts. Failures send an alert. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot answers from that model instead.
 
 **Users.** Every record has an owner, so the design supports several users. v1 ships for one.
 

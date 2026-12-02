@@ -171,6 +171,7 @@ export function createSettingsApi({ vault, bots, providers, skills }: SettingsDe
         throw new HttpError(502, `Could not load the model list, so the fallback was not changed. ${err instanceof Error ? err.message : ""}`.trim());
       }
       if (!models.some((m) => m.id === model)) throw new HttpError(400, `${provider.name} has no model named "${model}"`);
+      ownedProvider(owner, providerId); // it may have been removed while the model list loaded
       providers.setFallback(owner, { providerId, model });
       return { fallback: { providerId, model } };
     },

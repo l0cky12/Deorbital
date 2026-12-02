@@ -272,6 +272,16 @@ test("a fallback on another owner's provider, or on a model the provider does no
   }
   assert.equal((await api(bob, "PUT", "/api/fallback", { providerId: claude.id, model: "sonnet" })).status, 404, "Bob cannot point his fallback at Alice's provider");
 
+  const spare = (await api(alice, "POST", "/api/providers", { name: "spare", kind: "claude_cli" })).json;
+  const listModels = stack.providers.listModels;
+  stack.providers.listModels = async (owner, id, signal) => {
+    const models = await listModels(owner, id, signal);
+    stack.vault.remove(owner, id); // removed in another tab while the list loaded
+    return models;
+  };
+  const gone = await api(alice, "PUT", "/api/fallback", { providerId: spare.id, model: "sonnet" });
+  assert.deepEqual([gone.status, gone.json.error], [404, "no such provider"]);
+
   stack.providers.listModels = async () => {
     throw new Error("claude is not installed");
   };
