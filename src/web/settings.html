@@ -699,6 +699,10 @@ $("sched-form").addEventListener("submit", async (e) => {
 
 let allSchedules = { timeZone: "", schedules: [] };
 let allSchedulesRequest = 0;
+/** True while the card says its last refresh failed, so the next good read can take that message away. */
+let refreshWarning = false;
+/** The schedule whose checkbox was just used. A redraw gives its row's checkbox the focus back. */
+let focusScheduleId = null;
 const LAST_RUN_LABEL = { succeeded: "Succeeded", failed: "Failed", cancelled: "Cancelled" };
 const LAST_RUN_KIND = { succeeded: " ok", failed: " error", cancelled: "" };
 
@@ -713,19 +717,31 @@ function fillAllScheduleBots(bots) {
 /** Read every schedule from the server and draw the rows. A read that another one overtook is dropped. */
 async function loadAllSchedules() {
   const mine = ++allSchedulesRequest;
-  const listed = await (await api("/api/schedules")).json();
+  let listed;
+  try {
+    listed = await (await api("/api/schedules")).json();
+  } catch (err) {
+    if (mine === allSchedulesRequest) throw err; // a read another one overtook has nothing to say
+    return;
+  }
   if (mine !== allSchedulesRequest) return;
   allSchedules = listed;
   showAllSchedules();
+  if (refreshWarning) say($("allsched-status"), "");
+  refreshWarning = false;
 }
 
 /** Read the card again. When that fails the list may be out of date, and the card says so. */
-const refreshAllSchedules = () => loadAllSchedules().catch((err) => say($("allsched-status"), "Could not refresh the list: " + err.message, "error"));
+const refreshAllSchedules = () =>
+  loadAllSchedules().catch((err) => {
+    refreshWarning = true;
+    say($("allsched-status"), "Could not refresh the list: " + err.message, "error");
+  });
 
 /** After a change here, read this card again, then the per-bot card, so both show what the server holds. */
 async function reloadSchedulesAfterChange() {
   await refreshAllSchedules();
-  if ($("sched-bot").value) await loadSchedules($("sched-bot").value).catch(() => {});
+  if ($("sched-bot").value) await loadSchedules($("sched-bot").value).catch((err) => say($("sched-status"), "Could not refresh this card: " + err.message, "error"));
 }
 
 function showAllSchedules() {
@@ -741,6 +757,7 @@ function showAllSchedules() {
     const toggle = el("input", { type: "checkbox", checked: s.enabled });
     toggle.setAttribute("aria-label", "Run \"" + s.prompt.slice(0, 40) + "\" on " + s.botName);
     toggle.addEventListener("change", async () => {
+      focusScheduleId = s.id;
       toggle.disabled = true;
       try {
         const updated = await (await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked })).json();
@@ -753,6 +770,7 @@ function showAllSchedules() {
       }
       toggle.disabled = false;
       await reloadSchedulesAfterChange();
+      focusScheduleId = null;
     });
     const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
     confirmClick(del, "Click again to delete", async () => {
@@ -771,7 +789,7 @@ function showAllSchedules() {
       ? [el("span", { className: "badge" + LAST_RUN_KIND[s.lastRun.status], textContent: "Last run " + LAST_RUN_LABEL[s.lastRun.status].toLowerCase() }), " " + when(s.lastRun.finishedAt),
          ...(s.lastRun.error ? [el("br"), s.lastRun.error.length > 120 ? s.lastRun.error.slice(0, 119) + "…" : s.lastRun.error] : [])]
       : ["No run recorded"];
-    return el("li", { className: "row" },
+    const row = el("li", { className: "row" },
       el("label", { className: "muted" }, toggle, " On"),
       el("span", { className: "grow" },
         el("strong", { textContent: s.botName }), " ", el("code", { textContent: s.cron }),
@@ -779,7 +797,10 @@ function showAllSchedules() {
         prompt.length > 80 ? prompt.slice(0, 79) + "…" : prompt, el("br"),
         el("span", { className: "muted" }, "Created " + new Date(s.createdAt).toLocaleDateString(undefined, { timeZone, dateStyle: "medium" }) + " · ", ...last)),
       el("span", { className: "row-actions" }, del));
+    row.dataset.id = s.id;
+    return row;
   }));
+  if (focusScheduleId) list.querySelector('[data-id="' + focusScheduleId + '"] input')?.focus();
 }
 
 $("allsched-bot").addEventListener("change", showAllSchedules);
