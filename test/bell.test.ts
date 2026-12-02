@@ -27,6 +27,7 @@ import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 import { createUsageApi } from "../src/web/usage.ts";
 
@@ -98,6 +99,7 @@ async function app(owner: OwnerId = LOCAL_OWNER) {
   const base = await listen(
     createWebServer({
       owner,
+      auth: noSignIn(db, owner),
       bots,
       chat,
       settings: createSettingsApi({ vault, bots, providers }),

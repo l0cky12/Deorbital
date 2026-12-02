@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { recordJobFailure } from "./alerts/alerts.ts";
+import { createAuth, signInMode } from "./auth/auth.ts";
 import { expireAllPending } from "./approvals/approvals.ts";
 import { cancelAllPending } from "./approvals/questions.ts";
 import { createBots } from "./bots/bots.ts";
@@ -24,6 +25,7 @@ import { createTransfer } from "./transfer/transfer.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
+import { createAuthApi, newSetupCode } from "./web/auth.ts";
 import { loadAssets } from "./web/assets.ts";
 import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
@@ -38,6 +40,9 @@ const dataDir = resolve(env.DEORBITAL_DATA_DIR ?? "data");
 const host = env.HOST ?? "127.0.0.1";
 const port = Number(env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a number from 0 to 65535, got "${env.PORT}"`);
+
+// Sign-in is on unless DEORBITAL_NO_SIGN_IN=1, which is refused unless HOST is loopback.
+const mode = signInMode(env);
 
 // Database backups: every DEORBITAL_BACKUP_HOURS (default 24, 0 turns them off), keeping the newest DEORBITAL_BACKUP_KEEP.
 const backupHours = Number(env.DEORBITAL_BACKUP_HOURS ?? 24);
@@ -117,8 +122,13 @@ const chat = createChat(db, bots, providers, toolbox, {
   extensions: attachmentTypes,
 });
 
+// With no password yet, a code printed here is needed to set one, so whoever reaches the port first cannot claim the app.
+const auth = createAuth(db, mode);
+const setupCode = mode.required && !auth.hasPassword(LOCAL_OWNER) ? newSetupCode() : undefined;
+
 const server = createWebServer({
   owner: LOCAL_OWNER,
+  auth: createAuthApi({ auth, owner: LOCAL_OWNER, setupCode }),
   bots,
   chat,
   search: createSearch(db),
@@ -140,7 +150,10 @@ const stopWorker = startWorker({ db, queue, chat });
 
 server.listen(port, host, () => {
   const { port: actual } = server.address() as { port: number };
-  console.log(`Deorbital is running at http://${host}:${actual}  (data in ${dataDir})`);
+  const url = `http://${host.includes(":") ? `[${host}]` : host}:${actual}`;
+  console.log(`Deorbital is running at ${url}  (data in ${dataDir})`);
+  if (!mode.required) console.warn("Deorbital: sign-in is off (DEORBITAL_NO_SIGN_IN=1). Anyone who can reach this port acts as you.");
+  if (setupCode !== undefined) console.log(`Open ${url}/login and enter this setup code: ${setupCode}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

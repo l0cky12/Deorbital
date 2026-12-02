@@ -1,0 +1,144 @@
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { TLSSocket } from "node:tls";
+import { SESSION_MS, type Auth } from "../auth/auth.ts";
+import { createLimiter, type Limiter } from "../auth/limiter.ts";
+import { PASSWORD_MAX_CHARS, passwordProblem } from "../auth/password.ts";
+import type { OwnerId } from "../db/owner.ts";
+import { isRecord } from "../providers/types.ts";
+import { HttpError, json, readJson } from "./http.ts";
+
+export const SESSION_COOKIE = "deorbital_session";
+
+/** No 0/O or 1/I/L, so the code reads off a terminal without doubt. */
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+/** A one-time code for first-run setup, printed to the terminal only: `XXXXX-XXXXX`, about 49 bits. */
+export function newSetupCode(): string {
+  const pick = () => Array.from({ length: 5 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
+  return `${pick()}-${pick()}`;
+}
+
+/** Case, spaces and dashes do not matter when the owner types the code. */
+const normalizeCode = (code: string): string => code.toUpperCase().replace(/[\s-]/g, "");
+const digest = (s: string): Buffer => createHash("sha256").update(s).digest();
+
+function sessionToken(req: IncomingMessage): string | undefined {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const eq = part.indexOf("=");
+    if (eq > 0 && part.slice(0, eq).trim() === SESSION_COOKIE) return part.slice(eq + 1).trim();
+  }
+  return undefined;
+}
+
+/** HTTPS straight to Node, or through a proxy that says so. Only decides the cookie's `Secure` flag. */
+function overHttps(req: IncomingMessage): boolean {
+  const proto = req.headers["x-forwarded-proto"];
+  return (req.socket as TLSSocket).encrypted === true || (typeof proto === "string" && proto.split(",")[0]!.trim() === "https");
+}
+
+function sessionCookie(req: IncomingMessage, value: string, maxAgeS: number): string {
+  const parts = [`${SESSION_COOKIE}=${value}`, "HttpOnly", "SameSite=Strict", "Path=/", `Max-Age=${maxAgeS}`];
+  if (overHttps(req)) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function signedInResponse(req: IncomingMessage, res: ServerResponse, token: string): void {
+  res.setHeader("Set-Cookie", sessionCookie(req, token, Math.floor(SESSION_MS / 1000)));
+  json(res, 200, { signedIn: true });
+}
+
+function signedOutResponse(req: IncomingMessage, res: ServerResponse): void {
+  res.setHeader("Set-Cookie", sessionCookie(req, "", 0));
+  json(res, 200, { signedIn: false });
+}
+
+export type AuthApiDeps = {
+  auth: Auth;
+  owner: OwnerId;
+  /** Shared by sign-in and first-run setup. */
+  limiter?: Limiter;
+  /** Printed at startup when no password exists. Without it, only `npm run reset-password` can set the first one. */
+  setupCode?: string;
+};
+
+/** Sign-in, first-run setup and sign-out over HTTP, plus the session check the server runs on every request. */
+export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCode }: AuthApiDeps) {
+  const signedIn: (req: IncomingMessage) => boolean = auth.required
+    ? (req) => {
+        const token = sessionToken(req);
+        return token !== undefined && auth.ownerOf(token) === owner;
+      }
+    : () => true; // the owner opted out on loopback: every request acts as the owner
+
+  /** Answers 429 and returns true while the caller's address must wait. Nothing is hashed for it. */
+  function heldBack(req: IncomingMessage, res: ServerResponse): boolean {
+    const wait = limiter.wait(req.socket.remoteAddress ?? "");
+    if (wait === 0) return false;
+    res.setHeader("Retry-After", String(wait));
+    json(res, 429, { error: `Too many wrong attempts. Try again in ${wait} second${wait === 1 ? "" : "s"}.`, retryAfter: wait });
+    return true;
+  }
+
+  const failed = (req: IncomingMessage, message: string): HttpError => {
+    limiter.fail(req.socket.remoteAddress ?? "");
+    return new HttpError(401, message);
+  };
+
+  async function stringField(req: IncomingMessage, name: string): Promise<string> {
+    const body = await readJson(req);
+    const value = isRecord(body) ? body[name] : undefined;
+    if (typeof value !== "string") throw new HttpError(400, `${name} must be a string`);
+    return value;
+  }
+
+  return {
+    signedIn,
+
+    status: (req: IncomingMessage) => ({ signInRequired: auth.required, setupNeeded: !auth.hasPassword(owner), signedIn: signedIn(req) }),
+
+    /** Body `{"password": "..."}`. */
+    async login(req: IncomingMessage, res: ServerResponse): Promise<void> {
+      if (heldBack(req, res)) return;
+      const password = await stringField(req, "password");
+      if (!auth.hasPassword(owner)) throw new HttpError(409, "no password is set yet: use the setup code from the terminal");
+      const token = [...password].length > PASSWORD_MAX_CHARS ? null : await auth.signIn(owner, password);
+      if (token === null) throw failed(req, "wrong password");
+      limiter.succeed(req.socket.remoteAddress ?? "");
+      signedInResponse(req, res, token);
+    },
+
+    /** Body `{"code": "...", "password": "..."}`: the code printed at startup, and the first password. */
+    async setup(req: IncomingMessage, res: ServerResponse): Promise<void> {
+      if (auth.hasPassword(owner)) throw new HttpError(409, "a password is already set: sign in instead");
+      if (heldBack(req, res)) return;
+      const body = await readJson(req);
+      if (!isRecord(body) || typeof body.code !== "string" || typeof body.password !== "string") {
+        throw new HttpError(400, "send the setup code and a password");
+      }
+      const problem = passwordProblem(body.password);
+      if (problem) throw new HttpError(400, problem);
+      if (setupCode === undefined) throw failed(req, "setup is closed: run npm run reset-password to set the password");
+      if (!timingSafeEqual(digest(normalizeCode(body.code)), digest(normalizeCode(setupCode)))) throw failed(req, "wrong setup code");
+      limiter.succeed(req.socket.remoteAddress ?? "");
+      await auth.setPassword(owner, body.password);
+      // Null only when a second setup or reset-password changed the password in the moment between.
+      const token = await auth.signIn(owner, body.password);
+      if (token === null) throw new HttpError(409, "the password changed while it was being set: sign in instead");
+      signedInResponse(req, res, token);
+    },
+
+    logout(req: IncomingMessage, res: ServerResponse): void {
+      const token = sessionToken(req);
+      if (token !== undefined) auth.signOut(token);
+      signedOutResponse(req, res);
+    },
+
+    logoutAll(req: IncomingMessage, res: ServerResponse): void {
+      auth.signOutAll(owner);
+      signedOutResponse(req, res);
+    },
+  };
+}
+
+export type AuthApi = ReturnType<typeof createAuthApi>;

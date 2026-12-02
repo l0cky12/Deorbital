@@ -10,6 +10,7 @@ import { exportToMarkdown, ImportRejected, type Transfer } from "../transfer/tra
 import type { Search } from "../search/search.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { ApprovalsApi } from "./approvals.ts";
+import type { AuthApi } from "./auth.ts";
 import { HttpError, json, readBody, readJson } from "./http.ts";
 import type { MemoriesApi } from "./memories.ts";
 import type { SchedulesApi } from "./schedules.ts";
@@ -18,8 +19,10 @@ import type { UsageApi } from "./usage.ts";
 import type { WakeApi } from "./wake.ts";
 
 export type WebDeps = {
-  /** Deorbital ships single-user: every request acts as this owner. */
+  /** Deorbital ships single-user: every signed-in request acts as this owner. */
   owner: OwnerId;
+  /** Sign-in. Every route outside PUBLIC_ROUTES needs the session it checks. */
+  auth: AuthApi;
   bots: Pick<Bots, "list">;
   chat: Chat;
   search: Pick<Search, "search">;
@@ -42,6 +45,21 @@ const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400
 const ID = "([0-9a-f-]{36})";
 /** An import carries whole conversations, so it may be far larger than any other request. */
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
+
+/** The only routes served without a session. Everything else, unknown paths included, gets 401. */
+const PUBLIC_ROUTES: readonly (readonly [method: string, path: RegExp])[] = [
+  ["GET", /^\/login$/],
+  ["GET", /^\/app\.css$/],
+  ["GET", /^\/api\/auth\/status$/],
+  ["POST", /^\/api\/auth\/login$/],
+  ["POST", /^\/api\/auth\/setup$/],
+  ["POST", new RegExp(`^/api/bots/${ID}/wake$`)], // checks its own signature
+];
+const isPublic = (method: string | undefined, path: string): boolean => PUBLIC_ROUTES.some(([m, p]) => m === method && p.test(path));
+
+/** What a browser gets for a page it may not see yet: a 401 that sends it on to the sign-in page. */
+const SIGN_IN_REDIRECT =
+  '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/login"><title>Sign in · Deorbital</title><p><a href="/login">Sign in to Deorbital</a></p>';
 
 const CSP = [
   "default-src 'none'",
@@ -75,7 +93,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
+  const { owner, auth, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
 
   /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
   async function streamTurn(
@@ -134,6 +152,13 @@ export function createWebServer(deps: WebDeps): Server {
 
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
+    if (!isPublic(req.method, path) && !auth.signedIn(req)) {
+      if (path.startsWith("/api/")) return json(res, 401, { error: "sign in required" });
+      return void res
+        .writeHead(401, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff" })
+        .end(SIGN_IN_REDIRECT);
+    }
+
     const at = (method: string, pattern: string): RegExpExecArray | null =>
       req.method === method ? new RegExp(`^${pattern}$`).exec(path) : null;
     let m: RegExpExecArray | null;
@@ -143,6 +168,16 @@ export function createWebServer(deps: WebDeps): Server {
       res
         .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff" })
         .end(asset.body);
+    } else if (at("GET", "/api/auth/status")) {
+      json(res, 200, auth.status(req));
+    } else if (at("POST", "/api/auth/login")) {
+      await auth.login(req, res);
+    } else if (at("POST", "/api/auth/setup")) {
+      await auth.setup(req, res);
+    } else if (at("POST", "/api/auth/logout")) {
+      auth.logout(req, res);
+    } else if (at("POST", "/api/auth/logout-all")) {
+      auth.logoutAll(req, res);
     } else if (at("GET", "/api/bots")) {
       json(res, 200, bots.list(owner).map((b) => ({ id: b.id, name: b.name, model: b.selection.model })));
     } else if (at("POST", "/api/bots")) {
