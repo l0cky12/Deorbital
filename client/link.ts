@@ -4,6 +4,9 @@ import { readPairing, writePairing, type Pairing } from "./config.ts";
 /** What the server sends a laptop. The action is checked by whoever carries it out. */
 export type ServerMessage = { type: "action"; id: string; action: unknown } | { type: "stop" };
 
+/** How long the server gets to take a result, so a dead network cannot hold a stopping client open. */
+const ANSWER_TIMEOUT_MS = 30_000;
+
 /** The link failed, or a message on it failed its checks. The message is for the owner. */
 export class LinkClientError extends Error {}
 
@@ -60,9 +63,10 @@ export function createLinkClient(home: string, pairing: Pairing, now: () => Date
      */
     async *open(hello: Hello, signal: AbortSignal): AsyncGenerator<ServerMessage> {
       const helloText = JSON.stringify(hello);
+      const headers = { ...signed(helloText), [HELLO_HEADER]: helloText, Accept: "text/event-stream" };
       let res: Response;
       try {
-        res = await fetch(url, { headers: { ...signed(helloText), [HELLO_HEADER]: helloText, Accept: "text/event-stream" }, signal });
+        res = await fetch(url, { headers, signal });
       } catch (err) {
         if (signal.aborted) return;
         throw new LinkClientError(`cannot reach the server at ${pairing.server}: ${(err as Error).cause ?? (err as Error).message}`);
@@ -94,7 +98,7 @@ export function createLinkClient(home: string, pairing: Pairing, now: () => Date
     /** Sends the answer to an action. Resolves with the server's refusal as text, or undefined when it took it. */
     async answer(id: string, result: unknown): Promise<string | undefined> {
       const body = JSON.stringify({ id, result });
-      const res = await fetch(url, { method: "POST", headers: { ...signed(body), "Content-Type": "application/json" }, body });
+      const res = await fetch(url, { method: "POST", headers: { ...signed(body), "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) });
       return res.ok ? (await res.body?.cancel(), undefined) : `${res.status}: ${await serverError(res)}`;
     },
   };

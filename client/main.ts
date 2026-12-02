@@ -5,9 +5,9 @@ import { accessSync, constants, mkdirSync } from "node:fs";
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 import { InvalidAction, parseAction, type ActionResult } from "../src/devices/actions.ts";
-import { clientHome, ensureNeverCapture, neverCaptureFile, readPairing, writePairing } from "./config.ts";
+import { clientHome, ensureNeverCapture, neverCaptureFile, readPairing, writePairing, type Pairing } from "./config.ts";
 import { createDesktop } from "./desktop.ts";
-import { createLinkClient, type ServerMessage } from "./link.ts";
+import { createLinkClient, LinkClientError, type ServerMessage } from "./link.ts";
 import { preflight } from "./preflight.ts";
 import { connectX11, STOP_KEY_NAME } from "./x11.ts";
 
@@ -52,6 +52,12 @@ async function pair(args: string[]): Promise<void> {
     mkdirSync(home, { recursive: true, mode: 0o700 });
     accessSync(home, constants.W_OK); // before the claim, which uses up the code and returns the key only once
   });
+  let earlier: Pairing | undefined;
+  try {
+    earlier = readPairing(home);
+  } catch (err) {
+    say(`${(err as Error).message.replace(/ Pair .*/, "")} Pairing replaces it.`);
+  }
   const name = values.name ?? hostname();
   const res = await fetch(new URL("/api/devices/claim", base), {
     method: "POST",
@@ -61,7 +67,6 @@ async function pair(args: string[]): Promise<void> {
   const body = (await res.json().catch(() => ({}))) as { device?: { id: string; name: string }; secret?: string; error?: string };
   if (res.status !== 201 || !body.device || !body.secret) fail(`The server did not pair this laptop (${res.status}): ${body.error ?? "no reason given"}`);
 
-  const earlier = orFail(() => readPairing(home));
   writePairing(home, { server: base.origin, deviceId: body.device.id, name: body.device.name, secret: body.secret, sentSeq: 0, takenSeq: 0 });
   ensureNeverCapture(home);
   say(`Paired as "${body.device.name}". The key is saved in ${home}, readable by you only.`);
@@ -98,7 +103,11 @@ async function run(): Promise<number> {
   const desktop = createDesktop(x, { home, env: process.env, banner: banner.window });
   const link = createLinkClient(home, pairing);
 
-  async function handle(message: Extract<ServerMessage, { type: "action" }>): Promise<void> {
+  /** How many stops the server sent. An action that arrived before the latest one is called off before it starts. */
+  let stops = 0;
+
+  async function handle(message: Extract<ServerMessage, { type: "action" }>, stopsWhenSent: number): Promise<void> {
+    if (session.signal.aborted || stopsWhenSent !== stops) return say("Called off before it started.");
     const control = new AbortController();
     current = control;
     const raw = message.action as { type?: unknown } | null;
@@ -122,7 +131,10 @@ async function run(): Promise<number> {
       if (current === control) current = undefined;
     }
     if ("ok" in result && !result.ok) say(`Could not do it: ${result.error}`);
-    const refused = await link.answer(message.id, result).catch((err: Error) => err.message);
+    const refused = await link.answer(message.id, result).catch((err: Error) => {
+      if (err instanceof LinkClientError) end(`${err.message}. The client stopped.`, 1);
+      return err.message;
+    });
     if (refused) say(`The server did not take the result: ${refused}`);
   }
 
@@ -131,11 +143,13 @@ async function run(): Promise<number> {
     try {
       for await (const message of link.open({ platform: PLATFORM, screen: x.screen }, session.signal)) {
         if (message.type === "stop") {
+          stops += 1;
           current?.abort();
           say("Deorbital said stop: Stop everything, or the run ended or gave up waiting. Nothing is running now.");
         } else {
           // one after another, so a called-off action lets go of its keys before the next one starts
-          handling = handling.then(() => handle(message)).catch((err: Error) => end(`The client failed: ${err.message}`, 1));
+          const stopsWhenSent = stops;
+          handling = handling.then(() => handle(message, stopsWhenSent)).catch((err: Error) => end(`The client failed: ${err.message}`, 1));
         }
       }
       end("The server closed the link, so the client stopped. Run it again to reconnect.", 1);

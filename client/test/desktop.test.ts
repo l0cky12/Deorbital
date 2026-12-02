@@ -110,6 +110,12 @@ test("typed text and key chords arrive as those keys", async () => {
   assert.equal(s!.state! & 0x4, 0x4, "s was pressed with Control held");
 });
 
+test("a change of screen size is noticed, so clicks are never mapped with the old scale", async () => {
+  assert.equal(await desktop.resized(), undefined);
+  const smaller: X11 = { ...x, rectOf: async () => ({ x: 0, y: 0, width: 1280, height: 1024 }) };
+  assert.deepEqual(await createDesktop(smaller, { home, env: display.env }).resized(), { width: 1280, height: 1024 });
+});
+
 test("a point outside the screenshot is refused, and nothing is clicked", async () => {
   const result = await act({ type: "click", x: 1280, y: 10 });
   assert.deepEqual(result, { ok: false, error: "(1280, 10) is outside the screenshot, which is 1280 by 720" });

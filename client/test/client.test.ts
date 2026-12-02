@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,6 +93,16 @@ test("the client refuses to start on Wayland, as root, without its tools, or unp
   const noTools = client({ ...env, PATH: "/nonexistent" }, "run");
   assert.equal(await noTools.exited, 1);
   assert.match(noTools.output(), /needs xdotool and ImageMagick, and `xdotool`, `import`, `convert` is not installed\. On Debian or Ubuntu: sudo apt install xdotool imagemagick/);
+
+  writeFileSync(join(home, "device.json"), "{ cut sh");
+  const damaged = client(env, "run");
+  assert.equal(await damaged.exited, 1);
+  assert.match(damaged.output(), /device\.json is damaged\. Pair this laptop again/);
+  const repaired = client(env, "pair", server.base, await server.pairingCode());
+  assert.equal(await repaired.exited, 0, repaired.output());
+  assert.match(repaired.output(), /device\.json is damaged\. Pairing replaces it\./);
+  assert.ok(readPairing(home)?.secret, "pairing over a damaged file saved the new key");
+  rmSync(join(home, "device.json"));
 
   const unpaired = client(env, "run");
   assert.equal(await unpaired.exited, 1);
