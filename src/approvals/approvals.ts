@@ -19,17 +19,18 @@ const DEFAULT_RULE: Record<Risk, Rule> = {
 export const DEFAULT_APPROVAL_TTL_MS = 15 * 60_000;
 
 /** Where a run came from. The code that starts a run names it, never anything in the prompt. */
-export type RunSource = "chat" | "schedule" | "wake" | "handoff";
+export type RunSource = "chat" | "schedule" | "wake" | "watch" | "handoff";
 
 /**
  * How each source's tool calls are approved. `bot_rules`: the bot's rules decide, as in a chat the owner
  * started. A schedule's prompt is the owner's own text. `ask_every_tool`: even an `allow` waits for the
- * owner, because somebody else wrote the message: an outside caller, or another bot.
+ * owner, because somebody else wrote the message: an outside caller, a page a watch read, or another bot.
  */
 const APPROVAL_BY_SOURCE: Record<RunSource, "bot_rules" | "ask_every_tool"> = {
   chat: "bot_rules",
   schedule: "bot_rules",
   wake: "ask_every_tool",
+  watch: "ask_every_tool",
   handoff: "ask_every_tool",
 };
 

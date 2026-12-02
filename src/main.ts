@@ -22,6 +22,8 @@ import { createScheduler } from "./scheduler/scheduler.ts";
 import { createToolbox } from "./tools/toolbox.ts";
 import { createTransfer } from "./transfer/transfer.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
+import { createCheck } from "./watches/check.ts";
+import { createWatches } from "./watches/watches.ts";
 import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
 import { loadAssets } from "./web/assets.ts";
@@ -31,6 +33,7 @@ import { createWebServer } from "./web/server.ts";
 import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUsageApi } from "./web/usage.ts";
+import { createWatchesApi } from "./web/watches.ts";
 
 // Configuration comes from the environment, read once here.
 const env = process.env;
@@ -110,6 +113,7 @@ const toolbox = createToolbox(db, {
 });
 
 const scheduler = createScheduler(db, queue, bots);
+const watches = createWatches(db, { queue, bots, check: createCheck({ allowPrivateNetworks: privateNetworks }) });
 
 const chat = createChat(db, bots, providers, toolbox, {
   maxFiles: attachmentMaxFiles,
@@ -124,6 +128,7 @@ const server = createWebServer({
   search: createSearch(db),
   settings: createSettingsApi({ vault, bots, providers, skills }),
   schedules: createSchedulesApi({ scheduler }),
+  watches: createWatchesApi({ watches }),
   approvals: createApprovalsApi({ db, bots }),
   usage: createUsageApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),
@@ -134,8 +139,9 @@ const server = createWebServer({
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });
 
-// Starting also runs anything that came due while the process was down, once.
+// Starting also runs anything that came due while the process was down, once. Watches check their pages on the same footing.
 const stopScheduler = scheduler.start();
+const stopWatches = watches.start();
 const stopWorker = startWorker({ db, queue, chat });
 
 server.listen(port, host, () => {
@@ -146,6 +152,7 @@ server.listen(port, host, () => {
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     stopScheduler();
+    stopWatches();
     stopWorker();
     backups?.stop();
     mcp.close();

@@ -6,7 +6,7 @@ import type { OwnerId } from "../db/owner.ts";
 /**
  * What the owner may want to look at, read straight from the records that already hold the truth, so it
  * cannot drift from them: approvals and questions still waiting, the latest finished jobs, and the latest
- * provider errors and reached caps.
+ * provider errors, reached caps and watches that turned themselves off.
  *
  * `needs_approval` and `question` are waiting on the owner: they leave the list the moment they are
  * answered or expire. The rest stay as history, and the page decides which it has seen.
@@ -14,7 +14,7 @@ import type { OwnerId } from "../db/owner.ts";
  * Each failure shows once. A failed job shows from the jobs table, with its reason, so an alert raised inside a
  * failed job in the list is left out, and so is every `job_failed` alert.
  */
-export type NotificationKind = "needs_approval" | "question" | "job_done" | "job_failed" | "provider_error" | "cap_reached";
+export type NotificationKind = "needs_approval" | "question" | "job_done" | "job_failed" | "provider_error" | "cap_reached" | "watch_off";
 
 export type Notification = {
   /** Unique across kinds, stable between reads. */
@@ -42,11 +42,11 @@ type JobRow = {
   conversation_id: string | null;
 };
 
-type AlertRow = { id: number; kind: "provider_error" | "cap_reached"; bot_id: string; message: string; detail: string | null; created_at: string };
+type AlertRow = { id: number; kind: "provider_error" | "cap_reached" | "watch_off"; bot_id: string; message: string; detail: string | null; created_at: string };
 
 /** The reason as the owner reads it. A provider error names the model, and says when the fallback answered instead. */
 function alertText(a: AlertRow): string {
-  if (a.kind === "cap_reached") return a.message;
+  if (a.kind !== "provider_error") return a.message;
   const detail = a.detail === null ? {} : (JSON.parse(a.detail) as { model?: string; answeredBy?: { model: string } });
   const model = detail.model ? `${detail.model}: ` : "";
   const saved = detail.answeredBy ? ` The fallback model (${detail.answeredBy.model}) answered instead.` : "";
@@ -66,7 +66,7 @@ export function listNotifications(db: DatabaseSync, q: { ownerId: OwnerId; now?:
   const alerts = db
     .prepare(
       `SELECT a.id, a.kind, a.bot_id, a.message, a.detail, a.created_at FROM alerts a
-       WHERE a.owner_id = ? AND a.kind IN ('provider_error', 'cap_reached') AND a.bot_id IS NOT NULL
+       WHERE a.owner_id = ? AND a.kind IN ('provider_error', 'cap_reached', 'watch_off') AND a.bot_id IS NOT NULL
          AND (a.job_id IS NULL OR a.job_id NOT IN (SELECT value FROM json_each(?)))
        ORDER BY a.id DESC LIMIT ?`,
     )
