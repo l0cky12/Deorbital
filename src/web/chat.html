@@ -598,7 +598,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
     <div class="manage-bar">
       <div class="seg" role="group" aria-label="What to show">
         <button id="activity-all" type="button" aria-pressed="true">Everything</button>
-        <button id="activity-decisions" type="button" aria-pressed="false">Your decisions</button>
+        <button id="activity-decisions" type="button" aria-pressed="false">Approvals</button>
       </div>
     </div>
     <ol id="activity-list" aria-label="What the bot did, newest first"></ol>
@@ -934,7 +934,8 @@ function setBusy(busy) {
   syncSend();
   $("attach").disabled = !ready || state.limits.maxFiles === 0;
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
-  for (const b of document.querySelectorAll("#log button, #bots button, #chat-more, #chat-switch")) b.disabled = busy;
+  for (const b of document.querySelectorAll("#log button, #bots button, #chat-more")) b.disabled = busy;
+  $("chat-switch").disabled = state.botId === null; // during a run its menu offers only the bot's activity
   $("new").disabled = !ready;
   $("memory").disabled = !ready;
   $("open-search").disabled = !ready;
@@ -1191,7 +1192,7 @@ function botMenuButton(b) {
     $("bot-menu").replaceChildren(
       menuItem([pinned ? "Unpin" : "Pin to top"], () => setPinned(pinned ? null : b.id)),
       menuItem(["New chat with " + b.name], () => (b.id === state.botId ? openChat(null) : selectBot(b.id, null).catch((err) => showProblem(err.message)))),
-      menuItem(["What " + b.name + " did"], () => openActivity(b.id)),
+      activityMenuItem(b.id),
       el("hr", {}),
       el("a", { href: "/settings#bots-title", textContent: "Edit bots in Settings" }),
     );
@@ -1270,8 +1271,26 @@ for (const name of ["all", "unread"]) {
   });
 }
 
-/** The open chat's title opens the list of this bot's chats, grouped by day, with New chat and Manage chats. */
+/** Opens the bot's activity. It only reads, so unlike `menuItem` it also works while a reply is running. */
+function activityMenuItem(botId) {
+  const b = el("button", { type: "button", textContent: "What " + botName(botId) + " did" });
+  b.setAttribute("role", "menuitem");
+  b.addEventListener("click", () => {
+    closePop();
+    openActivity(botId);
+  });
+  return b;
+}
+
+/**
+ * The open chat's title opens the list of this bot's chats, grouped by day, with New chat, Manage chats and the
+ * bot's activity. While a reply is running only the activity is offered: switching chats would leave the run.
+ */
 function showChatsMenu() {
+  if (state.sending) {
+    $("chats-menu").replaceChildren(activityMenuItem(state.botId));
+    return showPop($("chats-menu"), $("chat-switch"), "left");
+  }
   const items = [menuItem([icon("plus"), "New chat"], () => openChat(null))];
   const groups = new Map();
   for (const c of state.chats) groups.set(dayGroup(c.createdAt), [...(groups.get(dayGroup(c.createdAt)) ?? []), c]);
@@ -1288,7 +1307,7 @@ function showChatsMenu() {
   }
   items.push(el("hr", {}));
   if (state.chats.length > 0) items.push(menuItem(["Manage chats…"], openManage));
-  items.push(menuItem(["What " + botName(state.botId) + " did…"], () => openActivity(state.botId)));
+  items.push(activityMenuItem(state.botId));
   $("chats-menu").replaceChildren(...items);
   showPop($("chats-menu"), $("chat-switch"), "left");
   $("chats-menu").querySelector('[aria-checked="true"]')?.focus();
@@ -1544,7 +1563,7 @@ function activityItem(e) {
 }
 function activityEmpty(kind, name) {
   return kind === "approval"
-    ? "No decisions yet. When " + name + " asks before using a tool, your answer shows here."
+    ? "No approvals yet. When " + name + " asks before using a tool, your answer, or that nobody answered in time, shows here."
     : "Nothing recorded for " + name + " yet. Each time it uses one of Deorbital's tools, you will see here when, which tool, and what it was asked to do.";
 }
 // activity rows: end
@@ -1555,16 +1574,29 @@ function activityNote(text) {
   $("activity-note").hidden = !text;
   $("activity-note").textContent = text ?? "";
 }
-/** Only the newest load may draw: an answer for another bot or filter that arrives late is dropped. */
+/**
+ * Only the newest load may draw or report: an answer for another bot or filter that arrives late is dropped.
+ * A first page starts from an empty list, so a failed switch never leaves the old rows under the new filter.
+ */
 async function loadActivity(older) {
   const load = ++activity.load;
   const q = new URLSearchParams({ limit: "50" });
   if (activity.kind) q.set("kind", activity.kind);
   if (older) q.set("before", String(activity.before));
+  else {
+    activity.before = null;
+    $("activity-list").replaceChildren();
+    $("activity-more").hidden = true;
+    $("activity-start").hidden = true;
+  }
+  activityNote(null);
   $("activity-more").disabled = true;
   let page;
   try {
     page = await (await api("/api/bots/" + activity.botId + "/activity?" + q)).json();
+  } catch (err) {
+    if (load === activity.load) activityNote((older ? "Could not load older entries: " : "Could not load the activity: ") + err.message);
+    return;
   } finally {
     if (load === activity.load) $("activity-more").disabled = false;
   }
@@ -1580,26 +1612,20 @@ async function loadActivity(older) {
 }
 function showActivity(kind) {
   activity.kind = kind;
-  activity.before = null;
   $("activity-all").setAttribute("aria-pressed", String(kind === null));
   $("activity-decisions").setAttribute("aria-pressed", String(kind === "approval"));
-  activityNote(null);
-  return loadActivity(false).catch((err) => activityNote("Could not load the activity: " + err.message));
+  return loadActivity(false);
 }
 async function openActivity(botId) {
   setNav(false);
   activity.botId = botId;
   $("activity-title").textContent = "What " + botName(botId) + " did";
-  $("activity-list").replaceChildren();
-  await showActivity(null);
   $("activity").showModal();
+  await showActivity(null);
 }
 $("activity-all").addEventListener("click", () => showActivity(null));
 $("activity-decisions").addEventListener("click", () => showActivity("approval"));
-$("activity-more").addEventListener("click", () => {
-  activityNote(null);
-  loadActivity(true).catch((err) => activityNote("Could not load older entries: " + err.message));
-});
+$("activity-more").addEventListener("click", () => loadActivity(true));
 $("activity-start").addEventListener("click", () => {
   $("activity").close();
   openBot(activity.botId);
