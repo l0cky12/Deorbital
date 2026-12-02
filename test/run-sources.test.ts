@@ -303,7 +303,7 @@ test("while private networks are allowed, an approved HTTP call from a woken run
 
   /** One POST to the local server from a run of `source`. The owner approves any request it makes. */
   const post = async (source: RunSource): Promise<{ ok: boolean; reason?: string }> => {
-    const pending = toolbox.forBot(owner, bot, undefined, { source })!.call("http_request", { method: "POST", url, body: "{}" });
+    const pending = toolbox.forBot(owner, bot, AbortSignal.timeout(2_000), { source })!.call("http_request", { method: "POST", url, body: "{}" });
     if (source === "wake" || source === "handoff") {
       const asked = listPending(db, { ownerId: owner })[0]; // the request is written before the call starts waiting
       assert.ok(asked, `a ${source} run asks before the call`);
