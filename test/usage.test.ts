@@ -176,14 +176,14 @@ test("spend from before today does not count against today's cap, and runs that 
 
 test("over HTTP: the usage page and API show spend, the cap is set and validated, and a capped chat answers 402", async () => {
   const { db, vault, bots, chat, runaway, say } = setup();
-  const unused = async () => {
+  const unused = (): never => {
     throw new Error("not used");
   };
   const server = createWebServer({
     owner: LOCAL_OWNER,
     bots,
     chat,
-    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
     approvals: createApprovalsApi({ db, bots }),
     usage: createUsageApi({ db, bots }),
@@ -256,14 +256,14 @@ class StubElement {
 
 test("the usage page's empty state: with no bots it shows where to start, not an error", async () => {
   const { db, vault, bots, chat } = setupWithoutBots();
-  const unused = async () => {
+  const unused = (): never => {
     throw new Error("not used");
   };
   const server = createWebServer({
     owner: LOCAL_OWNER,
     bots,
     chat,
-    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
     approvals: createApprovalsApi({ db, bots }),
     usage: createUsageApi({ db, bots }),

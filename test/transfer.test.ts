@@ -278,7 +278,7 @@ test("the Markdown export is readable and keeps text that looks like Markdown in
 // ---- over HTTP
 
 async function serve(a: Install): Promise<string> {
-  const unused = async () => {
+  const unused = (): never => {
     throw new Error("not used");
   };
   const scheduler = createScheduler(a.db, createQueue(a.db), a.bots);
@@ -286,7 +286,7 @@ async function serve(a: Install): Promise<string> {
     owner: LOCAL_OWNER,
     bots: a.bots,
     chat: a.chat,
-    settings: createSettingsApi({ vault: a.vault, bots: a.bots, providers: { listModels: unused, verifyKey: unused } }),
+    settings: createSettingsApi({ vault: a.vault, bots: a.bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db: a.db, bots: a.bots }),
     usage: createUsageApi({ db: a.db, bots: a.bots }),

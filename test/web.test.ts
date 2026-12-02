@@ -52,10 +52,10 @@ function build(dbPath: string) {
 }
 
 async function serve(stack: Stack): Promise<void> {
-  const unused = async () => {
+  const unused = (): never => {
     throw new Error("not used by these tests");
   };
-  const settings = createSettingsApi({ vault: stack.vault, bots: stack.bots, providers: { listModels: unused, verifyKey: unused } });
+  const settings = createSettingsApi({ vault: stack.vault, bots: stack.bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } });
   server = createWebServer({
     owner: LOCAL_OWNER,
     bots: stack.bots,

@@ -274,7 +274,7 @@ test("removing a schedule stops it, and deleting a bot removes its schedules", (
 
 test("the schedules API creates, lists, toggles and deletes, and answers a mistake with a 400 and a stranger with a 404", async () => {
   const { db, vault, bots, scheduler, bot } = boot();
-  const unused = async () => {
+  const unused = (): never => {
     throw new Error("not used by these tests");
   };
   const server: Server = createWebServer({
@@ -282,7 +282,7 @@ test("the schedules API creates, lists, toggles and deletes, and answers a mista
     bots,
     chat: createChat(db, bots, { run: unused }),
     search: createSearch(db),
-    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db, bots }),
     usage: createUsageApi({ db, bots }),

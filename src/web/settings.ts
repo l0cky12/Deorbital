@@ -3,7 +3,7 @@ import { TOOLS, type ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { KeyRejected } from "../providers/openrouter.ts";
 import type { Providers } from "../providers/providers.ts";
-import { isRecord, type ModelInfo } from "../providers/types.ts";
+import { isRecord, type ModelInfo, type ModelSelection } from "../providers/types.ts";
 import type { Skills, SkillSummary } from "../skills/skills.ts";
 import { PROVIDER_KINDS, type NewProvider, type Provider, type ProviderId, type ProviderKind, type Vault } from "../vault/vault.ts";
 import { HttpError } from "./http.ts";
@@ -21,11 +21,13 @@ export type BotView = {
   workspacePath: string;
   createdAt: string;
 };
+/** The owner's fallback, or null when it is off. */
+export type FallbackView = { fallback: ModelSelection | null };
 
 export type SettingsDeps = {
   vault: Pick<Vault, "add" | "get" | "list" | "remove">;
   bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove">;
-  providers: Pick<Providers, "listModels" | "verifyKey">;
+  providers: Pick<Providers, "listModels" | "verifyKey" | "getFallback" | "setFallback">;
   /** The shared skills folder. Left out, there are no skills to switch on. */
   skills?: Pick<Skills, "dir" | "list">;
 };
@@ -151,6 +153,31 @@ export function createSettingsApi({ vault, bots, providers, skills }: SettingsDe
       } catch (err) {
         throw new HttpError(502, `Could not load the model list. ${err instanceof Error ? err.message : ""}`.trim());
       }
+    },
+
+    getFallback: (owner: OwnerId): FallbackView => ({ fallback: providers.getFallback(owner) ?? null }),
+
+    /** Only a model the provider lists is taken, so a typo cannot sit unnoticed until the day it is needed. */
+    async setFallback(owner: OwnerId, body: unknown, signal?: AbortSignal): Promise<FallbackView> {
+      if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+      const providerId = text(body.providerId, "providerId", 100) as ProviderId;
+      const model = text(body.model, "model", 200).trim();
+      if (model === "") throw new HttpError(400, "a fallback needs a model");
+      const provider = ownedProvider(owner, providerId);
+      let models: ModelInfo[];
+      try {
+        models = await providers.listModels(owner, providerId, signal);
+      } catch (err) {
+        throw new HttpError(502, `Could not load the model list, so the fallback was not changed. ${err instanceof Error ? err.message : ""}`.trim());
+      }
+      if (!models.some((m) => m.id === model)) throw new HttpError(400, `${provider.name} has no model named "${model}"`);
+      providers.setFallback(owner, { providerId, model });
+      return { fallback: { providerId, model } };
+    },
+
+    clearFallback(owner: OwnerId): FallbackView {
+      providers.setFallback(owner, null);
+      return { fallback: null };
     },
 
     getBot(owner: OwnerId, id: BotId): BotView {
