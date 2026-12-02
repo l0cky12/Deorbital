@@ -10,6 +10,15 @@ const OWNERLESS = new Set(["users", "schema_migrations"]);
 type ColumnInfo = { name: string; notnull: number };
 type ForeignKey = { from: string; table: string; to: string };
 
+const migrationFiles = (dir: string): string[] => readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+
+/** Migrations recorded in `db` that this build does not have, as in a database a newer build wrote. */
+export function unknownMigrations(db: DatabaseSync, dir: string = MIGRATIONS_DIR): string[] {
+  const files = migrationFiles(dir);
+  const applied = db.prepare("SELECT name FROM schema_migrations").all() as { name: string }[];
+  return applied.map((r) => r.name).filter((n) => !files.includes(n));
+}
+
 /**
  * Apply every unapplied `NNNN_name.sql` in `dir`, in filename order, each in its own
  * transaction. Safe to rerun and safe to run from two processes at once.
@@ -22,9 +31,8 @@ export function migrate(db: DatabaseSync, dir: string = MIGRATIONS_DIR): string[
      )`,
   );
 
-  const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-  const applied = db.prepare("SELECT name FROM schema_migrations").all() as { name: string }[];
-  const missing = applied.map((r) => r.name).filter((n) => !files.includes(n));
+  const files = migrationFiles(dir);
+  const missing = unknownMigrations(db, dir);
   if (missing.length > 0) {
     throw new Error(`database has migrations this build does not: ${missing.join(", ")}`);
   }

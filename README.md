@@ -135,7 +135,7 @@ The design for isolation, for when it is connected:
 
 The sandbox gets a fixed environment, a read-only root, and a read-only `.git` in the worktree. Git, `gh` and the push guard stay on the host, so `git` does not work inside the sandbox. The network is not restricted.
 
-**Backups.** The server takes a consistent snapshot of `app.db` into `<data dir>/backups` at start if the last one is older than the interval, then on every interval. Set `DEORBITAL_BACKUP_HOURS` (default 24, `0` turns it off) and `DEORBITAL_BACKUP_KEEP` (default 7). To restore, call `restoreBackup(file, newPath)` from `src/db/backup.ts`. It checks the copy and refuses to overwrite an existing file.
+**Backups.** The server takes a consistent snapshot of `app.db` into `<data dir>/backups` at start if the last one is older than the interval, then on every interval. Set `DEORBITAL_BACKUP_HOURS` (default 24, `0` turns it off) and `DEORBITAL_BACKUP_KEEP` (default 7). To restore, stop the server, run `npm run restore` to list the backups newest first, then `npm run restore -- <file>` to put one back. It checks the backup before it changes anything, keeps your current `app.db` beside it under a name with the time, and refuses while the server is running.
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
 
