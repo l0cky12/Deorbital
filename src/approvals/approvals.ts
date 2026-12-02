@@ -134,7 +134,7 @@ export function getApproval(
  * run that waits for it, and no run survives a restart, so an answer would reach nobody. Returns how many.
  */
 export function expireAllPending(db: DatabaseSync, now: Date = new Date()): number {
-  const result = db.prepare("UPDATE approvals SET status = 'timed_out', decided_at = ? WHERE status = 'pending'").run(now.toISOString());
+  const result = db.prepare("UPDATE approvals SET status = 'timed_out', decided_at = MIN(expires_at, ?) WHERE status = 'pending'").run(now.toISOString());
   return Number(result.changes);
 }
 

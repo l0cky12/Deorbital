@@ -130,13 +130,15 @@ test("startup closes every owner's pending requests, leaves decided ones alone, 
   const bobs = ask(bob);
   const decided = ask(ownerId);
   resolveApproval(db, { ownerId, id: decided, decision: "denied", now: T0 });
+  const overdue = pendingId(checkTool(db, { ownerId, botId: "b1", tool: "post_tweet", risk: "internet", summary: "x", ttlMs: 1, now: T0 }));
 
-  assert.equal(expireAllPending(db, at(MINUTE)), 2);
+  assert.equal(expireAllPending(db, at(MINUTE)), 3);
   assert.equal(expireAllPending(db, at(2 * MINUTE)), 0, "a second call changes nothing");
   assert.deepEqual([listPending(db, { ownerId, now: at(MINUTE) }), listPending(db, { ownerId: bob, now: at(MINUTE) })], [[], []]);
   assert.equal(getApproval(db, { ownerId, id: mine, now: at(MINUTE) })?.status, "timed_out");
   assert.equal(getApproval(db, { ownerId, id: mine, now: at(MINUTE) })?.decidedAt, at(MINUTE).toISOString());
   assert.equal(getApproval(db, { ownerId: bob, id: bobs, now: at(MINUTE) })?.status, "timed_out");
+  assert.equal(getApproval(db, { ownerId, id: overdue, now: at(MINUTE) })?.decidedAt, at(1).toISOString(), "one already overdue timed out at its deadline");
   assert.equal(getApproval(db, { ownerId, id: decided, now: at(MINUTE) })?.status, "denied");
   assert.equal(resolveApproval(db, { ownerId, id: mine, decision: "approved", now: at(MINUTE) }), false);
 });
