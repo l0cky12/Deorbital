@@ -50,7 +50,7 @@ export type AlwaysAllow = "offered" | "shared_rule" | "every_tool_run";
 
 function alwaysAllow(a: Approval): AlwaysAllow {
   if (a.tool === "mcp") return "shared_rule";
-  if (a.approveEveryTool) return "every_tool_run";
+  if (!a.followsRules) return "every_tool_run";
   return "offered";
 }
 

@@ -769,7 +769,7 @@ matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false))
  * seen without scrolling. What the bot wrote is untrusted text, so it goes in as text.
  */
 let shownWaiting = null;
-/** Why the last answer was refused, and the requests on screen then. It goes when a new request arrives. */
+/** `{ key, text }`: why answering the request `key` ("a12", "q3") was refused. It shows on that request's card. */
 let waitingNote = null;
 const noteEl = () => el("p", { id: "approval-note", textContent: waitingNote.text });
 async function refreshWaiting() {
@@ -800,47 +800,48 @@ async function refreshWaiting() {
   const key = approvals.map((a) => "a" + a.id).concat(questions.map((q) => "q" + q.id)).join();
   if (key === shownWaiting) return; // same requests: leave the buttons alone so a click is never lost to a redraw
   shownWaiting = key;
-  if (waitingNote && key.split(",").some((k) => k !== "" && !waitingNote.seen.includes(k))) waitingNote = null;
   const button = (text, className, onClick) => {
     const b = el("button", { type: "button", className, textContent: text });
     b.addEventListener("click", onClick);
     return b;
   };
-  const card = (label, tool, text, buttons, ...notes) => {
+  const card = (cardKey, label, tool, text, buttons, ...notes) => {
     const from = el("small", { textContent: label });
     if (tool) from.append(" ", el("code", { textContent: tool }));
-    return el("div", { className: "approval" },
-      el("div", { className: "what" }, from, el("span", { textContent: text }), ...notes),
+    const refused = waitingNote?.key === cardKey ? [noteEl()] : [];
+    const node = el("div", { className: "approval" },
+      el("div", { className: "what" }, from, el("span", { textContent: text }), ...notes, ...refused),
       el("div", { className: "actions options" }, ...buttons));
+    node.dataset.key = cardKey;
+    return node;
   };
   keepBottom(() => {
-    $("approvals").hidden = key === "" && !waitingNote;
+    $("approvals").hidden = key === "";
     $("approvals").replaceChildren(
-      ...(waitingNote ? [noteEl()] : []),
       ...questions.map((q) =>
-        card(botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("/api/questions/" + q.id, { answer: o })))),
+        card("q" + q.id, botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("q" + q.id, "/api/questions/" + q.id, { answer: o })))),
       ),
       // The server decides whether a card may offer Always allow; see alwaysAllow in src/web/approvals.ts.
       ...approvals.map((a) =>
-        card(botName(a.botId) + " is waiting for your approval to use", a.tool, a.summary, [
-          button("Approve", "primary allow", () => answerWaiting("/api/approvals/" + a.id, { decision: "approved" })),
-          ...(a.alwaysAllow === "offered" ? [button("Always allow", "", () => answerWaiting("/api/approvals/" + a.id, { decision: "always_allow" }))] : []),
-          button("Deny", "", () => answerWaiting("/api/approvals/" + a.id, { decision: "denied" })),
+        card("a" + a.id, botName(a.botId) + " is waiting for your approval to use", a.tool, a.summary, [
+          button("Approve", "primary allow", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "approved" })),
+          ...(a.alwaysAllow === "offered" ? [button("Always allow", "", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "always_allow" }))] : []),
+          button("Deny", "", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "denied" })),
         ], ...(a.alwaysAllow === "shared_rule" ? [el("span", {}, "All MCP tools share one rule. Change it in ", el("a", { href: "/settings", textContent: "Settings" }), ".")] : [])),
       ),
     );
   });
 }
 
-async function answerWaiting(path, body) {
+async function answerWaiting(cardKey, path, body) {
   for (const b of $("approvals").querySelectorAll("button")) b.disabled = true;
   try {
     await postJson(path, body);
     waitingNote = null;
   } catch (err) {
-    waitingNote = { text: err.message, seen: (shownWaiting ?? "").split(",") };
+    waitingNote = { key: cardKey, text: err.message };
     $("approval-note")?.remove();
-    $("approvals").prepend(noteEl()); // now, in case the refresh below fails
+    $("approvals").querySelector(`[data-key="${cardKey}"] .what`)?.append(noteEl()); // now, in case the refresh below fails
   }
   shownWaiting = null;
   await Promise.all([refreshWaiting(), refreshNotifications()]);

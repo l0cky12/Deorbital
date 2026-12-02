@@ -434,6 +434,12 @@ test("cards say when always allow is offered, and refuse it where a saved rule w
   const everyTool = woken.outcome === "pending" ? woken.approvalId : -1;
   const wokenMcp = checkTool(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, tool: "mcp", summary: "Call a tool", requireApproval: true });
   const everyToolMcp = wokenMcp.outcome === "pending" ? wokenMcp.approvalId : -1;
+  // Written before the column existed: nobody knows which run asked, so the card must not offer a rule.
+  const legacy = Number(
+    stack.db
+      .prepare("INSERT INTO approvals (owner_id, bot_id, tool, summary, created_at, expires_at) VALUES (?, ?, 'web_browse', 'old', ?, ?)")
+      .run(LOCAL_OWNER, alice.id, new Date().toISOString(), new Date(Date.now() + 60_000).toISOString()).lastInsertRowid,
+  );
 
   const listed = await call(base, "GET", `/api/bots/${alice.id}/approvals`);
   assert.deepEqual(listed.json.map((a: { id: number; alwaysAllow: string }) => [a.id, a.alwaysAllow]), [
@@ -441,6 +447,7 @@ test("cards say when always allow is offered, and refuse it where a saved rule w
     [mcp, "shared_rule"],
     [everyTool, "every_tool_run"],
     [everyToolMcp, "shared_rule"],
+    [legacy, "every_tool_run"],
   ]);
 
   const shared = await call(base, "POST", `/api/approvals/${mcp}`, { decision: "always_allow" });
