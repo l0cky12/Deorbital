@@ -173,7 +173,7 @@ const refuse = (reason: string, message: string) => ({ ok: false as const, reaso
 const REFUSALS = new Set(["laptop_refused", "not_allowed"]);
 
 /** No screenshot follows a typed secret. The card asks the owner to approve only a field that hides what is typed. */
-const SECRET_TYPED = "No screenshot after typing a secret. Take a screenshot to see the screen.";
+const SECRET_TYPED = "No screenshot after typing a secret. Take a screenshot before the next action.";
 
 export type ComputerDeps = {
   db: DatabaseSync;
@@ -260,6 +260,7 @@ export function createComputerTool(
     const { width, height } = result.screenshot;
     const window = result.target ? windowName(result.target) : null;
     if (action.type === "type_secret") {
+      latest = undefined;
       return { ok: true, screenshotId: null, target: result.target, result: { ok: true, screen: { width, height }, window, note: SECRET_TYPED } };
     }
     const screenshotId = saveScreenshot(db, key, { ownerId: owner, botId: who.bot.id, screenshot: result.screenshot });

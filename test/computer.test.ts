@@ -640,13 +640,14 @@ test("type_secret: the model names a secret, the owner approves, and the value g
     return () => (console[k] = original);
   });
   try {
-    const s = await setup(script(computerCall({ action: "screenshot" }), computerCall({ action: "type_secret", secret: "bank", text: "ignored" })), { secrets: { bank: PASSWORD } });
+    const s = await setup(script(computerCall({ action: "screenshot" }), computerCall({ action: "type_secret", secret: "bank", text: "ignored" }), computerCall({ action: "click", x: 10, y: 10 })), { secrets: { bank: PASSWORD } });
     const person = owner(s.db);
     await ask(s);
     person.stop();
 
     assert.deepEqual(s.laptop.actions.at(-1), { type: "type_secret", text: PASSWORD }, "the laptop got the value");
-    assert.equal((toolResults(s.seen[2]).at(-1)!.result as { note: string }).note, "No screenshot after typing a secret. Take a screenshot to see the screen.");
+    assert.equal((toolResults(s.seen[2]).at(-1)!.result as { note: string }).note, "No screenshot after typing a secret. Take a screenshot before the next action.");
+    assert.match(String(toolResults(s.seen[3]).at(-1)!.message), /take a screenshot first/, "the old screen no longer counts, so the next click needs a fresh look");
     assert.equal(s.seen[2].messages.at(-1)!.role, "tool", "no screenshot follows the typed secret, so the screen after it never reaches the model");
     assert.equal((s.db.prepare("SELECT count(*) AS n FROM computer_screenshots").get() as { n: number }).n, 1, "nor is it stored");
     assert.equal(person.asked[1].summary, 'Type the secret "bank" on "Work laptop"');

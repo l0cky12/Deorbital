@@ -240,7 +240,7 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
       const head = Buffer.alloc(4);
       head.writeUInt16LE(name.length, 0);
       found = (await ask(16, 1, Buffer.concat([head, Buffer.from(name, "latin1")]))).readUInt32LE(8); // InternAtom, only if it exists
-      atoms.set(name, found);
+      if (found !== 0) atoms.set(name, found); // 0: not interned yet; a window manager started later may add it
     }
     return found;
   }

@@ -409,7 +409,7 @@ Database backups (`DEORBITAL_BACKUP_HOURS`) copy `app.db`, so a screenshot can o
 What leaves the server:
 
 - **To the model's provider, through OpenRouter:** each screenshot the bot is shown (only the newest stays in the conversation), the tool results, and the window titles in them. When the bot's model has a zero-data-retention endpoint that takes tools on OpenRouter's list (`GET /api/v1/endpoints/zdr`), every request of a computer run is sent with `"provider": {"zdr": true}`, so OpenRouter routes it only to zero-retention endpoints. OpenRouter also counts "Safety Retention" endpoints, which may keep prompts and screenshots to look for abuse, and self-serve accounts allow them by default. No request field can turn them off: turn off Safety Retention in your OpenRouter privacy settings to rule them out. A model with no zero-retention endpoint is used without the flag, and its provider's own retention rules apply. When the list cannot be read, the run asks for zero retention anyway, so a model without it may then be refused. The list is read at most once an hour.
-- **To the laptop:** each approved action, the bot's allowed apps, and a secret's value after you approve its `type_secret`.
+- **To the laptop:** each approved action, the bot's allowed apps, and a secret's value after you approve its `type_secret`. The link is signed but not encrypted, so a secret crosses it in the clear unless the server's address is HTTPS.
 - **Nothing else** leaves the server. A never-capture window is blacked out on the laptop before the screenshot is sent, and its title is never sent.
 
 ## Wake on webhook (v3)
