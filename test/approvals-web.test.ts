@@ -145,8 +145,10 @@ test("an expired request cannot be approved late", async () => {
 test("bad answers are refused without touching the request", async () => {
   const base = await serve(LOCAL_OWNER);
   const id = ask(alice, "web_browse", "Read https://example.com");
-  for (const body of [{ decision: "yes" }, { decision: "timed_out" }, {}, [], "approved"]) {
-    assert.equal((await call(base, "POST", `/api/approvals/${id}`, body)).status, 400, JSON.stringify(body));
+  for (const body of [{ decision: "yes" }, { decision: "timed_out" }, { decision: "always" }, {}, [], "approved"]) {
+    const res = await call(base, "POST", `/api/approvals/${id}`, body);
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.equal(res.json.error, 'decision must be "approved", "denied" or "always_allow"');
   }
   assert.equal((await call(base, "POST", "/api/approvals/9999", { decision: "approved" })).status, 404);
   assert.equal(getApproval(stack.db, { ownerId: LOCAL_OWNER, id })?.status, "pending");
@@ -369,4 +371,108 @@ test("activity page: an empty bot gets a sentence saying what will show up, for 
   assert.deepEqual((await activity(base, other.id)).json.entries, []);
   assert.match(activityEmpty(null, "other"), /^Nothing recorded for other yet\. Each time it uses one of Deorbital's tools/);
   assert.match(activityEmpty("approval", "other"), /^No approvals yet\. When other asks before using a tool/);
+});
+
+/** The bot's saved rule for one tool, read through the API. Null means none is saved. */
+async function ruleFor(base: string, bot: Bot, tool: string): Promise<string | null> {
+  return (await call(base, "GET", `/api/bots/${bot.id}/rules`)).json.find((r: { tool: string }) => r.tool === tool).rule;
+}
+
+test("always allow approves the request and saves an allow rule the tool layer obeys", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const id = ask(alice, "web_browse", "Read https://example.com");
+
+  const answered = await call(base, "POST", `/api/approvals/${id}`, { decision: "always_allow" });
+  assert.equal(answered.status, 200);
+  assert.equal(answered.json.status, "approved");
+  assert.equal(getApproval(stack.db, { ownerId: LOCAL_OWNER, id })?.status, "approved");
+  assert.equal(await ruleFor(base, alice, "web_browse"), "allow");
+  assert.equal(await ruleFor(base, other, "web_browse"), null); // per bot
+  assert.deepEqual(checkTool(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, tool: "web_browse", summary: "again" }), { outcome: "allow" });
+});
+
+test("always allow on another owner's request is not found and saves nothing", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const bob = await serve(BOB);
+  const id = ask(alice, "web_browse", "Read https://example.com");
+  const res = await call(bob, "POST", `/api/approvals/${id}`, { decision: "always_allow" });
+  assert.equal(res.status, 404);
+  assert.match(res.json.error, /no such approval request/);
+  assert.equal(getApproval(stack.db, { ownerId: LOCAL_OWNER, id })?.status, "pending");
+  assert.equal(await ruleFor(base, alice, "web_browse"), null);
+});
+
+test("always allow on an expired request is refused and saves nothing", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const v = checkTool(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, tool: "web_browse", summary: "x", ttlMs: 1 });
+  assert.equal(v.outcome, "pending");
+  await new Promise((r) => setTimeout(r, 15));
+  const late = await call(base, "POST", `/api/approvals/${v.outcome === "pending" ? v.approvalId : 0}`, { decision: "always_allow" });
+  assert.equal(late.status, 409);
+  assert.match(late.json.error, /expired/);
+  assert.equal(await ruleFor(base, alice, "web_browse"), null);
+});
+
+test("always allow never replaces a block set after the card appeared", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const id = ask(alice, "web_browse", "Read https://example.com");
+  await call(base, "PUT", `/api/bots/${alice.id}/rules/web_browse`, { rule: "block" });
+
+  const res = await call(base, "POST", `/api/approvals/${id}`, { decision: "always_allow" });
+  assert.equal(res.status, 409);
+  assert.match(res.json.error, /blocked in Settings/);
+  assert.equal(await ruleFor(base, alice, "web_browse"), "block");
+  assert.equal(getApproval(stack.db, { ownerId: LOCAL_OWNER, id })?.status, "pending");
+});
+
+test("cards say when always allow is offered, and refuse it where a saved rule would be wrong", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const plain = ask(alice, "web_browse", "Read https://example.com");
+  const mcp = ask(alice, "mcp", "Call a tool on an MCP server");
+  const woken = checkTool(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, tool: "http_request", summary: "POST", requireApproval: true });
+  assert.equal(woken.outcome, "pending");
+  const everyTool = woken.outcome === "pending" ? woken.approvalId : -1;
+  const wokenMcp = checkTool(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, tool: "mcp", summary: "Call a tool", requireApproval: true });
+  const everyToolMcp = wokenMcp.outcome === "pending" ? wokenMcp.approvalId : -1;
+  // Written before the column existed: nobody knows which run asked, so the card must not offer a rule.
+  const legacy = Number(
+    stack.db
+      .prepare("INSERT INTO approvals (owner_id, bot_id, tool, summary, created_at, expires_at) VALUES (?, ?, 'web_browse', 'old', ?, ?)")
+      .run(LOCAL_OWNER, alice.id, new Date().toISOString(), new Date(Date.now() + 60_000).toISOString()).lastInsertRowid,
+  );
+
+  const listed = await call(base, "GET", `/api/bots/${alice.id}/approvals`);
+  assert.deepEqual(listed.json.map((a: { id: number; alwaysAllow: string }) => [a.id, a.alwaysAllow]), [
+    [plain, "offered"],
+    [mcp, "shared_rule"],
+    [everyTool, "every_tool_run"],
+    [everyToolMcp, "shared_rule"],
+    [legacy, "every_tool_run"],
+  ]);
+
+  const shared = await call(base, "POST", `/api/approvals/${mcp}`, { decision: "always_allow" });
+  assert.equal(shared.status, 409);
+  assert.match(shared.json.error, /All MCP tools share one rule/);
+  const every = await call(base, "POST", `/api/approvals/${everyTool}`, { decision: "always_allow" });
+  assert.equal(every.status, 409);
+  assert.match(every.json.error, /asks before every tool/);
+
+  for (const [id, tool] of [[mcp, "mcp"], [everyTool, "http_request"]] as const) {
+    assert.equal(getApproval(stack.db, { ownerId: LOCAL_OWNER, id })?.status, "pending");
+    assert.equal(await ruleFor(base, alice, tool), null);
+  }
+});
+
+test("when the rule cannot be saved, the request is not approved either", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const id = ask(alice, "web_browse", "Read https://example.com");
+  stack.db.exec("CREATE TRIGGER fail_rules BEFORE INSERT ON tool_rules BEGIN SELECT RAISE(ABORT, 'disk full'); END;");
+
+  const quiet = console.error;
+  console.error = () => {};
+  const res = await call(base, "POST", `/api/approvals/${id}`, { decision: "always_allow" }).finally(() => (console.error = quiet));
+  assert.equal(res.status, 500);
+  assert.equal(res.json.error, "Could not save the rule, so the request was not approved. Nothing changed.");
+  assert.equal(getApproval(stack.db, { ownerId: LOCAL_OWNER, id })?.status, "pending");
+  assert.equal(await ruleFor(base, alice, "web_browse"), null);
 });

@@ -33,6 +33,8 @@ export type Approval = Subject & {
   createdAt: string;
   expiresAt: string;
   decidedAt: string | null;
+  /** The run that asked follows the bot's tool rules, so an `allow` rule would stop the next ask. False for runs that ask before every tool, and for requests saved before this was recorded. */
+  followsRules: boolean;
 };
 
 type Row = {
@@ -45,6 +47,7 @@ type Row = {
   created_at: string;
   expires_at: string;
   decided_at: string | null;
+  follows_rules: number;
 };
 
 /** Set a bot's rule for one tool, replacing any earlier rule. */
@@ -93,9 +96,9 @@ export function checkTool(
   const expiresAt = new Date(now.getTime() + ttl).toISOString();
   const result = db
     .prepare(
-      "INSERT INTO approvals (owner_id, bot_id, tool, summary, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO approvals (owner_id, bot_id, tool, summary, created_at, expires_at, follows_rules) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
-    .run(req.ownerId, req.botId, req.tool, req.summary, now.toISOString(), expiresAt);
+    .run(req.ownerId, req.botId, req.tool, req.summary, now.toISOString(), expiresAt, req.requireApproval ? 0 : 1);
   return { outcome: "pending", approvalId: Number(result.lastInsertRowid), expiresAt };
 }
 
@@ -173,5 +176,6 @@ function toApproval(r: Row): Approval {
     createdAt: r.created_at,
     expiresAt: r.expires_at,
     decidedAt: r.decided_at,
+    followsRules: r.follows_rules === 1,
   };
 }
