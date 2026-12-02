@@ -138,7 +138,7 @@ test("a JSON answer is compared a line at a time", async () => {
   advance(10);
   await watches.tick();
   const changes = JSON.parse(jobs()[0]!.prompt.slice(jobs()[0]!.prompt.indexOf("{"))).result.changes;
-  assert.deepEqual([changes.added, changes.removed], [['"stock": "some"'], ['"stock": "none"']]);
+  assert.deepEqual([changes.added, changes.removed], [['"stock":"some"'], ['"stock":"none"']]);
 });
 
 test("a change without the must-contain text is seen and starts nothing, and the text coming back starts a run", async () => {
@@ -305,6 +305,7 @@ test("a page's text cannot push a run's message past the message limit", async (
   const [job] = jobs();
   assert.ok(job!.prompt.length <= MAX_MESSAGE_CHARS, `message is ${job!.prompt.length} characters`);
   assert.match(job!.prompt, /"untrusted_content":true/);
+  assert.ok(JSON.parse(job!.prompt.slice(job!.prompt.indexOf("{"))).result.text.length > 0, "some of the page's text is kept");
 });
 
 test("a page that says what the bot should do is still only data", async () => {
@@ -423,13 +424,54 @@ test("the routes create, list, pause and delete a watch, and answer 404 without 
   }
 });
 
-test("a change in a large number in a JSON answer is still a change", async () => {
+test("a change in a large number in a JSON answer is still a change, shown and filtered by every digit", async () => {
   routes["/api"] = { type: "application/json", body: '{"id": 12345678901234567890}' };
-  await add({ url: `${origin}/api` });
+  await add({ url: `${origin}/api`, mustContain: "12345678901234567891" });
   routes["/api"] = { type: "application/json", body: '{"id": 12345678901234567891}' };
   advance(10);
   await watches.tick();
   assert.equal(jobs().length, 1, "both numbers read as the same value once parsed");
+  const { changes, text } = JSON.parse(jobs()[0]!.prompt.slice(jobs()[0]!.prompt.indexOf("{"))).result;
+  assert.deepEqual(changes.added, ['"id": 12345678901234567891']);
+  assert.match(text, /12345678901234567891/);
+});
+
+test("JSON is split into lines without being parsed, so a deeply nested answer cannot grow without bound", async () => {
+  const nested = "[".repeat(8_000) + "]".repeat(8_000);
+  routes["/api"] = { type: "application/json", body: nested };
+  await add({ url: `${origin}/api` });
+  const stored = db.prepare("SELECT length(content_text) AS n FROM watches").get() as { n: number };
+  assert.ok(stored.n <= 6_000);
+});
+
+test("a page built by scripts is unreadable even when it has a title", async () => {
+  routes["/shell"] = { type: "text/html", body: "<html><head><title>Shop</title></head><body><div id=app></div><script>render()</script></body></html>" };
+  await rejects(add({ url: `${origin}/shell` }), /no text without running its scripts/);
+});
+
+test("a robots.txt cut off at the size cap closes the site, because the rule that applies may be past the cut", async () => {
+  routes["/robots.txt"] = { body: "#".repeat(1_100_000) + "\nUser-agent: *\nDisallow: /item" };
+  await rejects(add(), /could not be read/);
+});
+
+test("the query of an address, which often holds a key, stays out of the run's message, the chat title and the bell", async () => {
+  routes["/keyed"] = page("Price: 10 dollars");
+  const w = await add({ url: `${origin}/keyed?api_key=SECRET123` });
+  assert.match(w.url, /api_key=SECRET123/, "the owner's own settings page still shows it");
+  routes["/keyed"] = page("Price: 8 dollars");
+  advance(10);
+  await watches.tick();
+  assert.ok(!jobs()[0]!.prompt.includes("SECRET123"));
+  assert.ok(!jobs()[0]!.title!.includes("SECRET123"));
+
+  routes["/keyed"] = { status: 500 };
+  for (let i = 0; i < MAX_FAILURES; i++) {
+    advance(10);
+    await watches.tick();
+  }
+  const [note] = listNotifications(db, { ownerId: LOCAL_OWNER });
+  assert.equal(note!.kind, "watch_off");
+  assert.ok(!note!.text.includes("SECRET123"));
 });
 
 test("the address is stored as it is requested, so a long spelling cannot grow a run's message", async () => {
@@ -441,4 +483,20 @@ test("the address is stored as it is requested, so a long spelling cannot grow a
   advance(10);
   await watches.tick();
   assert.ok(jobs()[0]!.prompt.length <= MAX_MESSAGE_CHARS);
+});
+
+test("a check that finishes after the watch was paused and turned on again is stale and starts nothing", async () => {
+  const w = await add();
+  let release!: () => void;
+  routes["/item"] = { ...page("Price: 9 dollars"), hold: new Promise<void>((r) => (release = r)) };
+  advance(10);
+  const ticking = watches.tick();
+  while (pageHits() < 2) await new Promise((r) => setTimeout(r, 5));
+  watches.setEnabled(LOCAL_OWNER, w.id, false);
+  advance(1);
+  watches.setEnabled(LOCAL_OWNER, w.id, true);
+  release();
+  await ticking;
+  assert.deepEqual(jobs(), []);
+  assert.equal(watches.get(LOCAL_OWNER, w.id)!.lastResult, "baseline");
 });
