@@ -117,10 +117,14 @@ async function pricing(model: string) {
   // Worst-case cost of one call: MAX_INPUT_TOKENS in and the full MAX_TOKENS out, plus per-request and image charges.
   // The request also carries provider.max_price at these prices, so OpenRouter cannot route it to a dearer provider.
   const bound = MAX_INPUT_TOKENS * prompt + MAX_TOKENS * completion + request + 2 * image;
-  return { free, bound, perMillion: { prompt: prompt * 1e6, completion: completion * 1e6 } };
+  // max_price: USD per million tokens for prompt and completion; image and request charges are only sent when listed.
+  const maxPrice: Record<string, number> = { prompt: prompt * 1e6, completion: completion * 1e6 };
+  if (image > 0) maxPrice.image = image;
+  if (request > 0) maxPrice.request = request;
+  return { free, bound, maxPrice };
 }
 
-async function callModel(model: string, task: Task, key: string, budget: Budget | null, maxPrice: { prompt: number; completion: number } | null) {
+async function callModel(model: string, task: Task, key: string, budget: Budget | null, maxPrice: Record<string, number> | null) {
   const png = readFileSync(join(FIX, `${task.id}.png`)).toString("base64");
   const body = {
     model, temperature: 0, max_tokens: MAX_TOKENS, usage: { include: true }, tools: [COMPUTER_TOOL], tool_choice: "auto",
@@ -142,10 +146,11 @@ async function callModel(model: string, task: Task, key: string, budget: Budget 
     const ms = performance.now() - t0; // request sent until the whole response body is read
     let json: any = {};
     try { json = JSON.parse(text); } catch { /* non-JSON body: scored as an http error */ }
-    const cost = Number(json?.usage?.cost ?? 0);
+    const rawCost = json?.usage?.cost;
+    const cost = typeof rawCost === "number" ? rawCost : 0;
     if (budget) {
       // A paid answer that does not report its cost, or reports more input than the bound assumes, ends the run.
-      if (res.status === 200 && !Number.isFinite(Number(json?.usage?.cost))) throw new CapReached("response reported no usage.cost");
+      if (res.status === 200 && !(typeof rawCost === "number" && Number.isFinite(rawCost) && rawCost >= 0)) throw new CapReached("response reported no usable usage.cost");
       if ((json?.usage?.prompt_tokens ?? 0) > MAX_INPUT_TOKENS) throw new CapReached(`prompt used more than ${MAX_INPUT_TOKENS} tokens`);
       budget.spent += cost;
       budget.bound = Math.max(budget.bound, cost);
@@ -180,14 +185,14 @@ async function run() {
   const capArg = arg("--max-spend");
   const cap = capArg === undefined ? null : Number(capArg);
   if (cap !== null && !(Number.isFinite(cap) && cap > 0)) throw new Error("--max-spend must be a positive number of USD");
-  const { free, bound, perMillion } = await pricing(model);
+  const { free, bound, maxPrice } = await pricing(model);
   if (!free && cap === null) throw new Error(`${model} is paid. Pass --max-spend <usd> once the owner has approved it.`);
   const budget: Budget | null = free ? null : { spent: 0, cap: cap!, bound };
   const tasks: Task[] = JSON.parse(readFileSync(join(FIX, "tasks.json"), "utf8"));
   const steps: Step[] = [];
   for (const task of tasks) {
     let r;
-    try { r = await callModel(model, task, key, budget, free ? null : perMillion); } catch (e) {
+    try { r = await callModel(model, task, key, budget, free ? null : maxPrice); } catch (e) {
       if (e instanceof CapReached) { console.log(`stopped after $${budget!.spent.toFixed(5)}: ${e.message}`); break; }
       throw e;
     }
