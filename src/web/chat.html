@@ -802,11 +802,11 @@ async function refreshWaiting() {
     b.addEventListener("click", onClick);
     return b;
   };
-  const card = (label, tool, text, buttons) => {
+  const card = (label, tool, text, buttons, ...notes) => {
     const from = el("small", { textContent: label });
     if (tool) from.append(" ", el("code", { textContent: tool }));
     return el("div", { className: "approval" },
-      el("div", { className: "what" }, from, el("span", { textContent: text })),
+      el("div", { className: "what" }, from, el("span", { textContent: text }), ...notes),
       el("div", { className: "actions options" }, ...buttons));
   };
   keepBottom(() => {
@@ -815,11 +815,13 @@ async function refreshWaiting() {
       ...questions.map((q) =>
         card(botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("/api/questions/" + q.id, { answer: o })))),
       ),
+      // The server decides whether a card may offer Always allow; see alwaysAllow in src/web/approvals.ts.
       ...approvals.map((a) =>
         card(botName(a.botId) + " is waiting for your approval to use", a.tool, a.summary, [
           button("Approve", "primary allow", () => answerWaiting("/api/approvals/" + a.id, { decision: "approved" })),
+          ...(a.alwaysAllow === "offered" ? [button("Always allow", "", () => answerWaiting("/api/approvals/" + a.id, { decision: "always_allow" }))] : []),
           button("Deny", "", () => answerWaiting("/api/approvals/" + a.id, { decision: "denied" })),
-        ]),
+        ], ...(a.alwaysAllow === "shared_rule" ? [el("span", {}, "All MCP tools share one rule. Change it in ", el("a", { href: "/settings", textContent: "Settings" }), ".")] : [])),
       ),
     );
   });
