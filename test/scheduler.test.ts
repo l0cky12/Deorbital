@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { createBots, type Bot } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
+import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createQueue } from "../src/queue/queue.ts";
@@ -461,4 +463,39 @@ test("POST /api/schedules/:id/run queues one run, answers a repeat with the same
     await new Promise((r) => server.close(r));
     db.close();
   }
+});
+
+test("upgrading links each scheduled job still in line to its schedule, and leaves a prompt two schedules share unlinked", () => {
+  // The database as it stood before jobs knew their schedule.
+  const before = mkdtempSync(join(tmp, "migrations-"));
+  cpSync(MIGRATIONS_DIR, before, { recursive: true, filter: (src) => !src.endsWith("0012_job_schedules.sql") });
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA foreign_keys = ON;");
+  migrate(db, before);
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  const bot = bots.create(LOCAL_OWNER, { name: "Helper", instructions: "", selection: { providerId: provider.id, model: "sonnet" }, tools: [] });
+  const scheduler = createScheduler(db, createQueue(db), bots, { now });
+  const brief = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "brief" });
+  scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "twice" });
+  scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 17 * * *", prompt: "twice" });
+  const add = (prompt: string, status = "queued", delegatedBy: string | null = null) =>
+    db.prepare("INSERT INTO jobs (owner_id, bot_id, prompt, status, delegated_by, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(LOCAL_OWNER, bot.id, prompt, status, delegatedBy, status === "queued" ? null : "2026-06-01T09:00:00Z", status === "succeeded" ? "2026-06-01T09:01:00Z" : null);
+  add("brief", "succeeded");
+  add("brief");
+  add("twice");
+  add("brief", "queued", "another-bot");
+
+  migrate(db);
+  const linked = db.prepare("SELECT prompt, status, delegated_by, schedule_id FROM jobs ORDER BY id").all().map((r) => ({ ...r }));
+  assert.deepEqual(linked, [
+    { prompt: "brief", status: "succeeded", delegated_by: null, schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: null, schedule_id: brief.id },
+    { prompt: "twice", status: "queued", delegated_by: null, schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: "another-bot", schedule_id: null },
+  ]);
+  assert.deepEqual([scheduler.runNow(LOCAL_OWNER, brief.id)!.added], [false], "run now sees the job that was already in line");
+  db.close();
 });

@@ -549,21 +549,30 @@ function fillScheduleBots(bots) {
     $("sched-list").replaceChildren(el("li", { className: "empty-note", textContent: "Create a bot to schedule it." }));
     return;
   }
-  loadSchedules(select.value).catch((err) => say($("sched-status"), err.message, "error"));
+  showSchedulesOf(select.value);
 }
 
 let schedulesRequest = 0;
 const RUN_LABEL = { queued: "Queued", running: "Running", awaiting_approval: "Waiting for your approval" };
 /** While a run is in line the card is read again every few seconds, so Queued turns into Running and then clears. */
 let schedulesPoll;
-/** The rows on screen, so a poll that changed only where runs stand updates them in place, keeping focus and a half-clicked Delete. */
-let schedulesShown = { key: "", runs: new Map() };
+/**
+ * The rows on screen, so a poll that changed only where runs stand updates them in place, keeping focus and a
+ * half-clicked Delete. `inLine` says whether any of them has a run in line, so a failed read keeps watching it.
+ */
+let schedulesShown = { key: "", inLine: false, runs: new Map() };
 
-/** Read the card again in a moment. A failed read tries again, so a row does not stay Queued after its run ends. */
+/** Read the card again in a moment, if that bot is still the one shown. */
 function pollSchedules(botId) {
   clearTimeout(schedulesPoll);
-  if (botId !== $("sched-bot").value) return;
-  schedulesPoll = setTimeout(() => loadSchedules(botId, true).catch(() => pollSchedules(botId)), 2000);
+  if (botId === $("sched-bot").value) schedulesPoll = setTimeout(() => loadSchedules(botId, true).catch(() => {}), 2000);
+}
+
+/** Show another bot's schedules. The old rows go at once, so no button acts on the bot that was shown before. */
+function showSchedulesOf(botId) {
+  schedulesShown = { key: "", inLine: false, runs: new Map() };
+  $("sched-list").replaceChildren(el("li", { className: "empty-note", textContent: "Loading…" }));
+  loadSchedules(botId).catch((err) => say($("sched-status"), err.message, "error"));
 }
 
 function showRun(row, inLine) {
@@ -574,14 +583,26 @@ function showRun(row, inLine) {
 
 /** `poll` updates rows in place when only their runs changed. Any other read redraws them from what the server holds. */
 async function loadSchedules(botId, poll = false) {
+  if (botId !== $("sched-bot").value) return; // a late call for a bot no longer shown
   const mine = ++schedulesRequest;
   clearTimeout(schedulesPoll);
-  const { timeZone, schedules } = await (await api("/api/bots/" + botId + "/schedules")).json();
+  let listed;
+  try {
+    listed = await (await api("/api/bots/" + botId + "/schedules")).json();
+  } catch (err) {
+    if (mine === schedulesRequest && schedulesShown.inLine) pollSchedules(botId); // a run is still shown in line: keep watching it
+    throw err;
+  }
+  const { timeZone, schedules } = listed;
   if (mine !== schedulesRequest || botId !== $("sched-bot").value) return; // another read started, or another bot is shown now
-  if (schedules.some((s) => s.inLine)) pollSchedules(botId);
+  const inLine = schedules.some((s) => s.inLine);
+  if (inLine) pollSchedules(botId);
   const key = JSON.stringify([botId, timeZone, schedules.map((s) => [s.id, s.enabled, s.nextRunAt])]);
-  if (poll && key === schedulesShown.key) return schedules.forEach((s) => showRun(schedulesShown.runs.get(s.id), s.inLine));
-  schedulesShown = { key, runs: new Map() };
+  if (poll && key === schedulesShown.key) {
+    schedulesShown.inLine = inLine;
+    return schedules.forEach((s) => showRun(schedulesShown.runs.get(s.id), s.inLine));
+  }
+  schedulesShown = { key, inLine, runs: new Map() };
   $("sched-zone").textContent = timeZone;
   if (schedules.length === 0) return $("sched-list").replaceChildren(el("li", { className: "empty-note", textContent: "No schedules for this bot." }));
   $("sched-list").replaceChildren(...schedules.map((s) => {
@@ -629,7 +650,7 @@ async function loadSchedules(botId, poll = false) {
   }));
 }
 
-$("sched-bot").addEventListener("change", () => { say($("sched-status"), ""); loadSchedules($("sched-bot").value).catch((err) => say($("sched-status"), err.message, "error")); });
+$("sched-bot").addEventListener("change", () => { say($("sched-status"), ""); showSchedulesOf($("sched-bot").value); });
 
 $("sched-form").addEventListener("submit", async (e) => {
   e.preventDefault();
