@@ -23,6 +23,7 @@ import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -58,6 +59,7 @@ async function serve(stack: Stack): Promise<void> {
   const settings = createSettingsApi({ vault: stack.vault, bots: stack.bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } });
   server = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(stack.db),
     bots: stack.bots,
     chat: stack.chat,
     search: createSearch(stack.db),
@@ -146,6 +148,7 @@ test("a chat round trip: the reply streams over the wire while the bot is still 
   const res = await post(`/api/conversations/${id}/messages`, { content: "hi" }, { signal: AbortSignal.timeout(5000) });
   assert.equal(res.status, 200);
   assert.match(res.headers.get("content-type")!, /text\/event-stream/);
+  assert.equal(res.headers.get("cache-control"), "no-store", "a private reply is never stored by a cache");
 
   const seen: Event[] = [];
   for await (const event of events(res)) {

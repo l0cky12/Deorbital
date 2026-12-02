@@ -22,6 +22,7 @@ import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -93,6 +94,7 @@ function build() {
 async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promise<string> {
   const server = createWebServer({
     owner,
+    auth: noSignIn(stack.db, owner),
     bots: stack.bots,
     chat: stack.chat,
     search: createSearch(stack.db),
@@ -518,6 +520,7 @@ test("an unexpected failure is a plain 500 that keeps its detail out of the resp
 test("the real pages and stylesheet are served, share one stylesheet, never hold a secret, and put replies and names in as text only", async () => {
   const server = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(stack.db),
     bots: stack.bots,
     chat: stack.chat,
     search: createSearch(stack.db),

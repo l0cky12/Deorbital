@@ -23,6 +23,7 @@ import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 import { createUsageApi } from "../src/web/usage.ts";
 import { createWakeApi, signWake, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
@@ -70,6 +71,7 @@ beforeEach(async () => {
   };
   server = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(db),
     bots,
     chat,
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
@@ -178,6 +180,7 @@ test("a stale timestamp and a replayed signature are refused", async () => {
 test("with no secret configured every call is refused", async () => {
   const closed = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(db),
     bots: { list: () => [] },
     chat: undefined as never,
     settings: undefined as never,
@@ -300,6 +303,7 @@ test("a signed call with a bad message or an unknown bot is refused before anyth
 test("the wake path is not served when the server has no wake api", async () => {
   const bare = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(db),
     bots: { list: () => [] },
     chat: undefined as never,
     settings: undefined as never,

@@ -24,6 +24,7 @@ import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 import { createUsageApi } from "../src/web/usage.ts";
 
@@ -284,6 +285,7 @@ async function serve(a: Install): Promise<string> {
   const scheduler = createScheduler(a.db, createQueue(a.db), a.bots);
   const server = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(a.db),
     bots: a.bots,
     chat: a.chat,
     settings: createSettingsApi({ vault: a.vault, bots: a.bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),

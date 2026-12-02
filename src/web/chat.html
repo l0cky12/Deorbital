@@ -237,7 +237,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   .avatar .eye { fill: var(--bot-eye); }
   a { color: var(--accent); }
   .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
-  .danger, #manage-note, #activity-note, #notes b.job_failed, #notes b.provider_error, #notes b.cap_reached { color: var(--error-text); }
+  .danger, #manage-note, #activity-note, #notes b.job_failed, #notes b.provider_error, #notes b.cap_reached, #notes b.watch_off { color: var(--error-text); }
   #activity-about, .act-head time { color: var(--muted); }
   .act-result { font-weight: 600; }
   #notes b.needs_approval, #notes b.question { color: var(--accent); }
@@ -668,6 +668,7 @@ const shortStamp = (iso) =>
 /** Reads never come from the browser's cache: after the back button from Settings, a remembered "no bots" would be wrong. */
 async function api(path, init) {
   const res = await fetch(path, { cache: "no-store", ...init });
+  if (res.status === 401) location.assign("/login"); // signed out, perhaps in another tab
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || res.statusText);
@@ -862,6 +863,7 @@ const KIND_LABEL = {
   job_failed: "Job failed",
   provider_error: "Model call failed",
   cap_reached: "Daily cap reached",
+  watch_off: "Watch turned off",
 };
 /** Everything but what still waits on you is history, which counts until seen. */
 const isHistory = (n) => n.kind !== "needs_approval" && n.kind !== "question";

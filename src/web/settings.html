@@ -51,7 +51,7 @@
   .set > :is(button, .btn) { justify-self: end; }
   .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
   .set textarea { min-height: 8lh; resize: vertical; }
-  #bot-instructions, #sched-prompt { min-height: 4lh; }
+  #bot-instructions, #sched-prompt, #watch-prompt { min-height: 4lh; }
   .set.wide .help { max-width: none; }
   .select { position: relative; display: block; min-width: 0; }
   .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; }
@@ -96,8 +96,8 @@
   .rows > li.editing .row-actions { justify-content: flex-end; }
   .rows .select { flex: none; width: 18rem; max-width: 100%; margin-left: auto; }
   :is(#bots, #providers) .row-main { flex-basis: 14rem; }
-  .row-warn { color: var(--error-text); }
-  #sched-list .row-main { flex-basis: 16rem; }
+  .row-warn, .row-meta.row-warn { color: var(--error-text); }
+  :is(#sched-list, #watch-list) .row-main { flex-basis: 16rem; }
   .row-actions .danger { margin-left: 12px; }
   #import-notes:empty { display: none; }
   /* After the row rules above, so a narrow card stacks a rule's select under its name. */
@@ -106,15 +106,15 @@
     .rows > li.rule > .row-main { flex-basis: auto; }
     .rows > li.rule .select { width: 100%; margin-left: 0; }
     /* A provider or bot keeps its name and actions on one line, its details under both. */
-    :is(#providers, #bots) > li:has(> .row-actions) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
+    :is(#providers, #bots) > li:not(.empty-note, .editing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
     :is(#providers, #bots) > li > .row-main { display: contents; }
     :is(#providers, #bots) > li > .row-main > * { grid-column: 1 / -1; overflow-wrap: anywhere; }
     :is(#providers, #bots) > li > .row-main > :first-child { grid-column: 1; grid-row: 1; align-self: center; }
     :is(#providers, #bots) > li > .row-actions { grid-column: 2; grid-row: 1; align-self: center; }
     /* A schedule's switch starts its own line, with Run now and Delete across from it. */
-    #sched-list .row-actions { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
-    #sched-list .hit { justify-self: start; }
-    .set.status-row:has(#fallback-current) { grid-template-columns: minmax(0, 1fr); }
+    :is(#sched-list, #watch-list) .row-actions { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+    :is(#sched-list, #watch-list) .hit { justify-self: start; }
+    #fallback-off { align-self: start; } /* on the "Fallback is on" line; the status line keeps its role, so it is not unwrapped */
   }
   .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
   .switches > label + label, .switches > label + p { border-top: 1px solid var(--line); }
@@ -228,6 +228,8 @@
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M7 3h10a1 1 0 0 1 1 1v17l-6-4-6 4V4a1 1 0 0 1 1-1z"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></symbol>
 </svg>
 <div id="app">
@@ -241,6 +243,7 @@
   <div id="nav-groups">
     <div class="group"><p class="group-label" id="g-you">You</p><ul class="nav-list" aria-labelledby="g-you">
       <li><a class="nav-row" href="#/settings/about" data-slug="about"><svg class="i" aria-hidden="true"><use href="#i-user"/></svg>About me</a></li>
+      <li hidden><a class="nav-row" href="#/settings/account" data-slug="account"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Account</a></li>
     </ul></div>
     <div class="group"><p class="group-label" id="g-models">Models</p><ul class="nav-list" aria-labelledby="g-models">
       <li><a class="nav-row" href="#/settings/providers" data-slug="providers"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg>Providers</a></li>
@@ -249,6 +252,7 @@
     <div class="group"><p class="group-label" id="g-bots">Bots</p><ul class="nav-list" aria-labelledby="g-bots">
       <li><a class="nav-row" href="#/settings/bots" data-slug="bots"><svg class="i" aria-hidden="true"><use href="#i-bot"/></svg>Bots</a></li>
       <li><a class="nav-row" href="#/settings/schedules" data-slug="schedules"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Schedules</a></li>
+      <li><a class="nav-row" href="#/settings/watches" data-slug="watches"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg>Watches</a></li>
     </ul></div>
     <div class="group"><p class="group-label" id="g-memory">Memory and tools</p><ul class="nav-list" aria-labelledby="g-memory">
       <li><a class="nav-row" href="#/settings/memories" data-slug="memories"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Memories</a></li>
@@ -297,6 +301,29 @@
         <button id="about-save" class="primary" type="submit">Save</button>
       </div>
     </form>
+  </section>
+
+  <section class="sec" id="account" data-slug="account" data-sign-in data-words="sign out log out session sessions devices password login" aria-labelledby="account-title" hidden>
+    <h1 id="account-title" tabindex="-1">Account</h1>
+    <p class="intro">This browser stays signed in for 30 days.</p>
+    <h2 class="card-label">Sessions</h2>
+    <div class="card">
+      <div class="set">
+        <div class="set-name"><span>This browser</span><p class="help">Signs out here only.</p></div>
+        <button id="sign-out" type="button">Sign out</button>
+      </div>
+      <div class="set">
+        <div class="set-name"><span>All devices</span><p class="help">Ends every session, this one too.</p></div>
+        <button id="sign-out-all" type="button">Sign out of all devices</button>
+      </div>
+    </div>
+    <p id="account-status" class="status" role="status"></p>
+    <h2 class="card-label">Password</h2>
+    <div class="card">
+      <div class="set wide">
+        <div class="set-name"><span>Change your password</span><p class="help">Run <code>npm run reset-password</code> in the Deorbital folder.</p></div>
+      </div>
+    </div>
   </section>
 
   <section class="sec" data-slug="providers" data-words="openrouter claude codex cli api key login" aria-labelledby="providers-title" hidden>
@@ -360,7 +387,7 @@
         <button id="fallback-save" class="primary" type="submit" hidden>Save fallback</button>
       </div>
     </div>
-    <p class="card-note">Tasks one bot hands to another only fall back to OpenRouter models. The Claude and Codex command-line tools cannot be held to the helper bot's tools.</p>
+    <p class="card-note">When one bot hands a task to another, only an OpenRouter model can serve as the fallback. Deorbital cannot hold the Claude or Codex command-line tools to the receiving bot's tool rules.</p>
     </form>
   </section>
 
@@ -420,22 +447,22 @@
     <h2 class="card-label">Bot</h2>
     <div class="card">
       <div class="set">
-        <div class="set-name"><label for="sched-bot">Show schedules for</label><p class="help">Times are in the server's time zone: <span id="sched-zone">loading…</span>.</p></div>
+        <div class="set-name"><label for="sched-bot">Show schedules for</label></div>
         <span class="select"><select id="sched-bot"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
       </div>
     </div>
     <h2 class="card-label" id="sched-label">This bot's schedules</h2>
     <div class="card"><ul id="sched-list" class="rows" aria-labelledby="sched-label"><li class="empty-note">Loading…</li></ul></div>
     <p id="sched-status" class="status" role="status"></p>
-    <p class="card-note">Run now adds one run at once, even when the schedule is off, and does not change its next run. A run missed while Deorbital was off is added once when it starts again.</p>
+    <p class="card-note">Times are in the server's time zone: <span id="sched-zone">loading…</span>. The switch saves at once. Run now adds one run at once, even when the schedule is off, and does not change its next run. A run missed while Deorbital was off is added once when it starts again.</p>
     <h2 class="card-label">New schedule<span id="sched-for"></span></h2>
     <form id="sched-form" class="card" autocomplete="off" data-name="the new schedule">
-      <div class="set">
+      <div class="set wide">
         <div class="set-name">
           <label for="sched-cron">When</label>
           <p class="help">Five fields: minute, hour, day of month, month, day of week. <code>0 9 * * 1-5</code> is 9:00 every weekday. <code>*/15 * * * *</code> is every 15 minutes.</p>
         </div>
-        <input id="sched-cron" class="mono" required maxlength="100" placeholder="0 9 * * 1-5" spellcheck="false">
+        <input id="sched-cron" class="mono" required maxlength="100" spellcheck="false">
       </div>
       <div class="set wide">
         <div class="set-name"><label for="sched-prompt">Prompt</label></div>
@@ -443,6 +470,43 @@
       </div>
       <div class="card-foot"><p id="sched-form-status" class="status" role="status"></p><button id="sched-add" class="primary" type="submit">Add schedule</button></div>
     </form>
+  </section>
+
+  <section class="sec" data-slug="watches" data-words="watch web page website api address url change changes interval minutes must contain check robots" aria-labelledby="watch-title" hidden>
+    <h1 id="watch-title" tabindex="-1">Watches</h1>
+    <p class="intro">Have a bot keep an eye on a web page or an API that has no trigger of its own. The bot runs its prompt only when the page's text changes.</p>
+    <h2 class="card-label">Bot</h2>
+    <div class="card">
+      <div class="set">
+        <div class="set-name"><label for="watch-bot">Show watches for</label></div>
+        <span class="select"><select id="watch-bot"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+      </div>
+    </div>
+    <h2 class="card-label" id="watch-label">This bot's watches</h2>
+    <div class="card"><ul id="watch-list" class="rows" aria-labelledby="watch-label"><li class="empty-note">Loading…</li></ul></div>
+    <p id="watch-status" class="status" role="status"></p>
+    <p class="card-note">Deorbital reads the page on an interval with one plain request, which costs no model tokens. Each change starts a new chat named after the page, and every tool call in it waits for your approval, because the page's text is not yours. After 3 failed checks in a row the watch turns itself off and the bell says so.</p>
+    <h2 class="card-label">New watch<span id="watch-for"></span></h2>
+    <form id="watch-form" class="card" autocomplete="off" data-name="the new watch">
+      <div class="set">
+        <div class="set-name"><label for="watch-url">Page or API address</label><p class="help">A page the site asks bots not to read is refused.</p></div>
+        <input id="watch-url" class="mono" type="url" required maxlength="2048" placeholder="https://example.com/product" spellcheck="false">
+      </div>
+      <div class="set">
+        <div class="set-name"><label for="watch-interval">Check every</label><p class="help">In minutes, at least 5.</p></div>
+        <input id="watch-interval" type="number" required min="5" max="10080" step="1" value="60">
+      </div>
+      <div class="set">
+        <div class="set-name"><label for="watch-contains">Must contain</label><p class="help">Optional. With this set, a change runs the bot only if the page has this text, in any letter case.</p></div>
+        <input id="watch-contains" maxlength="200" placeholder="In stock" spellcheck="false">
+      </div>
+      <div class="set wide">
+        <div class="set-name"><label for="watch-prompt">Prompt</label></div>
+        <textarea id="watch-prompt" required maxlength="2000" placeholder="What the bot should do when the page changes."></textarea>
+      </div>
+      <div class="card-foot"><p id="watch-form-status" class="status" role="status"></p><button id="watch-add" class="primary" type="submit">Add watch</button></div>
+    </form>
+    <p class="card-note">The page as it is when you add the watch counts as already seen, so adding one runs nothing. You can have 10 watches.</p>
   </section>
 
   <section class="sec" data-slug="memories" data-words="memory remember notes forget fix" aria-labelledby="mem-title" hidden>
@@ -474,7 +538,7 @@
     <h2 class="card-label" id="perm-label">Rules</h2>
     <div class="card"><ul id="perm-rules" class="rows" aria-labelledby="perm-label"><li class="empty-note">Loading…</li></ul></div>
     <p id="perm-status" class="status" role="status"></p>
-    <p class="card-note">“Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” is the tool’s built-in rule, shown in brackets: tools that stay in the bot’s workspace are allowed, and tools that reach the internet or an MCP server ask you first.</p>
+    <p class="card-note">A rule is saved as soon as you pick it. “Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” is the tool’s built-in rule, shown in brackets: tools that stay in the bot’s workspace are allowed, and tools that reach the internet or an MCP server ask you first.</p>
   </section>
 
   <section class="sec" data-slug="data" data-words="export import download backup json markdown file" aria-labelledby="data-title" hidden>
@@ -527,6 +591,7 @@ const state = { providers: [], editingId: null, fallback: null, aboutMe: "", ski
 
 async function api(path, init) {
   const res = await fetch(path, init);
+  if (res.status === 401) location.assign("/login"); // signed out, perhaps in another tab
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || res.statusText);
@@ -583,16 +648,30 @@ const SECTIONS = [...document.querySelectorAll("section[data-slug]")].map((secti
 });
 const bySlug = new Map(SECTIONS.map((s) => [s.slug, s]));
 let current = null;
+/** Account is offered only when this install asks for a sign-in, which the server says after the page loads. */
+let signInRequired = false;
+const offered = (s) => signInRequired || !s.section.hasAttribute("data-sign-in");
+const authStatus = api("/api/auth/status").then((res) => res.json()).then((s) => {
+  signInRequired = Boolean(s.signInRequired);
+  bySlug.get("account").link.parentElement.hidden = !signInRequired;
+  filterNav();
+}).catch(() => {});
 
 /** `#/settings/<slug>` names a section. An older `#<element-id>` link opens the section that holds that element. */
 function route(hash) {
   const m = /^#\/settings\/([a-z]+)$/.exec(hash);
-  if (m && bySlug.has(m[1])) return { slug: m[1] };
-  let id = "";
-  try { id = decodeURIComponent(hash.slice(1)); } catch { /* a malformed address opens the first section */ }
-  const target = id && document.getElementById(id);
-  const section = target && target.closest("section[data-slug]");
-  return section ? { slug: section.dataset.slug, target } : { slug: SECTIONS[0].slug, unknown: hash.length > 1 };
+  let target = null;
+  let asked = m && bySlug.get(m[1]);
+  if (!m) {
+    let id = "";
+    try { id = decodeURIComponent(hash.slice(1)); } catch { /* a malformed address opens the first section */ }
+    target = id && document.getElementById(id);
+    const section = target && target.closest("section[data-slug]");
+    asked = section && bySlug.get(section.dataset.slug);
+  }
+  if (asked && offered(asked)) return { slug: asked.slug, target };
+  // `held`: a section this install may not offer, such as Account before the server says a sign-in is asked for
+  return { slug: SECTIONS[0].slug, unknown: hash.length > 1, held: Boolean(asked) };
 }
 
 function show(slug) {
@@ -645,7 +724,7 @@ function filterNav() {
   const words = $("nav-search").value.toLowerCase().split(/\s+/).filter(Boolean);
   let shown = 0;
   for (const s of SECTIONS) {
-    const match = words.every((w) => s.words.includes(w));
+    const match = offered(s) && words.every((w) => s.words.includes(w));
     s.link.parentElement.hidden = !match;
     if (match) shown++;
   }
@@ -698,6 +777,7 @@ const GUARDED = {
   "fallback-form": { status: "fallback-status", reset: () => resetFallbackForm() },
   "bot-form": { status: "bot-status", reset: () => state.editingId ? editBot(state.editingId).catch((err) => say($("bot-status"), err.message, "error")) : resetBotForm() },
   "sched-form": { status: "sched-form-status", reset: () => $("sched-form").reset() },
+  "watch-form": { status: "watch-form-status", reset: () => $("watch-form").reset() },
   "mem-list": { status: "mem-status", reset: () => loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")) },
   "import-form": { status: "import-status", reset: () => $("import-form").reset() },
 };
@@ -729,10 +809,20 @@ function markField(field) {
   field.focus();
 }
 const clean = (id) => { dirty.delete(id); before[id] = values(id); idle(); };
+/** Each form's filled button, and what else keeps it from being pressed. Import and the fallback have their own rules. */
+const SUBMIT = {
+  "about-form": { button: "about-save" },
+  "provider-form": { button: "provider-add" },
+  "bot-form": { button: "bot-submit", blocked: () => state.providers.length === 0 },
+  "sched-form": { button: "sched-add", blocked: () => !$("sched-bot").value },
+  "watch-form": { button: "watch-add", blocked: () => !$("watch-bot").value },
+};
+/** Forms whose save is on its way to the server. */
+const busy = new Set();
 /** A filled button with nothing to do turns the quiet fill, so a clean page shows the accent only where there is work. */
 function idle() {
-  $("about-save").disabled = !dirty.has("about-form");
-  $("import-go").disabled = !$("import-file").files.length;
+  for (const [id, { button, blocked }] of Object.entries(SUBMIT)) $(button).disabled = busy.has(id) || !dirty.has(id) || Boolean(blocked && blocked());
+  $("import-go").disabled = busy.has("import-form") || !$("import-file").files.length;
   syncFallbackSave();
 }
 const dirtyHere = () => [...dirty].filter((id) => $(id).closest("section").dataset.slug === current);
@@ -785,7 +875,8 @@ async function loadAboutMe() {
 $("about-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const status = $("about-status");
-  $("about-save").disabled = true;
+  busy.add("about-form");
+  idle();
   say(status, "Saving…");
   try {
     const saved = await (await send("PUT", "/api/about-me", { text: $("about-text").value })).json();
@@ -796,6 +887,7 @@ $("about-form").addEventListener("submit", async (e) => {
   } catch (err) {
     say(status, err.message, "error");
   } finally {
+    busy.delete("about-form");
     idle();
   }
 });
@@ -848,7 +940,8 @@ $("provider-form").addEventListener("submit", async (e) => {
   const body = { name: $("provider-name").value, kind };
   if (kind === "openrouter") body.apiKey = $("provider-key").value;
   const status = $("provider-status");
-  $("provider-add").disabled = true;
+  busy.add("provider-form");
+  idle();
   say(status, kind === "openrouter" ? "Checking the key with OpenRouter…" : "Adding…");
   try {
     const added = await (await send("POST", "/api/providers", body)).json();
@@ -861,7 +954,8 @@ $("provider-form").addEventListener("submit", async (e) => {
     say(status, err.message, "error");
     markField(/key/i.test(err.message) && kind === "openrouter" ? $("provider-key") : /name/i.test(err.message) ? $("provider-name") : null);
   } finally {
-    $("provider-add").disabled = false;
+    busy.delete("provider-form");
+    idle();
   }
 });
 
@@ -993,7 +1087,7 @@ function fillProviderSelect(selectedId) {
   select.replaceChildren(...state.providers.map((p) => new Option(p.name + " (" + (KIND_LABEL[p.kind] || p.kind) + ")", p.id)));
   const none = state.providers.length === 0;
   select.disabled = none;
-  $("bot-submit").disabled = none;
+  idle();
   if (none) say($("bot-status"), "Add a provider first, then you can create a bot.");
   else if (/^Add a provider first/.test($("bot-status").textContent)) say($("bot-status"), "");
   if (selectedId && state.providers.some((p) => p.id === selectedId)) select.value = selectedId;
@@ -1034,7 +1128,8 @@ function summarise() {
   for (const [kind, names] of [["tools", (v) => TOOL_LABEL[v] || v], ["skills", (v) => v]]) {
     const boxes = [...$(kind).querySelectorAll("input")];
     const on = boxes.filter((b) => b.checked).map((b) => names(b.value));
-    $(kind + "-names").textContent = on.length ? on.join(", ") : "None on. Open to choose.";
+    $(kind + "-names").textContent = on.join(", ");
+    $(kind + "-names").hidden = on.length === 0;
     $(kind + "-count").textContent = on.length + " of " + boxes.length;
   }
 }
@@ -1076,6 +1171,7 @@ $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-sta
 async function loadBots() {
   const bots = await (await api("/api/bots")).json();
   fillScheduleBots(bots);
+  fillWatchBots(bots);
   fillMemoryBots(bots);
   fillPermissionBots(bots);
   const list = $("bots");
@@ -1132,7 +1228,8 @@ $("bot-form").addEventListener("submit", async (e) => {
   };
   const editing = state.editingId;
   const status = $("bot-status");
-  $("bot-submit").disabled = true;
+  busy.add("bot-form");
+  idle();
   say(status, editing ? "Saving…" : "Creating…");
   try {
     const bot = await (await (editing ? send("PATCH", "/api/bots/" + editing, body) : send("POST", "/api/bots", body))).json();
@@ -1142,7 +1239,8 @@ $("bot-form").addEventListener("submit", async (e) => {
   } catch (err) {
     say(status, err.message, "error");
   } finally {
-    $("bot-submit").disabled = state.providers.length === 0;
+    busy.delete("bot-form");
+    idle();
   }
 });
 
@@ -1162,7 +1260,7 @@ function fillScheduleBots(bots) {
   fillBotPicker($("sched-bot"), bots);
   nameScheduleBot();
   const none = bots.length === 0;
-  $("sched-add").disabled = none;
+  idle();
   if (none) {
     $("sched-list").replaceChildren(empty("Create a bot to schedule it."));
     return;
@@ -1279,7 +1377,8 @@ $("sched-bot").addEventListener("change", () => { say($("sched-status"), ""); na
 $("sched-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const botId = $("sched-bot").value;
-  $("sched-add").disabled = true;
+  busy.add("sched-form");
+  idle();
   try {
     await send("POST", "/api/bots/" + botId + "/schedules", { cron: $("sched-cron").value, prompt: $("sched-prompt").value });
     $("sched-form").reset();
@@ -1290,9 +1389,112 @@ $("sched-form").addEventListener("submit", async (e) => {
     say($("sched-form-status"), err.message, "error");
     markField(/field|cron|minute|hour|day|month|time/i.test(err.message) ? $("sched-cron") : null);
   } finally {
-    $("sched-add").disabled = false;
+    busy.delete("sched-form");
+    idle();
   }
 });
+// ---------- watches
+
+function fillWatchBots(bots) {
+  fillBotPicker($("watch-bot"), bots);
+  nameWatchBot();
+  const none = bots.length === 0;
+  idle();
+  if (none) return $("watch-list").replaceChildren(empty("Create a bot to give it a watch."));
+  showWatchesOf($("watch-bot").value);
+}
+
+let watchesRequest = 0;
+const WATCH_RESULT = {
+  baseline: "Saved the page as it was when you added the watch.",
+  unchanged: "No change.",
+  changed: "The page changed and the bot was started.",
+  filtered: "The page changed, but it does not have the text it must contain.",
+  failed: "The check failed",
+};
+/** A watch's checks are hours apart, never a year, so the year is left out. */
+const when = (iso) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** Show another bot's watches. The old rows go at once, so no button acts on the bot that was shown before. */
+function showWatchesOf(botId) {
+  $("watch-list").replaceChildren(empty("Loading…"));
+  loadWatches(botId).catch((err) => say($("watch-status"), err.message, "error"));
+}
+
+async function loadWatches(botId) {
+  if (botId !== $("watch-bot").value) return; // a late call for a bot no longer shown
+  const mine = ++watchesRequest;
+  const { watches } = await (await api("/api/bots/" + botId + "/watches")).json();
+  if (mine !== watchesRequest || botId !== $("watch-bot").value) return; // another read started, or another bot is shown now
+  if (watches.length === 0) return $("watch-list").replaceChildren(empty("No watches for this bot yet. Add one below."));
+  $("watch-list").replaceChildren(...watches.map((w) => {
+    const toggle = el("input", { type: "checkbox", checked: w.enabled });
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", "Check " + w.url + " on its interval");
+    toggle.title = w.enabled ? "On: checks the page on its interval" : "Off: paused";
+    toggle.addEventListener("change", async () => {
+      toggle.disabled = true;
+      try {
+        await send("PATCH", "/api/watches/" + w.id, { enabled: toggle.checked });
+        say($("watch-status"), toggle.checked ? "Watch is on." : "Watch is paused. It will not check the page until you turn it on.", "ok");
+      } catch (err) {
+        toggle.checked = !toggle.checked; // it did not change on the server
+        say($("watch-status"), err.message, "error");
+      }
+      toggle.disabled = false;
+      await loadWatches(botId).catch(() => {}); // show what the server holds
+    });
+    const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(del, "Click again to delete", async () => {
+      try {
+        await send("DELETE", "/api/watches/" + w.id);
+        say($("watch-status"), "Deleted the watch. Runs it already started stay in the queue.", "ok");
+        await loadWatches(botId);
+      } catch (err) {
+        say($("watch-status"), err.message, "error");
+      }
+    });
+    const failed = w.lastResult === "failed";
+    const result = WATCH_RESULT[w.lastResult] + (failed ? ": " + w.lastMessage : "");
+    const rule = "Every " + w.intervalMinutes + " minutes" + (w.mustContain ? ", must contain \u201c" + w.mustContain + "\u201d" : "");
+    const next = w.enabled ? "Next check " + when(w.nextCheckAt) : "Paused";
+    const li = row(el("span", { textContent: w.prompt }), el("code", { textContent: w.url }),
+      el("label", { className: "hit" }, toggle, el("span", { textContent: w.enabled ? "On" : "Paused" })), del);
+    li.querySelector(".row-main").append(el("span", { className: "row-meta", textContent: rule + ". " + next + "." }),
+      el("span", { className: failed ? "row-meta row-warn" : "row-meta", textContent: "Last checked " + when(w.lastCheckedAt) + ". " + result }));
+    return li;
+  }));
+}
+
+const nameWatchBot = () => { const o = $("watch-bot").selectedOptions[0]; $("watch-for").textContent = o ? " for " + o.textContent : ""; };
+$("watch-bot").addEventListener("change", () => { say($("watch-status"), ""); nameWatchBot(); showWatchesOf($("watch-bot").value); });
+
+$("watch-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const botId = $("watch-bot").value;
+  busy.add("watch-form");
+  idle();
+  say($("watch-form-status"), "Reading the page…");
+  try {
+    await send("POST", "/api/bots/" + botId + "/watches", {
+      url: $("watch-url").value,
+      intervalMinutes: Number($("watch-interval").value),
+      mustContain: $("watch-contains").value,
+      prompt: $("watch-prompt").value,
+    });
+    $("watch-form").reset();
+    clean("watch-form");
+    say($("watch-form-status"), "Watch added. The page as it is now counts as seen.", "ok");
+    await loadWatches(botId);
+  } catch (err) {
+    say($("watch-form-status"), err.message, "error");
+    markField(/address|url|page|robots/i.test(err.message) ? $("watch-url") : /interval|minute/i.test(err.message) ? $("watch-interval") : null);
+  } finally {
+    busy.delete("watch-form");
+    idle();
+  }
+});
+
 // ---------- memories
 
 let memBotShown = null;
@@ -1419,7 +1621,8 @@ $("import-form").addEventListener("submit", async (e) => {
   const notes = $("import-notes");
   notes.replaceChildren();
   if (!file) return say(status, "Choose an export file first.", "error");
-  $("import-go").disabled = true;
+  busy.add("import-form");
+  idle();
   say(status, "Importing…");
   try {
     const res = await api("/api/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: await file.text() });
@@ -1436,15 +1639,33 @@ $("import-form").addEventListener("submit", async (e) => {
   } catch (err) {
     say(status, err.message, "error");
   } finally {
+    busy.delete("import-form");
     idle();
   }
 });
 
-{
+function openFromAddress() {
   const { slug, target, unknown } = route(location.hash);
   show(slug);
   if (target || unknown) history.replaceState(null, "", "#/settings/" + slug);
   if (target) target.scrollIntoView({ block: "start" });
+}
+if (route(location.hash).held) authStatus.then(openFromAddress);
+else openFromAddress();
+
+// ---------- account
+
+for (const [id, path] of [["sign-out", "/api/auth/logout"], ["sign-out-all", "/api/auth/logout-all"]]) {
+  $(id).addEventListener("click", async () => {
+    $(id).disabled = true;
+    try {
+      await api(path, { method: "POST" });
+      location.replace("/login");
+    } catch (err) {
+      say($("account-status"), "Could not sign out: " + err.message, "error");
+      $(id).disabled = false;
+    }
+  });
 }
 
 idle();
@@ -1464,7 +1685,7 @@ idle();
     await loadBots();
   } catch (err) {
     say($("bot-status"), "Could not load settings: " + err.message, "error");
-    for (const id of ["providers", "bots", "sched-list", "mem-list", "perm-rules"]) {
+    for (const id of ["providers", "bots", "sched-list", "watch-list", "mem-list", "perm-rules"]) {
       if ($(id).textContent === "Loading…") $(id).replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load this: " + err.message + ". Reload the page to try again." }));
     }
   }

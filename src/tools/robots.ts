@@ -1,3 +1,20 @@
+/** The product token in our User-Agent, which is the name robots.txt files address us by. */
+export const ROBOTS_AGENT = "deorbital";
+
+export type RobotsVerdict = "allowed" | "unreadable" | "disallowed";
+
+/**
+ * What a site's robots.txt means for fetching `target` (path plus query). `answer` is the reply to GET /robots.txt, or
+ * undefined when it moved off the host. RFC 9309: no robots.txt (4xx) allows all, and one that cannot be read (5xx, a move
+ * off the host) allows nothing. Every fetcher of public pages goes through this one rule. A network error is the caller's
+ * to report as itself, so it never reaches here.
+ */
+export function robotsVerdict(answer: { status: number; body: string } | undefined, target: string): RobotsVerdict {
+  if (answer && answer.status >= 400 && answer.status < 500) return "allowed";
+  if (!answer || answer.status !== 200) return "unreadable";
+  return robotsAllows(answer.body, ROBOTS_AGENT, target) ? "allowed" : "disallowed";
+}
+
 /**
  * Decide whether robots.txt lets the product token `agent` fetch `target` (path plus query). Follows RFC 9309: the group naming
  * the agent wins over `*`, the longest matching rule wins, and Allow beats Disallow on a tie.
