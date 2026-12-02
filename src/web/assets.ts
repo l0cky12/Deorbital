@@ -8,6 +8,7 @@ export function loadAssets(dir: string = import.meta.dirname): Record<string, { 
     "/": { type: "text/html; charset=utf-8", body: read("chat.html") },
     "/settings": { type: "text/html; charset=utf-8", body: read("settings.html") },
     "/usage": { type: "text/html; charset=utf-8", body: read("usage.html") },
+    "/login": { type: "text/html; charset=utf-8", body: read("login.html") },
     "/app.css": { type: "text/css; charset=utf-8", body: read("app.css") },
   };
 }

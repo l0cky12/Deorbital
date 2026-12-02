@@ -6,13 +6,11 @@ import { pipeline } from "node:stream";
 import zlib from "node:zlib";
 import { DUCKDUCKGO_HTML, parseDuckDuckGo } from "./duckduckgo.ts";
 import { extractText } from "./html-text.ts";
-import { robotsAllows } from "./robots.ts";
+import { robotsVerdict } from "./robots.ts";
 
 export const WEB_BROWSE = "web_browse";
 export const WEB_SEARCH = "web_search";
 
-/** The product token in our User-Agent, which is the name robots.txt files address us by. */
-const ROBOTS_AGENT = "deorbital";
 const USER_AGENT = "Deorbital/1";
 const MAX_REDIRECTS = 5;
 const MAX_URL_LENGTH = 2048;
@@ -252,18 +250,12 @@ export function createWebTools(opts: WebOptions = {}): {
   // The operator chose the search endpoint, and a self-hosted one usually sits on a private address.
   const searchNet: Net = { ...pageNet, allowPrivate: true };
 
-  /**
-   * RFC 9309: no robots.txt (4xx) allows all, and one that cannot be read (5xx, a move off the host) allows
-   * nothing. A network error propagates, so the caller reports it as itself and not as a robots refusal.
-   */
+  /** The rule is `robotsVerdict`'s. A network error propagates, so the caller reports it as itself and not as a robots refusal. */
   async function robotsGate(url: URL): Promise<Failure | undefined> {
     const robots = await follow(new URL("/robots.txt", url), pageNet, "text/plain");
-    if (robots.ok && robots.status >= 400 && robots.status < 500) return undefined;
-    if (!robots.ok || robots.status !== 200) {
-      return fail("robots_disallowed", `robots.txt for ${url.hostname} could not be read, so the site is treated as closed to bots`);
-    }
-    const allowed = robotsAllows(robots.body.toString("utf8"), ROBOTS_AGENT, url.pathname + url.search);
-    return allowed ? undefined : fail("robots_disallowed", `${url.hostname} asks bots not to read ${url.pathname}`);
+    const verdict = robotsVerdict(robots.ok ? { status: robots.status, body: robots.body.toString("utf8") } : undefined, url.pathname + url.search);
+    if (verdict === "unreadable") return fail("robots_disallowed", `robots.txt for ${url.hostname} could not be read, so the site is treated as closed to bots`);
+    return verdict === "allowed" ? undefined : fail("robots_disallowed", `${url.hostname} asks bots not to read ${url.pathname}`);
   }
 
   async function browse(url: URL): Promise<Browsed | Failure> {

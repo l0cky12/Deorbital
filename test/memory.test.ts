@@ -25,6 +25,7 @@ import { createUsageApi } from "../src/web/usage.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 let tmp: string;
@@ -235,6 +236,7 @@ test("end to end over HTTP: the bot remembers in one chat, the owner edits and f
   const base = await listen(
     createWebServer({
       owner: LOCAL_OWNER,
+      auth: noSignIn(s.db),
       bots: s.bots,
       chat: s.chat,
       settings,

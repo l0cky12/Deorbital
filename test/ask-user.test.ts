@@ -25,6 +25,7 @@ import { createUsageApi } from "../src/web/usage.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const BOB = "bob" as OwnerId;
@@ -78,6 +79,7 @@ async function serve(providersBase = "http://127.0.0.1:1", owner: OwnerId = LOCA
   return listen(
     createWebServer({
       owner,
+      auth: noSignIn(db, owner),
       bots,
       chat: createChat(db, bots, providers, toolbox),
       settings: createSettingsApi({ vault, bots, providers }),

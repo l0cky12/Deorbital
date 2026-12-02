@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Deorbital</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  main { width: 100%; max-width: 400px; margin: 0 auto; padding: 32px 16px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+  h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
+  h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+  .lede { margin: 0 0 24px; color: var(--muted); }
+  .hint { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+  label { display: block; margin: 16px 0 4px; }
+  input { display: block; width: 100%; }
+  input.code { font-family: var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  input[aria-invalid="true"] { border-color: var(--error-text); }
+  .error { margin: 8px 0 0; padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); font-size: 13px; }
+  .error:empty { display: none; }
+  .primary { width: 100%; margin-top: 24px; background: var(--accent); color: var(--accent-text); border-color: transparent; font-weight: 600; }
+  .primary:disabled { background: var(--tint); color: var(--text); opacity: 1; }
+  .loading { color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Deorbital</h1>
+  <p class="lede">Your own assistant bots, on your own machine.</p>
+  <div class="panel">
+    <p id="loading" class="loading" role="status">Checking whether you are signed in…</p>
+    <p id="load-error" class="error" role="alert"></p>
+
+    <form id="signin" hidden novalidate>
+      <h2>Sign in</h2>
+      <label for="signin-password">Password</label>
+      <input id="signin-password" type="password" autocomplete="current-password" required>
+      <p id="signin-error" class="error" role="alert"></p>
+      <button id="signin-go" class="primary" type="submit">Sign in</button>
+    </form>
+
+    <form id="setup" hidden novalidate>
+      <h2>Set your password</h2>
+      <p class="hint">No password is set yet. When Deorbital started, it printed a setup code in its terminal. Enter that code, then choose a password of at least 12 characters.</p>
+      <label for="setup-code">Setup code</label>
+      <input id="setup-code" class="code" autocomplete="off" spellcheck="false" required maxlength="20" placeholder="XXXXX-XXXXX">
+      <p id="setup-code-error" class="error" role="alert"></p>
+      <label for="setup-password">New password</label>
+      <input id="setup-password" type="password" autocomplete="new-password" required minlength="12">
+      <label for="setup-confirm">Confirm password</label>
+      <input id="setup-confirm" type="password" autocomplete="new-password" required minlength="12">
+      <p id="setup-error" class="error" role="alert"></p>
+      <button id="setup-go" class="primary" type="submit">Set password and sign in</button>
+    </form>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const chars = (s) => [...s].length;
+
+/** Show one error under its field, and mark the field. An empty message clears it. */
+function fieldError(errorId, input, message) {
+  $(errorId).textContent = message;
+  if (input) input.setAttribute("aria-invalid", message ? "true" : "false");
+}
+
+function show(which) {
+  $("loading").hidden = true;
+  $("signin").hidden = which !== "signin";
+  $("setup").hidden = which !== "setup";
+  (which === "signin" ? $("signin-password") : $("setup-code")).focus();
+}
+
+/** After too many wrong tries: count the wait down in `errorId`, with the button off until it is over. */
+function waitOut(seconds, errorId, button) {
+  button.disabled = true;
+  const tick = () => {
+    if (seconds <= 0) {
+      $(errorId).textContent = "";
+      button.disabled = false;
+      return;
+    }
+    $(errorId).textContent = `Too many wrong attempts. Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
+    seconds -= 1;
+    setTimeout(tick, 1000);
+  };
+  tick();
+}
+
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, retryAfter: Number(res.headers.get("Retry-After")) || 1, error: data.error || res.statusText };
+}
+
+$("signin").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("signin-password");
+  fieldError("signin-error", input, "");
+  if (input.value === "") return fieldError("signin-error", input, "Enter your password.");
+  $("signin-go").disabled = true;
+  let waiting = false;
+  try {
+    const res = await post("/api/auth/login", { password: input.value });
+    if (res.status === 200) return location.replace("/");
+    if (res.status === 429) {
+      waiting = true;
+      waitOut(res.retryAfter, "signin-error", $("signin-go"));
+    } else if (res.status === 409) {
+      show("setup");
+    } else {
+      fieldError("signin-error", input, res.status === 401 ? "That is not the password." : res.error);
+      input.select();
+    }
+  } catch {
+    fieldError("signin-error", null, "Deorbital did not answer. Check that it is still running, then try again.");
+  }
+  if (!waiting) $("signin-go").disabled = false;
+});
+
+$("setup").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const code = $("setup-code"), password = $("setup-password"), confirm = $("setup-confirm");
+  fieldError("setup-code-error", code, "");
+  fieldError("setup-error", password, "");
+  confirm.setAttribute("aria-invalid", "false");
+  if (code.value.trim() === "") return fieldError("setup-code-error", code, "Enter the setup code from the terminal.");
+  if (chars(password.value) < 12) return fieldError("setup-error", password, "Use at least 12 characters.");
+  if (chars(password.value) > 128) return fieldError("setup-error", password, "Use at most 128 characters.");
+  if (password.value !== confirm.value) {
+    confirm.setAttribute("aria-invalid", "true");
+    return fieldError("setup-error", null, "The two passwords are not the same.");
+  }
+  $("setup-go").disabled = true;
+  let waiting = false;
+  try {
+    const res = await post("/api/auth/setup", { code: code.value, password: password.value });
+    if (res.status === 200) return location.replace("/");
+    if (res.status === 429) {
+      waiting = true;
+      waitOut(res.retryAfter, "setup-code-error", $("setup-go"));
+    } else if (res.status === 409) {
+      show("signin");
+      fieldError("signin-error", null, "A password is already set. Sign in with it.");
+    } else if (res.status === 401) {
+      fieldError("setup-code-error", code, res.error === "wrong setup code" ? "That is not the setup code. Check the terminal where Deorbital started." : res.error);
+      code.select();
+    } else {
+      fieldError("setup-error", null, res.error);
+    }
+  } catch {
+    fieldError("setup-error", null, "Deorbital did not answer. Check that it is still running, then try again.");
+  }
+  if (!waiting) $("setup-go").disabled = false;
+});
+
+(async () => {
+  try {
+    const res = await fetch("/api/auth/status", { cache: "no-store" });
+    if (!res.ok) throw new Error();
+    const status = await res.json();
+    if (status.signedIn) return location.replace("/");
+    show(status.setupNeeded ? "setup" : "signin");
+  } catch {
+    $("loading").hidden = true;
+    $("load-error").textContent = "Deorbital did not answer. Check that it is still running, then reload this page.";
+  }
+})();
+</script>
+</body>
+</html>

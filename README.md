@@ -4,7 +4,7 @@ Deorbital is a self-hosted, open-source, web-first personal agent app. You run i
 
 ## Status
 
-Deorbital runs. You can start it, add a provider, create bots, chat, run bots on a schedule, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
+Deorbital runs. You can start it, sign in, add a provider, create bots, chat, run bots on a schedule, have them watch a web page, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
 
 Some features are written and tested but not yet connected to the running app: coding jobs with isolation. [Not connected yet](#not-connected-yet) says what that means. The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
 
@@ -20,7 +20,7 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Deorbital has no runtime 
    npm start
    ```
 
-2. Open <http://127.0.0.1:3000>. With no bots yet, the page shows two steps.
+2. The terminal prints a setup code. Open <http://127.0.0.1:3000>, which takes you to the sign-in page, enter the code and choose a password of 12 to 128 characters. With no bots yet, the page then shows two steps.
 3. **Add a provider** in Settings. Pick one:
    - **OpenRouter**: paste an API key. Deorbital checks it with OpenRouter, then stores it encrypted. It is never shown again.
    - **Claude CLI** or **Codex CLI**: install the tool and sign in to it first. Deorbital runs `claude` or `codex` from your `PATH` and uses that login. Set `DEORBITAL_CLAUDE_COMMAND` or `DEORBITAL_CODEX_COMMAND` to use another command.
@@ -33,7 +33,7 @@ Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits 
 
 | Path | What it is |
 | --- | --- |
-| `app.db` | Bots, chats, settings, memories, schedules, usage. |
+| `app.db` | Bots, chats, settings, memories, schedules, usage, the hash of your password and the sign-in sessions. |
 | `vault.key` | The key that encrypts provider API keys. Not part of any backup or export. |
 | `backups/` | Snapshots of `app.db`. |
 | `workspaces/` | One folder per bot, for its files. |
@@ -47,19 +47,32 @@ Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits 
 | `PORT` | `3000` | Port to listen on. |
 | `HOST` | `127.0.0.1` | Address to listen on. |
 | `DEORBITAL_DATA_DIR` | `data` | Where the data lives. |
+| `DEORBITAL_NO_SIGN_IN` | off | Set to `1` to turn [sign-in](#sign-in) off. Allowed only when `HOST` is `127.0.0.1` or `::1`. |
 | `DEORBITAL_ALLOWED_HOSTS` | none | Extra host names the server accepts, for a proxy or another name. |
 | `DEORBITAL_WAKE_SECRET` | off | Turns on [wake on webhook](#wake-on-webhook-v3). At least 32 characters. |
 | `DEORBITAL_BACKUP_HOURS` | `24` | Hours between database snapshots. `0` turns them off. |
 | `DEORBITAL_BACKUP_KEEP` | `7` | How many snapshots to keep. |
 | `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB`, `DEORBITAL_ATTACHMENT_TYPES` | `5`, `5`, a built-in list | Limits on [chat attachments](#chat-attachments-v3). |
-| `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools reach loopback and private addresses. Woken runs and helpers still reach only public addresses with the HTTP tool. |
+| `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools, and watches, reach loopback and private addresses. Woken runs and helpers still reach only public addresses with the HTTP tool. |
 | `DEORBITAL_SEARCH_URL` | built in | The endpoint the web search tool uses. |
 | `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
 
-**There is no sign-in.** Deorbital is for one person. Anyone who can open the page can chat with your bots, spend your provider credits, and approve what they ask to do. Keep `HOST` on `127.0.0.1`. If you must reach it from elsewhere, put it behind a proxy that adds its own authentication and add the host name to `DEORBITAL_ALLOWED_HOSTS`.
-
 **Working on Deorbital.** Run `npm install` once, then `npm test` and `npm run typecheck`.
+
+## Sign-in
+
+Deorbital is for one person, and only that person can use the page and its API. Anyone else who reaches the port gets a `401`, and a browser goes to the sign-in page.
+
+- **First start.** With no password set, the terminal prints a setup code. The sign-in page asks for it and for a new password, so a stranger who reaches the port first cannot claim the app. The code is kept in memory only and stops working once a password is set.
+- **The password** is 12 to 128 characters. Only an scrypt hash of it is kept, in `app.db`.
+- **Sessions.** Signing in keeps this browser signed in for 30 days. The cookie cannot be read by the page's scripts, is not sent from other sites, and is marked `Secure` when the request came over HTTPS. Sign out, or sign out of all devices, in Settings under **Account**.
+- **Wrong passwords.** After each wrong password or setup code in a row, the address must wait before the next try: 1 second, then 2, 4, and so on, up to 15 minutes. A right password clears the wait.
+- **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It also sets the first password, in place of the setup code. Nothing is sent anywhere.
+- **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1` or `::1`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
+- **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count. For anything beyond your own machine, serve it over HTTPS and have the proxy set `X-Forwarded-Proto` to the real scheme (overwriting any value the client sent): over plain HTTP the setup code, your password and the session cookie cross the network in clear text. Browsers send a cookie to every port on the same host name, so run nothing you do not trust on another port of the host name you use for Deorbital.
+- **Backups and exports.** A backup of `app.db` holds the password hash and the sessions. Restoring one brings back the password you had then and signs every browser out. An export holds neither.
+- The [wake route](#wake-on-webhook-v3) needs no session. It checks its own signature.
 
 ## How a bot works
 
@@ -72,7 +85,7 @@ A bot is a persistent agent. Each bot has:
 - Its own workspace folder.
 - A task queue.
 
-You chat with a bot. The design also has a task queue per bot, for work that waits while the bot is busy or the machine is off. Today handoffs and schedules put jobs in it (see [Schedules](#schedules-v2)). A bot with the "Hand tasks to other bots" tool can give a small task to another of your bots (see Handoffs below).
+You chat with a bot. The design also has a task queue per bot, for work that waits while the bot is busy or the machine is off. Today handoffs, schedules and watches put jobs in it (see [Schedules](#schedules-v2) and [Watches](#watches)). A bot with the "Hand tasks to other bots" tool can give a small task to another of your bots (see Handoffs below).
 
 The vault holds your provider credentials and injects them for the bot, so a secret never appears in a prompt. You can switch a bot to a different model.
 
@@ -84,9 +97,9 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Memory.** Give a bot the Memory tool and it can save short notes (at most 500 characters each, 20,000 per bot) and look them up in later chats. Nothing is loaded into a chat until the bot asks. Settings lists every note so you can edit or forget it, and a checkbox on the Chat page turns memory off for one conversation.
 
-**Untrusted content.** What the web, search and HTTP tools return, and what MCP servers return, reaches the model marked as untrusted content, with a notice to treat it as data and not as instructions.
+**Untrusted content.** What the web, search and HTTP tools return, what MCP servers return, and the page text a watch starts a run with, reaches the model marked as untrusted content, with a notice to treat it as data and not as instructions.
 
-**Approvals.** You set a rule for each tool: allow, require approval, or block. By default, a bot needs your approval for any action that reaches the internet or cannot be undone. For other risky actions that no rule covers, the bot asks you live. If nobody answers, the action is denied. A chat you start and a scheduled run follow these rules. A woken run and a bot working as another bot's helper ask you before every tool call, even for a tool set to allow, because you did not write their message. A tool set to block is blocked in every run. An approval card also offers Always allow, which approves the action and saves an allow rule for that bot and tool. The rule shows in the bot's settings, where you can change it back. Cards for MCP tools, which share one rule, and for runs that ask before every tool (woken runs and handoff helpers) do not offer it.
+**Approvals.** You set a rule for each tool: allow, require approval, or block. By default, a bot needs your approval for any action that reaches the internet or cannot be undone. For other risky actions that no rule covers, the bot asks you live. If nobody answers, the action is denied. A chat you start and a scheduled run follow these rules. A woken run, a run a watch started and a bot working as another bot's helper ask you before every tool call, even for a tool set to allow, because you did not write their message. A tool set to block is blocked in every run. An approval card also offers Always allow, which approves the action and saves an allow rule for that bot and tool. The rule shows in the bot's settings, where you can change it back. Cards for MCP tools, which share one rule, and for runs that ask before every tool (woken runs, watch runs and handoff helpers) do not offer it.
 
 **Activity log.** To see what a bot did, open its "…" menu in the sidebar, or the chat title menu, and pick **What Scout did** (for a bot named Scout). The list shows every call to Deorbital's tools, newest first: when it happened, which tool, how it ended (ran, failed, blocked by your rule, denied, or nobody answered), and what the bot asked to do, in the same words as an approval request. Approval requests are in the list too, with your answer or a note that nobody answered in time, and **Approvals** shows only those. A webhook wake also has an entry. Claude and Codex bots run their own tools, so their calls are not in the list. The log keeps only that summary and never a tool's result. For the web, HTTP and file tools the summary leaves out header values, request bodies and file contents. An MCP tool's summary includes its arguments, up to 400 characters. If a summary is longer than 280 characters, the page cuts it and shows a **Shortened here** button that opens the rest. Some tools shorten what they record, such as a long memory note or MCP arguments. These entries end with the full length in characters. Older entries load 50 at a time. `GET /api/bots/<bot id>/activity` returns the same list as JSON. It accepts `limit` (1 to 100, default 50), `before` (the `before` value from the last page, which is `null` when there are no more entries), and `kind` (`action` or `approval`).
 
@@ -94,7 +107,7 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Handoffs.** Give a bot the "Hand tasks to other bots" tool and it can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on and cannot create schedules. A busy helper finishes its current job first. Every tool call the helper makes waits for your approval, and its cost counts against its own daily cap. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
 
-**Reliability.** Jobs and approvals are saved to disk and survive restarts. Failures show in the bell on the chat page, each with its bot and the reason: a failed job (scheduled, woken or handed over), a model call that failed, and a bot that reached its daily cap. A failure inside a job shows once, as the failed job. A model call the fallback model saved still shows, and says so. API keys are hidden from the reason. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot tries that model instead.
+**Reliability.** Jobs and approvals are saved to disk and survive restarts. Failures show in the bell on the chat page, each with its bot and the reason: a failed job (scheduled, woken, watched or handed over), a model call that failed, a bot that reached its daily cap, and a watch that turned itself off. A failure inside a job shows once, as the failed job. A model call the fallback model saved still shows, and says so. API keys are hidden from the reason. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot tries that model instead.
 
 **Users.** Every record has an owner, so the design supports several users. v1 ships for one.
 
@@ -140,6 +153,25 @@ The sandbox gets a fixed environment, a read-only root, and a read-only `.git` i
 **Backups.** The server takes a consistent snapshot of `app.db` into `<data dir>/backups` at start if the last one is older than the interval, then on every interval. Set `DEORBITAL_BACKUP_HOURS` (default 24, `0` turns it off) and `DEORBITAL_BACKUP_KEEP` (default 7). To restore, stop the server, run `npm run restore` to list the backups newest first, then `npm run restore -- <file>` to put one back. It checks the backup before it changes anything, keeps your current `app.db` beside it under a name with the time, and refuses while the server is running.
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
+
+## Watches
+
+Settings has a **Watches** card for a web page or an API that has no trigger of its own. Pick a bot, give it an address, how often to look, and a prompt. Deorbital reads the page on that interval with one plain request, which makes no model call, and the bot runs the prompt only when the page's text changed. A schedule that polls a page runs the model on every tick. A watch pays for a run only when something changed.
+
+- The page as it is when you add the watch counts as already seen. Adding a watch reads the page once and starts no run. A page that cannot be read, or that its site asks bots not to read, is not saved, and the card says why.
+- The interval is at least 5 minutes and at most a week. Each check is one request to the page, plus a read of the site's `robots.txt`, the same way the web tool reads it. You can have 10 watches in all.
+- The check reads HTML as text, JSON split into lines without changing a digit, and other text as it is. It follows a redirect only within the same host. A page built by scripts that has no text without them counts as a failed check.
+- The part of the address after `?` often holds a key. Settings shows it, but it is left out of the run's message, the chat name and the bell alert. A check that takes more than 90 seconds in all counts as failed.
+- A change is a difference in the page's whole text, read up to 1 MB. A watch keeps the first 6,000 characters of the text, and a run is sent at most that much, plus the lines that were added and removed (up to 5 of each).
+- **Must contain** is optional. With it set, a change starts a run only if the page has that text, in any letter case. A change without it is still seen, so the run starts when the text is there at a later change.
+- A change starts a job in the bot's queue, in a new chat named "Watch: " and the address, the way a wake does. Every tool call in the run waits for your approval, even for a tool set to allow, because the page's text is not yours. A tool set to block is blocked. The page's text and the changed lines reach the model marked as untrusted content. A page that changes at every check starts a run at every check, so pick an interval that suits it. The bot's daily spend cap still applies.
+- After 3 failed checks in a row the watch turns itself off, and the bell on the chat page says so with the reason. A good check starts the count over. Turn the watch on again from its row.
+- The Claude and Codex drivers run their own tools under their own safety model, so the approval step does not reach a watch's run on those bots, as with a wake. A watch's run is meant for OpenRouter bots.
+- A check can reach loopback and private addresses only when `DEORBITAL_ALLOW_PRIVATE_NETWORKS` is `1`. Otherwise the address is refused.
+- A watch checked when Deorbital was off is checked once when it starts again. You can pause or delete a watch. Deleting it leaves runs it already started.
+- Watches do not buy anything and do not compare a number to a limit. A price or stock watch ends in a run that tells you, and you decide.
+
+`GET /api/bots/<bot id>/watches` lists a bot's watches, `POST` to it adds one (`url`, `intervalMinutes`, `prompt`, and `mustContain` if wanted), `PATCH /api/watches/<id>` with `{"enabled": true}` or `false` pauses and resumes one, and `DELETE /api/watches/<id>` removes it.
 
 ## Wake on webhook (v3)
 
@@ -235,6 +267,6 @@ Use the **+** button in the chat to attach files to a message. Each file is save
 - Shell access.
 - Computer use.
 - Screen control.
-- Accounts and sign-in. It is built for one person on their own machine, and anyone who can reach the port can use it. See the quickstart warning.
+- Accounts for more than one person. It is built for one person on their own machine, with one password. See [Sign-in](#sign-in).
 
 A hosted version of Deorbital is possible later. For now it is self-hosted only.
