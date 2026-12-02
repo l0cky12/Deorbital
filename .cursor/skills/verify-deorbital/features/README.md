@@ -13,7 +13,7 @@ This directory is the maintained source for verifying what a person can do in De
 
 ## Driving conventions
 
-- Prefer ARIA roles and accessible names. Some Settings controls have none (see `settings-controls.md`); use the row text there. The settings and usage pages have stable ids (`#provider-name`, `#bot-submit`, `#sched-cron`, `#rows`); the chat page has labelled regions (`Messages`, `Waiting for your answer`, `Notifications`).
+- Prefer ARIA roles and accessible names. Some Settings controls have none (see `settings-controls.md`); use the row text there. The settings and usage pages have stable ids (`#provider-name`, `#bot-submit`, `#sched-cron`, `#rows`); Settings shows one section at a time, so open `/settings#/settings/<slug>` first; the chat page has labelled regions (`Messages`, `Waiting for your answer`, `Notifications`).
 - Treat every command as literal. Keep quoted names unchanged.
 - Wait on a result (`wait --text`, `wait --role`), not a fixed sleep.
 - Bot buttons in the chat sidebar are named `<Bot>. <preview>`; use `--name "Tooly. "` (with the trailing space) to avoid also matching `Actions for Tooly`.
