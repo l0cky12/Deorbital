@@ -46,7 +46,8 @@ export async function backupNow(db: DatabaseSync, dir: string, opts: { keep?: nu
 
 /**
  * Restore a backup into a new database file. It will not overwrite `dest`. The copy is checked with
- * SQLite's own integrity check before it is moved into place, so a bad backup never becomes the live db.
+ * SQLite's own integrity check, and must hold Deorbital's schema, before it is moved into place, so a bad
+ * backup never becomes the live db.
  * Open the result with `openDb`, which also applies any migrations newer than the backup.
  */
 export function restoreBackup(file: string, dest: string): void {
@@ -57,6 +58,8 @@ export function restoreBackup(file: string, dest: string): void {
     try {
       const rows = check.prepare("PRAGMA integrity_check").all() as { integrity_check: string }[];
       if (rows.length !== 1 || rows[0]!.integrity_check !== "ok") throw new Error(`${file} failed the integrity check`);
+      // An empty file passes the integrity check as an empty database.
+      if (!check.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'schema_migrations'").get()) throw new Error(`${file} is not a Deorbital database`);
     } finally {
       check.close();
     }

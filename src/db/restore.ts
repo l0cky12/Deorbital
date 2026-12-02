@@ -1,5 +1,5 @@
-import { existsSync, renameSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, linkSync, rmSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { listBackups, restoreBackup, stamp, takenAt } from "./backup.ts";
 
@@ -49,7 +49,9 @@ function list(): void {
 }
 
 function restore(chosen: string): void {
-  const file = existsSync(chosen) ? resolve(chosen) : join(backupsDir, chosen);
+  // A bare name, as `npm run restore` lists them, is in the backups folder. A path is from where the owner
+  // ran npm, which `npm run` records in INIT_CWD before it moves to the package folder.
+  const file = basename(chosen) === chosen ? join(backupsDir, chosen) : resolve(process.env.INIT_CWD ?? ".", chosen);
   if (!existsSync(file)) throw new Refused(`no backup at ${file}. Run npm run restore to list them. ${live} is unchanged.`);
 
   // Check the backup into a staging file first, so a bad one never touches the current database.
@@ -64,10 +66,13 @@ function restore(chosen: string): void {
     if (inUse(live)) throw new Refused(`${live} is open in another process, so the server looks to be running. Stop the server first, then run this again.`);
 
     // Move the database aside with its write-ahead log and shared-memory files under one name, so
-    // SQLite still pairs them and rows a crash left in the log are kept.
+    // SQLite still pairs them and rows a crash left in the log are kept. Hard links never overwrite, and
+    // the old names go only once every file has its new one, so a failure leaves app.db where it was.
     const aside = join(dataDir, `app-before-restore-${stamp(new Date())}.db`);
-    for (const suffix of ["", "-wal", "-shm"]) if (existsSync(live + suffix)) renameSync(live + suffix, aside + suffix);
-    renameSync(staged, live);
+    const files = ["", "-wal", "-shm"].filter((suffix) => existsSync(live + suffix));
+    for (const suffix of files) linkSync(live + suffix, aside + suffix);
+    for (const suffix of files) rmSync(live + suffix);
+    linkSync(staged, live);
     console.log(`Deorbital: restored ${file} into ${live}`);
     if (existsSync(aside)) console.log(`The database it replaced is now ${aside}`);
     console.log("Start the server. It brings the restored database up to the current schema.");

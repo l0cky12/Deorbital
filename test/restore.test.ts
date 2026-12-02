@@ -170,6 +170,40 @@ test("a damaged backup is refused with the reason, and the current database is u
   assert.deepEqual(botNames(live), ["Researcher", "Writer"]);
 });
 
+test("an empty backup file is refused, and the current database is unchanged", async () => {
+  await dataFolderWithBackup();
+  writeFileSync(join(backups, "app-20261202T000000000Z.db"), "");
+  const bytes = readFileSync(live);
+  const run = restore("app-20261202T000000000Z.db");
+  assert.equal(run.code, 1);
+  assert.match(run.err, /not a Deorbital database/);
+  assert.ok(readFileSync(live).equals(bytes));
+});
+
+test("a bare name means the backups folder, even when the folder npm ran from has a file of that name", async () => {
+  await dataFolderWithBackup();
+  const elsewhere = join(dataDir, "elsewhere");
+  mkdirSync(elsewhere);
+  writeFileSync(join(elsewhere, "app-20261201T120000123Z.db"), "");
+  const run = spawnSync(NODE[0]!, [...NODE.slice(1), RESTORE, "app-20261201T120000123Z.db"], {
+    cwd: elsewhere,
+    env: { ...process.env, DEORBITAL_DATA_DIR: dataDir, INIT_CWD: elsewhere },
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(botNames(live), ["Researcher"]);
+});
+
+test("a relative path is read from the folder npm was run in", async () => {
+  await dataFolderWithBackup();
+  const run = spawnSync(NODE[0]!, [...NODE.slice(1), RESTORE, join("backups", "app-20261201T120000123Z.db")], {
+    env: { ...process.env, DEORBITAL_DATA_DIR: dataDir, INIT_CWD: dataDir },
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(botNames(live), ["Researcher"]);
+});
+
 test("a missing backup is refused with the reason, and the current database is unchanged", async () => {
   await dataFolderWithBackup();
   const bytes = readFileSync(live);
