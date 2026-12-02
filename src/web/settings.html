@@ -564,8 +564,9 @@ let schedulesShown = { key: "", inLine: false, runs: new Map() };
 
 /** Read the card again in a moment, if that bot is still the one shown. */
 function pollSchedules(botId) {
+  if (botId !== $("sched-bot").value) return;
   clearTimeout(schedulesPoll);
-  if (botId === $("sched-bot").value) schedulesPoll = setTimeout(() => loadSchedules(botId, true).catch(() => {}), 2000);
+  schedulesPoll = setTimeout(() => loadSchedules(botId, true).catch(() => {}), 2000);
 }
 
 /** Show another bot's schedules. The old rows go at once, so no button acts on the bot that was shown before. */
@@ -613,8 +614,10 @@ async function loadSchedules(botId, poll = false) {
         await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked });
         say($("sched-status"), toggle.checked ? "Schedule is on." : "Schedule is paused. It will not run until you turn it on.", "ok");
       } catch (err) {
+        toggle.checked = !toggle.checked; // it did not change on the server
         say($("sched-status"), err.message, "error");
       }
+      toggle.disabled = false;
       await loadSchedules(botId).catch(() => {}); // show what the server holds, including the new next run
     });
     const run = el("button", { type: "button", textContent: "Run now" });
@@ -622,8 +625,10 @@ async function loadSchedules(botId, poll = false) {
       run.disabled = true;
       try {
         const { added } = await (await send("POST", "/api/schedules/" + s.id + "/run")).json();
+        if (botId === $("sched-bot").value) schedulesShown.inLine = true; // a run is in line now, so failed reads keep trying until one shows it
         say($("sched-status"), added ? "Added to the bot's queue. The result goes in a new chat named after the schedule." : "This schedule already has a run in line.", "ok");
       } catch (err) {
+        run.disabled = false;
         say($("sched-status"), err.message, "error");
       }
       await loadSchedules(botId).catch(() => pollSchedules(botId));

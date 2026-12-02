@@ -480,13 +480,18 @@ test("upgrading links each scheduled job still in line to its schedule, and leav
   const brief = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "brief" });
   scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "twice" });
   scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 17 * * *", prompt: "twice" });
-  const add = (prompt: string, status = "queued", delegatedBy: string | null = null) =>
-    db.prepare("INSERT INTO jobs (owner_id, bot_id, prompt, status, delegated_by, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(LOCAL_OWNER, bot.id, prompt, status, delegatedBy, status === "queued" ? null : "2026-06-01T09:00:00Z", status === "succeeded" ? "2026-06-01T09:01:00Z" : null);
-  add("brief", "succeeded");
+  const add = (prompt: string, o: { status?: string; delegatedBy?: string; title?: string; createdAt?: string } = {}) => {
+    const status = o.status ?? "queued";
+    db.prepare("INSERT INTO jobs (owner_id, bot_id, prompt, status, delegated_by, title, created_at, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(LOCAL_OWNER, bot.id, prompt, status, o.delegatedBy ?? null, o.title ?? null, o.createdAt ?? "2999-01-01T00:00:00.000Z", status === "queued" ? null : "2026-06-01T09:00:00Z", status === "succeeded" ? "2026-06-01T09:01:00Z" : null);
+  };
+  add("brief", { status: "succeeded" });
   add("brief");
   add("twice");
-  add("brief", "queued", "another-bot");
+  add("brief", { delegatedBy: "another-bot" });
+  add("brief", { createdAt: "2000-01-01T00:00:00.000Z" }); // older than the schedule: a deleted one with the same prompt added it
+  add("brief", { title: "Scheduled (*/5 * * * *): brief" }); // a schedule with another cron added it
+  add("brief", { title: "Scheduled (0 9 * * *): brief" });
 
   migrate(db);
   const linked = db.prepare("SELECT prompt, status, delegated_by, schedule_id FROM jobs ORDER BY id").all().map((r) => ({ ...r }));
@@ -495,6 +500,9 @@ test("upgrading links each scheduled job still in line to its schedule, and leav
     { prompt: "brief", status: "queued", delegated_by: null, schedule_id: brief.id },
     { prompt: "twice", status: "queued", delegated_by: null, schedule_id: null },
     { prompt: "brief", status: "queued", delegated_by: "another-bot", schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: null, schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: null, schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: null, schedule_id: brief.id },
   ]);
   assert.deepEqual([scheduler.runNow(LOCAL_OWNER, brief.id)!.added], [false], "run now sees the job that was already in line");
   db.close();
