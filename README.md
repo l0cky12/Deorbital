@@ -1,12 +1,85 @@
 # Deorbital
 
-Deorbital is a self-hosted, open-source, web-first personal agent app. You run it on your own machine and open it in a browser. There you create bots that chat with you and, on a schedule, keep working while you are away.
+Deorbital is a self-hosted, web-first personal agent app. You run it on your own machine and open it in a browser. There you create bots that chat with you and, on a schedule, keep working while you are away. The code is public on GitHub.
+
+![A first run on an empty data folder: set a password, add a provider, create a bot and send the first message](docs/media/first-run.gif)
+
+*A first run on an empty data folder, 17 seconds. The model replies in this clip and in every capture below come from a stand-in for the provider, so no real key or model is involved. [How the media was made](docs/media/README.md).*
 
 ## Status
 
-Deorbital runs. You can start it, sign in, add a provider, create bots, chat, run bots on a schedule, have them watch a web page, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
+Deorbital runs. You can start it, sign in, add a provider, create bots, chat with them and attach files, run them on a schedule, when a web page changes, or when a webhook or GitHub event arrives, give them skills and MCP tools, hand tasks between bots, let a bot use a paired Linux laptop, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
 
-The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
+The original v1 plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), which is now closed. Open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
+
+## How Deorbital works
+
+You make **bots** and talk to them in a **chat**. A bot is a saved assistant: a name, instructions, a model from one of your providers, a list of tools it may use, and its own workspace folder. A provider is where the models come from: an OpenRouter key, or the Claude or Codex command-line tool already signed in on your machine. Bots can also work while you are away. They run on a **schedule**, when a **watched** web page changes, or when another bot **hands** them a task. When a bot wants to do something risky, it stops and asks you. That is an **approval**.
+
+```mermaid
+flowchart TD
+    you["You send a message<br/>it runs at once"] --> run
+    others["A schedule, watch, trigger, webhook or handoff<br/>waits in the bot's job queue, one job at a time"] --> run
+    run["The bot asks its model"] --> ask{"Does the model want a tool?"}
+    ask -->|"No, it has an answer"| reply["The reply lands in the chat<br/>and every call is in the activity log"]
+    ask -->|"Yes: look up your rule for that tool"| rule{"What does the rule say?"}
+    rule -->|"allow"| use["The tool runs"]
+    rule -->|"needs approval"| card["An approval card waits for you"]
+    rule -->|"block"| refuse["The call is refused"]
+    card -->|"Approve"| use
+    card -->|"Deny, or no answer in 15 minutes"| refuse
+    use -->|"the result goes back to the model"| run
+    refuse -->|"so does the refusal"| run
+```
+
+- **Bots.** You create them in Settings. A new bot has no tools and no skills on. See [How a bot works](#how-a-bot-works).
+- **Chat.** Pick a bot on the chat page and write. A message you send runs at once, and the reply streams in. Chats are saved, and Ctrl+K searches all of them.
+- **Tools and approvals.** Tools are what let a bot do things: search and browse the web, make HTTP requests, read and write files in its workspace, keep notes, ask you a question, hand a task to another bot, use MCP servers, and use a paired laptop's screen. For each tool you set a rule for that bot: allow, needs approval, or block. When a rule says needs approval, the chat shows a card with **Approve**, **Always allow** and **Deny**. With no rule set, web, HTTP, MCP and laptop actions wait for you, and the local tools run without asking. A request nobody answers in 15 minutes is denied, and the bot carries on without that call. See [Approvals](#what-v1-includes).
+- **Runs you did not start.** A webhook wake, a trigger, a watch and a helper bot all start runs from text you did not write. These runs ask before every tool call, even for a tool set to allow. A tool set to block stays blocked everywhere.
+- **Schedules.** A schedule is a prompt and a time in cron form. When it comes due, the prompt goes into the bot's queue as a job, and the bot runs it in a new chat when it is free. See [Schedules](#schedules-v2).
+- **Watches.** A watch reads a web page every few minutes without calling a model. The bot runs only when the page's text changed, so you pay for a run only when there is news. See [Watches](#watches).
+- **Handoffs.** A bot with the "Hand tasks to other bots" tool can pass one small task to another of your bots and read back a short summary. The helper starts clean, with its own instructions and the task, and it asks you before every tool call. See [Handoffs](#what-v1-includes).
+- **Other ways in.** A signed web call can wake a bot, and a trigger can start one when a GitHub event arrives. See [Wake on webhook](#wake-on-webhook-v3) and [Triggers](#triggers).
+- **What you see.** The bell on the chat page lists what needs you, finished jobs and failures. Each bot has an activity log. The Usage page shows spend and sets daily caps.
+
+## See it running
+
+Real captures of the app, taken by a script driving it in a headless browser, on a throwaway data folder that started empty. Model replies are scripted or echoed by the stand-in provider described in [Try it with no API key](#try-it-with-no-api-key). Nothing in them is a real key, address or account. [docs/media/README.md](docs/media/README.md) says how to retake them.
+
+**A chat with a bot** (10 seconds). Two messages, with each reply streaming in.
+
+![A chat with a bot: two messages, each answered with a streamed reply](docs/media/chat.gif)
+
+**A bot asking for approval** (10 seconds). The bot has the HTTP requests tool, which has no rule yet, so it asks first. The card names the call. Approve lets it run, and the bot answers with what it read.
+
+![A bot asks for approval to make an HTTP request, the person approves, and the bot answers](docs/media/approval.gif)
+
+### Screenshots
+
+| Sign in, first start | Sign in, every later visit |
+| --- | --- |
+| <img src="docs/media/sign-in-first-run.png" alt="The first-start page asks for the setup code from the terminal and a new password" width="440"> | <img src="docs/media/sign-in.png" alt="The sign-in page asks for the password" width="440"> |
+| The terminal prints a setup code. You enter it and choose a password. The code field is masked here. | After that, the password. |
+
+| Before any bot exists | Adding a provider |
+| --- | --- |
+| <img src="docs/media/welcome.png" alt="The first-run page with two steps: add a provider, create a bot" width="440"> | <img src="docs/media/provider.png" alt="Settings, Providers, with one provider listed as key saved" width="440"> |
+| The chat page shows the two setup steps. | The key is checked, stored encrypted and never shown again. |
+
+| Creating a bot | The first message |
+| --- | --- |
+| <img src="docs/media/create-bot.png" alt="Settings, Bots, with the new bot form filled in: name, instructions, provider, model" width="440"> | <img src="docs/media/first-message.png" alt="A chat with a bot, answered by the echoing stand-in provider" width="440"> |
+| A name, instructions, a provider and a model. Tools and skills start off. | The stand-in provider echoes the message back. |
+
+| A chat | An approval prompt |
+| --- | --- |
+| <img src="docs/media/chat.png" alt="A chat with two scripted replies" width="440"> | <img src="docs/media/approval.png" alt="An approval card: Checker is waiting for your approval to use http_request, GET http://127.0.0.1:4600/status, with Approve, Always allow and Deny" width="440"> |
+| Replies stream in as the model writes them. | The card names the tool and the exact call. |
+
+| Devices: pairing a laptop | Devices: a paired laptop |
+| --- | --- |
+| <img src="docs/media/devices-pair.png" alt="Settings, Devices, showing a one-time pairing code to enter on the laptop" width="440"> | <img src="docs/media/devices.png" alt="Settings, Devices, listing one connected laptop with Check, Rename and Revoke, and a Stop everything button" width="440"> |
+| Press **Pair a laptop** and enter the code in the laptop client. | The laptop here is a stand-in that answers on the real link, not a real client. |
 
 ## Self-host quickstart
 
@@ -20,16 +93,47 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Deorbital has no runtime 
    npm start
    ```
 
-2. The terminal prints a setup code. Open <http://127.0.0.1:3000>, which takes you to the sign-in page, enter the code and choose a password of 12 to 128 characters. With no bots yet, the page then shows two steps.
+   The terminal prints where Deorbital listens and a setup code. It looks like this, with your own path and code:
+
+   ```
+   Deorbital is running at http://127.0.0.1:3000  (data in /home/you/Deorbital/data)
+   Open http://127.0.0.1:3000/login and enter this setup code: ABCDE-FGHIJ
+   ```
+
+   If port 3000 is taken, Deorbital stops with `EADDRINUSE`. Pick another with `PORT=3100 npm start`.
+2. Open <http://127.0.0.1:3000>, which takes you to the sign-in page, enter the code and choose a password of 12 to 128 characters. With no bots yet, the page then shows two steps.
 3. **Add a provider** in Settings. Pick one:
    - **OpenRouter**: paste an API key. Deorbital checks it with OpenRouter, then stores it encrypted. It is never shown again.
    - **Claude CLI** or **Codex CLI**: install the tool and sign in to it first. Deorbital runs `claude` or `codex` from your `PATH` and uses that login. Set `DEORBITAL_CLAUDE_COMMAND` or `DEORBITAL_CODEX_COMMAND` to use another command.
+   - **No key yet?** See [Try it with no API key](#try-it-with-no-api-key).
 4. **Create a bot** in Settings: a name, instructions, a provider and model, and the tools it may use. A new bot has no tools and no skills on.
 5. Go back to the chat page and send a message.
 
 Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits on the chat page, and the bell there shows what needs you.
 
-**Where your data lives.** In `./data`, or the folder in `DEORBITAL_DATA_DIR`:
+### Try it with no API key
+
+The repository has a small stand-in for OpenRouter. It answers every message by echoing it back, runs only on your machine, and sends nothing anywhere. It is meant for trying the app and for checking changes, so it never gives a useful answer.
+
+In one terminal, from the repository folder:
+
+```
+node .cursor/skills/verify-deorbital/scripts/fake-openrouter.mjs 4545
+```
+
+In a second terminal, in the same folder:
+
+```
+DEORBITAL_OPENROUTER_URL=http://127.0.0.1:4545/api/v1 npm start
+```
+
+Then follow steps 2 to 5 above. In step 3 choose **OpenRouter** and paste any text as the key, except `bad-key` and `down-key`, which the stand-in refuses on purpose. In step 4 pick the model `fake/alpha` (`fake/beta` and `fake/fallback` also exist). Each reply starts with `Echo from fake/alpha:` and repeats the end of your message:
+
+<img src="docs/media/first-message.png" alt="A chat where the bot's reply starts with Echo from fake/alpha and repeats the message" width="640">
+
+### Where your data lives
+
+In `./data`, or the folder in `DEORBITAL_DATA_DIR`:
 
 | Path | What it is |
 | --- | --- |
@@ -40,7 +144,9 @@ Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits 
 | `skills/` | Your [skills](#skills-v3). |
 | `mcp.json` | Your [MCP servers](#mcp-servers-v31). Create it yourself. |
 
-**Settings from the environment.** All are optional.
+### Settings from the environment
+
+All are optional.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -48,30 +154,32 @@ Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits 
 | `HOST` | `127.0.0.1` | Address to listen on. |
 | `DEORBITAL_DATA_DIR` | `data` | Where the data lives. |
 | `DEORBITAL_NO_SIGN_IN` | off | Set to `1` to turn [sign-in](#sign-in) off. Allowed only when `HOST` is `127.0.0.1` or `::1`. |
-| `DEORBITAL_ALLOWED_HOSTS` | none | Extra host names the server accepts, for a proxy or another name. |
+| `DEORBITAL_ALLOWED_HOSTS` | none | Extra host names or IP addresses the server answers to, comma separated and without ports, for a proxy or another name. `localhost`, `127.0.0.1` and `[::1]` always work. Any other name, including this machine's address on your network when `HOST` is `0.0.0.0`, gets a `403` until you add it. |
 | `DEORBITAL_WAKE_SECRET` | off | Turns on [wake on webhook](#wake-on-webhook-v3). At least 32 characters. |
-| `DEORBITAL_BACKUP_HOURS` | `24` | Hours between database snapshots. `0` turns them off. |
+| `DEORBITAL_BACKUP_HOURS` | `24` | Hours between database snapshots, up to 576. `0` turns them off. |
 | `DEORBITAL_BACKUP_KEEP` | `7` | How many snapshots to keep. |
-| `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB`, `DEORBITAL_ATTACHMENT_TYPES` | `5`, `5`, a built-in list | Limits on [chat attachments](#chat-attachments-v3). |
+| `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB`, `DEORBITAL_ATTACHMENT_TYPES` | `5`, `5`, a built-in list | Limits on [chat attachments](#chat-attachments-v3). The size is at most 100 MB, and `0` files turns attachments off. Types are comma-separated file extensions, such as `pdf,png`. |
 | `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools, and watches, reach loopback and private addresses. Woken runs and helpers still reach only public addresses with the HTTP tool. |
-| `DEORBITAL_SEARCH_URL` | built in | The endpoint the web search tool uses. |
-| `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. |
+| `DEORBITAL_SEARCH_URL` | built in | A SearXNG-compatible search address, such as `https://searx.example/search`, used in place of the built-in DuckDuckGo search. |
+| `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. The [stand-in provider](#try-it-with-no-api-key) uses it. |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
+
+The laptop client reads one more, `DEORBITAL_CLIENT_HOME`. See [The Linux laptop client](#the-linux-laptop-client).
 
 **Working on Deorbital.** Run `npm install` once, then `npm test` and `npm run typecheck`.
 
 ## Sign-in
 
-Deorbital is for one person, and only that person can use the page and its API. Anyone else who reaches the port gets a `401`, and a browser goes to the sign-in page.
+Deorbital is for one person, and only that person can use the page and its API. A request without a session gets a `401`, and a browser goes to the sign-in page. The routes that need no session are listed at the end of this section.
 
 - **First start.** With no password set, the terminal prints a setup code. The sign-in page asks for it and for a new password, so a stranger who reaches the port first cannot claim the app. The code is kept in memory only and stops working once a password is set.
 - **The password** is 12 to 128 characters. Only an scrypt hash of it is kept, in `app.db`.
 - **Sessions.** Signing in keeps this browser signed in for 30 days. The cookie cannot be read by the page's scripts, is not sent from other sites, and is marked `Secure` when the request came over HTTPS. Sign out, or sign out of all devices, in Settings under **Account**.
 - **Wrong passwords.** After each wrong password or setup code in a row, the address must wait before the next try: 1 second, then 2, 4, and so on, up to 15 minutes. A right password clears the wait.
-- **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It also sets the first password, in place of the setup code. Nothing is sent anywhere.
+- **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It can also set the first password in place of the setup code, once Deorbital has started at least once so that `app.db` exists. It works while the server runs, and the setup code then stops working. Nothing is sent anywhere.
 - **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1` or `::1`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
 - **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count. For anything beyond your own machine, serve it over HTTPS and have the proxy set `X-Forwarded-Proto` to the real scheme (overwriting any value the client sent): over plain HTTP the setup code, your password and the session cookie cross the network in clear text. Browsers send a cookie to every port on the same host name, so run nothing you do not trust on another port of the host name you use for Deorbital.
-- **Backups and exports.** A backup of `app.db` holds the password hash, the sessions and the paired laptops. Restoring one brings back the password you had then, signs every browser out, and revokes every laptop, so each one pairs again. An export holds neither.
+- **Backups and exports.** A backup of `app.db` holds the password hash, the sessions and the paired laptops. Restoring one brings back the password you had then, signs every browser out, and revokes every laptop, so each one pairs again. An export holds none of these, and no provider keys.
 - The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures. A laptop's [pairing claim](#pairing-a-laptop) needs no session either, and checks its one-time code instead. A paired laptop's [link](#the-link-to-a-laptop) needs none, and checks the laptop's own signature on every request.
 
 ## How a bot works
@@ -85,7 +193,7 @@ A bot is a persistent agent. Each bot has:
 - Its own workspace folder.
 - A task queue.
 
-You chat with a bot. The design also has a task queue per bot, for work that waits while the bot is busy or the machine is off. Today handoffs, schedules and watches put jobs in it (see [Schedules](#schedules-v2) and [Watches](#watches)). A bot with the "Hand tasks to other bots" tool can give a small task to another of your bots (see Handoffs below).
+You chat with a bot, and a message you send runs at once. Each bot also has a task queue, for work that waits while the bot is busy or the machine is off. Schedules, watches, triggers, webhook wakes and handoffs put jobs in it (see [Schedules](#schedules-v2), [Watches](#watches), [Triggers](#triggers) and [Wake on webhook](#wake-on-webhook-v3)), and the bot runs them one at a time. A chat you start is not part of that line. A bot with the "Hand tasks to other bots" tool can give a small task to another of your bots (see Handoffs below).
 
 The vault holds your provider credentials and injects them for the bot, so a secret never appears in a prompt. You can switch a bot to a different model.
 
@@ -93,21 +201,21 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Providers.** OpenRouter (with an API key), Claude CLI, and Codex CLI. The two CLIs run as provider drivers and keep their own safety model.
 
-**Tools.** Browse and search the web, make HTTP and API calls, and read and write files in the bot's own workspace.
+**Tools.** A bot can search and browse the web, make HTTP and API calls, read and write files in its own workspace, save notes (Memory), ask you questions, hand tasks to other bots, use the tools of MCP servers, and use a paired laptop's screen. You switch each one on per bot. Skills come on top of these (see [Skills](#skills-v3)).
 
 **Memory.** Give a bot the Memory tool and it can save short notes (at most 500 characters each, 20,000 per bot) and look them up in later chats. Nothing is loaded into a chat until the bot asks. Settings lists every note so you can edit or forget it, and a checkbox on the Chat page turns memory off for one conversation.
 
 **Untrusted content.** What the web, search and HTTP tools return, what MCP servers return, and the page text a watch starts a run with, reaches the model marked as untrusted content, with a notice to treat it as data and not as instructions.
 
-**Approvals.** You set a rule for each tool: allow, require approval, or block. By default, a bot needs your approval for any action that reaches the internet or cannot be undone. For other risky actions that no rule covers, the bot asks you live. If nobody answers, the action is denied. A chat you start and a scheduled run follow these rules. A woken run, a run a watch started and a bot working as another bot's helper ask you before every tool call, even for a tool set to allow, because you did not write their message. A tool set to block is blocked in every run. An approval card also offers Always allow, which approves the action and saves an allow rule for that bot and tool. The rule shows in the bot's settings, where you can change it back. Cards for MCP tools, which share one rule, for runs that ask before every tool (woken runs, watch runs and handoff helpers), and for the `computer` tool, which asks before every action, do not offer it.
+**Approvals.** You set a rule for each tool: allow, require approval, or block. With no rule set, web, HTTP, MCP and laptop actions wait for your approval, and workspace files, memory, questions and handoffs run without asking. If nobody answers within 15 minutes, the action is denied. A chat you start and a scheduled run follow these rules. A woken run, a run a trigger or a watch started, and a bot working as another bot's helper ask you before every tool call, even for a tool set to allow, because you did not write their message. A tool set to block is blocked in every run. An approval card also offers Always allow, which approves the action and saves an allow rule for that bot and tool. The rule shows in the bot's settings, where you can change it back. Cards for MCP tools, which share one rule, for runs that ask before every tool (woken runs, trigger runs, watch runs and handoff helpers), and for the `computer` tool, which asks before every action, do not offer it.
 
-**Activity log.** To see what a bot did, open its "…" menu in the sidebar, or the chat title menu, and pick **What Scout did** (for a bot named Scout). The list shows every call to Deorbital's tools, newest first: when it happened, which tool, how it ended (ran, failed, blocked by your rule, denied, or nobody answered), and what the bot asked to do, in the same words as an approval request. Approval requests are in the list too, with your answer or a note that nobody answered in time, and **Approvals** shows only those. A webhook wake and each trigger run, and each event a trigger dropped over its hourly limit, also have an entry. Claude and Codex bots run their own tools, so their calls are not in the list. The log keeps only that summary and never a tool's result. For the web, HTTP and file tools the summary leaves out header values, request bodies and file contents. An MCP tool's summary includes its arguments, up to 400 characters. If a summary is longer than 280 characters, the page cuts it and shows a **Shortened here** button that opens the rest. Some tools shorten what they record, such as a long memory note or MCP arguments. These entries end with the full length in characters. Older entries load 50 at a time. `GET /api/bots/<bot id>/activity` returns the same list as JSON. It accepts `limit` (1 to 100, default 50), `before` (the `before` value from the last page, which is `null` when there are no more entries), and `kind` (`action` or `approval`).
+**Activity log.** To see what a bot did, open its "…" menu in the sidebar and pick **Activity**. The dialog is titled **What Scout did** (for a bot named Scout). The list shows every call to Deorbital's tools, newest first: when it happened, which tool, how it ended (ran, failed, blocked by your rule, denied, or nobody answered), and what the bot asked to do, in the same words as an approval request. Approval requests are in the list too, with your answer or a note that nobody answered in time, and **Approvals** shows only those. A webhook wake and each trigger run, and each event a trigger dropped over its hourly limit, also have an entry. Claude and Codex bots run their own tools, so their calls are not in the list. The log keeps only that summary and never a tool's result. For the web, HTTP and file tools the summary leaves out header values, request bodies and file contents. An MCP tool's summary includes its arguments, up to 400 characters. If a summary is longer than 280 characters, the page cuts it and shows a **Shortened here. Show the rest** button that opens the rest. Some tools shorten what they record, such as a long memory note or MCP arguments. These entries end with the full length in characters. Older entries load 50 at a time. `GET /api/bots/<bot id>/activity` returns the same list as JSON. It accepts `limit` (1 to 100, default 50), `before` (the `before` value from the last page, which is `null` when there are no more entries), and `kind` (`action` or `approval`).
 
 **Questions and notifications.** Give a bot the "Ask me questions" tool and it can stop mid-run, ask you a question with a few options, and continue with the one you pick. Answer from the chat page. A question only takes an answer while the bot is still waiting. The bell on the chat page lists what needs you (approvals, questions), recently finished jobs and recent failures, and the browser tab title shows the count, like "(2) Deorbital". Question asking works with OpenRouter bots. The CLI providers run their own tools.
 
-**Handoffs.** Give a bot the "Hand tasks to other bots" tool and it can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on and cannot create schedules. A busy helper finishes its current job first. Every tool call the helper makes waits for your approval, and its cost counts against its own daily cap. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
+**Handoffs.** Give a bot the "Hand tasks to other bots" tool and it can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on, and it gets no MCP tools and no laptop. Its HTTP calls reach only public addresses, so it cannot reach Deorbital's own API to create a schedule. A busy helper finishes its current job first, and if it is still busy after 10 minutes the handoff gives up and tells the asking bot. Every tool call the helper makes waits for your approval, and its cost counts against its own daily cap. The helper's run has no chat, so its approval cards show on the helper's page and in the bell. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
 
-**Reliability.** Jobs and approvals are saved to disk and survive restarts. Failures show in the bell on the chat page, each with its bot and the reason: a failed job (scheduled, woken, watched or handed over), a model call that failed, a bot that reached its daily cap, and a watch that turned itself off. A failure inside a job shows once, as the failed job. A model call the fallback model saved still shows, and says so. API keys are hidden from the reason. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot tries that model instead.
+**Reliability.** Jobs are saved to disk and survive restarts: a job cut off by a restart runs again. An approval still waiting at a restart is closed as unanswered, and a task handed to a helper is cancelled. Failures show in the bell on the chat page, each with its bot and the reason: a failed job (scheduled, woken, watched, triggered or handed over), a model call that failed, a bot that reached its daily cap, and a watch that turned itself off. A failure inside a job shows once, as the failed job. A model call the fallback model saved still shows, and says so. API keys are hidden from the reason. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot tries that model instead. Two runs never fall back: a run that uses a laptop's screen, and an OpenRouter bot's run that asks before every tool when the fallback is a Claude or Codex model.
 
 **Users.** Every record has an owner, so the design supports several users. v1 ships for one.
 
@@ -117,7 +225,7 @@ v1 is done when you can do all of this from a browser: create a bot, give it pro
 
 ## Schedules (v2)
 
-Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`minute hour day-of-month month day-of-week`) and a prompt. Each time the schedule comes due, the prompt goes into that bot's queue as a job, and the bot runs it when it is free, one job at a time.
+Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`minute hour day-of-month month day-of-week`) and a prompt. Each time the schedule comes due, the prompt goes into that bot's queue as a job, and the bot runs it when it is free, one job at a time. A chat you start is not part of that line.
 
 - `0 9 * * 1-5` is 9:00 every weekday. `*/15 * * * *` is every 15 minutes.
 - Fields take `*`, numbers, ranges (`1-5`), steps (`*/5`, `10-30/5`) and comma lists. Day names such as `mon` are not supported. Sunday is `0` or `7`.
@@ -144,16 +252,16 @@ Backups hold the database only. Copy `vault.key` and your workspaces yourself. T
 Settings has a **Watches** card for a web page or an API that has no trigger of its own. Pick a bot, give it an address, how often to look, and a prompt. Deorbital reads the page on that interval with one plain request, which makes no model call, and the bot runs the prompt only when the page's text changed. A schedule that polls a page runs the model on every tick. A watch pays for a run only when something changed.
 
 - The page as it is when you add the watch counts as already seen. Adding a watch reads the page once and starts no run. A page that cannot be read, or that its site asks bots not to read, is not saved, and the card says why.
-- The interval is at least 5 minutes and at most a week. Each check is one request to the page, plus a read of the site's `robots.txt`, the same way the web tool reads it. You can have 10 watches in all.
+- The interval is at least 5 minutes and at most a week. Each check is one request to the page (it follows up to 5 redirects within the same host), plus a read of the site's `robots.txt`, the same way the web tool reads it. You can have 10 watches in all.
 - The check reads HTML as text, JSON split into lines without changing a digit, and other text as it is. It follows a redirect only within the same host. A page built by scripts that has no text without them counts as a failed check.
 - The part of the address after `?` often holds a key. Settings shows it, but it is left out of the run's message, the chat name and the bell alert. A check that takes more than 90 seconds in all counts as failed.
-- A change is a difference in the page's whole text, read up to 1 MB. A watch keeps the first 6,000 characters of the text, and a run is sent at most that much, plus the lines that were added and removed (up to 5 of each).
+- A change is a difference in the page's whole text, read up to 1 MB. A watch keeps the first 6,000 characters of the text, and a run is sent at most that much, plus the lines that were added and removed (up to 5 of each, found in the first 6,000 characters and cut to 200 characters a line).
 - **Must contain** is optional. With it set, a change starts a run only if the page has that text, in any letter case. A change without it is still seen, so the run starts when the text is there at a later change.
 - A change starts a job in the bot's queue, in a new chat named "Watch: " and the address, the way a wake does. Every tool call in the run waits for your approval, even for a tool set to allow, because the page's text is not yours. A tool set to block is blocked. The page's text and the changed lines reach the model marked as untrusted content. A page that changes at every check starts a run at every check, so pick an interval that suits it. The bot's daily spend cap still applies.
 - After 3 failed checks in a row the watch turns itself off, and the bell on the chat page says so with the reason. A good check starts the count over. Turn the watch on again from its row.
 - The Claude and Codex drivers run their own tools under their own safety model, so the approval step does not reach a watch's run on those bots, as with a wake. A watch's run is meant for OpenRouter bots.
 - A check can reach loopback and private addresses only when `DEORBITAL_ALLOW_PRIVATE_NETWORKS` is `1`. Otherwise the address is refused.
-- A watch checked when Deorbital was off is checked once when it starts again. You can pause or delete a watch. Deleting it leaves runs it already started.
+- A watch that came due while Deorbital was off is checked once when it starts again. You can pause or delete a watch. Deleting it leaves runs it already started.
 - Watches do not buy anything and do not compare a number to a limit. A price or stock watch ends in a run that tells you, and you decide.
 
 `GET /api/bots/<bot id>/watches` lists a bot's watches, `POST` to it adds one (`url`, `intervalMinutes`, `prompt`, and `mustContain` if wanted), `PATCH /api/watches/<id>` with `{"enabled": true}` or `false` pauses and resumes one, and `DELETE /api/watches/<id>` removes it.
@@ -165,10 +273,11 @@ A trigger starts a bot when something happens, instead of on a schedule. Setting
 Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorbital checks the call in this order, and nothing before the signature check says anything about whether a trigger exists:
 
 1. **The signature.** A call without a valid one gets `401`, as does a call to an address with no trigger.
-2. **A repeat.** A GitHub delivery id, or an exact body, that the trigger has seen before gets `409`. GitHub signs only the body, and the delivery id travels unsigned, so both are remembered for as long as the trigger exists.
-3. **Paused or no match.** A paused trigger, or an event that does not match the filter, gets `204`. No run starts and no model is called.
-4. **The limit.** A trigger starts at most the number of runs per hour you set (20 by default). A matching event over it gets `429` and is dropped. The drop shows in the bot's activity log.
-5. **A run.** A match gets `202` and adds a job to the bot's queue.
+2. **The GitHub headers.** A signed GitHub call without a valid `X-GitHub-Event` or `X-GitHub-Delivery`, or whose body is not a JSON object, gets `400`.
+3. **A repeat.** On a GitHub trigger, a delivery id or an exact body that the trigger has seen before gets `409`. GitHub signs only the body, and the delivery id travels unsigned, so both are remembered for as long as the trigger exists. A signed-webhook call that repeats an earlier one gets `401` from the wake route's replay check.
+4. **Paused or no match.** A paused trigger, or an event that does not match the filter, gets `204`. No run starts and no model is called.
+5. **The limit.** A trigger starts at most the number of runs per hour you set (20 by default). A matching event over it gets `429` and is dropped. The drop shows in the bot's activity log.
+6. **A run.** A match gets `202` and adds a job to the bot's queue.
 
 **Sources**
 
@@ -180,7 +289,7 @@ Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorb
 - A run goes the way a schedule's does. It is a job in the bot's queue with the source `trigger`, in a new chat named "Trigger: " and the trigger's name, which shows in the chat list. It waits while the bot is busy and survives a restart. A run that fails shows in the bell as a failed job. The bot's daily spend cap still applies.
 - The message is your prompt, then a short summary of the event: for GitHub, the event, action, repository, sender and the pull request's number, title, author, branches and description, or the issue, comment, review or head commit. For a signed webhook, the start of the body. The summary is somebody else's text, so it reaches the model marked as untrusted content, as a web result does, and is cut to fit a message.
 - Every tool call in the run waits for your approval, even for a tool set to allow, because the event's text is not yours. A tool set to block is blocked. This covers the tools an MCP server offers, so a bot can read the pull request through a GitHub MCP server, one approved call at a time. The Claude and Codex drivers run their own tools under their own safety model, so the approval step does not reach a run on those bots, as with a wake and a watch. An event's text can come from strangers, such as the title of a pull request on a public repository, so give triggers to OpenRouter bots. Regenerating a reply in a trigger's chat runs under your tool rules, as in a woken chat.
-- Deorbital must be reachable from the sender, and the host name the sender uses must be in `DEORBITAL_ALLOWED_HOSTS`. Serve it over HTTPS. A request over 256 KB is refused with `413` before its signature is read. GitHub payloads are usually far smaller.
+- Deorbital must be reachable from the sender, and the host name the sender uses must be in `DEORBITAL_ALLOWED_HOSTS`. Serve it over HTTPS. A request over 256 KiB is refused with `413` before its signature is read. GitHub payloads are usually far smaller.
 - Deleting a trigger makes its address answer `401` and leaves runs it already started.
 
 `GET /api/bots/<bot id>/triggers` lists a bot's triggers. `POST` to it adds one (`name`, `source` as `github` or `webhook`, `prompt`, `filter`, and `maxRunsPerHour` if wanted) and answers with the trigger and its `secret`. `PATCH /api/triggers/<id>` with `{"enabled": true}` or `false` pauses and resumes one, and `DELETE /api/triggers/<id>` removes it.
@@ -190,7 +299,7 @@ Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorb
 Settings has a **Devices** card that lists the laptops paired with Deorbital. To pair one, press **Pair a laptop** and enter the code it shows in the Deorbital client on that laptop.
 
 - **The code** is 8 letters, such as `BCDF-GHJK`, from the RFC 8628 alphabet (consonants only). Case, spaces and the dash do not matter. Only a hash of it is stored.
-- **Its limits.** A code works once, for 10 minutes. A new code replaces the one before it. After 5 wrong guesses the code stops working, even for the right letters, and you need a new one. Each address that sends a wrong code must also wait before its next try: 1 second, then 2, 4, and so on, up to 15 minutes. That wait is counted apart from sign-in's, so wrong codes never slow your own sign-in.
+- **Its limits.** A code works once, for 10 minutes. A new code replaces the one before it. After 5 wrong codes in all, from any address, every code still waiting stops working, even for the right letters, and you need a new one. Each address that sends a wrong code must also wait before its next try: 1 second, then 2, 4, and so on, up to 15 minutes. That wait is counted apart from sign-in's, so wrong codes never slow your own sign-in.
 - **The claim** needs no session. The laptop's client sends the code with the laptop's name and platform:
 
   ```
@@ -244,7 +353,7 @@ sudo dnf install xdotool ImageMagick        # Fedora
 node client/main.ts pair https://deorbital.example.ts.net BCDF-GHJK --name "Work laptop"
 ```
 
-The name defaults to the laptop's host name. The laptop's key goes in `~/.config/deorbital-client/device.json`, readable by you only. Pairing again replaces it; revoke the old entry in the Devices card.
+The name defaults to the laptop's host name. The laptop's key goes in `device.json` in `~/.config/deorbital-client/` (or in `$XDG_CONFIG_HOME/deorbital-client/` when that is set, or in the folder named by `DEORBITAL_CLIENT_HOME`), readable by you only. Pairing again replaces it; revoke the old entry in the Devices card.
 
 **Run.** From a terminal on the laptop's desktop, as yourself and never as root:
 
@@ -252,11 +361,11 @@ The name defaults to the laptop's host name. The laptop's key goes in `~/.config
 node client/main.ts run
 ```
 
-The client checks for xdotool and ImageMagick, X11 and a non-root user, and says what to fix if one is missing. It then opens the link and sends the platform and screen size. While it runs, a red bar across the top of the screen says the laptop is under remote control. The bar lets clicks through. The terminal prints each action as it is carried out.
+The client checks for xdotool and ImageMagick, X11 and a non-root user, and says what to fix if one is missing. It then opens the link and sends the platform and screen size. While it runs, a red bar at the top middle of the screen says the laptop is under remote control. Where the X server supports it, which nearly all do, the bar lets clicks through. The terminal prints each action as it is carried out.
 
 - **Screenshots** are JPEG, scaled down to fit 1280 by 800, after each action.
 - **Input** goes through xdotool, at the screen point under the screenshot point.
-- **Never-capture list.** `~/.config/deorbital-client/never-capture.txt` lists windows the bot must never see, one per line, such as `KeePassXC` or `My Bank`. A line matches a window whose title, class or program name contains it, ignoring case. The client paints a matching window black in every screenshot, refuses clicks on it, and refuses typing while it has the keyboard. Changes apply to the next action.
+- **Never-capture list.** `never-capture.txt`, in the same folder as `device.json`, lists windows the bot must never see, one per line, such as `KeePassXC` or `My Bank`. A line matches a window whose title, class or program name contains it, ignoring case. The client paints a matching window black in every screenshot, refuses any click, double-click, move or scroll on it, and refuses typing and key presses while it has the keyboard. Changes apply to the next action.
 
 **Stop.** Any of these stops the action that is running, at once, and lets go of any key or button it held down:
 
@@ -272,10 +381,10 @@ The client checks for xdotool and ImageMagick, X11 and a non-root user, and says
 A bot with the **Use a laptop's screen** tool (`computer`) can look at a paired laptop's screen and act on it, one action at a time. The laptop must be paired and connected over [the link](#the-link-to-a-laptop).
 
 - **OpenRouter bots only.** The Claude and Codex command-line tools run their own tools and skip Deorbital's approvals, so a bot on either cannot be given this tool, and a bot that has it cannot be moved to one. A run with the tool never uses the fallback model, since its coordinates and limits belong to the bot's own model.
-- **Setup.** In Settings, under Bots, turn on the tool and pick the laptop. Each bot also has its own limits for one run: steps (default 30, each one call to the model), minutes (default 15) and spend in US dollars (default 0.25).
+- **Setup.** In Settings, under Bots, turn on the tool and pick the laptop. Each bot also has its own limits for one run: steps (default 30, each one round of tool calls), minutes (default 15) and spend in US dollars (default 0.25).
 - **Actions.** Screenshot, click (left, right or middle), double-click, move, type, key (`Return`, `ctrl+s`), scroll and wait. Points are in the pixels of the latest screenshot. Any action but a screenshot or a wait is refused until there is a screenshot to show you, and a point off the screen is refused, both without asking you. The model gets one action per step, so each one is aimed at a screen it has seen.
 - **Every action waits for your approval**, even when the tool's rule is allow. A rule of block still blocks. The card shows the latest screenshot with the proposed point marked on it. Clicks and key presses cannot be undone, so there is no Undo. **Stop everything** on the card, or in the Devices card, ends the run, and so does revoking the laptop. A run holds the laptop from its first computer call, so a Stop pressed before then does not end it, and its first action still waits for your approval.
-- **Limits.** Before every step the run checks its time, its spend so far and the bot's daily cap. It stops when a limit is reached, or when the next step would likely pass the spend limit, and the reply says which limit stopped it. A reply that does not report its cost also stops the run, because the spend limit could not be checked. The step limit replaces the 8-round limit that other tools have, for every round of a run that has this tool, whichever tools the round calls. The time and spend limits still bound it.
+- **Limits.** Before every step the run checks its time, its spend so far and the bot's daily cap. It stops when its time, its spend or the daily cap is reached, or when the next step would likely pass the spend limit, and the reply says which limit stopped it. When the steps run out, the model gets one more call with tools turned off, to answer. A reply that does not report its cost also stops the run, because the spend limit could not be checked. The step limit replaces the 8-round limit that other tools have, for every round of a run that has this tool, whichever tools the round calls. The time and spend limits still bound it.
 - **What the model sees.** After each action the tool returns a short text result with the screen size, and the screenshot goes to the model in the next user message. Older screenshots are replaced with a short note, so each step costs about the same. The tool results stay as a text trail of what was done.
 - **Coordinates.** Some models answer on a 0 to 1000 grid instead of in pixels. Each measured model's grid is declared in `src/tools/computer.ts` and converted to pixels before the card shows the point. `z-ai/glm-5.3-flash` answers in pixels, and `google/gemma-4-31b-it` on the grid. A model not listed is taken to answer in pixels. The card shows where its click would land before anything runs.
 - **The record.** Each action, and the screenshot the laptop sent after it, is in the bot's activity log, with a link to the screenshot. `GET /api/screenshots/<id>` returns one as a JPEG and needs a session. Screenshots are stored unencrypted in `app.db` for now.
@@ -295,7 +404,7 @@ x-deorbital-signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<request path>.<r
 
 The server answers `202` with `{"conversationId": "..."}` at once and adds the message to the bot's queue as a job in that conversation. The bot runs it when it is free, so a woken run waits while its bot is busy with another job, and a run cut off by a restart runs again. Read the result from the conversation. A run that fails shows in the bell on the chat page as a failed job, with the reason.
 
-- Every call must be signed. An unsigned, wrongly signed or misdirected call gets `401` and starts nothing. A timestamp more than five minutes off, or a signature seen before, also gets `401`.
+- Every call must be signed. An unsigned, wrongly signed or misdirected call gets `401` and starts nothing. A timestamp more than five minutes off, or a signature already used since the server started, also gets `401`.
 - The path is part of what is signed, so a call signed for one bot cannot be replayed against another.
 - The message comes from outside, not from you, so every tool call in a woken run waits for your approval, even for a tool whose rule is `allow`. A rule of `block` still blocks. A request nobody answers in time is denied.
 - While `DEORBITAL_ALLOW_PRIVATE_NETWORKS` is on, a woken run's HTTP calls still reach only public addresses. Deorbital listens on `127.0.0.1` by default, and one approved call to it could create a schedule or change a tool rule. Helpers work the same way.
@@ -306,7 +415,7 @@ The server answers `202` with `{"conversationId": "..."}` at once and adds the m
 
 Settings has a **Your data** card. **Download JSON** saves your providers (name and type only), bots, tool rules, fallback model and conversations. **Download Markdown** saves the same data to read. Import takes the JSON file.
 
-Provider API keys and the vault key are never exported. The file names a provider but cannot hold its key, so on a new install add each OpenRouter provider in Settings with the same name, then import. Importing only adds what is missing and leaves what is already there as it is, so it is safe to run twice. Bots are matched by name, and a conversation keeps its id.
+Provider API keys and the vault key are never exported. The file names a provider but cannot hold its key, so on a new install add each OpenRouter provider in Settings with the same name, then import. Importing only adds what is missing and leaves what is already there as it is, so it is safe to run twice. Bots are matched by name, and a conversation keeps its id. Memories, schedules, watches, triggers, each bot's skill switches, daily caps, paired laptops and workspace files are not in the export.
 
 The file is versioned (`"version": 1`). A newer kind of data is added as a new optional section or field without a new version. An older Deorbital ignores sections it does not know and lists them after the import, and refuses a file with a newer version.
 
@@ -348,7 +457,7 @@ List the servers in `<data dir>/mcp.json`:
 { "servers": [{ "name": "notes", "command": "node", "args": ["/path/to/server.js"] }] }
 ```
 
-`name` is 1 to 24 lowercase letters, digits or hyphens. Deorbital starts each server when it starts and stops it on exit. A server that fails to start is logged and skipped. Tools are listed once at start, so restart to pick up changes. Each tool reaches the model as `mcp_<server>_<tool>`.
+`name` is 1 to 24 lowercase letters, digits or hyphens. Deorbital starts each server when it starts and stops it on exit. A server that fails to start is logged and skipped. A malformed `mcp.json`, or a server entry with any field besides `name`, `command` and `args`, stops Deorbital from starting. Tools are listed once at start, so restart to pick up changes. Each tool reaches the model as `mcp_<server>_<tool>`.
 
 **Granting.** Give a bot the `mcp` tool and it is offered every connected server's tools. Without it, it sees none.
 
@@ -358,7 +467,7 @@ List the servers in `<data dir>/mcp.json`:
 
 ## Chat search (v3)
 
-The search box in the chat header (press Ctrl+K or Cmd+K) searches the text of every chat, across all bots. Every word you type must appear, and the last word matches as a prefix. Picking a result opens that chat and highlights the matching message. The index is a SQLite FTS5 table kept current by triggers, and `GET /api/search?q=...` serves it. If it ever looks wrong, run `npm run reindex` (same `DEORBITAL_DATA_DIR` as the server) to rebuild it from the stored messages.
+The search button at the top of the sidebar, or Ctrl+K (Cmd+K on a Mac), opens a search over the text of every chat, across all bots. Every word you type must appear, and the last word matches as a prefix. Picking a result opens that chat and highlights the matching message. The index is a SQLite FTS5 table kept current by triggers, and `GET /api/search?q=...` serves it. If it ever looks wrong, run `npm run reindex` (same `DEORBITAL_DATA_DIR` as the server) to rebuild it from the stored messages.
 
 ## Usage and spend caps (v3)
 
@@ -368,12 +477,12 @@ Each bot can have a daily cap, set on that page. Once today's reported cost reac
 
 ## Chat attachments (v3)
 
-Use the **+** button in the chat to attach files to a message. Each file is saved in the bot's workspace under `attachments/<id>/`, without the execute bit, and is never run. The message tells the bot the path, so its file tools can read it, and the transcript lists the files. Defaults: up to 5 files of 5 MB each, limited to common document, data, image and source extensions (no shell scripts or programs). Set `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB` and `DEORBITAL_ATTACHMENT_TYPES` (comma-separated extensions, replacing the default list) to change them. Files stay on disk when a message or chat is deleted.
+Use the paperclip button (**Attach files**) next to the message box to attach files to a message. Each file is saved in the bot's workspace under `attachments/<id>/`, without the execute bit, and is never run. The message tells the bot the path, so its file tools can read it, and the transcript lists the files. Defaults: up to 5 files of 5 MB each, limited to common document, data, image and source-code extensions. Shell scripts and executables are not on the list. Set `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB` and `DEORBITAL_ATTACHMENT_TYPES` (comma-separated extensions, replacing the default list) to change them. Files stay on disk when a message or chat is deleted.
 
 ## What Deorbital does not do
 
-- Shell access.
-- Computer use on Wayland, on Windows, or with a bot on the Claude or Codex CLI. See [Computer use](#computer-use).
+- A shell tool. None of Deorbital's own tools runs commands. A bot on the Claude or Codex CLI can run whatever that tool's own settings allow, an MCP server can offer anything its program can do, and a bot with the computer tool can type into a terminal on a paired laptop.
+- Computer use on Wayland, macOS or Windows, or with a bot on the Claude or Codex CLI. See [Computer use](#computer-use).
 - Accounts for more than one person. It is built for one person on their own machine, with one password. See [Sign-in](#sign-in).
 
 A hosted version of Deorbital is possible later. For now it is self-hosted only.
