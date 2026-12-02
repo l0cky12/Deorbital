@@ -6,7 +6,7 @@ Deorbital is a self-hosted, open-source, web-first personal agent app. You run i
 
 Deorbital runs. You can start it, sign in, add a provider, create bots, chat, run bots on a schedule, have them watch a web page, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
 
-Some features are written and tested but not yet connected to the running app: coding jobs with isolation. [Not connected yet](#not-connected-yet) says what that means. The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
+The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
 
 ## Self-host quickstart
 
@@ -113,7 +113,7 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Stack.** TypeScript end to end, in one repository, with a web app, an API server, and a SQLite database.
 
-v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did. Chatting, approving, handoffs, scheduled runs and seeing what a bot did work today. Giving a bot a one-off task to run later has no page yet: see [Not connected yet](#not-connected-yet).
+v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did. Chatting, approving, handoffs, scheduled runs and seeing what a bot did work today. Giving a bot a one-off task to run later has no page yet.
 
 ## Schedules (v2)
 
@@ -133,26 +133,9 @@ To try a schedule without waiting for its time, press **Run now** on its row. It
 
 Scheduled runs use the bot's tool rules, the same as a chat you start. A tool set to allow runs without asking, a tool set to require approval waits for you, and a tool set to block is blocked. A request nobody answers within 15 minutes is denied, and the bot finishes the run without that call, so the chat still has its answer. The prompt cannot change this. The rules apply because the run came from a schedule. Bots on the Claude or Codex CLI run their own tools under the CLI's own settings, so these approvals do not apply to them, in a scheduled run or in a chat. The bot's daily spend cap applies, and a bot over its cap does not run: the job fails with the reason. A run cut off by a restart or a crash runs again when Deorbital starts, in the same chat, without posting the prompt twice.
 
-## Not connected yet
+## Backups (v2)
 
-Some code for these is in the repository and has tests, but `src/main.ts` does not start it and the web app has no page for it. Do not expect it to work from a browser today.
-
-**Coding jobs.** The Claude and Codex drivers can run chats today. What is not connected is the job layer in `src/coding/`, meant to give each coding job its own branch, let the bot push only to that branch, open a pull request from one button, and end with a fixed-section report that says what the bot could not check. Nothing creates these jobs yet.
-
-**Isolation.** `src/isolation/` can run a coding job's commands in a disposable sandbox instead of on the host. It is only used by the coding job layer above, so it is not reachable either.
-
-The design for isolation, for when it is connected:
-
-## Isolation and backups (v2)
-
-**Isolation.** A git worktree keeps branches apart, but a command run in one still sees your whole machine. A coding job can run its commands through an isolation backend instead:
-
-- `worktree` (default): on the host, in the job's worktree. Same as v1.
-- `container`: in a disposable sandbox that sees only the job's worktree. It uses the first of Podman, Docker or bubblewrap found on PATH, or the one you pin. Podman and Docker run an image (default `node:22-bookworm-slim`). Bubblewrap needs no image and shows your host's `/usr` read-only.
-
-The sandbox gets a fixed environment, a read-only root, and a read-only `.git` in the worktree. Git, `gh` and the push guard stay on the host, so `git` does not work inside the sandbox. The network is not restricted.
-
-**Backups.** The server takes a consistent snapshot of `app.db` into `<data dir>/backups` at start if the last one is older than the interval, then on every interval. Set `DEORBITAL_BACKUP_HOURS` (default 24, `0` turns it off) and `DEORBITAL_BACKUP_KEEP` (default 7). To restore, stop the server, run `npm run restore` to list the backups newest first, then `npm run restore -- <file>` to put one back. It checks the backup before it changes anything, keeps your current `app.db` beside it under a name with the time, and refuses while the server is running.
+The server takes a consistent snapshot of `app.db` into `<data dir>/backups` at start if the last one is older than the interval, then on every interval. Set `DEORBITAL_BACKUP_HOURS` (default 24, `0` turns it off) and `DEORBITAL_BACKUP_KEEP` (default 7). To restore, stop the server, run `npm run restore` to list the backups newest first, then `npm run restore -- <file>` to put one back. It checks the backup before it changes anything, keeps your current `app.db` beside it under a name with the time, and refuses while the server is running.
 
 Backups hold the database only. Copy `vault.key` and your workspaces yourself. The key is left out on purpose, because a key stored beside the data it protects protects nothing.
 
