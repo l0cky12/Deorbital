@@ -48,11 +48,18 @@ function list(): void {
   }
 }
 
-/** Delete every sign-in session from the database at `file`. A backup from before sign-in has no sessions table. */
-function endSessions(file: string): void {
+/**
+ * End every way in that the backup still holds: sign-in sessions, unused pairing codes, and paired laptops, which are
+ * revoked and must pair again. A session or laptop ended after the backup was taken must not come back with it. A
+ * backup older than a table has nothing in it to end.
+ */
+function endAccess(file: string): void {
   const db = new DatabaseSync(file);
+  const has = (table: string) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
   try {
-    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get()) db.exec("DELETE FROM sessions");
+    if (has("sessions")) db.exec("DELETE FROM sessions");
+    if (has("pairing_codes")) db.exec("DELETE FROM pairing_codes");
+    if (has("devices")) db.prepare("UPDATE devices SET status = 'revoked', revoked_at = ? WHERE status = 'active'").run(new Date().toISOString());
   } finally {
     db.close();
   }
@@ -75,7 +82,7 @@ function restore(chosen: string): void {
     } catch (err) {
       throw new Refused(`${file} cannot be restored: ${(err as Error).message}. ${live} is unchanged.`);
     }
-    endSessions(staged); // a cookie that sign-out or a password reset ended must not come back with the backup
+    endAccess(staged);
     if (inUse(live)) throw new Refused(`${live} is open in another process, so the server looks to be running. Stop the server first, then run this again.`);
 
     // Move the database aside with its write-ahead log and shared-memory files under one name, so
