@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
-import { listActivity, recordAction, recordApproval } from "../src/activity/log.ts";
+import { listActivity, recordAction, recordApproval, recordOwnerAction } from "../src/activity/log.ts";
+import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 
@@ -88,4 +90,38 @@ test("the database refuses rows that break the log's rules", () => {
   assert.throws(() => raw("action", null, "nobody"), /FOREIGN KEY/);
   assert.throws(() => raw("action", null, LOCAL_OWNER, "{not json"), /CHECK/);
   assert.equal(listActivity(db, { ownerId, botId: "b1" }).length, 0);
+});
+
+test("the owner's own actions are kept, with no bot, and never show in any bot's activity", () => {
+  const db = openDb(join(tmp, "app.db"));
+  recordAction(db, { ownerId, botId: "b1", action: "bot did it" });
+  recordOwnerAction(db, { ownerId, action: "owner did it", detail: { n: 1 } });
+
+  assert.deepEqual(listActivity(db, { ownerId, botId: "b1" }).map((e) => e.action), ["bot did it"]);
+  const row = db.prepare("SELECT bot_id, kind, detail FROM activity_log WHERE action = 'owner did it'").get();
+  assert.deepEqual({ ...row }, { bot_id: null, kind: "action", detail: '{"n":1}' });
+  assert.throws(
+    () => db.prepare("INSERT INTO activity_log (owner_id, bot_id, kind, action, decision) VALUES (?, NULL, 'approval', 'x', 'approved')").run(ownerId),
+    /CHECK/,
+    "an approval is always about a bot",
+  );
+});
+
+test("upgrading keeps every row already in the log, with its id, and new rows carry on after them", () => {
+  const before = mkdtempSync(join(tmp, "migrations-"));
+  cpSync(MIGRATIONS_DIR, before, { recursive: true, filter: (src) => !(src.endsWith(".sql") && basename(src) >= "0018") });
+  const db = new DatabaseSync(join(tmp, "app.db"));
+  db.exec("PRAGMA foreign_keys = ON;");
+  migrate(db, before);
+  recordAction(db, { ownerId, botId: "b1", action: "old action", detail: { to: "team" } });
+  recordApproval(db, { ownerId, botId: "b1", action: "old approval", decision: "denied" });
+  const deleted = recordAction(db, { ownerId, botId: "b1", action: "deleted later" });
+  db.prepare("DELETE FROM activity_log WHERE id = ?").run(deleted);
+  const old = listActivity(db, { ownerId, botId: "b1" });
+
+  migrate(db);
+  assert.deepEqual(listActivity(db, { ownerId, botId: "b1" }), old);
+  const next = recordAction(db, { ownerId, botId: "b1", action: "new action" });
+  assert.ok(next > deleted, "an id given out before the upgrade is not given out again");
+  assert.deepEqual(listActivity(db, { ownerId, botId: "b1" }).map((e) => e.action), ["new action", "old approval", "old action"]);
 });
