@@ -2,8 +2,12 @@ import { extractText } from "../tools/html-text.ts";
 import { createHttpTool, type Responded } from "../tools/http.ts";
 import { robotsVerdict } from "../tools/robots.ts";
 
-/** What one look at a page found: its text, or the reason there is none. `message` is shown to the owner as written. */
-export type Checked = { ok: true; text: string } | { ok: false; message: string };
+/**
+ * What one look at a page found, or the reason there is none (`message` is shown to the owner as written). `text` is
+ * what the owner and the bot read. `fingerprint` is what a change is judged on: the same as `text` for a web page, but
+ * the answer as sent for JSON, since pretty-printing it rounds large numbers and would hide a change in one.
+ */
+export type Checked = { ok: true; text: string; fingerprint: string } | { ok: false; message: string };
 
 /** One plain GET of a page. It makes no model call and never throws. */
 export type Check = (url: string) => Promise<Checked>;
@@ -87,8 +91,10 @@ export function createCheck(opts: CheckOptions = {}): Check {
     const mime = (headers["content-type"] ?? "text/html").split(";")[0]!.trim().toLowerCase();
     if (body === null) return { ok: false, message: `${mime} is not a text page` };
 
-    const text = HTML.includes(mime) ? withTitle(extractText(body)) : mime === "application/json" ? prettyJson(body) : body.trim();
-    return text === "" ? { ok: false, message: "the page has no text without running its scripts" } : { ok: true, text };
+    const sent = body.trim();
+    const text = HTML.includes(mime) ? withTitle(extractText(body)) : mime === "application/json" ? prettyJson(sent) : sent;
+    if (text === "") return { ok: false, message: "the page has no text without running its scripts" };
+    return { ok: true, text, fingerprint: HTML.includes(mime) ? text : sent };
   };
 }
 
@@ -111,6 +117,6 @@ function prettyJson(body: string): string {
   try {
     return JSON.stringify(JSON.parse(body), null, 1);
   } catch {
-    return body.trim();
+    return body;
   }
 }

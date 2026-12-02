@@ -422,3 +422,23 @@ test("the routes create, list, pause and delete a watch, and answer 404 without 
     }
   }
 });
+
+test("a change in a large number in a JSON answer is still a change", async () => {
+  routes["/api"] = { type: "application/json", body: '{"id": 12345678901234567890}' };
+  await add({ url: `${origin}/api` });
+  routes["/api"] = { type: "application/json", body: '{"id": 12345678901234567891}' };
+  advance(10);
+  await watches.tick();
+  assert.equal(jobs().length, 1, "both numbers read as the same value once parsed");
+});
+
+test("the address is stored as it is requested, so a long spelling cannot grow a run's message", async () => {
+  routes["/item"] = page("Price: 10 dollars");
+  const w = await add({ url: `${origin}${"/.".repeat(50_000)}/item` });
+  assert.equal(w.url, `${origin}/item`);
+
+  routes["/item"] = page("Price: 8 dollars");
+  advance(10);
+  await watches.tick();
+  assert.ok(jobs()[0]!.prompt.length <= MAX_MESSAGE_CHARS);
+});
