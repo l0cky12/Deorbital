@@ -771,6 +771,7 @@ matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false))
 let shownWaiting = null;
 /** `{ key, text }`: why answering the request `key` ("a12", "q3") was refused. It shows on that request's card. */
 let waitingNote = null;
+let answerSeq = 0; // only the latest answer attempt may set or clear waitingNote
 const noteEl = () => el("p", { id: "approval-note", textContent: waitingNote.text });
 async function refreshWaiting() {
   const botId = state.botId;
@@ -827,7 +828,7 @@ async function refreshWaiting() {
           button("Approve", "primary allow", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "approved" })),
           ...(a.alwaysAllow === "offered" ? [button("Always allow", "", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "always_allow" }))] : []),
           button("Deny", "", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "denied" })),
-        ], ...(a.alwaysAllow === "shared_rule" ? [el("span", {}, "All MCP tools share one rule. Change it in ", el("a", { href: "/settings", textContent: "Settings" }), ".")] : [])),
+        ], ...(a.alwaysAllow === "shared_rule" ? [el("span", { textContent: "All MCP tools share one rule. Change it in Settings." })] : [])),
       ),
     );
   });
@@ -835,10 +836,12 @@ async function refreshWaiting() {
 
 async function answerWaiting(cardKey, path, body) {
   for (const b of $("approvals").querySelectorAll("button")) b.disabled = true;
+  const mine = ++answerSeq;
   try {
     await postJson(path, body);
-    waitingNote = null;
+    if (mine === answerSeq) waitingNote = null;
   } catch (err) {
+    if (mine !== answerSeq) return;
     waitingNote = { key: cardKey, text: err.message };
     $("approval-note")?.remove();
     $("approvals").querySelector(`[data-key="${cardKey}"] .what`)?.append(noteEl()); // now, in case the refresh below fails
@@ -1444,6 +1447,7 @@ async function selectBot(botId, conversationId, focusMessageId) {
     $("memory").checked = true;
     shownWaiting = null;
     waitingNote = null;
+    answerSeq++;
     $("approvals").hidden = true;
     renderHead();
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
