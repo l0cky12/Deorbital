@@ -4,6 +4,7 @@ import { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, test } from "node:test";
 import { listAlerts } from "../src/alerts/alerts.ts";
 import { createBots } from "../src/bots/bots.ts";
@@ -223,3 +224,85 @@ test("over HTTP: the usage page and API show spend, the cap is set and validated
 
   assert.deepEqual((await call("PUT", `/api/bots/${runaway.id}/cap`, { capUsd: null })).json, { botId: runaway.id, capUsd: null });
 });
+
+/** Just enough of a DOM element for the usage page's script: append() returns undefined, like the real thing. */
+class StubElement {
+  tagName: string;
+  children: (StubElement | string)[] = [];
+  attributes = new Map<string, string>();
+  colSpan?: number;
+  #text = "";
+  constructor(tag: string) {
+    this.tagName = tag;
+  }
+  get textContent(): string {
+    return this.#text;
+  }
+  set textContent(value: string) {
+    this.#text = String(value);
+  }
+  append(...nodes: (StubElement | string)[]): undefined {
+    this.children.push(...nodes);
+    return undefined;
+  }
+  replaceChildren(...nodes: (StubElement | string)[]): void {
+    this.children = nodes;
+  }
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, String(value));
+  }
+  addEventListener(_type: string, _listener: () => void): void {}
+}
+
+test("the usage page's empty state: with no bots it shows where to start, not an error", async () => {
+  const { db, vault, bots, chat } = setupWithoutBots();
+  const unused = async () => {
+    throw new Error("not used");
+  };
+  const server = createWebServer({
+    owner: LOCAL_OWNER,
+    bots,
+    chat,
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
+    schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
+    approvals: createApprovalsApi({ db, bots }),
+    usage: createUsageApi({ db, bots }),
+    search: createSearch(db),
+    memories: createMemoriesApi({ memories: createMemories(db), bots }),
+    aboutMe: createAboutMe(db),
+    assets: loadAssets(),
+    allowedHosts: ["127.0.0.1"],
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  servers.push(server);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const page = await (await fetch(base + "/usage")).text();
+  const script = /<script>([\s\S]*)<\/script>/.exec(page)![1];
+
+  const rows = new StubElement("tbody");
+  const status = new StubElement("p");
+  const document = {
+    createElement: (tag: string) => new StubElement(tag),
+    getElementById: (id: string) => (id === "rows" ? rows : id === "status" ? status : null),
+  };
+  runInNewContext(script, { document, fetch: (path: string) => fetch(base + path) });
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(status.textContent, "", "the page must not surface an error on first paint");
+  assert.equal(rows.children.length, 1);
+  const tr = rows.children[0] as StubElement;
+  assert.equal(tr.children.length, 1);
+  const td = tr.children[0] as StubElement;
+  assert.equal(td.textContent, "No bots yet. Create one in Settings.");
+  assert.equal(td.colSpan, 7);
+});
+
+function setupWithoutBots() {
+  const db = openDb(join(tmp, "app.db"));
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const providers: Pick<Providers, "run"> = { async run() { throw new Error("not used"); } };
+  const chat = createChat(db, bots, providers);
+  return { db, vault, bots, chat };
+}
