@@ -8,14 +8,20 @@ A workshop bench and a flight log: tools laid out where the hand reaches, and a 
 ## Colours (4 to 6, from `app.css`)
 - background: `#f6f6f4` (page), surface `#ffffff` (raised things: cards, inputs, menus)
 - text: `#1d1d1b`; muted text: `#6b6b66`
-- accent: `#2f5bea` (the user's own words in the thread, the one primary action per view, live/focus states; nothing else)
+- accent: `#2f5bea` (the primary action, a request that is waiting on the person, focus; nothing else)
+- quiet fills: `--hover` and `--tint` are the text colour at 6% and 9%, so they sit on any surface in both schemes. Hover is `--hover`; the selected chat and the person's own message are `--tint`. `--accent-soft` (`#e9eefd`) is the fill of a waiting question or approval and of a search match.
 - status: error `#8a1f17` on `#fdecea`, ok `#1d5e2f` on `#e7f4ea`
 - line: `#deded9` for 1px borders where a surface edge is needed
 - The dark scheme keeps the same roles with its existing values; every new element must style from the variables, never hard-code a hex.
+- Muted text sits only on `bg` or `surface` (4.9:1 and 5.4:1 light, 6.5:1 and 5.9:1 dark). On a `--hover` or `--tint` fill it can drop under 4.5:1 (4.4:1 on a hovered row in light), so text on a fill is `text`.
+
+Changed with the chat rebuild: the person's own messages are no longer filled with the accent. The chat page now has a sidebar with a primary action and a waiting card that has to be seen first; four accent bubbles in a thread beat both. Own messages are a `--tint` bubble on the right, the bot's are plain text on the left.
 
 ## Type (one family)
 - body and display: system UI stack (`system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`), 16px, line height 1.5, max 65ch for reading text
-- meta and status lines: the same stack at 13px, or `ui-monospace` only where the thing shown is machine text (paths, ids, commands)
+- meta and status lines: the same stack at 13px, or `--mono` only where the thing shown is machine text (paths, ids, commands, model names, times, keys)
+- the chat sidebar is set at 13px throughout (the open bot's name is 16px semibold), so the list stays quieter than the thread
+- weights: regular and semibold only
 
 ## Type scale
 13 (meta) / 16 (body, controls) / 18 (page section) / 24 (page title). Nothing between or above without a reason.
@@ -24,15 +30,23 @@ A workshop bench and a flight log: tools laid out where the hand reaches, and a 
 4 / 8 / 12 / 16 / 24 / 32. Related controls sit 8px apart; unrelated groups sit 24px or more apart; page gutters are 16px.
 
 ## Radius
-8px controls and inputs, 12px panels and menus, 14px message bubbles, 999px only for true pills (the bell count, file chips).
+8px controls, inputs and list rows, 12px panels and menus, 14px message bubbles, 4px small marks (key caps, search matches, loading bars), 999px only for true pills (the bell count, file chips, the switch).
+
+## Depth
+Flat, with 1px `line` borders where an edge is needed. The one shadow (`--shadow`) is for things that float over the page: menus, the search palette, the drawer, dialogs. Behind a dialog or the drawer the page dims with `--scrim`.
 
 ## Components
-- buttons: one filled accent button per view (the primary action); everything else is a bordered surface button that darkens its border on hover; destructive actions are text in the error colour, never filled
+- buttons: one filled accent button per region (the primary action): New chat in the sidebar, Send in the thread, Approve on an approval, the current step on first run. A filled button that cannot be pressed turns `--tint`, so an idle page shows the accent once. Other buttons are bordered surface buttons whose border takes the accent on hover; controls that sit in a list or a toolbar (rows, icon buttons, menu items) have no border and fill with `--hover`; destructive actions are text in the error colour, never filled. Changed from "one per view": a sidebar and a thread are on screen together and each has its own primary action.
+- sidebar: bot switcher, then New chat, then chats under Today / Yesterday / Earlier, then Manage chats, Usage and Settings at the bottom. No section labels beyond the day groups, no search field (search is the icon and Ctrl+K), no borders between rows.
+- thread: 65ch of text in a 44rem column that the message box and waiting cards share. Copy, edit and regenerate show on hover, on keyboard focus, and after a tap on a touch screen; the space they take is always there, so nothing moves.
+- waiting question or approval: above the message box, `--accent-soft` with an accent border, always in view
 - forms: every select shows the currently chosen value as its text; a select with nothing to choose is hidden, not shown empty
 - empty states: say what is missing and offer the next action as an enabled primary button; never a row of disabled buttons as the only content
-- loading: the pending message shows a pulsing "…"; nothing else animates; all motion stops under `prefers-reduced-motion`
+- loading: the served page already holds the layout with loading bars where the bot, the chats and the messages will be, so nothing moves when they arrive. The bars and the pending message's "…" pulse; the drawer slides; nothing else animates; all motion stops under `prefers-reduced-motion`
+- first run: one line on what Deorbital is, then the two steps (add a provider, create a bot), each with its state and its own action. A step that cannot be taken yet is shown, greyed, with the reason
 - errors: inline, in the error colours, next to the thing that failed; the page never dies into a red box alone
 - menus: per-chat actions (rename, archive, delete) live in a menu on the chat they apply to, not in a global button row
+- icons: inline SVG from one hand-drawn set, 24px grid, 2px round stroke, drawn at 16px. No emoji, no icon fonts
 
 ## Never (each with the alternative)
 - never stack more than 5 controls in one header row; instead, move navigation into a sidebar or drawer, and per-item actions into that item's menu
@@ -40,6 +54,8 @@ A workshop bench and a flight log: tools laid out where the hand reaches, and a 
 - never restate a page's shared tokens as inline CSS; instead put colours, spacing and control looks in `app.css`
 - never put a destructive action at the same visual level as navigation; instead bury it in the item's menu, in error colour
 - never animate anything that is not a state change; instead use presence, colour and weight
+- never leave message actions visible at rest; instead show them on hover, focus or tap
+- never give the sidebar a labelled list of bots or a search field; instead use the switcher and the Ctrl+K palette
 
 ## Learned from edits
 (empty; rules land here after the user hand-edits a shipped screen)

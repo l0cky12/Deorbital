@@ -5,158 +5,560 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deorbital</title>
 <link rel="stylesheet" href="/app.css">
+<script>
+// Before the first paint: a browser that last saw the first-run screen gets that screen's loading state, not the chat one.
+try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentElement.setAttribute("data-first-run", ""); } catch {}
+</script>
 <style>
+  /* 1. Structure: where things sit and how far apart. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
+  :root { color-scheme: light dark; --col: 44rem; --side: 264px; }
   html, body { height: 100%; }
-  body { display: flex; flex-direction: column; }
-  header { position: relative; }
-  header select { flex: 1 1 180px; min-width: 0; max-width: 280px; }
-  #new { order: 3; margin-left: auto; }
-  a.nav { order: 3; }
-  .break { display: none; }
-  @media (max-width: 560px) { #search-box { order: 0; flex-basis: 100%; max-width: none; } }
-  @media (max-width: 560px) {
-    header h1 { flex: 1; margin: 0; }
-    #new, a.nav { order: 0; margin-left: 0; }
-    .break { display: block; flex-basis: 100%; height: 0; }
-    header select { flex: 1 1 140px; max-width: none; }
-  }
-  main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 760px; margin: 0 auto; }
-  #log { flex: 1; overflow-y: auto; padding: 20px 16px; display: flex; flex-direction: column; gap: 12px; }
-  .msg {
-    max-width: 85%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere;
-    border: 1px solid var(--line); background: var(--surface);
-  }
-  .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-color: transparent; }
-  .msg.assistant { align-self: flex-start; }
-  .msg.pending .body::after { content: "…"; color: var(--muted); animation: blink 1s steps(2, start) infinite; }
-  .msg .note { margin-top: 4px; color: var(--muted); font-size: .85rem; }
-  .msg.user .note { color: inherit; opacity: .8; }
-  .tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-  .tool { padding: 1px 8px; font-size: .82rem; background: transparent; color: inherit; opacity: .75; }
-  .tool:hover:not(:disabled), .tool:focus-visible { opacity: 1; }
-  .edit-box { width: 100%; min-width: min(60vw, 420px); }
-  .msg.error { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
-  @keyframes blink { to { visibility: hidden; } }
-  @media (prefers-reduced-motion: reduce) { .msg.pending .body::after { animation: none; } }
-  .empty { margin: auto; text-align: center; color: var(--muted); max-width: 32ch; }
-  .empty a { color: var(--accent); }
-  #memory-toggle { order: 3; display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
-  #memory-toggle input { padding: 0; }
-  #approvals { margin: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
-  .approval { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); }
-  .approval .what { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-  .approval .what small { display: block; color: var(--muted); }
-  .approval .actions { display: flex; gap: 8px; }
-  .approval .allow { background: var(--accent); color: var(--accent-text); border-color: transparent; }
-  .approval .options { display: flex; flex-wrap: wrap; gap: 8px; }
-  #bell { order: 3; }
-  #bell .count { margin-left: 4px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: .85rem; }
-  #notes { position: absolute; right: 16px; top: 100%; z-index: 5; width: min(380px, calc(100vw - 32px)); max-height: 60vh; overflow-y: auto; margin: 4px 0 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-  #notes li { padding: 8px 10px; border-radius: 8px; overflow-wrap: anywhere; }
-  #notes li.go { cursor: pointer; }
-  #notes li.go:hover { background: var(--bg); }
-  #notes small { display: block; color: var(--muted); }
-  #notes .none { color: var(--muted); }
-  #approval-note { margin: 0; color: var(--error-text); background: var(--error-bg); padding: 6px 10px; border-radius: 8px; font-size: .95rem; }
-  #search-box { position: relative; order: 2; flex: 1 1 160px; min-width: 0; max-width: 260px; }
-  #search { width: 100%; }
-  #results {
-    position: absolute; z-index: 10; top: calc(100% + 6px); left: 0; width: min(440px, calc(100vw - 32px));
-    max-height: 60vh; overflow-y: auto; margin: 0; padding: 4px; list-style: none;
-    background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
-  }
-  #results li { padding: 8px 10px; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
-  #results li[aria-selected="true"], #results li:hover { background: var(--bg); }
-  #results li.none { color: var(--muted); cursor: default; }
-  #results small { display: block; color: var(--muted); }
-  #results mark { background: transparent; color: var(--accent); font-weight: 600; }
-  .msg.found { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
-  #manage { width: min(560px, calc(100vw - 32px)); max-height: 80vh; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
-  #manage::backdrop { background: rgb(0 0 0 / .4); }
-  #manage h2 { margin: 0 0 8px; font-size: 1.05rem; }
-  #manage .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-  #manage ul { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
-  #manage li { padding: 6px 10px; border-bottom: 1px solid var(--line); }
-  #manage li:last-child { border-bottom: 0; }
-  #manage label { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
-  #manage .none { padding: 10px; color: var(--muted); }
-  #manage-note { margin: 8px 0 0; color: var(--error-text); }
-  #manage .danger { color: var(--error-text); }
-  #composer { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--bg); }
-  #input { flex: 1; resize: none; max-height: 40vh; min-height: 2.6em; }
-  #attach { padding: 7px 10px; align-self: flex-end; }
-  #files[hidden] { display: none; }
-  #files { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; margin: 0; list-style: none; }
-  .file { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 4px 2px 10px; font-size: .9rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
-  .file .label { overflow-wrap: anywhere; }
-  .file small { color: var(--muted); white-space: nowrap; }
-  .file button { border: 0; background: none; padding: 0 6px; font-size: 1.1rem; line-height: 1.4; color: var(--muted); }
-  .msg .file { margin: 6px 4px 0 0; color: var(--text); }
-  .msg.user .file { border-color: transparent; }
-  #send { background: var(--accent); color: var(--accent-text); border-color: transparent; padding: 7px 16px; }
-  #stop { padding: 7px 16px; }
+  body { overflow: hidden; }
   [hidden] { display: none !important; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  #app { display: flex; height: 100%; }
+  #welcome { display: none; height: 100%; overflow-y: auto; flex-direction: column; }
+  body[data-view="welcome"] #app, html[data-first-run] body[data-view="loading"] #app { display: none; }
+  body[data-view="welcome"] #welcome, html[data-first-run] body[data-view="loading"] #welcome { display: flex; }
+
+  #sidebar { flex: none; width: var(--side); min-height: 0; display: flex; flex-direction: column; padding: 12px; }
+  .side-top { display: flex; align-items: center; gap: 4px; }
+  #bot-switch { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding: 4px 8px; text-align: left; }
+  .bot-top { display: flex; align-items: center; gap: 4px; max-width: 100%; }
+  #bot-name, #bot-model { display: block; min-width: 0; max-width: 100%; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #new { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px; padding: 6px 12px; }
+  #chats { flex: 1; min-height: 0; overflow-y: auto; margin: 8px -12px 0; padding: 0 12px 8px; }
+  #chats h2 { margin: 16px 0 4px; padding: 0 8px; }
+  #chats ul { list-style: none; margin: 0; padding: 0; }
+  #chats .none { margin: 16px 0 0; padding: 0 8px; }
+  .chat-row { display: flex; align-items: center; }
+  .chat-open { flex: 1; min-width: 0; padding: 4px 8px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-foot { display: flex; flex-direction: column; padding-top: 8px; }
+  .side-link { display: block; padding: 4px 8px; text-align: left; }
+
+  #thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px 16px 8px 24px; border-bottom: 1px solid transparent; }
+  .title-block { flex: 1; min-width: 0; }
+  #chat-title, #chat-meta { margin: 0; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #open-nav { display: none; }
+  #bell { position: relative; }
+  #log { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; display: flex; flex-direction: column; gap: 4px; padding: 24px 16px 8px; }
+  #log > * { flex: none; width: 100%; max-width: var(--col); margin-inline: auto; }
+  .msg { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 32px; }
+  .msg.user { align-items: flex-end; }
+  .msg .body { max-width: 65ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user .body { max-width: min(65ch, 85%); padding: 8px 12px; }
+  .msg .attached { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .msg .note { margin-top: 4px; }
+  .tools { position: absolute; bottom: 0; left: 0; display: flex; align-items: center; gap: 4px; height: 28px; }
+  .msg.user .tools { left: auto; right: 0; flex-direction: row-reverse; }
+  .tools time { margin-inline: 4px; }
+  .msg.editing { align-items: stretch; }
+  .edit-box { display: block; width: 100%; padding: 8px 12px; resize: vertical; }
+  .edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .msg.editing { padding-bottom: 16px; }
+  .start { margin-block: auto; padding-bottom: 32px; }
+  .start h2 { margin: 0 0 4px; }
+  .start p { margin: 0; max-width: 65ch; }
+  .starters { list-style: none; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 24px 0 0; padding: 0; }
+  .starters button { text-align: left; }
+  .problem { margin-block: auto; }
+  .problem p { margin: 0 0 12px; padding: 8px 12px; }
+
+  #dock { flex: none; overflow-y: auto; scrollbar-gutter: stable both-edges; padding: 0 16px 16px; }
+  #dock > * { max-width: var(--col); margin-inline: auto; }
+  #approvals { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+  .approval { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
+  .approval .what { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+  .approval .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  #approval-note { margin: 0; padding: 8px 12px; }
+  #composer { display: flex; flex-direction: column; padding: 8px; }
+  #input { display: block; width: 100%; resize: none; max-height: 40vh; padding: 4px 8px; }
+  .composer-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  #memory-toggle { display: flex; align-items: center; gap: 8px; margin-right: auto; padding: 4px 8px; }
+  #files { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0 4px; list-style: none; }
+  .file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0 4px 0 12px; }
+  span.file { padding-right: 12px; }
+  .file .label { overflow-wrap: anywhere; }
+  .file small { white-space: nowrap; }
+
+  .pop { position: fixed; z-index: 30; max-height: min(60vh, 480px); overflow-y: auto; margin: 0; padding: 4px; }
+  .menu { display: flex; flex-direction: column; min-width: 176px; }
+  .menu > button, .menu > a { display: flex; align-items: center; gap: 12px; padding: 4px 8px; text-align: left; }
+  .menu hr { width: 100%; margin: 4px 0; }
+  .bot-line { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #notes-panel { width: min(380px, calc(100vw - 32px)); padding: 12px; }
+  #notes-panel h2 { margin: 0 0 8px; padding: 0 4px; }
+  #notes { list-style: none; margin: 0; padding: 0; }
+  #notes .note { display: flex; flex-direction: column; width: 100%; padding: 8px 4px; text-align: left; overflow-wrap: anywhere; }
+  #notes .none { margin: 0; padding: 0 4px 4px; }
+  #toast { position: fixed; z-index: 40; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 8px 12px; }
+
+  dialog { padding: 0; width: min(520px, calc(100vw - 32px)); max-height: min(80vh, 640px); }
+  dialog[open] { display: flex; flex-direction: column; }
+  .dialog-body { display: flex; flex-direction: column; min-height: 0; padding: 16px; }
+  .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  dialog h2 { margin: 0; }
+  dialog p { margin: 4px 0 0; }
+  .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .manage-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #ask-input { width: 100%; margin-top: 12px; }
+  .seg { display: inline-flex; gap: 4px; }
+  .seg button { padding: 0 12px; }
+  #manage-list { list-style: none; flex: 1; min-height: 96px; overflow-y: auto; margin: 12px -8px 0; padding: 0; }
+  #manage-list label { display: flex; align-items: center; gap: 12px; padding: 4px 8px; }
+  #manage-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #manage-list .none { padding: 4px 8px; }
+  #palette { margin-top: 12vh; width: min(600px, calc(100vw - 32px)); max-height: 64vh; }
+  .palette-field { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+  #search { flex: 1; min-width: 0; padding: 0; }
+  #results { list-style: none; flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 4px; }
+  #results li { padding: 8px 12px; overflow-wrap: anywhere; }
+  #results small { display: block; }
+  #palette-hint { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 8px 16px; }
+
+  .welcome-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .brand .i { width: 24px; height: 24px; }
+  .welcome-body { flex: 1; display: grid; grid-template-columns: minmax(0, 34rem) minmax(0, 24rem); justify-content: center; align-content: center; align-items: start; gap: 32px 64px; padding: 24px 24px 64px; }
+  .welcome-main h1 { margin: 0 0 8px; }
+  .welcome-main > p { margin: 0; }
+  #setup-progress { margin: 32px 0 12px; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .step { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; column-gap: 16px; padding-bottom: 32px; }
+  .step:last-child { padding-bottom: 0; }
+  .step-mark { display: grid; place-items: center; width: 24px; height: 24px; }
+  .step h2 { margin: 0; }
+  .step p { margin: 4px 0 0; }
+  .step-body { min-width: 0; }
+  .step .step-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 12px; }
+  .step-action { padding: 4px 12px; white-space: nowrap; }
+  .fine { margin-top: 24px !important; }
+  .sample { padding: 24px; }
+  .sample h2 { margin: 0 0 16px; }
+  .sample ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+  .sample li { display: grid; grid-template-columns: 6ch minmax(0, 1fr); gap: 12px; align-items: baseline; }
+
+
+  /* 2. Type: 13 / 16 / 18 / 24 on a 4px line grid, regular and semibold only. Machine text (model ids, times, keys) is mono. */
+  h1, h2 { font-weight: 600; }
+  small, time, kbd, code, .meta { font-size: 13px; line-height: 20px; }
+  code, kbd, time, #bot-model, .bot-line small { font-family: var(--mono); }
+  #sidebar { font-size: 13px; line-height: 20px; }
+  #bot-name { font-size: 16px; line-height: 24px; font-weight: 600; }
+  #new, .primary { font-weight: 600; }
+  #chats h2 { font-size: 13px; line-height: 20px; font-weight: 400; }
+  #chat-title { font-size: 16px; line-height: 24px; }
+  #chat-meta, .msg .note, #memory-toggle, #approval-note, #toast, #manage-note, #palette-hint, #results small, #notes small, #notes .none, #notes-panel h2 { font-size: 13px; line-height: 20px; }
+  #notes-panel h2 { font-weight: 400; }
+  #notes b { font-weight: 600; }
+  .start h2, dialog h2 { font-size: 18px; line-height: 24px; }
+  .menu { font-size: 16px; }
+  .welcome-main h1 { font-size: 24px; line-height: 32px; letter-spacing: -0.01em; text-wrap: balance; }
+  .brand { font-weight: 600; }
+  #setup-progress, .fine, .step-status, .sample h2, .quiet-link { font-size: 13px; line-height: 20px; }
+  .step h2 { font-size: 16px; line-height: 24px; }
+  .step-mark { font-size: 13px; font-weight: 600; }
+  .sample h2 { font-weight: 400; }
+  .sample time { line-height: 24px; }
+
+  /* 3. Colour: the sidebar is the bench (bg) and the thread is the log sheet (surface). The accent is kept for the
+     primary action, a request waiting on the person, and focus. Muted text never sits on a fill. */
+  #sidebar, #welcome { background: var(--bg); }
+  #thread { background: var(--surface); }
+  small, time, #chats h2, #chats .none, #chat-meta, #bot-model, .side-link, .msg .note, #memory-toggle, #palette-hint, #results .none, #notes .none,
+  #notes-panel h2, .start p, #setup-progress, .fine, .sample h2, .step-status, .quiet-link, .palette-field > .i, .bot-top > .i, .tool { color: var(--muted); }
+  a { color: var(--accent); }
+  .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  .danger, #manage-note, #notes b.job_failed { color: var(--error-text); }
+  #notes b.needs_approval, #notes b.question { color: var(--accent); }
+  #notes b.job_done { color: var(--ok-text); }
+  .msg.user .body { background: var(--tint); }
+  .msg.error .body, #approval-note, #toast, .problem p { background: var(--error-bg); color: var(--error-text); }
+  .approval { background: var(--accent-soft); border: 1px solid var(--accent); }
+  .approval small { color: var(--text); font-weight: 600; }
+  .approval code { font-weight: 400; }
+  #bell .count { background: var(--accent); color: var(--accent-text); }
+  mark { background: var(--accent-soft); color: inherit; }
+  .pop, dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  dialog::backdrop, #scrim { background: var(--scrim); }
+  #composer { background: var(--surface); border: 1px solid var(--line); }
+  .sample { background: var(--surface); border: 1px solid var(--line); }
+  .sk { background: var(--tint); }
+  .step-mark { background: var(--text); color: var(--bg); }
+  .step[data-state="done"] .step-mark { background: var(--ok-bg); color: var(--ok-text); }
+  .step[data-state="done"] .step-status { color: var(--ok-text); }
+  .step[data-state="locked"] .step-mark, .step[data-state="checking"] .step-mark { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+  .step[data-state="locked"] :is(h2, p) { color: var(--muted); }
+
+  /* 4. Details. Radius: 8 controls, 12 panels and menus, 14 bubbles, 4 small marks, 999 true pills. Flat with 1px lines;
+     only things that float get the shadow. Every pressable thing has hover, active and focus states. */
+  button, .step-action { min-height: 32px; padding: 3px 12px; }
+  button:active:not(:disabled) { background: var(--bg); }
+  .primary:hover:not(:disabled), a.primary:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); border-color: transparent; }
+  .primary:active:not(:disabled), a.primary:active { background: color-mix(in srgb, var(--accent) 72%, var(--text)); }
+  .primary:disabled { background: var(--tint); color: var(--muted); opacity: 1; }
+  .danger:hover:not(:disabled) { border-color: var(--error-text); }
+  /* A control that is disabled for a moment while something loads does not flash. It dims only if the wait is real. */
+  #app :is(button, input, textarea):disabled { transition: opacity .15s .4s, background-color .15s .4s, color .15s .4s; }
+
+  .icon-btn, .side-link, #bot-switch, .menu > button, .menu > a, .note.go, .seg button, .quiet-link {
+    border: 0; border-radius: 8px; background: transparent; color: inherit; text-decoration: none; cursor: pointer;
+  }
+  :is(.icon-btn, .side-link, #bot-switch, .menu > button, .menu > a, .note.go, .seg button, .quiet-link):hover:not(:disabled) { background: var(--hover); }
+  :is(.icon-btn, .side-link, #bot-switch, .menu > button, .menu > a, .note.go, .seg button, .quiet-link):active:not(:disabled) { background: var(--tint); }
+  .side-link, .quiet-link, .tool { color: var(--muted); }
+  :is(.side-link, .quiet-link, .tool):hover:not(:disabled), #bot-switch:hover:not(:disabled) #bot-model, .menu > button:hover small, .note.go:hover small,
+  #results li[aria-selected="true"] small, #manage-list label:hover time { color: var(--text); }
+  .icon-btn { display: inline-grid; place-items: center; flex: none; width: 32px; min-height: 32px; padding: 0; }
+  .side-link { min-height: 28px; font: inherit; }
+
+  #bot-switch { min-height: 48px; }
+  #new { min-height: 32px; padding: 3px 12px; }
+  .chat-row { position: relative; border-radius: 8px; }
+  .chat-row:hover { background: var(--hover); }
+  .chat-row.current, .chat-row:active { background: var(--tint); }
+  .chat-open { min-height: 28px; border: 0; border-radius: 8px; background: none; }
+  .chat-open:active:not(:disabled) { background: none; }
+  .chat-more { position: absolute; top: 2px; right: 2px; width: 24px; min-height: 24px; opacity: 0; }
+  .chat-row:is(:hover, :focus-within, .current) .chat-more, .chat-more[aria-expanded="true"] { opacity: 1; }
+  .chat-row:is(:hover, :focus-within, .current) .chat-open { padding-right: 32px; }
+  #chats, #log, #dock, #results, #manage-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+  #thread.scrolled .bar { border-bottom-color: var(--line); }
+  #bell { grid-auto-flow: column; gap: 4px; width: auto; min-width: 32px; padding: 0 8px; }
+  #bell .count { min-width: 20px; padding: 0 4px; border-radius: 999px; font-size: 13px; line-height: 20px; font-weight: 600; text-align: center; }
+  .msg.user .body, .msg.error .body { border-radius: 14px; }
+  .msg.error .body { padding: 8px 12px; }
+  .msg.found .body { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+  .msg.user.found .body { border-radius: 14px; }
+  .msg.pending .body::after { content: "…"; color: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
+  .tools { opacity: 0; pointer-events: none; }
+  .msg:focus-within .tools, .msg.tapped .tools { opacity: 1; pointer-events: auto; }
+  @media (hover: hover) { .msg:hover .tools { opacity: 1; pointer-events: auto; } }
+  .tool { width: 28px; min-height: 28px; }
+  .edit-box { border-radius: 14px; }
+  .problem p { border-radius: 8px; }
+
+  .approval { border-radius: 12px; }
+  #approval-note { border-radius: 8px; }
+  #composer { border-radius: 12px; }
+  #input { border: 0; border-radius: 0; background: transparent; }
+  #input::placeholder, #search::placeholder { color: var(--muted); opacity: 1; }
+  @supports selector(:has(a)) {
+    #input:focus-visible { outline: none; }
+    #composer:has(#input:focus-visible) { border-color: var(--muted); }
+  }
+  #memory-toggle { border-radius: 8px; cursor: pointer; }
+  #memory-toggle:hover { color: var(--text); }
+  #memory { appearance: none; position: relative; flex: none; width: 28px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
+  #memory::before { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s ease; }
+  #memory:checked { background: var(--text); box-shadow: none; }
+  #memory:checked::before { background: var(--surface); transform: translateX(12px); }
+  #memory:disabled { opacity: .5; cursor: default; }
+  .file { min-height: 28px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 13px; line-height: 20px; }
+  .file .icon-btn { width: 24px; min-height: 24px; border-radius: 999px; color: var(--muted); }
+
+  .pop, dialog, .sample { border-radius: 12px; }
+  .menu hr { border: 0; border-top: 1px solid var(--line); }
+  .menu > button, .menu > a { min-height: 32px; }
+  .menu .i { color: var(--muted); }
+  .note { border-radius: 8px; }
+  .note.go { min-height: 0; font: inherit; }
+  #toast { border-radius: 8px; box-shadow: var(--shadow); cursor: pointer; }
+  #ask { width: min(420px, calc(100vw - 32px)); }
+  #ask-input { padding: 3px 12px; }
+  .seg button[aria-pressed="true"] { background: var(--tint); }
+  #manage-list label { border-radius: 8px; cursor: pointer; }
+  #manage-list label:hover { background: var(--hover); }
+  #manage-list input { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); }
+  .palette-field { border-bottom: 1px solid var(--line); }
+  #search { border: 0; border-radius: 0; background: transparent; outline: none; }
+  #results li { border-radius: 8px; cursor: pointer; }
+  #results li.none { cursor: default; }
+  #results li[aria-selected="true"] { background: var(--tint); }
+  mark { padding: 0 2px; border-radius: 4px; }
+  #palette-hint { border-top: 1px solid var(--line); }
+  kbd { display: inline-block; min-width: 20px; margin-right: 4px; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--muted); text-align: center; }
+  .palette-field kbd { margin: 0; }
+
+  .quiet-link { padding: 4px 8px; }
+  .step:not(:last-child)::before { content: ""; position: absolute; left: 11.5px; top: 32px; bottom: 8px; width: 1px; background: var(--line); }
+  .step-mark { border-radius: 50%; }
+  .step-mark .i, .step[data-state="done"] .num { display: none; }
+  .step[data-state="done"] .step-mark .i { display: block; }
+  .step-action { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); text-decoration: none; }
+  .step-action.primary { border-color: transparent; background: var(--accent); color: var(--accent-text); }
+  .step-action:not(.primary, [aria-disabled="true"]):hover { border-color: var(--accent); }
+  .step-action:not(.primary, [aria-disabled="true"]):active { background: var(--bg); }
+  .step-action[aria-disabled="true"] { color: var(--muted); cursor: default; }
+
+  .sk { border-radius: 4px; animation: pulse 1.6s ease-in-out infinite; }
+  .sk-msg.me .sk { border-radius: 14px; }
+  @keyframes pulse { 50% { opacity: .4; } }
+
+  /* Loading shapes: the same boxes the real content fills, so nothing moves when it arrives. */
+  .sk { display: block; height: 12px; }
+  .sk-label { width: 48px; margin: 20px 8px 8px; }
+  .sk-row { display: flex; align-items: center; height: 28px; padding: 0 8px; }
+  .sk-row:nth-child(2) .sk { width: 82%; } .sk-row:nth-child(3) .sk { width: 64%; } .sk-row:nth-child(5) .sk { width: 56%; }
+  .sk-row:nth-child(6) .sk { width: 76%; } .sk-row:nth-child(8) .sk { width: 70%; } .sk-row:nth-child(9) .sk { width: 48%; } .sk-row:nth-child(10) .sk { width: 60%; }
+  .sk-msg { display: flex; flex-direction: column; gap: 12px; padding: 6px 0 38px; }
+  .sk-msg .sk { width: min(65ch, 100%); }
+  .sk-msg .sk:last-child { width: min(40ch, 70%); }
+  .sk-msg.me { align-items: flex-end; padding: 0 0 32px; }
+  .sk-msg.me .sk { width: min(36ch, 70%); height: 40px; }
+  #bot-name .sk { width: 72px; margin: 6px 0; }
+  #bot-model .sk { width: 120px; height: 8px; margin: 6px 0; }
+  #chat-title .sk { width: min(260px, 60%); margin: 6px 0; }
+  #chat-meta .sk { width: 140px; height: 8px; margin: 6px 0; }
+
+  @media (max-width: 719.98px) {
+    #sidebar { position: fixed; z-index: 20; inset: 0 auto 0 0; width: min(304px, 86vw); visibility: hidden; transform: translateX(-100%); }
+    body.nav-open #sidebar { visibility: visible; transform: none; }
+    #scrim { position: fixed; z-index: 19; inset: 0; }
+    #open-nav { display: inline-flex; }
+    .bar { padding: 8px 12px; }
+    #log { padding: 16px 12px 8px; scrollbar-gutter: auto; }
+    #dock { padding: 0 12px 12px; scrollbar-gutter: auto; }
+    #palette { margin-top: 16px; }
+    .welcome-bar { padding: 12px 16px; }
+    .welcome-body { padding: 16px 16px 32px; }
+    .step { column-gap: 12px; }
+  }
+  @media (min-width: 720px) { #scrim { display: none; } }
+  @media (max-width: 1023.98px) { .welcome-body { grid-template-columns: minmax(0, 34rem); } }
+
+  @media (max-width: 719.98px) {
+    #sidebar { box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
+    .chat-open, .side-link { padding-block: 8px; }
+    .chat-more { top: 6px; }
+    .bar .icon-btn { width: 40px; min-height: 40px; }
+    #palette-hint span + span { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sk, .msg.pending .body::after { animation: none; }
+    #sidebar, #memory::before { transition: none; }
+  }
 </style>
 </head>
-<body>
-<header>
-  <h1>Deorbital</h1>
-  <button id="new" type="button">New chat</button>
-  <a class="nav" href="/usage">Usage</a>
-  <button id="bell" type="button" aria-expanded="false" aria-controls="notes">Notifications<span class="count" hidden></span></button>
-  <a class="nav" href="/settings">Settings</a>
-  <div id="search-box">
-    <input id="search" type="search" placeholder="Search chats (Ctrl+K)" aria-label="Search chats" autocomplete="off"
-      role="combobox" aria-expanded="false" aria-controls="results">
-    <ul id="results" role="listbox" aria-label="Search results" hidden></ul>
-  </div>
-  <label id="memory-toggle" title="When off, the bot is not given its memory in this chat"><input type="checkbox" id="memory" checked disabled> Memory</label>
-  <span class="break"></span>
-  <ul id="notes" aria-label="Notifications" hidden></ul>
-  <select id="bot" aria-label="Bot"></select>
-  <select id="conversation" aria-label="Conversation"></select>
-</header>
-<div id="tools">
-  <button id="rename" type="button" disabled>Rename</button>
-  <button id="archive" type="button" disabled>Archive</button>
-  <button id="delete" type="button" disabled>Delete</button>
-  <button id="open-manage" type="button" disabled>Manage chats…</button>
+<body data-view="loading">
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-switch" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4M8 15l4 4 4-4"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 8 2 8H4s2-2 2-8M10 21h4"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.3-8.3a3.7 3.7 0 0 1 5.2 5.2l-8.3 8.3a1.8 1.8 0 0 1-2.6-2.6L15 6.6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16v4M14 6l4 4"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-2.8-2.2-5-5-5"/><circle cx="12" cy="12" r="1.5"/></symbol>
+</svg>
+
+<div id="app">
+  <aside id="sidebar" aria-label="Chats">
+    <div class="side-top">
+      <button id="bot-switch" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="bot-menu" aria-label="Switch bot" disabled>
+        <span class="bot-top"><span id="bot-name"><span class="sk"></span></span><svg class="i" aria-hidden="true"><use href="#i-switch"/></svg></span>
+        <span id="bot-model"><span class="sk"></span></span>
+      </button>
+      <button id="open-search" class="icon-btn" type="button" aria-label="Search chats" title="Search chats (Ctrl+K)" disabled><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+    </div>
+    <button id="new" class="primary" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>New chat</button>
+    <nav id="chats" aria-label="Chats with this bot">
+      <div class="sk-list" aria-hidden="true">
+        <span class="sk sk-label"></span>
+        <span class="sk-row"><span class="sk"></span></span>
+        <span class="sk-row"><span class="sk"></span></span>
+        <span class="sk sk-label"></span>
+        <span class="sk-row"><span class="sk"></span></span>
+        <span class="sk-row"><span class="sk"></span></span>
+        <span class="sk sk-label"></span>
+        <span class="sk-row"><span class="sk"></span></span>
+        <span class="sk-row"><span class="sk"></span></span>
+        <span class="sk-row"><span class="sk"></span></span>
+      </div>
+    </nav>
+    <div class="side-foot">
+      <button id="open-manage" class="side-link" type="button" disabled>Manage chats</button>
+      <a class="side-link" href="/usage">Usage</a>
+      <a class="side-link" href="/settings">Settings</a>
+    </div>
+  </aside>
+  <div id="scrim" hidden></div>
+  <main id="thread">
+    <div class="bar">
+      <button id="open-nav" class="icon-btn" type="button" aria-label="Open the chat list" aria-controls="sidebar" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button>
+      <div class="title-block">
+        <h1 id="chat-title"><span class="sk"></span></h1>
+        <p id="chat-meta"><span class="sk"></span></p>
+      </div>
+      <button id="chat-more" class="icon-btn" type="button" aria-label="Actions for this chat" title="Actions for this chat" aria-haspopup="menu" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><use href="#i-dots"/></svg></button>
+      <button id="bell" class="icon-btn" type="button" aria-label="Notifications" title="Notifications" aria-expanded="false" aria-controls="notes-panel"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="count" hidden></span></button>
+    </div>
+    <div id="log" role="log" aria-live="polite" aria-label="Messages">
+      <div class="sk-msg me" aria-hidden="true"><span class="sk"></span></div>
+      <div class="sk-msg" aria-hidden="true"><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
+      <div class="sk-msg me" aria-hidden="true"><span class="sk"></span></div>
+      <div class="sk-msg" aria-hidden="true"><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
+    </div>
+    <div id="dock">
+      <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
+      <form id="composer">
+        <ul id="files" aria-label="Files to send" hidden></ul>
+        <textarea id="input" rows="1" placeholder="Message the bot" aria-label="Message" disabled></textarea>
+        <div class="composer-row">
+          <input id="picker" type="file" multiple hidden>
+          <button id="attach" class="icon-btn" type="button" aria-label="Attach files" title="Attach files" disabled><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+          <label id="memory-toggle" title="When off, the bot is not given its memory in this chat"><input type="checkbox" id="memory" role="switch" checked disabled>Memory</label>
+          <button id="send" class="primary" type="submit" disabled>Send</button>
+          <button id="stop" type="button" hidden>Stop</button>
+        </div>
+      </form>
+    </div>
+  </main>
 </div>
-<dialog id="manage" aria-labelledby="manage-title">
-  <h2 id="manage-title">Manage chats</h2>
-  <div class="bar">
-    <button id="show-active" type="button">Chats</button>
-    <button id="show-archived" type="button">Archived</button>
+
+<div id="welcome">
+  <div class="welcome-bar">
+    <span class="brand"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>Deorbital</span>
+    <a class="quiet-link" href="/settings">Settings</a>
   </div>
-  <ul id="manage-list"></ul>
-  <div class="bar">
-    <button id="manage-all" type="button">Select all</button>
-    <button id="manage-archive" type="button"></button>
-    <button id="manage-delete" type="button" class="danger">Delete selected</button>
-    <button id="manage-close" type="button">Close</button>
+  <div class="welcome-body">
+    <section class="welcome-main" aria-labelledby="welcome-title">
+      <h1 id="welcome-title">Deorbital runs your own assistant bots on this machine.</h1>
+      <p>A bot answers in chat, works with the tools you allow, and asks you first before a tool reaches the internet. Set up takes two steps.</p>
+      <p id="setup-progress" role="status">Checking your setup</p>
+      <ol class="steps">
+        <li class="step" id="step-provider" data-state="checking">
+          <span class="step-mark" aria-hidden="true"><span class="num">1</span><svg class="i"><use href="#i-check"/></svg></span>
+          <div class="step-body">
+            <h2>Add a provider</h2>
+            <p>A provider is where a bot gets its model: an OpenRouter key, or the Claude or Codex command-line tool already signed in on this machine.</p>
+            <p class="step-foot"><a class="step-action" id="provider-action" role="link" aria-disabled="true">Add a provider</a><span class="step-status" id="provider-status">Checking</span></p>
+          </div>
+        </li>
+        <li class="step" id="step-bot" data-state="checking">
+          <span class="step-mark" aria-hidden="true"><span class="num">2</span><svg class="i"><use href="#i-check"/></svg></span>
+          <div class="step-body">
+            <h2>Create a bot</h2>
+            <p>Give it a name, instructions, a model and the tools it may use. Each bot gets its own workspace folder.</p>
+            <p class="step-foot"><a class="step-action" id="bot-action" role="link" aria-disabled="true">Create a bot</a><span class="step-status" id="bot-status">Checking</span></p>
+          </div>
+        </li>
+      </ol>
+      <p class="fine">Everything is stored on this machine. An OpenRouter key is kept encrypted and is never shown again.</p>
+    </section>
+    <aside class="sample" aria-labelledby="sample-title">
+      <h2 id="sample-title">An example run, once a bot is set up</h2>
+      <ol>
+        <li><time>08:00</time><span>A schedule starts the bot with your prompt: “Check the nightly build.”</span></li>
+        <li><time>08:01</time><span>The bot reads the build log in its workspace.</span></li>
+        <li><time>08:02</time><span>It wants to fetch a page from the web, so it asks you first. You approve.</span></li>
+        <li><time>08:04</time><span>It hands the failing test to your second bot.</span></li>
+        <li><time>08:07</time><span>It reports back in the chat. The run cost $0.03, listed under Usage.</span></li>
+      </ol>
+    </aside>
   </div>
-  <p id="manage-note" hidden></p>
+</div>
+
+<div id="bot-menu" class="pop menu" role="menu" aria-label="Bots" hidden></div>
+<div id="chat-menu" class="pop menu" role="menu" aria-label="Chat actions" hidden></div>
+<div id="notes-panel" class="pop" role="region" aria-label="Notifications" hidden>
+  <h2>Notifications</h2>
+  <ul id="notes"></ul>
+</div>
+<div id="toast" role="alert" hidden></div>
+<p id="said" class="sr" role="status"></p>
+
+<dialog id="palette" aria-label="Search chats">
+  <div class="palette-field">
+    <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+    <input id="search" type="text" enterkeyhint="search" placeholder="Search messages in every chat" aria-label="Search chats" autocomplete="off" spellcheck="false"
+      role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
+    <kbd>Esc</kbd>
+  </div>
+  <ul id="results" role="listbox" aria-label="Search results" hidden></ul>
+  <p id="palette-hint"><span>Searches every bot's chats</span><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> open the message</span></p>
 </dialog>
-<main>
-  <div id="log" role="log" aria-live="polite"></div>
-  <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
-  <ul id="files" aria-label="Files to send" hidden></ul>
-  <form id="composer">
-    <input id="picker" type="file" multiple hidden>
-    <button id="attach" type="button" aria-label="Attach files" title="Attach files" disabled>+</button>
-    <textarea id="input" rows="1" placeholder="Message the bot…" aria-label="Message" disabled></textarea>
-    <button id="send" type="submit" disabled>Send</button>
-    <button id="stop" type="button" hidden>Stop</button>
+
+<dialog id="ask" aria-labelledby="ask-title">
+  <form id="ask-form" class="dialog-body">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <input id="ask-input" maxlength="200" aria-labelledby="ask-title" autocomplete="off">
+    <div class="dialog-actions">
+      <button id="ask-cancel" type="button">Cancel</button>
+      <button id="ask-ok" type="submit"></button>
+    </div>
   </form>
-</main>
+</dialog>
+
+<dialog id="manage" aria-labelledby="manage-title">
+  <div class="dialog-body">
+    <div class="dialog-head">
+      <h2 id="manage-title">Manage chats</h2>
+      <button id="manage-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="manage-bar">
+      <div class="seg" role="group" aria-label="Which chats to show">
+        <button id="show-active" type="button" aria-pressed="true">Chats</button>
+        <button id="show-archived" type="button" aria-pressed="false">Archived</button>
+      </div>
+      <button id="manage-all" type="button">Select all</button>
+    </div>
+    <ul id="manage-list"></ul>
+    <p id="manage-note" role="status" hidden></p>
+    <div class="dialog-actions">
+      <button id="manage-delete" type="button" class="danger">Delete selected</button>
+      <button id="manage-archive" type="button">Archive selected</button>
+    </div>
+  </div>
+</dialog>
+
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { botId: null, conversationId: null, sending: false, memory: {}, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
+/** Every node on this page is built here or with createElement, and all text goes in as text. Bot text is untrusted. */
+const el = (tag, props, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "i");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
+}
+function iconButton(name, label, className) {
+  const b = el("button", { type: "button", className: "icon-btn " + className, title: label }, icon(name));
+  b.setAttribute("aria-label", label);
+  return b;
+}
 
+const state = { bots: [], botId: null, chats: [], conversationId: null, sending: false, turn: false, memory: {}, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
+const botOf = (id) => state.bots.find((b) => b.id === id);
+const botName = (id) => botOf(id)?.name ?? "A bot";
+const chatTitle = (c) => c.title || c.preview || "Empty chat";
+const stamp = (iso) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+/** A message sent today shows its time only. */
+const shortStamp = (iso) =>
+  new Date(iso).toDateString() === new Date().toDateString() ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : stamp(iso);
+
+/** Reads never come from the browser's cache: after the back button from Settings, a remembered "no bots" would be wrong. */
 async function api(path, init) {
-  const res = await fetch(path, init);
+  const res = await fetch(path, { cache: "no-store", ...init });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || res.statusText);
@@ -166,11 +568,96 @@ async function api(path, init) {
 const sendJson = (method, path, body, signal) =>
   api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}), signal });
 const postJson = (path, body, signal) => sendJson("POST", path, body, signal);
+const patchJson = (path, body) => sendJson("PATCH", path, body);
+
+/** The page is one of three views. The served page starts as "loading", so there is something designed on screen before any data. */
+function setView(view) {
+  document.body.dataset.view = view;
+  document.documentElement.toggleAttribute("data-first-run", view === "welcome");
+  try {
+    if (view === "welcome") localStorage.setItem("deorbital.firstRun", "1");
+    else localStorage.removeItem("deorbital.firstRun");
+  } catch {}
+}
+
+let toastTimer = null;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), 6000);
+}
+$("toast").addEventListener("click", () => ($("toast").hidden = true));
+const say = (text) => ($("said").textContent = text);
+const focusInput = () => matchMedia("(pointer: fine)").matches && $("input").focus();
+
+/** Runs a change that resizes the thread, and keeps the newest message in view if it was in view before. */
+function keepBottom(change) {
+  const log = $("log");
+  const stuck = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  change();
+  if (stuck) log.scrollTop = log.scrollHeight;
+}
+
+/**
+ * One popover at a time: the bot menu, a chat's menu, or the notifications list. It sits under the button that
+ * opened it, closes on Escape or a press anywhere else, and gives focus back to its button.
+ */
+let pop = null;
+function closePop(refocus) {
+  if (!pop) return;
+  const { panel, anchor } = pop;
+  pop = null;
+  panel.hidden = true;
+  anchor.setAttribute("aria-expanded", "false");
+  if (refocus) anchor.focus();
+}
+function showPop(panel, anchor, align) {
+  if (pop?.anchor === anchor) return closePop();
+  closePop();
+  panel.hidden = false;
+  if (panel.classList.contains("menu")) panel.style.minWidth = Math.min(anchor.offsetWidth, 320) + "px";
+  const a = anchor.getBoundingClientRect();
+  const left = align === "right" ? a.right - panel.offsetWidth : a.left;
+  const below = a.bottom + 4;
+  panel.style.left = Math.max(8, Math.min(left, innerWidth - panel.offsetWidth - 8)) + "px";
+  panel.style.top = (below + panel.offsetHeight > innerHeight - 8 ? Math.max(8, a.top - panel.offsetHeight - 4) : below) + "px";
+  anchor.setAttribute("aria-expanded", "true");
+  pop = { panel, anchor };
+  if (panel.classList.contains("menu")) panel.querySelector("button, a")?.focus();
+}
+document.addEventListener("pointerdown", (e) => {
+  if (pop && !pop.panel.contains(e.target) && !pop.anchor.contains(e.target)) closePop();
+});
+addEventListener("resize", () => closePop());
+function menuItem(kids, onClick, role = "menuitem") {
+  const b = el("button", { type: "button" }, ...kids);
+  b.setAttribute("role", role);
+  b.addEventListener("click", () => {
+    closePop();
+    onClick();
+  });
+  return b;
+}
+
+/** Under 720px the sidebar is a drawer. While it is open the thread behind it cannot be reached. */
+function setNav(open) {
+  const wasOpen = document.body.classList.contains("nav-open");
+  document.body.classList.toggle("nav-open", open);
+  $("scrim").hidden = !open;
+  $("thread").inert = open;
+  $("open-nav").setAttribute("aria-expanded", String(open));
+  if (open) (state.botId ? $("new") : $("sidebar").querySelector("a")).focus();
+  else if (wasOpen) $("open-nav").focus();
+}
+$("open-nav").addEventListener("click", () => setNav(true));
+$("scrim").addEventListener("click", () => setNav(false));
+matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false));
 
 /**
  * A bot that wants to use a tool, or has a question, waits for a person. This is the person's answer box. It
- * lives on the chat page because leaving the page ends the wait. What the bot wrote is untrusted text, so it
- * goes in as text.
+ * lives on the chat page because leaving the page ends the wait, and it sits above the message box so it is
+ * seen without scrolling. What the bot wrote is untrusted text, so it goes in as text.
  */
 let shownWaiting = null;
 async function refreshWaiting() {
@@ -178,7 +665,7 @@ async function refreshWaiting() {
   if (!botId) return;
   // While this bot is answering it may be waiting on a helper it handed a task to, and that helper's
   // requests would otherwise sit unseen on a chat page this turn keeps you from leaving.
-  const botIds = [botId, ...(state.sending ? [...$("bot").options].map((o) => o.value).filter((id) => id && id !== botId) : [])];
+  const botIds = [botId, ...(state.turn ? state.bots.map((b) => b.id).filter((id) => id !== botId) : [])];
   let approvals, questions;
   try {
     const found = await Promise.all(
@@ -201,34 +688,32 @@ async function refreshWaiting() {
   const key = approvals.map((a) => "a" + a.id).concat(questions.map((q) => "q" + q.id)).join();
   if (key === shownWaiting) return; // same requests: leave the buttons alone so a click is never lost to a redraw
   shownWaiting = key;
-  const box = $("approvals");
-  box.hidden = key === "";
-  const card = (text, note, buttons) => {
-    const what = Object.assign(document.createElement("span"), { className: "what", textContent: text });
-    what.append(Object.assign(document.createElement("small"), { textContent: note }));
-    const actions = Object.assign(document.createElement("span"), { className: "actions options" });
-    actions.append(...buttons);
-    const row = Object.assign(document.createElement("div"), { className: "approval" });
-    row.append(what, actions);
-    return row;
-  };
-  const from = (id) => (id === botId ? "The bot" : ($("bot").querySelector('option[value="' + id + '"]')?.textContent.split(" · ")[0] ?? "A bot"));
   const button = (text, className, onClick) => {
-    const b = Object.assign(document.createElement("button"), { type: "button", className, textContent: text });
+    const b = el("button", { type: "button", className, textContent: text });
     b.addEventListener("click", onClick);
     return b;
   };
-  box.replaceChildren(
-    ...questions.map((q) =>
-      card(q.question, from(q.botId) + " has a question for you", q.options.map((o) => button(o, "", () => answerWaiting("/api/questions/" + q.id, { answer: o })))),
-    ),
-    ...approvals.map((a) =>
-      card(a.summary, from(a.botId) + " is waiting for your answer · " + a.tool, [
-        button("Approve", "allow", () => answerWaiting("/api/approvals/" + a.id, { decision: "approved" })),
-        button("Deny", "", () => answerWaiting("/api/approvals/" + a.id, { decision: "denied" })),
-      ]),
-    ),
-  );
+  const card = (label, tool, text, buttons) => {
+    const from = el("small", { textContent: label });
+    if (tool) from.append(" ", el("code", { textContent: tool }));
+    return el("div", { className: "approval" },
+      el("div", { className: "what" }, from, el("span", { textContent: text })),
+      el("div", { className: "actions options" }, ...buttons));
+  };
+  keepBottom(() => {
+    $("approvals").hidden = key === "";
+    $("approvals").replaceChildren(
+      ...questions.map((q) =>
+        card(botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("/api/questions/" + q.id, { answer: o })))),
+      ),
+      ...approvals.map((a) =>
+        card(botName(a.botId) + " is waiting for your approval to use", a.tool, a.summary, [
+          button("Approve", "primary allow", () => answerWaiting("/api/approvals/" + a.id, { decision: "approved" })),
+          button("Deny", "", () => answerWaiting("/api/approvals/" + a.id, { decision: "denied" })),
+        ]),
+      ),
+    );
+  });
 }
 
 async function answerWaiting(path, body) {
@@ -237,7 +722,8 @@ async function answerWaiting(path, body) {
     await postJson(path, body);
     $("approval-note")?.remove();
   } catch (err) {
-    $("approvals").prepend(Object.assign(document.createElement("p"), { id: "approval-note", textContent: err.message }));
+    $("approval-note")?.remove();
+    $("approvals").prepend(el("p", { id: "approval-note", textContent: err.message }));
   }
   shownWaiting = null;
   await Promise.all([refreshWaiting(), refreshNotifications()]);
@@ -261,35 +747,33 @@ const isUnseen = (n) => (n.kind.startsWith("job_") ? n.at > seenAt() : true);
 
 let shownNotes = null;
 function renderNotifications() {
-  if (!$("notes").hidden) markSeen(); // a list you are looking at has been seen
+  const open = !$("notes-panel").hidden;
+  if (open) markSeen(); // a list you are looking at has been seen
   const unseen = notes.filter(isUnseen).length;
   const count = $("bell").querySelector(".count");
   count.hidden = unseen === 0;
   count.textContent = String(unseen);
+  $("bell").setAttribute("aria-label", unseen > 0 ? "Notifications, " + unseen + " new" : "Notifications");
   document.title = unseen > 0 ? "(" + unseen + ") Deorbital" : "Deorbital";
-  const list = $("notes");
-  const key = list.hidden ? null : JSON.stringify(notes) + $("bot").length;
-  if (key === null || key === shownNotes) return shownNotes = key; // unchanged: keep rows steady under the pointer
+  const key = open ? JSON.stringify(notes) + state.bots.length + state.botId : null;
+  if (key === null || key === shownNotes) return (shownNotes = key); // unchanged: keep rows steady under the pointer
   shownNotes = key;
-  const botName = (id) => $("bot").querySelector('option[value="' + id + '"]')?.textContent.split(" · ")[0] ?? "A bot";
-  list.replaceChildren(
-    ...(notes.length === 0
-      ? [Object.assign(document.createElement("li"), { className: "none", textContent: "Nothing yet." })]
-      : notes.map((n) => {
-          const li = document.createElement("li");
-          li.append(n.text);
-          li.append(Object.assign(document.createElement("small"), { textContent: KIND_LABEL[n.kind] + " · " + botName(n.botId) + " · " + new Date(n.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) }));
-          if (n.botId !== state.botId && $("bot").querySelector('option[value="' + n.botId + '"]')) {
-            li.className = "go";
-            li.addEventListener("click", () => {
-              if (state.sending) return;
-              $("bot").value = n.botId;
-              selectBot(n.botId).catch((err) => showEmpty(err.message));
-            });
-          }
-          return li;
-        })),
-  );
+  if (notes.length === 0) {
+    return $("notes").replaceChildren(el("li", { className: "none", textContent: "Nothing yet. Approvals, questions and finished jobs show up here." }));
+  }
+  $("notes").replaceChildren(...notes.map((n) => {
+    const kind = el("b", { className: n.kind, textContent: KIND_LABEL[n.kind] });
+    const meta = el("small", {}, kind, " · " + botName(n.botId) + " · " + stamp(n.at));
+    const text = el("span", { textContent: n.text });
+    if (n.botId === state.botId || !botOf(n.botId)) return el("li", {}, el("div", { className: "note" }, text, meta));
+    const go = el("button", { type: "button", className: "note go", title: "Go to " + botName(n.botId) }, text, meta);
+    go.addEventListener("click", () => {
+      if (state.sending) return;
+      closePop();
+      selectBot(n.botId).catch((err) => showProblem(err.message));
+    });
+    return el("li", {}, go);
+  }));
 }
 
 async function refreshNotifications() {
@@ -302,47 +786,64 @@ async function refreshNotifications() {
 }
 
 $("bell").addEventListener("click", () => {
-  const list = $("notes");
-  list.hidden = !list.hidden;
-  $("bell").setAttribute("aria-expanded", String(!list.hidden));
-  if (!list.hidden) markSeen();
+  showPop($("notes-panel"), $("bell"), "right");
+  if (!$("notes-panel").hidden) markSeen();
   renderNotifications();
 });
 
+function syncSend() {
+  $("send").disabled = state.sending || state.botId === null || $("input").value.trim() === "";
+}
 function setBusy(busy) {
   state.sending = busy;
   const ready = !busy && state.botId !== null;
   $("input").disabled = !ready;
-  $("send").disabled = !ready;
+  syncSend();
   $("attach").disabled = !ready || state.limits.maxFiles === 0;
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
-  $("new").disabled = busy || state.botId === null;
-  $("bot").disabled = busy;
-  $("memory").disabled = busy || state.botId === null;
-  $("conversation").disabled = busy;
-  $("search").disabled = busy;
-  for (const b of document.querySelectorAll(".tool")) b.disabled = busy;
-  const chosen = !busy && state.conversationId !== null;
-  for (const id of ["rename", "archive", "delete"]) $(id).disabled = !chosen;
-  $("open-manage").disabled = busy || state.botId === null;
+  for (const b of document.querySelectorAll("#log button, #chats button, #chat-more")) b.disabled = busy;
+  $("new").disabled = !ready;
+  $("bot-switch").disabled = busy || state.bots.length === 0;
+  $("memory").disabled = !ready;
+  $("open-search").disabled = !ready;
+  $("open-manage").disabled = !ready;
 }
 
-function showEmpty(text, link) {
-  const p = Object.assign(document.createElement("p"), { className: "empty", textContent: text });
-  if (link) p.append(" ", Object.assign(document.createElement("a"), { href: link.href, textContent: link.text }));
-  $("log").replaceChildren(p);
+/** A chat with nothing in it yet offers the first message. The offers only fill the message box. */
+const STARTERS = ["What can you help me with?", "Which tools can you use, and which need my approval?", "Sum up your instructions in three lines."];
+function showStart() {
+  const b = botOf(state.botId);
+  if (!b) return $("log").replaceChildren();
+  const offers = STARTERS.map((text) => {
+    const offer = el("button", { type: "button" }, text);
+    offer.addEventListener("click", () => {
+      $("input").value = text;
+      autosize();
+      syncSend();
+      $("input").focus();
+    });
+    return el("li", {}, offer);
+  });
+  $("log").replaceChildren(el("div", { className: "start" },
+    el("h2", { textContent: "New chat with " + b.name }),
+    el("p", {}, b.name + " answers with ", el("code", { textContent: b.model }), ". Write a message below, or start from one of these."),
+    el("ul", { className: "starters" }, ...offers)));
+}
+
+/** Something failed where the thread would be. Says what, and offers the way out. */
+function showProblem(text) {
+  const again = el("button", { type: "button", textContent: "Try again" });
+  again.addEventListener("click", () => location.reload());
+  $("log").replaceChildren(el("div", { className: "problem" }, el("p", { textContent: text }), again));
 }
 
 const sizeText = (n) => (n < 1024 ? n + " B" : n < 1024 * 1024 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB");
 
 /** A file name is whatever the user's computer called it, so it goes in as text. */
 function fileChip(name, size, onRemove) {
-  const chip = Object.assign(document.createElement(onRemove ? "li" : "span"), { className: "file" });
-  chip.append(Object.assign(document.createElement("span"), { className: "label", textContent: name }));
-  chip.append(Object.assign(document.createElement("small"), { textContent: sizeText(size) }));
+  const chip = el(onRemove ? "li" : "span", { className: "file" }, el("span", { className: "label", textContent: name }), el("small", { textContent: sizeText(size) }));
   if (onRemove) {
-    const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "Remove " + name });
-    remove.setAttribute("aria-label", "Remove " + name);
+    const remove = iconButton("x", "Remove " + name, "");
     remove.addEventListener("click", onRemove);
     chip.append(remove);
   }
@@ -350,13 +851,14 @@ function fileChip(name, size, onRemove) {
 }
 
 function renderFiles() {
-  const list = $("files");
-  list.hidden = state.files.length === 0;
-  list.replaceChildren(...state.files.map((f) => fileChip(f.name, f.size, () => {
-    state.files = state.files.filter((x) => x !== f);
-    renderFiles();
-  })));
-  $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files…" : "Message the bot…";
+  keepBottom(() => {
+    $("files").hidden = state.files.length === 0;
+    $("files").replaceChildren(...state.files.map((f) => fileChip(f.name, f.size, () => {
+      state.files = state.files.filter((x) => x !== f);
+      renderFiles();
+    })));
+  });
+  $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files" : "Message " + (botOf(state.botId)?.name ?? "the bot");
 }
 
 function pickFiles(picked) {
@@ -381,59 +883,78 @@ const toBase64 = (file) =>
     reader.readAsDataURL(file);
   });
 
-/** Bot replies are untrusted text, so everything goes in through textContent, never as HTML. */
+/** Bot replies are untrusted text, so everything goes in through textContent, never as markup. */
 function addMessage(role, text, extraClass, message) {
   const log = $("log");
-  if (log.querySelector(".empty")) log.replaceChildren();
-  const el = document.createElement("div");
-  el.className = "msg " + role + (extraClass ? " " + extraClass : "");
-  el.body = Object.assign(document.createElement("div"), { className: "body", textContent: text });
-  el.append(el.body);
-  if (message?.stopped) el.append(Object.assign(document.createElement("div"), { className: "note", textContent: "Stopped" }));
-  for (const a of message?.attachments ?? []) el.append(fileChip(a.name, a.size));
-  if (message?.id !== undefined) el.dataset.id = message.id;
+  if (!log.querySelector(".msg")) log.replaceChildren(); // the loading shapes, the first-message offer, or a problem
+  const row = el("div", { className: "msg " + role + (extraClass ? " " + extraClass : "") });
+  row.body = el("div", { className: "body", textContent: text });
+  row.append(row.body);
+  const attached = message?.attachments ?? [];
+  if (attached.length > 0) row.append(el("div", { className: "attached" }, ...attached.map((a) => fileChip(a.name, a.size))));
+  if (message?.stopped) row.append(el("div", { className: "note", textContent: "Stopped" }));
+  if (message?.id !== undefined) row.dataset.id = message.id;
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  log.append(el);
+  log.append(row);
   if (atBottom || role === "user") log.scrollTop = log.scrollHeight;
-  return el;
+  return row;
 }
 
-function toolButton(label, onClick) {
-  const b = Object.assign(document.createElement("button"), { type: "button", className: "tool", textContent: label });
+function toolButton(name, label, onClick) {
+  const b = iconButton(name, label, "tool");
   b.disabled = state.sending;
   b.addEventListener("click", onClick);
   return b;
 }
-
-/** Copy on every message, Edit on yours, and Regenerate (or Retry, when the bot never answered) on the last one. */
-function addTools(el, m, isLast) {
-  const tools = Object.assign(document.createElement("div"), { className: "tools" });
-  const copy = toolButton("Copy", async () => {
-    try {
-      await navigator.clipboard.writeText(m.content);
-      copy.textContent = "Copied";
-    } catch {
-      copy.textContent = "Copy failed";
-    }
-    setTimeout(() => (copy.textContent = "Copy"), 1500);
-  });
-  tools.append(copy);
-  if (m.role === "user") tools.append(toolButton("Edit", () => startEdit(el, m)));
-  if (isLast) tools.append(toolButton(m.role === "assistant" ? "Regenerate" : "Retry", regenerate));
-  el.append(tools);
+function setTool(button, name, label) {
+  button.replaceChildren(icon(name));
+  button.title = label;
+  button.setAttribute("aria-label", label);
 }
 
-function startEdit(el, m) {
-  const box = Object.assign(document.createElement("textarea"), { className: "edit-box", value: m.content, rows: 3 });
-  const row = Object.assign(document.createElement("div"), { className: "tools" });
-  row.append(
-    toolButton("Save and resend", () => {
-      const text = box.value.trim();
-      if (text) resend(el, m, text);
-    }),
-    toolButton("Cancel", () => loadMessages().catch((err) => showEmpty(err.message))),
-  );
-  el.replaceChildren(box, row);
+/**
+ * Copy on every message, Edit on yours, and Regenerate (or Retry, when the bot never answered) on the last one.
+ * They show while the pointer is on the message or focus is inside it, and on a touch screen after a tap.
+ */
+function addTools(row, m, isLast) {
+  const tools = el("div", { className: "tools" });
+  const copy = toolButton("copy", "Copy", async () => {
+    let done = "Copied";
+    try {
+      await navigator.clipboard.writeText(m.content);
+    } catch {
+      done = "Copy failed";
+    }
+    setTool(copy, done === "Copied" ? "check" : "x", done);
+    say(done);
+    setTimeout(() => setTool(copy, "copy", "Copy"), 1500);
+  });
+  tools.append(copy);
+  if (m.role === "user") tools.append(toolButton("pencil", "Edit", () => startEdit(row, m)));
+  if (isLast) tools.append(toolButton("redo", m.role === "assistant" ? "Regenerate" : "Retry", regenerate));
+  tools.append(el("time", { dateTime: m.createdAt, textContent: shortStamp(m.createdAt) }));
+  row.append(tools);
+}
+$("log").addEventListener("scroll", () => $("thread").classList.toggle("scrolled", $("log").scrollTop > 0), { passive: true });
+$("log").addEventListener("click", (e) => {
+  if (!matchMedia("(hover: none)").matches || e.target.closest("button, textarea")) return;
+  const row = e.target.closest(".msg");
+  for (const other of $("log").querySelectorAll(".msg.tapped")) if (other !== row) other.classList.remove("tapped");
+  row?.classList.toggle("tapped");
+});
+
+function startEdit(row, m) {
+  const box = el("textarea", { className: "edit-box", value: m.content, rows: 3 });
+  box.setAttribute("aria-label", "Edit your message");
+  const cancel = el("button", { type: "button", textContent: "Cancel" });
+  const save = el("button", { type: "button", className: "primary", textContent: "Save and resend" });
+  cancel.addEventListener("click", () => loadMessages().catch((err) => showProblem(err.message)));
+  save.addEventListener("click", () => {
+    const text = box.value.trim();
+    if (text) resend(row, m, text);
+  });
+  row.classList.add("editing");
+  row.replaceChildren(box, el("div", { className: "edit-actions" }, cancel, save));
   box.focus();
 }
 
@@ -442,33 +963,136 @@ function stickToBottom() {
   if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
 }
 
-function conversationLabel(c) {
-  const when = new Date(c.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  return (c.title || c.preview || "Empty chat") + " · " + when;
+/** The chat list, newest first as the server sends it, under the day each chat started. */
+function dayGroup(iso) {
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(new Date(iso))) / 86400000);
+  return days <= 0 ? "Today" : days === 1 ? "Yesterday" : "Earlier";
+}
+function chatRow(c) {
+  const title = chatTitle(c);
+  const current = c.id === state.conversationId;
+  const open = el("button", { type: "button", className: "chat-open", textContent: title, title });
+  if (current) open.setAttribute("aria-current", "true");
+  open.addEventListener("click", () => openChat(c.id));
+  const more = iconButton("dots", "Actions for " + title, "chat-more");
+  more.setAttribute("aria-haspopup", "menu");
+  more.setAttribute("aria-expanded", "false");
+  more.addEventListener("click", () => showChatMenu(more, c));
+  open.disabled = more.disabled = state.sending;
+  return el("li", { className: "chat-row" + (current ? " current" : "") }, open, more);
+}
+function renderChats() {
+  if (state.chats.length === 0) return $("chats").replaceChildren(el("p", { className: "none", textContent: "No chats with " + botName(state.botId) + " yet." }));
+  const groups = new Map();
+  for (const c of state.chats) groups.set(dayGroup(c.createdAt), [...(groups.get(dayGroup(c.createdAt)) ?? []), c]);
+  $("chats").replaceChildren(...[...groups].flatMap(([name, chats]) => [el("h2", { textContent: name }), el("ul", {}, ...chats.map(chatRow))]));
+}
+function renderHead() {
+  const b = botOf(state.botId);
+  const c = state.chats.find((x) => x.id === state.conversationId);
+  $("bot-name").textContent = b?.name ?? "";
+  $("bot-model").textContent = b?.model ?? "";
+  $("bot-switch").setAttribute("aria-label", b ? "Switch bot. Now: " + b.name : "Switch bot");
+  $("chat-title").textContent = c ? chatTitle(c) : state.conversationId ? "Chat" : "New chat";
+  $("chat-meta").textContent = b ? b.name + (c ? " · " + stamp(c.createdAt) : "") : "";
+  $("chat-more").hidden = !c;
+  $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files" : "Message " + (b?.name ?? "the bot");
 }
 
-/** Memory is per conversation. A chat that has not started yet keeps whatever the box says until its first message. */
+function showBotMenu() {
+  $("bot-menu").replaceChildren(
+    ...state.bots.map((b) => {
+      const line = el("span", { className: "bot-line" }, el("span", { textContent: b.name }), el("small", { textContent: b.model }));
+      const item = menuItem(b.id === state.botId ? [line, icon("check")] : [line], () => {
+        if (b.id !== state.botId) selectBot(b.id).catch((err) => showProblem(err.message));
+      }, "menuitemradio");
+      item.setAttribute("aria-checked", String(b.id === state.botId));
+      return item;
+    }),
+    el("hr", {}),
+    el("a", { href: "/settings#bots-title", textContent: "Add or edit bots" }),
+  );
+  showPop($("bot-menu"), $("bot-switch"), "left");
+}
+$("bot-switch").addEventListener("click", showBotMenu);
+
+/** Rename, archive and delete live on the chat they apply to: its row in the list, and the header of the open chat. */
+function showChatMenu(anchor, c) {
+  const remove = menuItem(["Delete"], () => deleteChat(c));
+  remove.className = "danger";
+  $("chat-menu").replaceChildren(
+    menuItem(["Rename"], () => renameChat(c)),
+    menuItem(["Archive"], () => changeChat(c.id, (id) => patchJson("/api/conversations/" + id, { archived: true }), true)),
+    remove,
+  );
+  showPop($("chat-menu"), anchor, anchor.id === "chat-more" ? "right" : "left");
+}
+$("chat-more").addEventListener("click", () => {
+  const c = state.chats.find((x) => x.id === state.conversationId);
+  if (c) showChatMenu($("chat-more"), c);
+});
+
+/** A small dialog for the two things that need a second step: a new name, and a yes before deleting. */
+function ask({ title, text, value, ok, danger }) {
+  const dialog = $("ask");
+  $("ask-title").textContent = title;
+  $("ask-text").textContent = text ?? "";
+  $("ask-text").hidden = !text;
+  $("ask-input").hidden = value === undefined;
+  $("ask-input").value = value ?? "";
+  $("ask-ok").textContent = ok;
+  $("ask-ok").className = danger ? "danger" : "primary";
+  dialog.returnValue = "";
+  dialog.showModal();
+  if (value !== undefined) $("ask-input").select();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue !== "ok" ? null : value === undefined ? true : $("ask-input").value), { once: true });
+  });
+}
+$("ask-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  $("ask").close("ok");
+});
+$("ask-cancel").addEventListener("click", () => $("ask").close());
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.addEventListener("click", (e) => {
+    const r = dialog.getBoundingClientRect();
+    if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close();
+  });
+}
+
+async function renameChat(c) {
+  const title = await ask({ title: "Rename chat", value: c.title || c.preview || "", ok: "Save name" });
+  if (title === null || title.trim() === "") return;
+  changeChat(c.id, (id) => patchJson("/api/conversations/" + id, { title }), false);
+}
+async function deleteChat(c) {
+  const sure = await ask({ title: "Delete this chat?", text: "“" + chatTitle(c) + "” and all its messages will be deleted. This cannot be undone.", ok: "Delete chat", danger: true });
+  if (sure) changeChat(c.id, (id) => api("/api/conversations/" + id, { method: "DELETE" }), true);
+}
+
+/** Memory is per chat. A chat that has not started yet keeps whatever the switch says until its first message. */
 async function setMemory(on) {
   if (!state.conversationId) return;
-  await sendJson("PATCH", "/api/conversations/" + state.conversationId, { memory: on });
+  await patchJson("/api/conversations/" + state.conversationId, { memory: on });
   state.memory[state.conversationId] = on;
 }
 
 function fillConversations(list, selectedId) {
+  state.chats = list;
   state.memory = Object.fromEntries(list.map((c) => [c.id, c.memory]));
-  const select = $("conversation");
-  select.replaceChildren(new Option("New chat", ""));
-  for (const c of list) select.append(new Option(conversationLabel(c), c.id));
-  select.value = selectedId ?? "";
-  state.conversationId = select.value || null;
+  state.conversationId = list.some((c) => c.id === selectedId) ? selectedId : null;
   if (state.conversationId) $("memory").checked = state.memory[state.conversationId] !== false;
+  renderChats();
+  renderHead();
 }
 
 async function loadMessages(focusMessageId) {
-  if (!state.conversationId) return showEmpty("Say something to start a conversation.");
+  if (!state.conversationId) return showStart();
   const messages = await (await api("/api/conversations/" + state.conversationId + "/messages")).json();
   $("log").replaceChildren();
-  if (messages.length === 0) showEmpty("Say something to start a conversation.");
+  if (messages.length === 0) showStart();
   messages.forEach((m, i) => addTools(addMessage(m.role, m.content, m.stopped ? "stopped" : "", m), m, i === messages.length - 1));
   const found = focusMessageId && $("log").querySelector('[data-id="' + focusMessageId + '"]');
   if (found) {
@@ -477,7 +1101,7 @@ async function loadMessages(focusMessageId) {
   }
 }
 
-/** Controls stay disabled while a bot's conversations load, so a message can never go to the previous bot. */
+/** Controls stay disabled while a bot's chats load, so a message can never go to the previous bot. */
 async function selectBot(botId, conversationId, focusMessageId) {
   setBusy(true);
   try {
@@ -485,48 +1109,53 @@ async function selectBot(botId, conversationId, focusMessageId) {
     $("memory").checked = true;
     shownWaiting = null;
     $("approvals").hidden = true;
+    renderHead();
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
     fillConversations(list, conversationId ?? list[0]?.id ?? null);
-    await loadMessages(focusMessageId);
-    $("input").focus();
+    await Promise.all([loadMessages(focusMessageId), refreshWaiting()]);
   } finally {
     setBusy(false);
   }
+  if (!focusMessageId) focusInput();
 }
 
 async function refreshConversations(selectedId) {
   fillConversations(await (await api("/api/bots/" + state.botId + "/conversations")).json(), selectedId);
 }
 
-/** Change the current chat, then show the list again. An archived or deleted chat leaves the list, so the page starts a new chat. */
-async function changeCurrent(action, leaves) {
-  const id = state.conversationId;
+/** Open a chat from the list, or a new one when there is no id. */
+async function openChat(id, focusMessageId) {
+  state.conversationId = id;
+  $("memory").checked = id ? state.memory[id] !== false : true;
+  renderChats();
+  renderHead();
+  setNav(false);
+  setBusy(true);
+  try {
+    await loadMessages(focusMessageId);
+  } catch (err) {
+    showProblem(err.message);
+  } finally {
+    setBusy(false);
+    if (!focusMessageId) focusInput();
+  }
+}
+$("new").addEventListener("click", () => openChat(null));
+
+/** Change one chat, then show the list again. An archived or deleted chat leaves the list. If it was the open one, the page starts a new chat. */
+async function changeChat(id, action, leaves) {
+  const wasOpen = id === state.conversationId;
   setBusy(true);
   try {
     await action(id);
-    await refreshConversations(leaves ? null : id);
-    await loadMessages();
+    await refreshConversations(wasOpen && leaves ? null : state.conversationId);
+    if (wasOpen && leaves) await loadMessages();
   } catch (err) {
-    alert(err.message);
+    toast(err.message);
   } finally {
     setBusy(false);
   }
 }
-const patchJson = (path, body) =>
-  api(path, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-
-$("rename").addEventListener("click", () => {
-  const current = $("conversation").selectedOptions[0]?.textContent.replace(/ · [^·]*$/, "") ?? "";
-  const title = prompt("Name this chat", current);
-  if (title === null || title.trim() === "") return;
-  changeCurrent((id) => patchJson("/api/conversations/" + id, { title }), false);
-});
-$("archive").addEventListener("click", () =>
-  changeCurrent((id) => patchJson("/api/conversations/" + id, { archived: true }), true));
-$("delete").addEventListener("click", () => {
-  if (!confirm("Delete this chat and all its messages? This cannot be undone.")) return;
-  changeCurrent((id) => api("/api/conversations/" + id, { method: "DELETE" }), true);
-});
 
 /** Bulk actions. The list shows either the active chats or the archived ones, and each row is a checkbox. */
 const manage = { archived: false };
@@ -536,15 +1165,11 @@ async function loadManage() {
   $("show-archived").setAttribute("aria-pressed", String(manage.archived));
   $("manage-archive").textContent = manage.archived ? "Unarchive selected" : "Archive selected";
   $("manage-list").replaceChildren(...(list.length === 0
-    ? [Object.assign(document.createElement("li"), { className: "none", textContent: manage.archived ? "Nothing archived." : "No chats." })]
-    : list.map((c) => {
-        const box = Object.assign(document.createElement("input"), { type: "checkbox", value: c.id });
-        const label = document.createElement("label");
-        label.append(box, conversationLabel(c));
-        const li = document.createElement("li");
-        li.append(label);
-        return li;
-      })));
+    ? [el("li", { className: "none", textContent: manage.archived ? "Nothing archived." : "No chats." })]
+    : list.map((c) => el("li", {}, el("label", {},
+        el("input", { type: "checkbox", value: c.id }),
+        el("span", { className: "name", textContent: chatTitle(c) }),
+        el("time", { dateTime: c.createdAt, textContent: new Date(c.createdAt).toLocaleDateString([], { month: "short", day: "numeric" }) }))))));
 }
 const picked = () => [...$("manage-list").querySelectorAll("input:checked")].map((b) => b.value);
 function manageNote(text) {
@@ -564,14 +1189,19 @@ async function bulk(action, doneWord) {
   setBusy(false);
   if (failed.length > 0) manageNote(failed.length + " of " + ids.length + " could not be " + doneWord + ": " + failed[0].reason.message);
 }
-$("open-manage").addEventListener("click", async () => {
-  manage.archived = false;
+const showManage = (archived) => {
+  manage.archived = archived;
   manageNote(null);
-  await loadManage().catch((err) => manageNote(err.message));
+  return loadManage().catch((err) => manageNote(err.message));
+};
+$("open-manage").addEventListener("click", async () => {
+  setNav(false);
+  $("manage-title").textContent = "Manage chats with " + botName(state.botId);
+  await showManage(false);
   $("manage").showModal();
 });
-$("show-active").addEventListener("click", () => { manage.archived = false; manageNote(null); loadManage().catch((e) => manageNote(e.message)); });
-$("show-archived").addEventListener("click", () => { manage.archived = true; manageNote(null); loadManage().catch((e) => manageNote(e.message)); });
+$("show-active").addEventListener("click", () => showManage(false));
+$("show-archived").addEventListener("click", () => showManage(true));
 $("manage-all").addEventListener("click", () => {
   const boxes = [...$("manage-list").querySelectorAll("input")];
   const all = boxes.every((b) => b.checked);
@@ -579,19 +1209,20 @@ $("manage-all").addEventListener("click", () => {
 });
 $("manage-archive").addEventListener("click", () =>
   bulk((id) => patchJson("/api/conversations/" + id, { archived: !manage.archived }), manage.archived ? "unarchived" : "archived").catch((e) => manageNote(e.message)));
-$("manage-delete").addEventListener("click", () => {
+$("manage-delete").addEventListener("click", async () => {
   const n = picked().length;
-  if (n > 0 && !confirm("Delete " + n + (n === 1 ? " chat" : " chats") + " and all their messages? This cannot be undone.")) return;
+  if (n > 0 && !(await ask({ title: "Delete " + n + (n === 1 ? " chat?" : " chats?"), text: (n === 1 ? "The chat and all its messages" : "The chats and all their messages") + " will be deleted. This cannot be undone.", ok: n === 1 ? "Delete chat" : "Delete chats", danger: true }))) return;
   bulk((id) => api("/api/conversations/" + id, { method: "DELETE" }), "deleted").catch((e) => manageNote(e.message));
 });
 $("manage-close").addEventListener("click", () => $("manage").close());
 
 /**
- * Stream one turn into the log, then reload the stored conversation so message ids, the Stopped note and
+ * Stream one turn into the log, then reload the stored chat so message ids, the Stopped note and
  * the buttons match what the server kept. `prepare` puts the log in the state the turn starts from.
  */
 async function run(path, body, prepare) {
   setBusy(true);
+  state.turn = true;
   prepare();
   const reply = addMessage("assistant", "", "pending");
   const cancel = new AbortController();
@@ -634,6 +1265,7 @@ async function run(path, body, prepare) {
     if (err.name !== "AbortError") failure = err.message;
   } finally {
     state.cancel = null;
+    state.turn = false;
     $("send").hidden = false;
     $("stop").hidden = true;
     const partial = reply.body.textContent;
@@ -645,7 +1277,7 @@ async function run(path, body, prepare) {
       addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
     }
     setBusy(false);
-    $("input").focus();
+    focusInput();
   }
 }
 
@@ -662,10 +1294,10 @@ const regenerate = () =>
     if (last?.classList.contains("assistant")) last.remove(); // the stored reply stays until the new one replaces it
   });
 
-const resend = (el, m, text) =>
+const resend = (row, m, text) =>
   run((id) => "/api/conversations/" + id + "/messages/" + m.id + "/edit", { content: text }, () => {
-    while (el.nextElementSibling) el.nextElementSibling.remove();
-    el.remove();
+    while (row.nextElementSibling) row.nextElementSibling.remove();
+    row.remove();
     addMessage("user", text);
   });
 
@@ -680,15 +1312,27 @@ $("stop").addEventListener("click", async () => {
   }
 });
 
+function autosize() {
+  const box = $("input");
+  keepBottom(() => {
+    box.style.height = "auto";
+    box.style.height = Math.min(box.scrollHeight, innerHeight * 0.4) + "px";
+  });
+}
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
   if (!text || state.sending || !state.botId) return;
   const files = state.files;
   $("input").value = "";
+  autosize();
   state.files = [];
   renderFiles();
   send(text, files);
+});
+$("input").addEventListener("input", () => {
+  autosize();
+  syncSend();
 });
 $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -703,7 +1347,7 @@ $("memory").addEventListener("change", async (e) => {
     await setMemory(box.checked);
   } catch (err) {
     box.checked = !box.checked;
-    alert("Could not change memory for this chat: " + err.message);
+    toast("Could not change memory for this chat: " + err.message);
   } finally {
     box.disabled = state.sending || state.botId === null;
   }
@@ -713,31 +1357,10 @@ $("picker").addEventListener("change", (e) => {
   pickFiles([...e.target.files]);
   e.target.value = "";
 });
-$("bot").addEventListener("change", (e) => selectBot(e.target.value).catch((err) => showEmpty(err.message)));
-$("conversation").addEventListener("change", async (e) => {
-  state.conversationId = e.target.value || null;
-  $("memory").checked = state.conversationId ? state.memory[state.conversationId] !== false : true;
-  setBusy(true);
-  try {
-    await loadMessages();
-  } catch (err) {
-    showEmpty(err.message);
-  } finally {
-    setBusy(false);
-  }
-});
-$("new").addEventListener("click", () => {
-  $("conversation").value = "";
-  state.conversationId = null;
-  $("memory").checked = true;
-  setBusy(false);
-  loadMessages();
-  $("input").focus();
-});
 
 /**
- * Search across every bot's chats. The server marks matches with control characters, so the snippet goes in as
- * text with <mark> elements built by hand, never as HTML. Ctrl/Cmd+K focuses the box.
+ * Search across every bot's chats, in a palette opened by its button or Ctrl/Cmd+K. The server marks matches
+ * with control characters, so the snippet goes in as text with <mark> elements built by hand, never as markup.
  */
 const MARK = /\u0001([^\u0002]*)\u0002/;
 const search = { hits: [], active: -1, timer: null, seq: 0 };
@@ -747,39 +1370,39 @@ function snippetNode(snippet) {
   for (let rest = snippet; rest !== ""; ) {
     const m = MARK.exec(rest);
     if (!m) { out.append(rest); break; }
-    out.append(rest.slice(0, m.index), Object.assign(document.createElement("mark"), { textContent: m[1] }));
+    out.append(rest.slice(0, m.index), el("mark", { textContent: m[1] }));
     rest = rest.slice(m.index + m[0].length);
   }
   return out;
 }
 
-function closeResults() {
+function clearResults() {
   search.hits = [];
   search.active = -1;
   $("results").hidden = true;
+  $("results").replaceChildren();
   $("search").setAttribute("aria-expanded", "false");
+  $("search").removeAttribute("aria-activedescendant");
 }
 
 function highlight(index) {
   search.active = index;
   [...$("results").children].forEach((li, i) => li.setAttribute("aria-selected", String(i === index)));
   $("results").children[index]?.scrollIntoView({ block: "nearest" });
+  if (index >= 0) $("search").setAttribute("aria-activedescendant", "hit-" + index);
 }
 
-function showResults(hits) {
+function showResults(hits, problem) {
   search.hits = hits;
-  const botName = (id) => [...$("bot").options].find((o) => o.value === id)?.text.split(" · ")[0] ?? "";
   const items = hits.map((h, i) => {
-    const li = Object.assign(document.createElement("li"), { role: "option", id: "hit-" + i });
-    const meta = Object.assign(document.createElement("small"), {
-      textContent: botName(h.botId) + " · " + new Date(h.createdAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
-    });
-    li.append(snippetNode(h.snippet), meta);
-    li.addEventListener("mousedown", (e) => e.preventDefault()); // keep focus so the click lands before blur closes the list
+    const who = h.role === "user" ? "You, to " + botName(h.botId) : botName(h.botId);
+    const li = el("li", { id: "hit-" + i }, el("span", {}, snippetNode(h.snippet)), el("small", { textContent: who + " · " + stamp(h.createdAt) }));
+    li.setAttribute("role", "option");
+    li.addEventListener("pointermove", () => search.active !== i && highlight(i));
     li.addEventListener("click", () => openHit(h));
     return li;
   });
-  if (items.length === 0) items.push(Object.assign(document.createElement("li"), { className: "none", textContent: "No chats match." }));
+  if (items.length === 0) items.push(el("li", { className: "none", textContent: problem ?? "No messages match." }));
   $("results").replaceChildren(...items);
   $("results").hidden = false;
   $("search").setAttribute("aria-expanded", "true");
@@ -787,21 +1410,22 @@ function showResults(hits) {
 }
 
 async function openHit(hit) {
-  closeResults();
-  $("search").value = "";
+  $("palette").close();
   if (state.sending) return;
+  setNav(false);
   setBusy(true);
   try {
     if (hit.botId !== state.botId) {
-      $("bot").value = hit.botId;
       await selectBot(hit.botId, hit.conversationId, hit.messageId);
     } else {
-      $("conversation").value = hit.conversationId;
       state.conversationId = hit.conversationId;
+      $("memory").checked = state.memory[hit.conversationId] !== false;
+      renderChats();
+      renderHead();
       await loadMessages(hit.messageId);
     }
   } catch (err) {
-    showEmpty(err.message);
+    showProblem(err.message);
   } finally {
     setBusy(false);
   }
@@ -810,28 +1434,34 @@ async function openHit(hit) {
 async function runSearch() {
   const q = $("search").value.trim();
   const seq = ++search.seq;
-  if (q === "") return closeResults();
+  if (q === "") return clearResults();
   try {
     const hits = await (await api("/api/search?q=" + encodeURIComponent(q))).json();
     if (seq === search.seq) showResults(hits);
   } catch (err) {
-    if (seq !== search.seq) return;
-    showResults([]);
-    $("results").firstChild.textContent = "Search failed: " + err.message;
+    if (seq === search.seq) showResults([], "Search failed: " + err.message);
   }
 }
 
+function openPalette() {
+  if ($("palette").open || $("open-search").disabled || document.querySelector("dialog[open]")) return;
+  closePop();
+  $("palette").showModal();
+  $("search").focus();
+}
+$("open-search").addEventListener("click", openPalette);
+$("palette").addEventListener("close", () => {
+  search.seq++;
+  clearTimeout(search.timer);
+  $("search").value = "";
+  clearResults();
+});
 $("search").addEventListener("input", () => {
   clearTimeout(search.timer);
   search.timer = setTimeout(runSearch, 180);
 });
 $("search").addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    search.seq++;
-    closeResults();
-    $("search").value = "";
-    $("search").blur();
-  } else if (e.key === "ArrowDown" && search.hits.length > 0) {
+  if (e.key === "ArrowDown" && search.hits.length > 0) {
     e.preventDefault();
     highlight((search.active + 1) % search.hits.length);
   } else if (e.key === "ArrowUp" && search.hits.length > 0) {
@@ -843,33 +1473,90 @@ $("search").addEventListener("keydown", (e) => {
     if (hit) openHit(hit);
   }
 });
-$("search").addEventListener("blur", () => { search.seq++; closeResults(); });
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    $("search").focus();
-    $("search").select();
+    openPalette();
+  } else if (e.key === "Escape" && pop) {
+    closePop(true);
+  } else if (e.key === "Escape" && document.body.classList.contains("nav-open")) {
+    setNav(false);
+  } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && pop?.panel.classList.contains("menu")) {
+    e.preventDefault();
+    const items = [...pop.panel.querySelectorAll("button, a")];
+    const next = items.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : -1);
+    items[(next + items.length) % items.length].focus();
   }
 });
 
-(async function start() {
+/**
+ * First run: no bots yet. The page shows the two steps to the first chat and where each one stands. A bot needs
+ * a provider, so the second step cannot be taken until the first is done.
+ */
+function setStep(name, stepState, status, href, label, primary) {
+  $("step-" + name).dataset.state = stepState;
+  $(name + "-status").textContent = status;
+  const action = $(name + "-action");
+  action.textContent = label;
+  action.classList.toggle("primary", primary);
+  if (href) {
+    action.href = href;
+    action.removeAttribute("aria-disabled");
+    action.removeAttribute("role");
+  } else {
+    action.removeAttribute("href");
+    action.setAttribute("aria-disabled", "true");
+    action.setAttribute("role", "link");
+  }
+}
+async function showWelcome() {
+  let providers = [];
+  let problem = null;
+  try {
+    providers = await (await api("/api/providers")).json();
+  } catch (err) {
+    problem = err.message;
+  }
+  const names = providers.slice(0, 2).map((p) => p.name).join(", ") + (providers.length > 2 ? " and " + (providers.length - 2) + " more" : "");
+  if (problem) setStep("provider", "todo", "Could not check your providers: " + problem, "/settings#provider-form", "Add a provider", true);
+  else if (providers.length === 0) setStep("provider", "todo", "Not added yet", "/settings#provider-form", "Add a provider", true);
+  else setStep("provider", "done", "Added: " + names, "/settings#provider-form", "Add another", false);
+  if (providers.length === 0) setStep("bot", "locked", "Needs a provider first", null, "Create a bot", false);
+  else setStep("bot", "todo", "No bots yet", "/settings#bot-form", "Create a bot", true);
+  $("setup-progress").textContent = (providers.length === 0 ? "0" : "1") + " of 2 steps done";
+  setView("welcome");
+}
+
+let polling = null;
+async function start() {
   setBusy(true);
   try {
-    state.limits = await (await api("/api/attachment-limits")).json();
-    $("picker").accept = state.limits.extensions.join(",");
-    const bots = await (await api("/api/bots")).json();
-    if (bots.length === 0) return showEmpty("No bots yet.", { href: "/settings", text: "Add a provider and create a bot in Settings." });
-    $("bot").replaceChildren(...bots.map((b) => new Option(b.name + " · " + b.model, b.id)));
-    await selectBot(bots[0].id);
-    setInterval(() => {
+    const [limits, bots] = await Promise.all(["/api/attachment-limits", "/api/bots"].map(async (path) => (await api(path)).json()));
+    state.limits = limits;
+    $("picker").accept = limits.extensions.join(",");
+    state.bots = bots;
+    if (bots.length === 0) return await showWelcome();
+    await Promise.all([selectBot(botOf(state.botId) ? state.botId : bots[0].id, state.conversationId ?? undefined), refreshNotifications()]);
+    setView("chat");
+    polling ??= setInterval(() => {
       refreshWaiting();
       refreshNotifications();
     }, 1500);
-    refreshNotifications();
   } catch (err) {
-    showEmpty("Could not load: " + err.message);
+    showProblem("Could not load: " + err.message);
+    $("chats").replaceChildren();
+    renderHead();
+    setView("chat");
   }
-})();
+}
+// Coming back from Settings with the back button can show this page as it was. Ask again what exists now.
+addEventListener("pageshow", (e) => {
+  if (e.persisted && !state.turn) start();
+});
+addEventListener("focus", () => {
+  if (document.body.dataset.view === "welcome") start();
+});
+start();
 </script>
 </body>
 </html>
