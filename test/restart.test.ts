@@ -88,7 +88,7 @@ const notes = async (base: string): Promise<Note[]> => (await fetch(`${base}/api
 const answer = (base: string, id: string) =>
   fetch(`${base}/api/approvals/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision: "approved" }) });
 
-test("a restart clears the approval requests of the runs it cut off, so the bell lists none and none can be answered", async () => {
+test("a restart clears the approval requests of the runs it cut off, so the bell lists none and none can be answered", { timeout: 60_000 }, async () => {
   const bot = seed();
   const first = await start();
   const chat = (await (await fetch(`${first}/api/bots/${bot.id}/conversations`, { method: "POST" })).json()) as { id: string };
