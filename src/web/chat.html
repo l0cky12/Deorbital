@@ -27,7 +27,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* The sidebar is the open bot's chats: the bot switcher and search on top, New chat, then the chats by last activity.
      Controls sit on the 12px edge; the words in rows, group labels and the wordmark line up 12px further in. */
   #sidebar { flex: none; width: var(--side); min-height: 0; display: flex; flex-direction: column; padding: 12px 12px 8px; }
-  .side-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .side-top { flex: none; display: flex; align-items: center; gap: 8px; }
+  #open-search { margin-left: auto; }
   #bot-switch { min-width: 0; display: flex; align-items: center; gap: 8px; margin-left: -4px; padding: 4px 8px 4px 4px; text-align: left; }
   #switch-avatar { position: relative; flex: none; display: grid; }
   #switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -42,7 +43,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* At least as wide as the "…" that takes its place on hover, so the name never runs under it. */
   .line1 time { flex: none; min-width: 28px; text-align: right; }
   .avatar { display: block; width: 24px; height: 24px; }
-  .dot { flex: none; align-self: center; width: 8px; height: 8px; }
+  .dot { flex: none; width: 8px; height: 8px; }
   /* A 2px ring in the sidebar's colour keeps the dot 8px across where it overlaps the avatar. */
   #switch-avatar .dot { position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; }
   .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1112,10 +1113,12 @@ function rowTime(iso) {
   if (dayGroup(iso) !== "Earlier") return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return Date.now() - d.getTime() < 6 * 86400000 ? d.toLocaleDateString([], { weekday: "short" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
-/** A bot's chats under Today, Yesterday and Earlier, by when each was last written to, newest first. */
+/** A bot's chats by when each was last written to, newest first: the sidebar's order. */
+const byActivity = (chats) => [...chats].sort((x, y) => y.lastAt.localeCompare(x.lastAt));
+/** The same chats under Today, Yesterday and Earlier. */
 function byDay(chats) {
   const groups = new Map();
-  for (const c of [...chats].sort((x, y) => y.lastAt.localeCompare(x.lastAt))) groups.set(dayGroup(c.lastAt), [...(groups.get(dayGroup(c.lastAt)) ?? []), c]);
+  for (const c of byActivity(chats)) groups.set(dayGroup(c.lastAt), [...(groups.get(dayGroup(c.lastAt)) ?? []), c]);
   return groups;
 }
 /**
@@ -1178,8 +1181,6 @@ function remember(key, value) {
 }
 
 const unreadOf = (id) => notes.filter((n) => n.botId === id && isUnseen(n)).length;
-/** A chat has news when something in it waits on you or finished since you last looked, unless you are reading it. */
-const newsIn = (c) => c.id !== state.conversationId && notes.some((n) => n.conversationId === c.id && isUnseen(n));
 function newsDot() {
   const dot = el("span", { className: "dot" });
   dot.setAttribute("role", "img");
@@ -1190,6 +1191,7 @@ function newsDot() {
 /** The switcher names the open bot, with a dot when another bot has something new for you. */
 function renderSwitch() {
   const b = botOf(state.botId);
+  $("bot-switch").hidden = !b; // a page that could not load its bots shows no bot, not a loading one
   if (!b) return;
   const news = state.bots.some((o) => o.id !== b.id && unreadOf(o.id) > 0);
   $("switch-avatar").replaceChildren(avatar(b.id), ...(news ? [newsDot()] : []));
@@ -1222,9 +1224,7 @@ function previewOf(c) {
 }
 function chatRow(c) {
   const current = c.id === state.conversationId;
-  const line1 = el("span", { className: "line1" }, el("span", { className: "name", textContent: chatTitle(c) }));
-  if (newsIn(c)) line1.append(newsDot());
-  line1.append(el("time", { dateTime: c.lastAt, textContent: rowTime(c.lastAt) }));
+  const line1 = el("span", { className: "line1" }, el("span", { className: "name", textContent: chatTitle(c) }), el("time", { dateTime: c.lastAt, textContent: rowTime(c.lastAt) }));
   const open = el("button", { type: "button", className: "chat-open", title: chatTitle(c) }, line1, el("span", { className: "preview", textContent: previewOf(c) }));
   if (current) open.setAttribute("aria-current", "page");
   open.dataset.chat = c.id;
@@ -1247,7 +1247,7 @@ function renderChatList() {
   renderSwitch();
   if (!state.botId || state.chatsOf !== state.botId) return; // the bot's chats are still loading: keep what is shown
   const key = JSON.stringify([state.botId, state.conversationId, state.turn, new Date().toDateString(),
-    state.chats.map((c) => [c.id, c.title, c.preview, c.lastAt, c.reply, newsIn(c)])]);
+    state.chats.map((c) => [c.id, c.title, c.preview, c.lastAt, c.reply])]);
   if (key === shownList) return;
   shownList = key;
   if (pop && $("chat-list").contains(pop.anchor)) closePop();
@@ -1258,17 +1258,27 @@ function renderChatList() {
     : [...groups].flatMap(([name, chats]) => [el("h2", { textContent: name }), el("ul", {}, ...chats.map(chatRow))])));
   if (focused) $("chat-list").querySelector('.chat-open[data-chat="' + focused + '"]')?.focus();
 }
-/** List the open bot's chats again, unless the page moved to another bot or started a reply meanwhile. */
+/** Bumped by every chat list the page takes in or asks for, so an older list never replaces a newer one. */
+let chatsSeq = 0;
+/**
+ * The poll's list of the open bot's chats, after a job may have written to one. Only the list changes: the open
+ * chat, the header and any open menu stay. It is dropped if a newer list, another bot or a reply came first.
+ */
 async function refreshChatList() {
   const botId = state.botId;
   if (!botId || state.sending) return;
+  const mine = ++chatsSeq;
   let list;
   try {
     list = await (await api("/api/bots/" + botId + "/conversations")).json();
   } catch {
     return; // the next change tries again
   }
-  if (botId === state.botId && !state.sending) fillConversations(list, state.conversationId);
+  if (mine !== chatsSeq || botId !== state.botId || state.sending) return;
+  state.chats = list;
+  state.chatsOf = botId;
+  state.memory = Object.fromEntries(list.map((c) => [c.id, c.memory]));
+  renderChatList();
 }
 
 /** Opens the bot's activity. It only reads, so unlike `menuItem` it also works while a reply is running. */
@@ -1373,7 +1383,7 @@ for (const dialog of document.querySelectorAll("dialog")) {
 }
 
 async function renameChat(c) {
-  const title = await ask({ title: "Rename chat", value: c.title || c.preview || "", ok: "Save name" });
+  const title = await ask({ title: "Rename chat", value: (c.title || c.preview) ? chatTitle(c) : "", ok: "Save name" });
   if (title === null || title.trim() === "") return;
   changeChat(c.id, (id) => patchJson("/api/conversations/" + id, { title }), false);
 }
@@ -1390,6 +1400,7 @@ async function setMemory(on) {
 }
 
 function fillConversations(list, selectedId) {
+  chatsSeq++;
   state.chats = list;
   state.chatsOf = state.botId;
   state.memory = Object.fromEntries(list.map((c) => [c.id, c.memory]));
@@ -1431,9 +1442,15 @@ async function selectBot(botId, conversationId, focusMessageId) {
     $("approvals").hidden = true;
     renderHead();
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
-    fillConversations(list, conversationId === undefined ? list[0]?.id ?? null : conversationId);
+    fillConversations(list, conversationId === undefined ? byActivity(list)[0]?.id ?? null : conversationId);
     await Promise.all([loadMessages(focusMessageId), refreshWaiting()]);
   } finally {
+    if (state.chatsOf !== botId) {
+      // This bot's chats never came. Its name must not sit over the last bot's chats.
+      state.chats = [];
+      shownList = null;
+      $("chat-list").replaceChildren();
+    }
     setBusy(false);
   }
   if (!focusMessageId) focusInput();
@@ -1644,7 +1661,8 @@ $("activity-close").addEventListener("click", () => $("activity").close());
  * Stream one turn into the log, then reload the stored chat so message ids, the Stopped note and
  * the buttons match what the server kept. `prepare` puts the log in the state the turn starts from.
  */
-async function run(path, body, prepare) {
+/** `opening` is the message that starts a new chat, which names its row until the reply ends. */
+async function run(path, body, prepare, opening) {
   setBusy(true);
   state.turn = true;
   loadSeq++;
@@ -1662,6 +1680,9 @@ async function run(path, body, prepare) {
       const conversation = await (await postJson("/api/bots/" + state.botId + "/conversations")).json();
       state.conversationId = conversation.id;
       state.memory[conversation.id] = true;
+      state.chats = [{ ...conversation, preview: opening }, ...state.chats];
+      renderChatList(); // the new chat's row, saying the bot is writing
+      renderHead();
     }
     if (state.memory[state.conversationId] !== $("memory").checked) await setMemory($("memory").checked);
     const res = await postJson(path(state.conversationId), typeof body === "function" ? await body() : body, cancel.signal);
@@ -1713,6 +1734,7 @@ const send = (text, files) =>
     (id) => "/api/conversations/" + id + "/messages",
     async () => ({ content: text, attachments: await Promise.all(files.map(async (f) => ({ name: f.name, data: await toBase64(f) }))) }),
     () => addMessage("user", text, "", { attachments: files }),
+    text,
   );
 
 const regenerate = () =>
@@ -1966,7 +1988,7 @@ async function start() {
     // Open the bot you were with, or failing that the first.
     const open = [state.botId, remembered("deorbital.lastBot"), bots[0].id].find((id) => botOf(id));
     // Coming back to the same bot keeps its selection, New chat (null) included, so a draft goes where it was written.
-    // Only a bot with no selection yet opens its newest saved chat.
+    // Only a bot with no selection yet opens its most recently active chat, the top of its list.
     const selection = open === state.botId ? state.conversationId : undefined;
     await Promise.all([selectBot(open, selection), refreshNotifications()]);
     setView("chat");
