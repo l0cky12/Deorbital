@@ -3,10 +3,13 @@ import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
 import { InvalidSchedule } from "../scheduler/cron.ts";
 import type { Job } from "../queue/queue.ts";
-import type { ListedSchedule, Schedule, ScheduleId, Scheduler } from "../scheduler/scheduler.ts";
+import type { ListedSchedule, OverviewSchedule, Schedule, ScheduleId, Scheduler } from "../scheduler/scheduler.ts";
 import { HttpError } from "./http.ts";
 
-export type SchedulesDeps = { scheduler: Pick<Scheduler, "list" | "create" | "setEnabled" | "remove" | "runNow"> };
+export type SchedulesDeps = { scheduler: Pick<Scheduler, "list" | "listAll" | "create" | "setEnabled" | "remove" | "runNow"> };
+
+/** `timeZone` is the one schedule times are read in, so the page can say it. */
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Run a scheduler call, turning "you sent something wrong" into a 400 and leaving real bugs alone. */
 function asRequest<T>(fn: () => T): T {
@@ -21,10 +24,15 @@ function asRequest<T>(fn: () => T): T {
 /** The calls behind the schedules section of the settings page. Each only touches the given owner's records. */
 export function createSchedulesApi({ scheduler }: SchedulesDeps) {
   return {
-    /** `timeZone` is the one schedule times are read in, so the page can say it. */
     list: (owner: OwnerId, botId: BotId): { timeZone: string; schedules: ListedSchedule[] } => ({
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timeZone: timeZone(),
       schedules: scheduler.list(owner, botId),
+    }),
+
+    /** Every schedule of the owner, across all their bots. */
+    listAll: (owner: OwnerId): { timeZone: string; schedules: OverviewSchedule[] } => ({
+      timeZone: timeZone(),
+      schedules: scheduler.listAll(owner),
     }),
 
     create(owner: OwnerId, botId: BotId, body: unknown): Schedule {

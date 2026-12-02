@@ -507,3 +507,103 @@ test("upgrading links each scheduled job still in line to its schedule, and leav
   assert.deepEqual([scheduler.runNow(LOCAL_OWNER, brief.id)!.added], [false], "run now sees the job that was already in line");
   db.close();
 });
+
+// ---------- all schedules
+
+test("listAll returns every schedule of the owner across their bots, with the bot's name, and never another owner's", () => {
+  const { vault, bots, scheduler, bot, provider } = boot();
+  const second = bots.create(LOCAL_OWNER, { name: "Archivist", instructions: "", selection: { providerId: provider.id, model: "sonnet" }, tools: [] });
+  const bobBot = bots.create(BOB, { name: "Bob's", instructions: "", selection: { providerId: vault.add(BOB, { name: "claude", kind: "claude_cli" }).id, model: "sonnet" }, tools: [] });
+  scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "helper one" });
+  scheduler.create(LOCAL_OWNER, { botId: second.id, cron: "0 10 * * *", prompt: "archivist one" });
+  scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 11 * * *", prompt: "helper two" });
+  scheduler.create(BOB, { botId: bobBot.id, cron: "0 12 * * *", prompt: "Bob's prompt" });
+
+  const mine = scheduler.listAll(LOCAL_OWNER);
+  assert.deepEqual(mine.map((s) => [s.botName, s.prompt]), [["Archivist", "archivist one"], ["Helper", "helper one"], ["Helper", "helper two"]]);
+  assert.deepEqual(scheduler.listAll(BOB).map((s) => [s.botName, s.prompt]), [["Bob's", "Bob's prompt"]]);
+  assert.deepEqual(scheduler.listAll("nobody" as OwnerId), []);
+});
+
+test("listAll gives each schedule the end of its newest run that ran, and null before it has run", () => {
+  const { queue, bots, scheduler, bot, provider } = boot();
+  const quiet = bots.create(LOCAL_OWNER, { name: "Quiet", instructions: "", selection: { providerId: provider.id, model: "sonnet" }, tools: [] });
+  const s = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "* * * * *", prompt: "check" });
+  scheduler.create(LOCAL_OWNER, { botId: quiet.id, cron: "* * * * *", prompt: "never ran" });
+  const lastRun = () => scheduler.listAll(LOCAL_OWNER).find((x) => x.id === s.id)!.lastRun;
+  const runOne = (outcome: Parameters<typeof queue.finish>[0]["outcome"]) => {
+    const job = queue.claimNext({ ownerId: LOCAL_OWNER, botId: bot.id })!;
+    return queue.finish({ ownerId: LOCAL_OWNER, id: job.id, outcome })!;
+  };
+
+  assert.equal(lastRun(), null);
+  clock = at(6, 1, 9, 1);
+  scheduler.tick();
+  assert.equal(lastRun(), null, "a run still in line has not ended");
+
+  const first = runOne({ status: "succeeded" });
+  assert.deepEqual(lastRun(), { status: "succeeded", finishedAt: first.finishedAt, error: null });
+
+  clock = at(6, 1, 9, 2);
+  scheduler.tick();
+  const second = runOne({ status: "failed", error: "the provider said no" });
+  assert.deepEqual(lastRun(), { status: "failed", finishedAt: second.finishedAt, error: "the provider said no" });
+
+  clock = at(6, 1, 9, 3);
+  const queued = scheduler.tick()[0]!;
+  queue.finish({ ownerId: LOCAL_OWNER, id: queued.id, outcome: { status: "cancelled" } });
+  assert.equal(lastRun()?.status, "failed", "a job cancelled before it started never ran");
+  assert.equal(scheduler.listAll(LOCAL_OWNER).find((x) => x.botName === "Quiet")!.lastRun, null);
+});
+
+test("GET /api/schedules lists only the owner's schedules, and another owner's can be neither paused nor deleted through the API", async () => {
+  const { db, vault, bots, scheduler, bot } = boot();
+  const bobBot = bots.create(BOB, { name: "Bob's", instructions: "", selection: { providerId: vault.add(BOB, { name: "claude", kind: "claude_cli" }).id, model: "sonnet" }, tools: [] });
+  const bobs = scheduler.create(BOB, { botId: bobBot.id, cron: "* * * * *", prompt: "Bob's prompt" });
+  const mine = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "Morning brief" });
+  const unused = (): never => {
+    throw new Error("not used by these tests");
+  };
+  const server: Server = createWebServer({
+    owner: LOCAL_OWNER,
+    bots,
+    chat: createChat(db, bots, { run: unused }),
+    search: createSearch(db),
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
+    schedules: createSchedulesApi({ scheduler }),
+    approvals: createApprovalsApi({ db, bots }),
+    usage: createUsageApi({ db, bots }),
+    memories: createMemoriesApi({ memories: createMemories(db), bots }),
+    aboutMe: createAboutMe(db),
+    assets: {},
+    allowedHosts: ["127.0.0.1"],
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(base + path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, json: (await res.json()) as any };
+  };
+  try {
+    const listed = await call("GET", "/api/schedules");
+    assert.equal(listed.status, 200);
+    assert.equal(listed.json.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    assert.deepEqual(listed.json.schedules.map((s: any) => [s.id, s.botName, s.prompt, s.enabled, s.lastRun]), [[mine.id, "Helper", "Morning brief", true, null]]);
+
+    const paused = await call("PATCH", `/api/schedules/${mine.id}`, { enabled: false });
+    assert.equal(paused.status, 200);
+    assert.equal((await call("GET", "/api/schedules")).json.schedules[0].enabled, false, "the list shows what the card just changed");
+
+    assert.equal((await call("PATCH", `/api/schedules/${bobs.id}`, { enabled: false })).status, 404);
+    assert.equal((await call("DELETE", `/api/schedules/${bobs.id}`)).status, 404);
+    assert.equal(scheduler.get(BOB, bobs.id)!.enabled, true, "Bob's schedule is still on");
+
+    assert.equal((await call("DELETE", `/api/schedules/${mine.id}`)).status, 200);
+    assert.deepEqual((await call("GET", "/api/schedules")).json.schedules, []);
+    assert.equal(scheduler.listAll(BOB).length, 1, "and still there");
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    db.close();
+  }
+});
