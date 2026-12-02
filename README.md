@@ -71,8 +71,8 @@ Deorbital is for one person, and only that person can use the page and its API. 
 - **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It also sets the first password, in place of the setup code. Nothing is sent anywhere.
 - **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1` or `::1`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
 - **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count. For anything beyond your own machine, serve it over HTTPS and have the proxy set `X-Forwarded-Proto` to the real scheme (overwriting any value the client sent): over plain HTTP the setup code, your password and the session cookie cross the network in clear text. Browsers send a cookie to every port on the same host name, so run nothing you do not trust on another port of the host name you use for Deorbital.
-- **Backups and exports.** A backup of `app.db` holds the password hash and the sessions. Restoring one brings back the password you had then and signs every browser out. An export holds neither.
-- The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures.
+- **Backups and exports.** A backup of `app.db` holds the password hash, the sessions and the paired laptops. Restoring one brings back the password you had then, signs every browser out, and revokes every laptop, so each one pairs again. An export holds neither.
+- The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures. A laptop's [pairing claim](#pairing-a-laptop) needs no session either, and checks its one-time code instead.
 
 ## How a bot works
 
@@ -184,6 +184,27 @@ Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorb
 - Deleting a trigger makes its address answer `401` and leaves runs it already started.
 
 `GET /api/bots/<bot id>/triggers` lists a bot's triggers. `POST` to it adds one (`name`, `source` as `github` or `webhook`, `prompt`, `filter`, and `maxRunsPerHour` if wanted) and answers with the trigger and its `secret`. `PATCH /api/triggers/<id>` with `{"enabled": true}` or `false` pauses and resumes one, and `DELETE /api/triggers/<id>` removes it.
+
+## Pairing a laptop
+
+Settings has a **Devices** card that lists the laptops paired with Deorbital. To pair one, press **Pair a laptop** and enter the code it shows in the Deorbital client on that laptop.
+
+- **The code** is 8 letters, such as `BCDF-GHJK`, from the RFC 8628 alphabet (consonants only). Case, spaces and the dash do not matter. Only a hash of it is stored.
+- **Its limits.** A code works once, for 10 minutes. A new code replaces the one before it. After 5 wrong guesses the code stops working, even for the right letters, and you need a new one. Each address that sends a wrong code must also wait before its next try: 1 second, then 2, 4, and so on, up to 15 minutes. That wait is counted apart from sign-in's, so wrong codes never slow your own sign-in.
+- **The claim** needs no session. The laptop's client sends the code with the laptop's name and platform:
+
+  ```
+  curl -X POST https://deorbital.example/api/devices/claim \
+    -H 'Content-Type: application/json' \
+    -d '{"code": "BCDF-GHJK", "name": "Work laptop", "platform": "Ubuntu 24.04"}'
+  ```
+
+  A right code gets `201` with `{"device": {...}, "secret": "..."}`. The `secret` is the laptop's own key. It is in this answer and nowhere else, so the client must store it. A wrong, used or expired code gets `401`, and an address that must wait gets `429` with `Retry-After`. A blank or overlong name or platform gets `400` and leaves the code usable.
+- **The key** is stored encrypted with the vault key, not hashed, because the signed link to the laptop checks each message's signature with it, and that check needs the key itself. A backup holds it only in that encrypted form, and an export leaves laptops out.
+- **Revoke** refuses the laptop from that moment on. Its record stays in the list, marked revoked.
+- Pairing and revoking are written to the activity log as your actions, not a bot's.
+
+`GET /api/devices` lists the laptops, `POST /api/devices/pairing-code` makes a code, `PATCH /api/devices/<id>` with `{"name": "..."}` renames one, and `POST /api/devices/<id>/revoke` revokes one. These need a session.
 
 ## Wake on webhook (v3)
 

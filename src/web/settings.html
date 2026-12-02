@@ -17,7 +17,8 @@
   .badge { display: inline-block; white-space: nowrap; font-size: .78rem; padding: 1px 8px; margin-right: 4px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); }
   .badge.ok { background: var(--ok-bg); color: var(--ok-text); border-color: transparent; }
   .badge.error { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
-  #allsched-list .danger { color: var(--error-text); }
+  #allsched-list .danger, #dev-list .danger { color: var(--error-text); }
+  #dev-list .danger[data-armed] { background: var(--surface); border-color: var(--error-text); }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   .filters select { width: auto; }
   .filters label { display: inline-flex; align-items: center; gap: 6px; }
@@ -38,6 +39,7 @@
   .status.error { background: var(--error-bg); color: var(--error-text); padding: 6px 10px; border-radius: 8px; }
   .status.ok { background: var(--ok-bg); color: var(--ok-text); padding: 6px 10px; border-radius: 8px; }
   #fallback-models:empty { display: none; }
+  .pair-code { margin: 8px 0; font-family: var(--mono); font-size: 1.5rem; font-weight: 600; letter-spacing: .12em; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -226,6 +228,20 @@
     <select id="perm-bot"></select>
     <ul id="perm-rules" class="rows"></ul>
     <p id="perm-status" class="status" role="status"></p>
+  </section>
+
+  <section class="card" aria-labelledby="dev-title">
+    <h2 id="dev-title">Devices</h2>
+    <p class="hint">Laptops paired with Deorbital. To pair one, press Pair a laptop and enter the code in the Deorbital client on that laptop. The code works once, for 10 minutes. Revoke cuts a laptop off at once.</p>
+    <ul id="dev-list" class="rows"></ul>
+    <div id="dev-code" class="card" hidden role="status">
+      <h3>Enter this code on the laptop</h3>
+      <p id="dev-code-text" class="pair-code"></p>
+      <p id="dev-code-expiry" class="hint"></p>
+      <div class="actions"><button id="dev-code-done" type="button">Done</button></div>
+    </div>
+    <div class="actions"><button id="dev-pair" class="primary" type="button">Pair a laptop</button></div>
+    <p id="dev-status" class="status" role="status"></p>
   </section>
 
   <section class="card" aria-labelledby="data-title">
@@ -1211,6 +1227,116 @@ async function loadRules(botId) {
 }
 $("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error")); });
 
+// ---------- devices
+
+const listDevices = async () => (await (await api("/api/devices")).json()).devices;
+
+async function loadDevices() {
+  const devices = await listDevices();
+  if (devices.length === 0) return $("dev-list").replaceChildren(el("li", { className: "empty-note", textContent: "No laptop is paired yet. Press Pair a laptop to pair one." }));
+  $("dev-list").replaceChildren(...devices.map((d) => {
+    const active = d.status === "active";
+    const seen = d.lastSeenAt ? "last seen " + when(d.lastSeenAt) : "not seen yet";
+    const info = el("span", { className: "grow" },
+      el("strong", { textContent: d.name }), el("span", { className: "muted", textContent: " · " + d.platform + " " }),
+      el("span", { className: "badge" + (active ? " ok" : ""), textContent: active ? "Active" : "Revoked" }), el("br"),
+      el("span", { className: "muted", textContent: "Paired " + when(d.createdAt) + ", " + seen + (active ? "." : ". Revoked " + when(d.revokedAt) + ".") }));
+    const rename = el("button", { type: "button", textContent: "Rename" });
+    const actions = el("span", { className: "row-actions" }, rename);
+    const row = el("li", { className: "row" }, info, actions);
+    rename.addEventListener("click", () => renameDevice(row, d));
+    if (active) {
+      const revoke = el("button", { type: "button", className: "danger", textContent: "Revoke" });
+      confirmClick(revoke, "Click again to revoke", async () => {
+        try {
+          await send("POST", "/api/devices/" + d.id + "/revoke");
+          say($("dev-status"), "Revoked " + d.name + ". It can no longer connect.", "ok");
+        } catch (err) {
+          say($("dev-status"), err.message, "error");
+        }
+        await loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
+      });
+      actions.append(revoke);
+    }
+    return row;
+  }));
+}
+
+function renameDevice(row, d) {
+  const box = el("input", { value: d.name, maxLength: 80, className: "grow", ariaLabel: "Name for " + d.name });
+  const save = el("button", { type: "button", className: "primary", textContent: "Save" });
+  const cancel = el("button", { type: "button", textContent: "Cancel" });
+  const reload = () => loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    try {
+      await send("PATCH", "/api/devices/" + d.id, { name: box.value });
+      say($("dev-status"), "Renamed.", "ok");
+      await reload();
+    } catch (err) {
+      say($("dev-status"), err.message, "error");
+      save.disabled = false;
+    }
+  });
+  cancel.addEventListener("click", reload);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") save.click();
+    if (e.key === "Escape") cancel.click();
+  });
+  row.replaceChildren(box, el("span", { className: "row-actions" }, save, cancel));
+  box.focus();
+}
+
+/** Which pairing attempt is on screen. A poll that answers after its attempt ended is ignored. */
+let codeExpiry, codeWatch, attempt = 0;
+function hideCode() {
+  attempt += 1;
+  clearTimeout(codeExpiry);
+  clearInterval(codeWatch);
+  $("dev-code-text").textContent = "";
+  $("dev-code-expiry").textContent = "";
+  $("dev-code").hidden = true;
+}
+$("dev-pair").addEventListener("click", async () => {
+  $("dev-pair").disabled = true;
+  try {
+    const { code, expiresInSeconds } = await (await send("POST", "/api/devices/pairing-code")).json();
+    const expiresAt = Date.now() + expiresInSeconds * 1000; // from this browser's clock, which may differ from the server's
+    // Read after the new code exists: making it ended the old one, so any laptop the old one paired is already listed.
+    const known = new Set((await listDevices()).map((d) => d.id));
+    hideCode();
+    const mine = attempt;
+    $("dev-code-text").textContent = code;
+    $("dev-code-expiry").textContent = "It works once, until " + new Date(expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" }) + ". Any earlier code no longer works.";
+    $("dev-code").hidden = false;
+    say($("dev-status"), "");
+    codeExpiry = setTimeout(() => {
+      hideCode();
+      say($("dev-status"), "The pairing code expired. Press Pair a laptop for a new one.");
+    }, expiresInSeconds * 1000);
+    // The list is read, not redrawn, while the code waits, so a rename in progress is not wiped.
+    codeWatch = setInterval(async () => {
+      try {
+        const added = (await listDevices()).find((d) => !known.has(d.id));
+        if (!added || mine !== attempt) return;
+        hideCode();
+        say($("dev-status"), "Paired " + added.name + ".", "ok");
+        await loadDevices();
+      } catch (err) {
+        if (mine === attempt) say($("dev-status"), err.message, "error");
+      }
+    }, 3000);
+  } catch (err) {
+    say($("dev-status"), err.message, "error");
+  } finally {
+    $("dev-pair").disabled = false;
+  }
+});
+$("dev-code-done").addEventListener("click", () => {
+  hideCode();
+  loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
+});
+
 // ---------- your data
 
 $("import-form").addEventListener("submit", async (e) => {
@@ -1258,6 +1384,7 @@ for (const [id, path] of [["sign-out", "/api/auth/logout"], ["sign-out-all", "/a
     .then((s) => { $("account").hidden = !s.signInRequired; })
     .catch(() => {});
   loadAboutMe().catch((err) => say($("about-status"), "Could not load: " + err.message, "error"));
+  loadDevices().catch((err) => say($("dev-status"), "Could not load: " + err.message, "error"));
   try {
     allTools = await (await api("/api/tools")).json();
     const found = await (await api("/api/skills")).json();

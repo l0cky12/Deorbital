@@ -56,6 +56,24 @@ function signedOutResponse(req: IncomingMessage, res: ServerResponse): void {
   json(res, 200, { signedIn: false });
 }
 
+export const addressOf = (req: IncomingMessage): string => req.socket.remoteAddress ?? "";
+
+/**
+ * Takes one try from the caller's address before the answer is checked, and answers 429 (returning true) when the
+ * address must wait. The try is counted up front, not after the check: a burst of parallel guesses would otherwise
+ * all pass the wait check before the first one finished. A right answer clears the address's count with `limiter.succeed`.
+ */
+export function heldBack(limiter: Limiter, req: IncomingMessage, res: ServerResponse): boolean {
+  const wait = limiter.wait(addressOf(req));
+  if (wait === 0) {
+    limiter.fail(addressOf(req));
+    return false;
+  }
+  res.setHeader("Retry-After", String(wait));
+  json(res, 429, { error: `Too many wrong attempts. Try again in ${wait} second${wait === 1 ? "" : "s"}.`, retryAfter: wait });
+  return true;
+}
+
 export type AuthApiDeps = {
   auth: Auth;
   owner: OwnerId;
@@ -89,24 +107,6 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
     }
   }
 
-  const addressOf = (req: IncomingMessage): string => req.socket.remoteAddress ?? "";
-
-  /**
-   * Takes one try from the caller's address before any hashing, and answers 429 (returning true) when the address
-   * must wait. The try is counted up front, not after the hash: a burst of parallel guesses would otherwise all
-   * pass the wait check before the first one finished. A right answer gives the try back by clearing the count.
-   */
-  function heldBack(req: IncomingMessage, res: ServerResponse): boolean {
-    const wait = limiter.wait(addressOf(req));
-    if (wait === 0) {
-      limiter.fail(addressOf(req));
-      return false;
-    }
-    res.setHeader("Retry-After", String(wait));
-    json(res, 429, { error: `Too many wrong attempts. Try again in ${wait} second${wait === 1 ? "" : "s"}.`, retryAfter: wait });
-    return true;
-  }
-
   async function stringField(req: IncomingMessage, name: string): Promise<string> {
     const body = await readJson(req);
     const value = isRecord(body) ? body[name] : undefined;
@@ -124,7 +124,7 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
       const password = await stringField(req, "password");
       if (!auth.hasPassword(owner)) throw new HttpError(409, "no password is set yet: use the setup code from the terminal");
       assertHashSlot();
-      if (heldBack(req, res)) return;
+      if (heldBack(limiter, req, res)) return;
       const token = [...password].length > PASSWORD_MAX_CHARS ? null : await hashing(() => auth.signIn(owner, password));
       if (token === null) throw new HttpError(401, "wrong password");
       limiter.succeed(addressOf(req));
@@ -141,7 +141,7 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
       const problem = passwordProblem(body.password);
       if (problem) throw new HttpError(400, problem);
       assertHashSlot();
-      if (heldBack(req, res)) return;
+      if (heldBack(limiter, req, res)) return;
       if (setupCode === undefined) throw new HttpError(401, "setup is closed: run npm run reset-password to set the password");
       if (!timingSafeEqual(digest(normalizeCode(body.code)), digest(normalizeCode(setupCode)))) throw new HttpError(401, "wrong setup code");
       limiter.succeed(addressOf(req));
