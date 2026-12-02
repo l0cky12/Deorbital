@@ -96,9 +96,9 @@ export function createLinkClient(home: string, pairing: Pairing, now: () => Date
     },
 
     /** Sends the answer to an action. Resolves with the server's refusal as text, or undefined when it took it. */
-    async answer(id: string, result: unknown): Promise<string | undefined> {
+    async answer(id: string, result: unknown, signal: AbortSignal): Promise<string | undefined> {
       const body = JSON.stringify({ id, result });
-      const res = await fetch(url, { method: "POST", headers: { ...signed(body), "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) });
+      const res = await fetch(url, { method: "POST", headers: { ...signed(body), "Content-Type": "application/json" }, body, signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_TIMEOUT_MS)]) });
       return res.ok ? (await res.body?.cancel(), undefined) : `${res.status}: ${await serverError(res)}`;
     },
   };

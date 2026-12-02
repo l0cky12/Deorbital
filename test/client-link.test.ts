@@ -62,7 +62,7 @@ test("a client-signed stream and result pass the server's checks, and the client
   assert.ok(sent?.type === "action");
   assert.deepEqual(sent.action, { type: "screenshot" });
   const result = { ok: false, error: "no screen in this test" };
-  assert.equal(await createLinkClient(home, readPairing(home)!).answer(sent.id, result), undefined, "the server took the client-signed result");
+  assert.equal(await createLinkClient(home, readPairing(home)!).answer(sent.id, result, new AbortController().signal), undefined, "the server took the client-signed result");
   assert.deepEqual(await acted, result);
 
   server.link.stopAll(LOCAL_OWNER);

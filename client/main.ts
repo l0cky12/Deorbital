@@ -56,6 +56,7 @@ async function pair(args: string[]): Promise<void> {
   try {
     earlier = readPairing(home);
   } catch (err) {
+    if (!(err as Error).message.endsWith("is damaged. Pair this laptop again to replace it.")) fail((err as Error).message);
     say(`${(err as Error).message.replace(/ Pair .*/, "")} Pairing replaces it.`);
   }
   const name = values.name ?? hostname();
@@ -131,9 +132,9 @@ async function run(): Promise<number> {
       if (current === control) current = undefined;
     }
     if ("ok" in result && !result.ok) say(`Could not do it: ${result.error}`);
-    const refused = await link.answer(message.id, result).catch((err: Error) => {
-      if (err instanceof LinkClientError) end(`${err.message}. The client stopped.`, 1);
-      return err.message;
+    const refused = await link.answer(message.id, result, session.signal).catch((err: Error) => {
+      if (err instanceof LinkClientError) return void end(`${err.message}. The client stopped.`, 1);
+      return session.signal.aborted ? undefined : err.message;
     });
     if (refused) say(`The server did not take the result: ${refused}`);
   }
