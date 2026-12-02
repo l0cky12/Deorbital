@@ -33,6 +33,8 @@ export type Approval = Subject & {
   createdAt: string;
   expiresAt: string;
   decidedAt: string | null;
+  /** The run asked before every tool, so an `allow` rule would not have spared this request. */
+  approveEveryTool: boolean;
 };
 
 type Row = {
@@ -45,6 +47,7 @@ type Row = {
   created_at: string;
   expires_at: string;
   decided_at: string | null;
+  approve_every_tool: number;
 };
 
 /** Set a bot's rule for one tool, replacing any earlier rule. */
@@ -93,9 +96,9 @@ export function checkTool(
   const expiresAt = new Date(now.getTime() + ttl).toISOString();
   const result = db
     .prepare(
-      "INSERT INTO approvals (owner_id, bot_id, tool, summary, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO approvals (owner_id, bot_id, tool, summary, created_at, expires_at, approve_every_tool) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
-    .run(req.ownerId, req.botId, req.tool, req.summary, now.toISOString(), expiresAt);
+    .run(req.ownerId, req.botId, req.tool, req.summary, now.toISOString(), expiresAt, req.requireApproval ? 1 : 0);
   return { outcome: "pending", approvalId: Number(result.lastInsertRowid), expiresAt };
 }
 
@@ -173,5 +176,6 @@ function toApproval(r: Row): Approval {
     createdAt: r.created_at,
     expiresAt: r.expires_at,
     decidedAt: r.decided_at,
+    approveEveryTool: r.approve_every_tool === 1,
   };
 }
