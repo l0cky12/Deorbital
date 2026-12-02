@@ -169,6 +169,46 @@
     </form>
   </section>
 
+  <section class="card" aria-labelledby="trig-title">
+    <h2 id="trig-title">Triggers</h2>
+    <p class="hint">Start a bot when something happens, such as a GitHub pull request or a call from another service, instead of on a schedule. Each trigger has its own address. Deorbital checks the call's signature and your filter first, and the bot runs only for an event that matches, so every other event costs no model tokens. A match starts a new chat named after the trigger, and every tool call in it waits for your approval, because the event's text is not yours. A trigger starts at most the number of runs per hour you set, and drops the rest. The address must be reachable from the sender, and its host name must be listed in <code>DEORBITAL_ALLOWED_HOSTS</code>. Claude and Codex bots run their own tools outside this approval step, so give triggers to OpenRouter bots: an event's text can come from strangers, such as the title of a pull request on a public repository.</p>
+    <label for="trig-bot" class="muted">Bot</label>
+    <select id="trig-bot"></select>
+    <ul id="trig-list" class="rows"></ul>
+    <div id="trig-secret" class="card" hidden role="status">
+      <h3>Save this secret now</h3>
+      <p class="hint">It is shown only once. Paste the address and the secret into the sender. For GitHub, use the content type <code>application/json</code> and put the secret in the webhook's Secret field.</p>
+      <p><span class="muted">Address</span> <code id="trig-new-url"></code> <button id="trig-copy-url" type="button">Copy address</button></p>
+      <p><span class="muted">Secret</span> <code id="trig-new-secret"></code> <button id="trig-copy-secret" type="button">Copy secret</button></p>
+      <div class="actions"><button id="trig-secret-done" type="button">I saved it</button></div>
+    </div>
+    <form id="trig-form" autocomplete="off">
+      <h3>New trigger</h3>
+      <label>Name <input id="trig-name" required maxlength="100" placeholder="Review pull requests" spellcheck="false"></label>
+      <label>Source
+        <select id="trig-source">
+          <option value="github">GitHub webhook</option>
+          <option value="webhook">Signed webhook (another service)</option>
+        </select>
+      </label>
+      <div id="trig-github">
+        <label>Event <input id="trig-event" list="trig-events" maxlength="40" value="pull_request" placeholder="pull_request" spellcheck="false"></label>
+        <datalist id="trig-events"><option value="pull_request"></option><option value="push"></option><option value="issues"></option><option value="issue_comment"></option><option value="pull_request_review"></option><option value="release"></option></datalist>
+        <label>Actions (optional, separated by commas) <input id="trig-actions" placeholder="opened, synchronize" spellcheck="false"></label>
+        <label>Repository (optional) <input id="trig-repo" maxlength="201" placeholder="owner/name" spellcheck="false"></label>
+        <label>Pull request number (optional) <input id="trig-pr" type="number" min="1" step="1"></label>
+      </div>
+      <div id="trig-hook" hidden>
+        <label>Body must contain (optional) <input id="trig-contains" maxlength="200" placeholder="FAILED" spellcheck="false"></label>
+        <p class="hint" style="margin-top:4px">Sign each call like a wake: send <code>x-deorbital-timestamp</code> and <code>x-deorbital-signature</code>. The README has the details.</p>
+      </div>
+      <label>Prompt <textarea id="trig-prompt" required maxlength="2000" placeholder="What the bot should do when the event matches."></textarea></label>
+      <label>Most runs per hour <input id="trig-max" type="number" required min="1" max="1000" step="1" value="20"></label>
+      <div class="actions"><button id="trig-add" class="primary" type="submit">Add trigger</button></div>
+      <p id="trig-status" class="status" role="status"></p>
+    </form>
+  </section>
+
   <section class="card" aria-labelledby="mem-title">
     <h2 id="mem-title">Memories</h2>
     <p class="hint">Short notes a bot saves for itself when it has the Memory tool. They are not added to every chat: the bot looks them up when it needs them. You can fix a note or forget it. A bot's memory has a size limit, so it has to forget before it saves more.</p>
@@ -518,6 +558,7 @@ async function loadBots() {
   fillScheduleBots(bots);
   fillAllScheduleBots(bots);
   fillWatchBots(bots);
+  fillTriggerBots(bots);
   fillMemoryBots(bots);
   fillPermissionBots(bots);
   const list = $("bots");
@@ -928,6 +969,143 @@ $("watch-form").addEventListener("submit", async (e) => {
     say($("watch-status"), err.message, "error");
   } finally {
     $("watch-add").disabled = false;
+  }
+});
+// ---------- triggers
+
+function fillTriggerBots(bots) {
+  const select = $("trig-bot");
+  const before = select.value;
+  select.replaceChildren(...bots.map((b) => new Option(b.name, b.id)));
+  if (bots.some((b) => b.id === before)) select.value = before;
+  const none = bots.length === 0;
+  select.disabled = none;
+  $("trig-add").disabled = none;
+  if (none) return $("trig-list").replaceChildren(el("li", { className: "empty-note", textContent: "Create a bot to give it a trigger." }));
+  showTriggersOf(select.value);
+}
+
+let triggersRequest = 0;
+const TRIGGER_RESULT = {
+  run: "The event matched and the bot was started.",
+  filtered: "The event did not match the filter, so nothing ran.",
+  paused: "The trigger was paused, so nothing ran.",
+  limited: "The event matched, but the trigger was over its limit of runs per hour, so it was dropped.",
+};
+const triggerUrl = (id) => location.origin + "/api/triggers/" + id + "/event";
+const triggerRule = (t) =>
+  t.source === "github"
+    ? "GitHub " + t.filter.event + (t.filter.actions.length ? " (" + t.filter.actions.join(", ") + ")" : "") + (t.filter.repository ? " in " + t.filter.repository : "") + (t.filter.pullRequest ? " #" + t.filter.pullRequest : "")
+    : "Signed webhook" + (t.filter.contains ? ", body contains \u201c" + t.filter.contains + "\u201d" : "");
+
+/** Show another bot's triggers. The old rows go at once, so no button acts on the bot that was shown before. */
+function showTriggersOf(botId) {
+  $("trig-list").replaceChildren(el("li", { className: "empty-note", textContent: "Loading…" }));
+  loadTriggers(botId).catch((err) => say($("trig-status"), err.message, "error"));
+}
+
+async function loadTriggers(botId) {
+  if (botId !== $("trig-bot").value) return; // a late call for a bot no longer shown
+  const mine = ++triggersRequest;
+  const { triggers } = await (await api("/api/bots/" + botId + "/triggers")).json();
+  if (mine !== triggersRequest || botId !== $("trig-bot").value) return;
+  if (triggers.length === 0) return $("trig-list").replaceChildren(el("li", { className: "empty-note", textContent: "No triggers for this bot." }));
+  $("trig-list").replaceChildren(...triggers.map((t) => {
+    const toggle = el("input", { type: "checkbox", checked: t.enabled, "aria-label": "Trigger " + t.name });
+    toggle.addEventListener("change", async () => {
+      toggle.disabled = true;
+      try {
+        await send("PATCH", "/api/triggers/" + t.id, { enabled: toggle.checked });
+        say($("trig-status"), toggle.checked ? "Trigger is on." : "Trigger is paused. Events still get a reply, but nothing runs.", "ok");
+      } catch (err) {
+        toggle.checked = !toggle.checked; // it did not change on the server
+        say($("trig-status"), err.message, "error");
+      }
+      toggle.disabled = false;
+      await loadTriggers(botId).catch(() => {});
+    });
+    const copy = el("button", { type: "button", textContent: "Copy address" });
+    copy.addEventListener("click", () => copyText(triggerUrl(t.id), $("trig-status"), "Address copied."));
+    const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(del, "Click again to delete", async () => {
+      try {
+        await send("DELETE", "/api/triggers/" + t.id);
+        say($("trig-status"), "Deleted the trigger. Its address no longer works, and runs it already started stay in the queue.", "ok");
+        await loadTriggers(botId);
+      } catch (err) {
+        say($("trig-status"), err.message, "error");
+      }
+    });
+    const last = t.lastEventAt ? "Last event " + when(t.lastEventAt) + ". " + TRIGGER_RESULT[t.lastResult] : "No event yet.";
+    return el("li", { className: "row" },
+      el("label", { className: "muted" }, toggle, " On"),
+      el("span", { className: "grow" }, el("strong", { textContent: t.name }), el("span", { className: "muted", textContent: " \u00b7 " + triggerRule(t) + " \u00b7 up to " + t.maxRunsPerHour + " runs an hour" }), el("br"),
+        el("code", { textContent: triggerUrl(t.id) }), el("br"), el("span", { className: "muted", textContent: last }), el("br"), t.prompt),
+      el("span", { className: "row-actions" }, copy, del));
+  }));
+}
+
+async function copyText(text, status, done) {
+  try {
+    await navigator.clipboard.writeText(text);
+    say(status, done, "ok");
+  } catch {
+    say(status, "Could not copy. Select the text and copy it yourself.", "error");
+  }
+}
+
+function showSecret(id, secret) {
+  $("trig-new-url").textContent = triggerUrl(id);
+  $("trig-new-secret").textContent = secret;
+  $("trig-secret").hidden = false;
+}
+function hideSecret() {
+  $("trig-new-secret").textContent = "";
+  $("trig-new-url").textContent = "";
+  $("trig-secret").hidden = true;
+}
+$("trig-copy-url").addEventListener("click", () => copyText($("trig-new-url").textContent, $("trig-status"), "Address copied."));
+$("trig-copy-secret").addEventListener("click", () => copyText($("trig-new-secret").textContent, $("trig-status"), "Secret copied."));
+$("trig-secret-done").addEventListener("click", hideSecret);
+
+$("trig-source").addEventListener("change", () => {
+  const github = $("trig-source").value === "github";
+  $("trig-github").hidden = !github;
+  $("trig-hook").hidden = github;
+});
+$("trig-bot").addEventListener("change", () => { say($("trig-status"), ""); hideSecret(); showTriggersOf($("trig-bot").value); });
+
+$("trig-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const botId = $("trig-bot").value;
+  const github = $("trig-source").value === "github";
+  const filter = github
+    ? {
+        event: $("trig-event").value.trim(),
+        actions: $("trig-actions").value.split(",").map((a) => a.trim()).filter(Boolean),
+        repository: $("trig-repo").value.trim() || null,
+        pullRequest: $("trig-pr").value === "" ? null : Number($("trig-pr").value),
+      }
+    : { contains: $("trig-contains").value };
+  $("trig-add").disabled = true;
+  try {
+    const res = await (await send("POST", "/api/bots/" + botId + "/triggers", {
+      name: $("trig-name").value,
+      source: $("trig-source").value,
+      prompt: $("trig-prompt").value,
+      maxRunsPerHour: Number($("trig-max").value),
+      filter,
+    })).json();
+    $("trig-form").reset();
+    $("trig-github").hidden = false;
+    $("trig-hook").hidden = true;
+    showSecret(res.trigger.id, res.secret);
+    say($("trig-status"), "Trigger added. Copy the secret before you leave this page.", "ok");
+    await loadTriggers(botId);
+  } catch (err) {
+    say($("trig-status"), err.message, "error");
+  } finally {
+    $("trig-add").disabled = false;
   }
 });
 // ---------- memories

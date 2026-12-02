@@ -177,6 +177,21 @@ test("a stale timestamp and a replayed signature are refused", async () => {
   assert.equal(conversations().length, 1);
 });
 
+test("a signature dated ahead of the clock is remembered until its own timestamp passes, not just five minutes", async () => {
+  const ahead = String(Math.floor(clock.getTime() / 1000) + 290); // 4m50s in the future: still inside the tolerance
+  const first = await wake({ message: "hi" }, { timestamp: ahead });
+  assert.equal(first.status, 202);
+  clock = new Date(clock.getTime() + 6 * 60_000); // 6 minutes on, the timestamp is 1m10s old and still passes the time check
+  const replay = await fetch(base + first.path, { method: "POST", headers: first.headers, body: first.raw });
+  assert.equal(replay.status, 401);
+  assert.match(((await replay.json()) as { error: string }).error, /already used/);
+  clock = new Date(clock.getTime() + 5 * 60_000); // now it is stale, which is a refusal of its own
+  const late = await fetch(base + first.path, { method: "POST", headers: first.headers, body: first.raw });
+  assert.equal(late.status, 401);
+  assert.match(((await late.json()) as { error: string }).error, /stale/);
+  assert.equal(conversations().length, 1);
+});
+
 test("with no secret configured every call is refused", async () => {
   const closed = createWebServer({
     owner: LOCAL_OWNER,

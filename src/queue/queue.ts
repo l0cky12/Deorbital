@@ -31,7 +31,7 @@ import type { OwnerId } from "../db/owner.ts";
 export type JobStatus = "queued" | "running" | "awaiting_approval" | "succeeded" | "failed" | "cancelled";
 
 /** The sources a job can come from. A new one joins by adding its name here. */
-const JOB_SOURCES = ["schedule", "wake", "watch", "handoff"] as const satisfies readonly RunSource[];
+const JOB_SOURCES = ["schedule", "wake", "watch", "trigger", "handoff"] as const satisfies readonly RunSource[];
 export type JobSource = (typeof JOB_SOURCES)[number];
 
 export type NewJob = { ownerId: OwnerId; botId: string; prompt: string; title?: string; scheduleId?: string } & (

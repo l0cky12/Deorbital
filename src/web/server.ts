@@ -6,6 +6,7 @@ import type { OwnerId } from "../db/owner.ts";
 import { MAX_ABOUT_ME, type AboutMe } from "../profile/about-me.ts";
 import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
+import type { TriggerId } from "../triggers/triggers.ts";
 import type { WatchId } from "../watches/watches.ts";
 import { exportToMarkdown, ImportRejected, type Transfer } from "../transfer/transfer.ts";
 import type { Search } from "../search/search.ts";
@@ -16,6 +17,7 @@ import { HttpError, json, readBody, readJson } from "./http.ts";
 import type { MemoriesApi } from "./memories.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
+import type { TriggersApi } from "./triggers.ts";
 import type { UsageApi } from "./usage.ts";
 import type { WakeApi } from "./wake.ts";
 import type { WatchesApi } from "./watches.ts";
@@ -39,6 +41,8 @@ export type WebDeps = {
   wake?: WakeApi;
   /** Pages the bots watch. Without it the /api/watches routes are not served. */
   watches?: WatchesApi;
+  /** Event triggers. Without it the /api/triggers routes and a bot's trigger list are not served. */
+  triggers?: TriggersApi;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
@@ -58,6 +62,7 @@ const PUBLIC_ROUTES: readonly (readonly [method: string, path: RegExp])[] = [
   ["POST", /^\/api\/auth\/login$/],
   ["POST", /^\/api\/auth\/setup$/],
   ["POST", new RegExp(`^/api/bots/${ID}/wake$`)], // checks its own signature
+  ["POST", new RegExp(`^/api/triggers/${ID}/event$`)], // so does a trigger
 ];
 const isPublic = (method: string | undefined, path: string): boolean => PUBLIC_ROUTES.some(([m, p]) => m === method && p.test(path));
 
@@ -101,6 +106,10 @@ export function createWebServer(deps: WebDeps): Server {
   const watchesApi = (): WatchesApi => {
     if (!deps.watches) throw new HttpError(404, "not found");
     return deps.watches;
+  };
+  const triggersApi = (): TriggersApi => {
+    if (!deps.triggers) throw new HttpError(404, "not found");
+    return deps.triggers;
   };
 
   /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
@@ -257,6 +266,18 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, watchesApi().setEnabled(owner, m[1] as WatchId, await readJson(req)));
     } else if ((m = at("DELETE", `/api/watches/${ID}`))) {
       json(res, 200, watchesApi().remove(owner, m[1] as WatchId));
+    } else if ((m = at("GET", `/api/bots/${ID}/triggers`))) {
+      json(res, 200, triggersApi().list(owner, m[1] as BotId));
+    } else if ((m = at("POST", `/api/bots/${ID}/triggers`))) {
+      json(res, 201, triggersApi().create(owner, m[1] as BotId, await readJson(req)));
+    } else if ((m = at("PATCH", `/api/triggers/${ID}`))) {
+      json(res, 200, triggersApi().setEnabled(owner, m[1] as TriggerId, await readJson(req)));
+    } else if ((m = at("DELETE", `/api/triggers/${ID}`))) {
+      json(res, 200, triggersApi().remove(owner, m[1] as TriggerId));
+    } else if ((m = at("POST", `/api/triggers/${ID}/event`))) {
+      const result = triggersApi().event(m[1] as TriggerId, { headers: req.headers, path, body: await readBody(req) });
+      if (result === "run") json(res, 202, { result });
+      else res.writeHead(204, { "X-Content-Type-Options": "nosniff" }).end(); // nothing started, and nothing to say
     } else if ((m = at("GET", `/api/bots/${ID}/approvals`))) {
       json(res, 200, approvals.pending(owner, m[1] as BotId));
     } else if ((m = at("POST", "/api/approvals/([0-9]+)"))) {
