@@ -172,13 +172,15 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
     },
 
     /**
-     * Call once at startup, before claiming. A job still `running` belongs to a process that died, so it
-     * goes back to the line. It keeps its id, so it is still ahead of everything queued after it.
-     * `awaiting_approval` jobs stay put: their approval is saved and a person can still answer it.
+     * Call once at startup, before claiming. A job still `running` or `awaiting_approval` belongs to a
+     * process that died, so it goes back to the line, and its approval request is closed with the rest at
+     * startup. It keeps its id, so it is still ahead of everything queued after it.
      * Returns how many jobs were requeued. A second call returns 0.
      */
     recover(): number {
-      return Number(db.prepare("UPDATE jobs SET status = 'queued', started_at = NULL WHERE status = 'running'").run().changes);
+      return Number(
+        db.prepare("UPDATE jobs SET status = 'queued', started_at = NULL WHERE status IN ('running', 'awaiting_approval')").run().changes,
+      );
     },
 
     /**
