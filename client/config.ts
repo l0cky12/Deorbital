@@ -33,7 +33,11 @@ export function readPairing(home: string): Pairing | undefined {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw err;
   }
-  return JSON.parse(text) as Pairing;
+  try {
+    return JSON.parse(text) as Pairing;
+  } catch {
+    throw new Error(`${pairingFile(home)} is damaged. Pair this laptop again to replace it.`);
+  }
 }
 
 /** Saves the pairing readable by this user only. The write replaces the file whole, so a crash leaves the old one. */

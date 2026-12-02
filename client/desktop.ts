@@ -29,7 +29,7 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv, signal: Ab
     execFile(command, args, { env, signal, encoding: "utf8" }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout);
       if (signal.aborted) return reject(signal.reason);
-      reject(Object.assign(new Error(`${command} failed: ${stderr.trim() || err.message}`), { code: (err as { code?: unknown }).code, stdout }));
+      reject(Object.assign(new Error(`${command} failed: ${stderr.trim() || err.message}`), { code: (err as { code?: unknown }).code, stderr }));
     });
   });
 }
@@ -64,9 +64,11 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
     const ids = new Set<number>();
     for (const field of ["--name", "--class", "--classname"]) {
       try {
-        for (const line of (await run("xdotool", ["search", "--onlyvisible", field, pattern], env, signal)).split("\n")) if (line.trim()) ids.add(Number(line));
+        for (const line of (await run("xdotool", ["search", "--onlyvisible", field, "--", pattern], env, signal)).split("\n")) if (line.trim()) ids.add(Number(line));
       } catch (err) {
-        if ((err as { code?: unknown }).code !== 1) throw err; // xdotool search exits 1 when nothing matches
+        // xdotool search exits 1, silently, when nothing matches. Anything else must not pass as "no private windows".
+        const { code, stderr } = err as { code?: unknown; stderr?: string };
+        if (code !== 1 || stderr?.trim()) throw err;
       }
     }
     for (const id of ids) {
@@ -160,6 +162,11 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
   return {
     screen,
     shot,
+    /** The screen's size now, when it is no longer the size this desktop maps screenshots to. */
+    async resized(): Promise<{ width: number; height: number } | undefined> {
+      const now = await x.rectOf(x.root);
+      return now.width === screen.width && now.height === screen.height ? undefined : { width: now.width, height: now.height };
+    },
     /**
      * Carries out one action and takes the screenshot after it. A refusal or a failed tool is an `ok: false` result.
      * Rejects only when `signal` aborts, because then nobody wants the result, and only once every key and button the

@@ -54,10 +54,10 @@ export function parseDisplay(display: string | undefined): { number: number; scr
 }
 
 /** The MIT-MAGIC-COOKIE-1 for a local display from the Xauthority file, or none when there is no file or entry. */
-function cookieFor(displayNumber: number): { name: string; data: Buffer } {
+function cookieFor(displayNumber: number, path: string): { name: string; data: Buffer } {
   let file: Buffer;
   try {
-    file = readFileSync(process.env.XAUTHORITY || join(homedir(), ".Xauthority"));
+    file = readFileSync(path);
   } catch {
     return { name: "", data: Buffer.alloc(0) };
   }
@@ -69,28 +69,33 @@ function cookieFor(displayNumber: number): { name: string; data: Buffer } {
     at += 2 + n;
     return b;
   };
-  while (at + 2 <= file.length) {
-    const family = file.readUInt16BE(at);
-    at += 2;
-    const [address, number, name, data] = [field(), field(), field(), field()];
-    const local = family === 0xffff || (family === 256 && address.toString() === host);
-    if (local && (number.length === 0 || number.toString() === String(displayNumber)) && name.toString() === "MIT-MAGIC-COOKIE-1") return { name: name.toString(), data };
+  try {
+    while (at + 2 <= file.length) {
+      const family = file.readUInt16BE(at);
+      at += 2;
+      const [address, number, name, data] = [field(), field(), field(), field()];
+      const local = family === 0xffff || (family === 256 && address.toString() === host);
+      if (local && (number.length === 0 || number.toString() === String(displayNumber)) && name.toString() === "MIT-MAGIC-COOKIE-1") return { name: name.toString(), data };
+    }
+  } catch (err) {
+    if (!(err instanceof RangeError)) throw err;
+    throw new X11Error(`the Xauthority file ${path} is cut short. Sign out of the desktop and in again, or set XAUTHORITY to the right file`);
   }
   return { name: "", data: Buffer.alloc(0) };
 }
 
 export type X11 = Awaited<ReturnType<typeof connectX11>>;
 
-/** Opens a connection to the local X display named by `display` (usually `process.env.DISPLAY`). */
-export async function connectX11(display: string | undefined) {
-  const { number, screen: screenIndex } = parseDisplay(display);
+/** Opens a connection to the local X display that `env.DISPLAY` names, with the cookie from `env.XAUTHORITY`. */
+export async function connectX11(env: NodeJS.ProcessEnv) {
+  const { number, screen: screenIndex } = parseDisplay(env.DISPLAY);
   const socket: Socket = connectSocket(`/tmp/.X11-unix/X${number}`);
   await new Promise<void>((resolve, reject) => {
     socket.once("connect", resolve);
     socket.once("error", (err) => reject(new X11Error(`cannot reach the X display :${number}: ${err.message}`)));
   });
 
-  const auth = cookieFor(number);
+  const auth = cookieFor(number, env.XAUTHORITY || join(homedir(), ".Xauthority"));
   const setup = Buffer.alloc(12);
   setup.write("l", 0);
   setup.writeUInt16LE(11, 2);

@@ -120,6 +120,18 @@ test("the client refuses a message the server did not sign for it, and one that 
   }
 });
 
+test("a client whose laptop was paired again stops, and leaves the new pairing alone", async () => {
+  const old = await pairOverHttp();
+  const stream = createLinkClient(home, old).open(HELLO, new AbortController().signal);
+  const pulled = stream.next();
+  await waitFor(() => server.link.connection(old.deviceId as DeviceId));
+  const replaced = await pairOverHttp();
+  server.link.stopAll(LOCAL_OWNER);
+  await assert.rejects(pulled, /paired again while the client ran/);
+  assert.equal(readPairing(home)!.deviceId, replaced.deviceId, "the new key is still saved");
+  assert.equal(readPairing(home)!.secret, replaced.secret);
+});
+
 test("the server's refusal reaches the owner as text", async () => {
   const pairing = await pairOverHttp();
   assert.equal(server.devices.revoke(LOCAL_OWNER, pairing.deviceId as DeviceId)?.status, "revoked");

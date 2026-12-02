@@ -20,7 +20,7 @@ let xev: Xev;
 
 before(async () => {
   display = await startXvfb(1920, 1080);
-  x = await connectX11(display.env.DISPLAY);
+  x = await connectX11(display.env);
 });
 after(async () => {
   x.close();
@@ -124,7 +124,7 @@ test("a never-capture window is black in screenshots, and clicks on it and typin
     const before = ok(await act({ type: "screenshot" }));
     assert.ok((await pixel(display.env, before.screenshot.data, inside.x, inside.y)).r > 200, "without a rule the window shows");
 
-    writeFileSync(neverCaptureFile(home), "# private\nmy BANK\n");
+    writeFileSync(neverCaptureFile(home), "# private\n- Login\nmy BANK\n"); // a line starting with - is text, not an xdotool option
     const after = ok(await act({ type: "screenshot" }));
     const blank = await pixel(display.env, after.screenshot.data, inside.x, inside.y);
     assert.ok(blank.r < 30 && blank.g < 30 && blank.b < 30, `the window is painted black: ${JSON.stringify(blank)}`);

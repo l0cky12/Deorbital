@@ -1,5 +1,5 @@
 import { freshTimestampMs, HELLO_HEADER, linkHeaders, readFrame, type Hello, type LinkFrame } from "../src/devices/link-signature.ts";
-import { writePairing, type Pairing } from "./config.ts";
+import { readPairing, writePairing, type Pairing } from "./config.ts";
 
 /** What the server sends a laptop. The action is checked by whoever carries it out. */
 export type ServerMessage = { type: "action"; id: string; action: unknown } | { type: "stop" };
@@ -31,9 +31,15 @@ function messageOf(says: unknown): ServerMessage | undefined {
 export function createLinkClient(home: string, pairing: Pairing, now: () => Date = () => new Date()) {
   const url = new URL(`/api/devices/${pairing.deviceId}/link`, pairing.server);
 
+  /** Saves the numbers, unless `pair` replaced this pairing while the client ran: writing then would undo it. */
+  function save(): void {
+    if (readPairing(home)?.deviceId !== pairing.deviceId) throw new LinkClientError("this laptop was paired again while the client ran. Start the client again to use the new pairing");
+    writePairing(home, pairing);
+  }
+
   function signed(body: string): Record<string, string> {
     pairing.sentSeq += 1;
-    writePairing(home, pairing);
+    save();
     return linkHeaders(pairing.secret, pairing.deviceId, pairing.sentSeq, String(Math.floor(now().getTime() / 1000)), body);
   }
 
@@ -43,7 +49,7 @@ export function createLinkClient(home: string, pairing: Pairing, now: () => Date
     if (!Number.isSafeInteger(frame.seq) || frame.seq <= pairing.takenSeq) throw new LinkClientError(`a message on the link was numbered ${frame.seq}, not above ${pairing.takenSeq}: a replay`);
     if (freshTimestampMs(frame.timestamp, now()) === undefined) throw new LinkClientError("a message on the link was more than 5 minutes old, or this laptop's clock is wrong");
     pairing.takenSeq = frame.seq;
-    writePairing(home, pairing);
+    save();
     return messageOf(says);
   }
 

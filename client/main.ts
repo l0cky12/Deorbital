@@ -1,6 +1,7 @@
 // The Deorbital laptop client for Linux on X11. Node 22.18 or newer, no npm packages.
 //   node client/main.ts pair <server URL> <pairing code> [--name <laptop name>]
 //   node client/main.ts run
+import { accessSync, constants, mkdirSync } from "node:fs";
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 import { InvalidAction, parseAction, type ActionResult } from "../src/devices/actions.ts";
@@ -22,8 +23,18 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+/** `fn`'s value, or the owner reads its error as one sentence and the client exits. */
+function orFail<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    fail((err as Error).message);
+  }
+}
+
 async function pair(args: string[]): Promise<void> {
-  const { values, positionals } = parseArgs({ args, options: { name: { type: "string" } }, allowPositionals: true });
+  const { values, positionals } = orFail(() => parseArgs({ args, options: { name: { type: "string" } }, allowPositionals: true }));
+  if (process.getuid?.() === 0) fail("Do not pair as root. Pair as the user who will run the client.");
   const [server, code] = positionals;
   if (!server || !code || positionals.length > 2) fail(USAGE);
   let base: URL;
@@ -36,6 +47,11 @@ async function pair(args: string[]): Promise<void> {
   if (base.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)) {
     say("Warning: this server is not on HTTPS, so the laptop's key crosses the network unencrypted. Put Deorbital behind Tailscale Serve or Caddy.");
   }
+  const home = clientHome();
+  orFail(() => {
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    accessSync(home, constants.W_OK); // before the claim, which uses up the code and returns the key only once
+  });
   const name = values.name ?? hostname();
   const res = await fetch(new URL("/api/devices/claim", base), {
     method: "POST",
@@ -45,8 +61,7 @@ async function pair(args: string[]): Promise<void> {
   const body = (await res.json().catch(() => ({}))) as { device?: { id: string; name: string }; secret?: string; error?: string };
   if (res.status !== 201 || !body.device || !body.secret) fail(`The server did not pair this laptop (${res.status}): ${body.error ?? "no reason given"}`);
 
-  const home = clientHome();
-  const earlier = readPairing(home);
+  const earlier = orFail(() => readPairing(home));
   writePairing(home, { server: base.origin, deviceId: body.device.id, name: body.device.name, secret: body.secret, sentSeq: 0, takenSeq: 0 });
   ensureNeverCapture(home);
   say(`Paired as "${body.device.name}". The key is saved in ${home}, readable by you only.`);
@@ -59,10 +74,10 @@ async function run(): Promise<number> {
   const problems = preflight(process.env, process.getuid?.() ?? -1);
   if (problems.length > 0) fail(problems.join("\n[deorbital] "));
   const home = clientHome();
-  const pairing = readPairing(home);
+  const pairing = orFail(() => readPairing(home));
   if (!pairing) fail("This laptop is not paired yet. Make a pairing code on Deorbital's Devices page, then run: node client/main.ts pair <server URL> <code>");
 
-  const x = await connectX11(process.env.DISPLAY).catch((err: Error) => fail(err.message));
+  const x = await connectX11(process.env).catch((err: Error) => fail(err.message));
   const session = new AbortController();
   let current: AbortController | undefined;
   let handling: Promise<void> = Promise.resolve();
@@ -89,7 +104,11 @@ async function run(): Promise<number> {
     const raw = message.action as { type?: unknown } | null;
     let result: ActionResult | { pong: true };
     try {
-      if (raw?.type === "ping") result = { pong: true };
+      const resized = await desktop.resized();
+      if (resized) {
+        end(`The screen changed from ${x.screen.width} × ${x.screen.height} to ${resized.width} × ${resized.height}, so clicks would land in the wrong place. Run the client again.`, 1);
+        result = { ok: false, error: "the laptop's screen changed size, so the client stopped" };
+      } else if (raw?.type === "ping") result = { pong: true };
       else {
         const action = parseAction(raw);
         say(`Doing ${JSON.stringify(action)}`);
@@ -115,7 +134,8 @@ async function run(): Promise<number> {
           current?.abort();
           say("Deorbital said stop: Stop everything, or the run ended or gave up waiting. Nothing is running now.");
         } else {
-          handling = handle(message).catch((err: Error) => end(`The client failed: ${err.message}`, 1));
+          // one after another, so a called-off action lets go of its keys before the next one starts
+          handling = handling.then(() => handle(message)).catch((err: Error) => end(`The client failed: ${err.message}`, 1));
         }
       }
       end("The server closed the link, so the client stopped. Run it again to reconnect.", 1);
