@@ -892,7 +892,8 @@ let shownNotes = null;
 function renderNotifications() {
   const open = !$("notes-panel").hidden;
   if (open) markSeen(); // a list you are looking at has been seen
-  if (state.botId && markBotSeen(state.botId)) renderBots(); // the open bot's finished jobs just stopped counting
+  // The open bot's finished jobs and failures stop counting, but only while you can see the page.
+  if (state.botId && document.visibilityState === "visible" && markBotSeen(state.botId)) renderBots();
   const unseen = notes.filter(isUnseen).length;
   const count = $("bell").querySelector(".count");
   count.hidden = unseen === 0;

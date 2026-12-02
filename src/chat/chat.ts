@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { RunSource } from "../approvals/approvals.ts";
+import { asksForEveryTool, type RunSource } from "../approvals/approvals.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
@@ -165,6 +165,11 @@ export function createChat(
     const bot = bots.get(owner, botId);
     if (!bot) throw new ChatError("not_found", "no such bot");
     if (running.has(id)) throw new ChatError("busy", "the bot is still answering the last message");
+    // A queued run's chat is its own until the run ends: a message sent first would answer in its place.
+    const job = db
+      .prepare("SELECT id FROM jobs WHERE owner_id = ? AND conversation_id = ? AND status IN ('queued', 'running', 'awaiting_approval')")
+      .get(owner, id) as { id: number } | undefined;
+    if (job && job.id !== opts.jobId) throw new ChatError("busy", "a queued run has not answered in this chat yet");
 
     try {
       enforceCap(db, owner, bot, { jobId: opts.jobId });
@@ -189,7 +194,7 @@ export function createChat(
             opts.onText?.(chunk);
           },
           tools: toolbox?.forBot(owner, bot, signal, { memory, source: opts.source ?? "chat" }),
-        }, { botId, jobId: opts.jobId });
+        }, { botId, jobId: opts.jobId, openRouterOnly: asksForEveryTool(opts.source ?? "chat") });
         recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         text = reply.text;
       } catch (err) {

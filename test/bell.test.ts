@@ -128,7 +128,7 @@ async function app(owner: OwnerId = LOCAL_OWNER) {
     throw new Error(`job ${id} did not finish`);
   };
   const bell = async (): Promise<Notification[]> => (await fetch(`${base}/api/notifications`)).json() as Promise<Notification[]>;
-  return { db, providers, bot, say, scheduled, bell };
+  return { db, vault, chat, providers, bot, say, scheduled, bell };
 }
 
 test("with nothing failed, nothing waiting and no jobs, the bell is empty", async () => {
@@ -199,6 +199,35 @@ test("a provider error the fallback saved still shows, saying so, next to the jo
   const error = notes.find((n) => n.kind === "provider_error")!;
   assert.equal(error.botId, scout.id);
   assert.match(error.text, /^limited: answered 429 and asked for a 3600s wait.* The fallback model \(fine\) answered instead\.$/);
+});
+
+test("a woken run on an OpenRouter bot does not fall back to a CLI model, whose tools skip the approval every woken tool call needs", async () => {
+  const a = await app();
+  const scout = a.bot("Scout", "limited");
+  const cli = a.vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  a.providers.setFallback(LOCAL_OWNER, { providerId: cli.id, model: "sonnet" });
+  const id = a.chat.start(LOCAL_OWNER, scout.id).id;
+  await assert.rejects(a.chat.send(LOCAL_OWNER, id, "from outside", { source: "wake" }), /3600s wait/);
+
+  const [error] = (await a.bell()).filter((n) => n.kind === "provider_error");
+  assert.doesNotMatch(error!.text, /fallback/, "the CLI fallback was not tried");
+});
+
+test("an alert from a failed job shows again once twenty newer jobs push that job off the list", async () => {
+  const a = await app();
+  const spender = a.bot("Spender", "fine");
+  setCap(a.db, LOCAL_OWNER, spender.id, 0.01);
+  recordUsage(a.db, { ownerId: LOCAL_OWNER, botId: spender.id, conversationId: "c", usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.02 } });
+  await a.scheduled(spender, "Capped digest");
+  assert.deepEqual((await a.bell()).map((n) => n.kind), ["job_failed"]);
+
+  const insert = a.db.prepare(
+    "INSERT INTO jobs (owner_id, bot_id, prompt, status, source, started_at, finished_at) VALUES (?, ?, ?, 'succeeded', 'schedule', '2999-01-01T00:00:00.000Z', ?)",
+  );
+  for (let i = 0; i < 20; i++) insert.run(LOCAL_OWNER, spender.id, `later ${i}`, `2999-01-01T00:00:${String(i).padStart(2, "0")}.000Z`);
+  const kinds = (await a.bell()).map((n) => n.kind);
+  assert.equal(kinds.includes("job_failed"), false);
+  assert.equal(kinds.filter((k) => k === "cap_reached").length, 1, "the failure still shows, once");
 });
 
 test("failures of every kind come newest first, and another owner sees none of them", async () => {

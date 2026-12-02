@@ -245,6 +245,22 @@ test("a woken run waits while its bot is busy, then runs in its own chat", async
   assert.deepEqual(jobs().map((j) => j.conversation_id), [first.json.conversationId, second.json.conversationId]);
 });
 
+test("the owner cannot answer in a woken chat before its queued run has", async () => {
+  await wake({ message: "first" });
+  const held = await pendingApproval(); // the bot is busy, so the next woken run waits in line
+  const second = await wake({ message: "second" });
+  const id = second.json.conversationId as string;
+  const early = await fetch(`${base}/api/conversations/${id}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "hijack" }) });
+  assert.equal(early.status, 409);
+  assert.match(((await early.json()) as { error: string }).error, /queued run has not answered/);
+
+  await answer(held.id, "approved");
+  await answer((await pendingApproval()).id, "approved");
+  await eventually(() => (jobs().every((j) => j.status === "succeeded") ? true : undefined));
+  const messages = db.prepare("SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id").all(id).map((r) => ({ ...r }));
+  assert.deepEqual(messages, [{ role: "user", content: "second" }, { role: "assistant", content: "done" }], "the woken message was answered, not the owner's");
+});
+
 test("a woken run that fails shows in the bell as a failed job, with its bot and the reason", async () => {
   const res = await wake({ message: "please explode" });
   assert.equal(res.status, 202);

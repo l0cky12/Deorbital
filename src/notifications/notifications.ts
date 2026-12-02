@@ -12,7 +12,7 @@ import type { OwnerId } from "../db/owner.ts";
  * answered or expire. The rest stay as history, and the page decides which it has seen.
  *
  * Each failure shows once. A failed job shows from the jobs table, with its reason, so an alert raised inside a
- * job that failed is left out, and so is every `job_failed` alert.
+ * failed job in the list is left out, and so is every `job_failed` alert.
  */
 export type NotificationKind = "needs_approval" | "question" | "job_done" | "job_failed" | "provider_error" | "cap_reached";
 
@@ -61,14 +61,16 @@ export function listNotifications(db: DatabaseSync, q: { ownerId: OwnerId; now?:
        WHERE j.owner_id = ? AND j.status IN ('succeeded', 'failed') ORDER BY j.finished_at DESC, j.id DESC LIMIT ?`,
     )
     .all(q.ownerId, RECENT_JOBS) as JobRow[];
+  // An alert from a failed job is left out only while that job is in the list to show it.
+  const shownFailures = jobs.filter((j) => j.status === "failed").map((j) => j.id);
   const alerts = db
     .prepare(
       `SELECT a.id, a.kind, a.bot_id, a.message, a.detail, a.created_at FROM alerts a
        WHERE a.owner_id = ? AND a.kind IN ('provider_error', 'cap_reached') AND a.bot_id IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.owner_id = a.owner_id AND j.id = a.job_id AND j.status = 'failed')
+         AND (a.job_id IS NULL OR a.job_id NOT IN (SELECT value FROM json_each(?)))
        ORDER BY a.id DESC LIMIT ?`,
     )
-    .all(q.ownerId, RECENT_ALERTS) as AlertRow[];
+    .all(q.ownerId, JSON.stringify(shownFailures), RECENT_ALERTS) as AlertRow[];
   const all: Notification[] = [
     ...listPending(db, q).map((a): Notification => ({ key: `approval:${a.id}`, kind: "needs_approval", botId: a.botId, text: a.summary, at: a.createdAt })),
     ...listPendingQuestions(db, q).map((x): Notification => ({ key: `question:${x.id}`, kind: "question", botId: x.botId, text: x.question, at: x.createdAt })),

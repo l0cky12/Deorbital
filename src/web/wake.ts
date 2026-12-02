@@ -82,8 +82,8 @@ export function createWakeApi(deps: WakeDeps) {
 
       return inTransaction(deps.db, () => {
         const conversation = deps.chat.start(owner, botId);
-        const job = deps.queue.enqueue({ ownerId: owner, botId, prompt: message, source: "wake", conversationId: conversation.id });
-        recordAction(deps.db, { ownerId: owner, botId, action: "wake", detail: { conversationId: conversation.id, jobId: job.id } });
+        deps.queue.enqueue({ ownerId: owner, botId, prompt: message, source: "wake", conversationId: conversation.id });
+        recordAction(deps.db, { ownerId: owner, botId, action: "wake", detail: { conversationId: conversation.id } });
         return { conversationId: conversation.id };
       });
     },
