@@ -79,9 +79,9 @@ async function table(kind: Kind, op: (queue: ReturnType<typeof createQueue>) => 
   return out;
 }
 
-test("recover() requeues a running job of either kind and leaves every other state alone", async () => {
+test("recover() requeues a running or awaiting job of either kind and leaves every other state alone", async () => {
   const unchanged = Object.fromEntries(STATES.map((s) => [s, s]));
-  const expected = { ...unchanged, running: "queued" };
+  const expected = { ...unchanged, running: "queued", awaiting_approval: "queued" };
   assert.deepEqual(await table("scheduled", (q) => q.recover()), expected);
   assert.deepEqual(await table("handoff", (q) => q.recover()), expected);
 });

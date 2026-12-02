@@ -22,12 +22,13 @@ A bot has at most one `running` or `awaiting_approval` job. The database enforce
 | `queued`, handoff | stays queued | `cancelled` | never starts it. Only the bot that handed it over does, with `claim` |
 | `running`, scheduled | back to `queued`, keeps its id and its place | stays running | bot is busy, nothing starts |
 | `running`, handoff | back to `queued` (startup cancels it first) | `cancelled` | nothing |
-| `awaiting_approval`, either | stays | scheduled: stays. handoff: `cancelled` | bot is busy, nothing starts |
+| `awaiting_approval`, scheduled | back to `queued`: its approval request is closed at startup | stays | bot is busy, nothing starts |
+| `awaiting_approval`, handoff | back to `queued` (startup cancels it first) | `cancelled` | nothing |
 | `succeeded`, `failed`, `cancelled` | stays | stays | nothing |
 
 Nothing sets `awaiting_approval` in the running app yet: the worker keeps a job `running` while a tool waits for the
-owner. When something starts parking jobs, `recover()` needs a rule for them. Today it leaves them, so a parked job
-whose run died with the process would keep its bot busy.
+owner. `recover()` requeues such a job anyway, because the approval request is closed at startup and the run that
+waited for it is gone.
 
 ## Handoffs
 
