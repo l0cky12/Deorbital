@@ -12,6 +12,7 @@ mkdir -p "$RUN_DIR"/{data,evidence,logs}
 free_port() { node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
 APP_PORT=$(free_port); FAKE_PORT=$(free_port)
 WAKE_SECRET="verify-deorbital-wake-secret-0123456789"
+PASSWORD="verify-deorbital-password"
 
 setsid node "$HERE/fake-openrouter.mjs" "$FAKE_PORT" > "$RUN_DIR/logs/fake.log" 2>&1 &
 FAKE_PID=$!
@@ -31,16 +32,18 @@ FAKE_URL=http://127.0.0.1:$FAKE_PORT
 APP_PID=$APP_PID
 FAKE_PID=$FAKE_PID
 WAKE_SECRET=$WAKE_SECRET
+PASSWORD=$PASSWORD
 REV=$(revision)
 STATE
 ln -sfn "$RUN" "$VD_ROOT/latest"
 
-# Ready means usable: the app logged its listen line and the API answers, and the fake answers.
+# Ready means usable: the app logged its listen line and its sign-in status answers, and the fake answers.
+# Every other route needs a session: `vd.mjs signin` makes one.
 for _ in $(seq 1 100); do
   if grep -q "Deorbital is running" "$RUN_DIR/logs/app.log" 2>/dev/null \
-    && [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$APP_PORT/api/bots")" = 200 ] \
+    && [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$APP_PORT/api/auth/status")" = 200 ] \
     && curl -sf "http://127.0.0.1:$FAKE_PORT/control/queue" > /dev/null; then
-    cat "$RUN_DIR/state.env"; echo "ready: VD_RUN=$RUN"; exit 0
+    cat "$RUN_DIR/state.env"; echo "ready: VD_RUN=$RUN (run vd.mjs signin next)"; exit 0
   fi
   sleep 0.2
 done

@@ -17,15 +17,19 @@ One-time, needs network: `$S/setup-tools.sh` installs `playwright-core` into `~/
 $S/launch.sh [RUN_ID] [VAR=value ...]     # e.g. launch.sh my-run DEORBITAL_ALLOW_PRIVATE_NETWORKS=1
 ```
 
-It creates `/tmp/verify-deorbital/<RUN_ID>/` with `data/` (empty, so the first-run state is real), `evidence/`, `logs/` and `state.env`; starts a fake OpenRouter and the app on free ports; and waits until the app logged `Deorbital is running` and `GET /api/bots` answers 200. It prints `ready: VD_RUN=<RUN_ID>` and points `/tmp/verify-deorbital/latest` at the run. Every later script uses `latest`; with several runs, set `VD_RUN=<RUN_ID>`.
+It creates `/tmp/verify-deorbital/<RUN_ID>/` with `data/` (empty, so the first-run state is real), `evidence/`, `logs/` and `state.env`; starts a fake OpenRouter and the app on free ports; and waits until the app logged `Deorbital is running` and `GET /api/auth/status` answers 200. It prints `ready: VD_RUN=<RUN_ID>` and points `/tmp/verify-deorbital/latest` at the run. Every later script uses `latest`; with several runs, set `VD_RUN=<RUN_ID>`.
 
-Each run has its own ports and data dir, so runs can sit side by side. Never drive an instance this skill did not start: Deorbital has no sign-in, and a real instance holds the user's real bots and keys.
+Each run has its own ports and data dir, so runs can sit side by side. Never drive an instance this skill did not start: a real instance holds the user's real bots and keys.
 
 Then start the browser once per run: `$S/vd.mjs browser-start`.
 
+## Sign in
+
+Every route except the sign-in page and its API needs a session. `$S/vd.mjs signin` sets the run's password (`PASSWORD` in `state.env`) with the setup code the app printed to `logs/app.log`, or signs in when the password is already set. It keeps the session cookie in `$RUN_DIR/session.cookie`, sends it on every `api` and `seed` call, and puts it in the browser, so pages open signed in. Run it after `browser-start`, or before: `browser-start` picks up a session that already exists. To drive the sign-in page itself, skip `signin` and open `/login`: the setup code is the last line of `logs/app.log`.
+
 ## Doctor
 
-`$S/doctor.sh` is read-only and exits non-zero on any FAIL. It checks that the app and fake pids are alive and are the processes we started, the port is owned by our app, `/` and `/api/bots` answer, the data dir is this run's, the code under `src/` has not changed since launch (a changed tree means the running app is stale: relaunch), the browser answers, and `playwright-core` is installed. Run it before the first drive, after any failed drive, and whenever a page looks wrong. If a page is wedged on a healthy process, `$S/vd.mjs goto /` or relaunch.
+`$S/doctor.sh` is read-only and exits non-zero on any FAIL. It checks that the app and fake pids are alive and are the processes we started, the port is owned by our app, `/login` answers, `/api/bots` answers with the run's session once `signin` ran, the data dir is this run's, the code under `src/` has not changed since launch (a changed tree means the running app is stale: relaunch), the browser answers, and `playwright-core` is installed. Run it before the first drive, after any failed drive, and whenever a page looks wrong. If a page is wedged on a healthy process, `$S/vd.mjs goto /` or relaunch.
 
 ## Drive
 
