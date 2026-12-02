@@ -408,6 +408,8 @@ test("a bad request is answered with 400 and the reason", () => {
   bad({ ...ok, filter: { event: "push", actions: "opened" } }, /list/);
   bad({ ...ok, filter: { event: "push", repository: "no-slash" } }, /owner\/name/);
   bad({ ...ok, filter: { event: "push", pullRequest: 0 } }, /number/);
+  bad({ ...ok, filter: { event: "push", repo: "acme/widgets" } }, /no field repo: its fields are event, actions, repository, pullRequest/);
+  bad({ ...ok, source: "webhook", filter: { bodyContains: "x" } }, /no field bodyContains: its fields are contains/);
   bad({ ...ok, source: "webhook", filter: { contains: 5 } }, /must be text/);
   bad({ ...ok, maxRunsPerHour: 0 }, /1 to 1000/);
   bad({ ...ok, maxRunsPerHour: "20" }, /must be a number/);
@@ -467,4 +469,46 @@ test("the signature formats match the ones GitHub and the wake docs describe, fr
   assert.equal(githubSignature("It's a Secret to Everybody", "Hello, World!"), "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17");
   // HMAC-SHA256 of "1764590400./api/triggers/abc/event.{"a":1}" under "k", computed with python's hmac module, not this code.
   assert.equal(signWake("k", "1764590400", "/api/triggers/abc/event", '{"a":1}'), "sha256=aa5e6d01ee6e77dd83ec32033a8d94184c6dc23cc81d9e935c41dd65d3853339");
+});
+
+test("a trigger set to the ping event runs on a ping, and a pull request trigger does not", async () => {
+  const onPing = makeGithub({ filter: { event: "ping" } });
+  assert.equal((await github(onPing, "ping", { zen: "Keep it logically awesome." })).status, 202);
+  const onPulls = makeGithub();
+  assert.equal((await github(onPulls, "ping", { zen: "Keep it logically awesome." })).status, 204);
+});
+
+test("a release event reaches the model with its tag, title and notes, and an oversized review state is cut", async () => {
+  const t = makeGithub({ filter: { event: "release", actions: ["published"] } });
+  const release = { action: "published", repository: { full_name: REPO }, release: { tag_name: "v1.2.0", name: "Widgets 1.2", html_url: `https://github.com/${REPO}/releases/v1.2.0`, prerelease: false, body: "Faster widgets." } };
+  assert.equal((await github(t, "release", release)).status, 202);
+  const call = await eventually(() => modelCalls[0]);
+  for (const part of ['"tag":"v1.2.0"', '"name":"Widgets 1.2"', '"notes":"Faster widgets."']) assert.ok(call.prompt.includes(part), part);
+
+  const reviews = makeGithub({ filter: { event: "pull_request_review" }, prompt: "p".repeat(2_000) });
+  const huge = { ...pullRequest(), review: { state: "\u0001".repeat(19_000), body: "\u0001".repeat(1_000) } };
+  assert.equal((await github(reviews, "pull_request_review", huge)).status, 202);
+  const prompt = jobs().find((j) => j.title === "Trigger: Review PRs" && j.prompt.includes("pull_request_review"))!.prompt;
+  assert.ok(prompt.length <= MAX_MESSAGE_CHARS);
+  assert.match(prompt, /"untrusted_content":true/);
+});
+
+test("a webhook trigger keeps no row for an event that did not run, and forgets runs after an hour", async () => {
+  const t = triggers.create(LOCAL_OWNER, { botId: bot.id, name: "Hook", source: "webhook", prompt: "p", filter: { contains: "go" } });
+  const rows = () => (db.prepare("SELECT count(*) AS n FROM trigger_events").get() as { n: number }).n;
+  const path = `/api/triggers/${t.trigger.id}/event`;
+  const call = async (body: string) => {
+    const ts = String(Math.floor(clock.getTime() / 1000));
+    const res = await fetch(base + path, { method: "POST", headers: { [TIMESTAMP_HEADER]: ts, [SIGNATURE_HEADER]: signWake(t.secret, ts, path, body) }, body });
+    await res.body?.cancel();
+    return res.status;
+  };
+  assert.equal(await call("nothing"), 204);
+  assert.equal(rows(), 0);
+  assert.equal(await call("go 1"), 202);
+  assert.equal(rows(), 1);
+  clock = new Date(clock.getTime() + 61 * 60_000);
+  assert.equal(await call("nothing"), 204);
+  assert.equal(rows(), 0, "the old run is gone");
+  assert.equal(triggers.get(LOCAL_OWNER, t.trigger.id)!.lastResult, "filtered", "the trigger still shows the latest outcome");
 });

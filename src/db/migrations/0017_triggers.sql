@@ -26,8 +26,9 @@ CREATE TABLE triggers (
 );
 CREATE INDEX triggers_by_bot ON triggers (owner_id, bot_id, created_at);
 
--- Every signed event a trigger received, kept for the trigger's life. It is the rate limit's count (`run` rows in the
--- last hour) and the memory of what a GitHub trigger has seen. GitHub's signature covers only the body, and the
+-- What a trigger received. It is the rate limit's count (`run` rows in the last hour) and the memory of what a GitHub
+-- trigger has seen, which is every signed event, kept for the trigger's life. A webhook trigger has no id or hash, and
+-- keeps only its runs of the last hour. GitHub's signature covers only the body, and the
 -- delivery id and event type travel unsigned, so a GitHub event is remembered twice: by its X-GitHub-Delivery id and by the
 -- SHA-256 of its raw body. The unique indexes make either one impossible to record twice, whatever the first one did.
 CREATE TABLE trigger_events (

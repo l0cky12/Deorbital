@@ -108,8 +108,9 @@ const bind = (owner: string, id: string) => `trigger:${owner}:${id}`;
  *
  * - An event is one of: not new (a GitHub delivery id or body seen before), `paused`, `filtered`, `limited`, or `run`, in that
  *   order of checking. Each but `duplicate` is recorded, with its delivery id and body hash, so a repeat is refused
- *   whatever the first one did, and a refused call changes nothing about the trigger. Nothing is forgotten while the
- *   trigger exists: GitHub's signature has no timestamp, so an old signed body is as good as a new one.
+ *   whatever the first one did, and a refused call changes nothing about the trigger. A GitHub trigger forgets nothing
+ *   while it exists, because the signature has no timestamp, so an old signed body is as good as a new one. A webhook
+ *   trigger keeps only the runs of the last hour, for the limit: the wake signature has its own timestamp and replay check.
  * - A run is a queued job with the source `trigger`, in a new chat named after the trigger, the way a schedule's run is.
  *   Every tool call in it waits for the owner, whatever the bot's rules say, because the event's text is somebody
  *   else's. A failed run shows in the bell as a failed job.
@@ -210,7 +211,11 @@ export function createTriggers(db: DatabaseSync, deps: { key: Buffer; queue: Pic
         })();
 
         const at = iso();
-        db.prepare("INSERT INTO trigger_events (owner_id, trigger_id, delivery_id, body_hash, result, at) VALUES (?, ?, ?, ?, ?, ?)").run(owner, id, deliveryId, bodyHash, result, at);
+        // A webhook call has no id or hash to remember. Its runs are kept for the hour's count, and nothing else is.
+        db.prepare("DELETE FROM trigger_events WHERE trigger_id = ? AND delivery_id IS NULL AND at <= ?").run(id, iso(-HOUR_MS));
+        if (deliveryId !== null || result === "run") {
+          db.prepare("INSERT INTO trigger_events (owner_id, trigger_id, delivery_id, body_hash, result, at) VALUES (?, ?, ?, ?, ?, ?)").run(owner, id, deliveryId, bodyHash, result, at);
+        }
         db.prepare("UPDATE triggers SET last_event_at = ?, last_result = ? WHERE id = ?").run(at, result, id);
 
         if (result === "run") {

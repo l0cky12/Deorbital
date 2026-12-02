@@ -24,12 +24,15 @@ export type TriggerFilter = { source: "github"; filter: GithubFilter } | { sourc
 export const GITHUB_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 const REPOSITORY = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const MAX_ACTIONS = 10;
+const FIELDS: Record<TriggerSource, readonly string[]> = { github: ["event", "actions", "repository", "pullRequest"], webhook: ["contains"] };
 const MAX_CONTAINS = 200;
 
 /** Turn what the owner sent, or what the database holds, into a filter for `source`. Throws InvalidTrigger. */
 export function parseFilter(source: TriggerSource, raw: unknown): TriggerFilter {
   const input = raw === undefined || raw === null ? {} : raw;
   if (!isRecord(input)) throw new InvalidTrigger("the filter must be an object");
+  const unknown = Object.keys(input).filter((k) => !FIELDS[source].includes(k));
+  if (unknown.length > 0) throw new InvalidTrigger(`a ${source} filter has no field ${unknown.join(", ")}: its fields are ${FIELDS[source].join(", ")}`);
 
   if (source === "webhook") {
     const { contains } = input;
@@ -99,6 +102,7 @@ function githubSummary(e: GithubEvent, limit: number): Record<string, unknown> {
   const issue = obj(p.issue);
   const comment = obj(p.comment);
   const review = obj(p.review);
+  const release = obj(p.release);
   const commit = obj(p.head_commit);
   return drop({
     event: e.type,
@@ -117,7 +121,8 @@ function githubSummary(e: GithubEvent, limit: number): Record<string, unknown> {
     }),
     issue: Object.keys(issue).length === 0 ? undefined : drop({ number: num(issue.number), title: clip(text(issue.title), 200), url: clip(text(issue.html_url), 300) }),
     comment: clip(text(comment.body), 1_000),
-    review: Object.keys(review).length === 0 ? undefined : drop({ state: text(review.state), body: clip(text(review.body), 1_000) }),
+    review: Object.keys(review).length === 0 ? undefined : drop({ state: clip(text(review.state), 50), body: clip(text(review.body), 1_000) }),
+    release: Object.keys(release).length === 0 ? undefined : drop({ tag: clip(text(release.tag_name), 100), name: clip(text(release.name), 200), url: clip(text(release.html_url), 300), prerelease: typeof release.prerelease === "boolean" ? release.prerelease : undefined, notes: clip(text(release.body), 1_000) }),
     ref: clip(text(p.ref), 200),
     headCommit: Object.keys(commit).length === 0 ? undefined : drop({ id: clip(text(commit.id), 40), message: clip(text(commit.message), 300) }),
   });
