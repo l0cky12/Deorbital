@@ -264,7 +264,7 @@ test("upgrading keeps cap alerts with their bot, leaves out bot-less provider al
            INSERT INTO alerts (owner_id, kind, subject_id, message) VALUES ('${owner}', 'provider_error', 'p1', 'down');
            INSERT INTO alerts (owner_id, kind, subject_id, message) VALUES ('${owner}', 'cap_reached', 'b2', 'Spender reached its daily cap');`);
 
-  assert.deepEqual(migrate(db), ["0014_alert_bots.sql"]);
+  assert.equal(migrate(db)[0], "0014_alert_bots.sql", "later migrations may follow");
   const rows = db.prepare("SELECT kind, bot_id, job_id FROM alerts ORDER BY id").all().map((r) => ({ ...r }));
   assert.deepEqual(rows, [
     { kind: "job_failed", bot_id: null, job_id: null },
