@@ -19,7 +19,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   [hidden] { display: none !important; }
   .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
   .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   #app { display: flex; height: 100%; }
   #welcome { display: none; height: 100%; overflow-y: auto; flex-direction: column; }
@@ -105,9 +105,12 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   .problem { margin-block: auto; }
   .problem p { margin: 0 0 12px; padding: 8px 12px; }
 
-  #dock { flex: none; overflow-y: auto; scrollbar-gutter: stable both-edges; padding: 0 16px 16px; }
-  #dock > * { max-width: var(--col); margin-inline: auto; }
-  #approvals { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+  /* The dock shrinks before it overflows: waiting cards scroll inside a bounded area and the composer stays in view. */
+  #dock { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; scrollbar-gutter: stable both-edges; padding: 0 16px 16px; }
+  #dock > * { width: 100%; max-width: var(--col); margin-inline: auto; }
+  #approvals { flex: 0 1 auto; min-height: 64px; max-height: 50vh; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+  #approvals > * { flex: none; }
+  #composer { flex: none; }
   .approval { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
   .approval .what { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
   .approval .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -284,7 +287,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   .badge { border-radius: 999px; }
   .bot-open.tile-open { --ring: var(--surface); }
   .tile.current .tile-open { background: var(--tint); box-shadow: none; --ring: color-mix(in srgb, var(--text) 9%, var(--bg)); }
-  .bot-more { opacity: 0; }
+  :is(.bot-row, .tile) .bot-more { opacity: 0; } /* stronger than the shared disabled-button dimming, which would show it during a reply */
   :is(.bot-row, .tile):is(:hover, :focus-within) .bot-more, .bot-more[aria-expanded="true"] { opacity: 1; }
   .bot-row:is(:hover, :focus-within) .line1 time, .bot-row:has(.bot-more[aria-expanded="true"]) .line1 time { visibility: hidden; }
   @media (hover: none) {
@@ -295,7 +298,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   .round:hover:not(:disabled) { background: var(--tint); }
   .chat-switch { font: inherit; font-weight: 600; }
   #chats-menu .chat-item[aria-checked="true"] { background: var(--tint); }
-  #bots, #log, #dock, #results, #manage-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  #bots, #log, #approvals, #results, #manage-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 
   #thread.scrolled .bar { border-bottom-color: var(--line); }
   #bell { grid-auto-flow: column; gap: 4px; width: auto; min-width: 32px; padding: 0 8px; }
@@ -708,7 +711,7 @@ function menuItem(kids, onClick, role = "menuitem") {
   b.setAttribute("role", role);
   b.addEventListener("click", () => {
     closePop();
-    onClick();
+    if (!state.sending) onClick(); // a menu left open from before a reply must not switch bot or chat under it
   });
   return b;
 }
@@ -892,6 +895,7 @@ function syncSend() {
 }
 function setBusy(busy) {
   state.sending = busy;
+  if (busy && pop?.panel.classList.contains("menu")) closePop();
   const ready = !busy && state.botId !== null;
   $("input").disabled = !ready;
   syncSend();
@@ -1796,7 +1800,10 @@ async function start() {
     if (bots.length === 0) return await showWelcome();
     // Open the bot you were with, or failing that the pinned one, or the first. Every row's summary loads alongside.
     const open = [state.botId, remembered("deorbital.lastBot"), pinnedId(), bots[0].id].find((id) => botOf(id));
-    await Promise.all([selectBot(open, state.conversationId ?? undefined), refreshNotifications(), refreshSummaries()]);
+    // Coming back to the same bot keeps its selection, New chat (null) included, so a draft goes where it was written.
+    // Only a bot with no selection yet opens its newest saved chat.
+    const selection = open === state.botId ? state.conversationId : undefined;
+    await Promise.all([selectBot(open, selection), refreshNotifications(), refreshSummaries()]);
     setView("chat");
     polling ??= setInterval(() => {
       refreshWaiting();
