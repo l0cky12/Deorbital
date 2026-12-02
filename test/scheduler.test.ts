@@ -23,6 +23,7 @@ import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
@@ -294,6 +295,7 @@ test("the schedules API creates, lists, toggles and deletes, and answers a mista
   };
   const server: Server = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(db),
     bots,
     chat: createChat(db, bots, { run: unused }),
     search: createSearch(db),
@@ -419,6 +421,7 @@ test("POST /api/schedules/:id/run queues one run, answers a repeat with the same
   };
   const server: Server = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(db),
     bots,
     chat: createChat(db, bots, { run: unused }),
     search: createSearch(db),

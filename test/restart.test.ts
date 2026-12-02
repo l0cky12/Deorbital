@@ -58,7 +58,7 @@ function seed(): Bot {
 /** Start the app on a free port. Resolves with its address once it listens. */
 async function start(): Promise<string> {
   const app = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
-    env: { ...process.env, DEORBITAL_DATA_DIR: tmp, HOST: "127.0.0.1", PORT: "0", DEORBITAL_BACKUP_HOURS: "0", DEORBITAL_OPENROUTER_URL: fakeUrl },
+    env: { ...process.env, DEORBITAL_DATA_DIR: tmp, HOST: "127.0.0.1", DEORBITAL_NO_SIGN_IN: "1", PORT: "0", DEORBITAL_BACKUP_HOURS: "0", DEORBITAL_OPENROUTER_URL: fakeUrl },
     stdio: ["ignore", "pipe", "inherit"],
   });
   apps.push(app);

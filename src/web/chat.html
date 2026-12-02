@@ -668,6 +668,7 @@ const shortStamp = (iso) =>
 /** Reads never come from the browser's cache: after the back button from Settings, a remembered "no bots" would be wrong. */
 async function api(path, init) {
   const res = await fetch(path, { cache: "no-store", ...init });
+  if (res.status === 401) location.assign("/login"); // signed out, perhaps in another tab
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || res.statusText);

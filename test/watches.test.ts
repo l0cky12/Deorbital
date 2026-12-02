@@ -19,6 +19,7 @@ import { createWatches, InvalidWatch, MAX_FAILURES, MAX_WATCHES, type Watches, t
 import { HttpError } from "../src/web/http.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createWatchesApi } from "../src/web/watches.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 
 type Route = { status?: number; type?: string; body?: string; headers?: Record<string, string>; hold?: Promise<void> };
 
@@ -391,7 +392,7 @@ test("the web api answers a bad request with 400 and the reason", async () => {
 
 test("the routes create, list, pause and delete a watch, and answer 404 without the watches api", async () => {
   const serve = (withWatches: boolean) =>
-    createWebServer({ owner: LOCAL_OWNER, bots, watches: withWatches ? createWatchesApi({ watches }) : undefined, assets: {}, allowedHosts: ["127.0.0.1"] } as never);
+    createWebServer({ owner: LOCAL_OWNER, auth: noSignIn(db), bots, watches: withWatches ? createWatchesApi({ watches }) : undefined, assets: {}, allowedHosts: ["127.0.0.1"] } as never);
   const call = async (server: http.Server, method: string, path: string, body?: unknown) => {
     const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
       method,
