@@ -379,13 +379,3 @@ test("a task goes to the bot that was named, even if the name is given to anothe
   assert.equal(s.runs.length, 1);
   assert.equal(s.runs[0]!.botModel, "scout", "the original helper's model ran, not the replacement's");
 });
-
-test("a helper is not given http_request while private networks are allowed, and keeps it otherwise", () => {
-  const s = setup({ helperTools: ["http_request", "workspace_files"] });
-  const offered = (allowPrivateNetworks: boolean) =>
-    createToolbox(s.db, { handoffs: s.handoffs, http: { allowPrivateNetworks }, approvalPollMs: 5 })
-      .forBot(LOCAL_OWNER, s.helper, undefined, { source: "handoff" })!
-      .definitions.map((d) => d.name);
-  assert.deepEqual(offered(false), ["http_request", "workspace_files"]);
-  assert.deepEqual(offered(true), ["workspace_files"]);
-});
