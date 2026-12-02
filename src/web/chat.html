@@ -1407,12 +1407,14 @@ function fillConversations(list, selectedId) {
   refreshSummaries([state.botId], list);
 }
 
+/** Counts loads of the open chat. A turn starting also bumps it, so an older response never replaces a newer log. */
+let loadSeq = 0;
 async function loadMessages(focusMessageId) {
   if (!state.conversationId) return showStart();
   const id = state.conversationId;
-  const turning = state.turn;
+  const mine = ++loadSeq;
   const messages = await (await api("/api/conversations/" + id + "/messages")).json();
-  if (id !== state.conversationId || (state.turn && !turning)) return; // the owner opened another chat, or sent a message, while this loaded
+  if (mine !== loadSeq || id !== state.conversationId) return; // a newer load, a sent message, or another chat took over while this one loaded
   $("log").replaceChildren();
   if (messages.length === 0) showStart();
   messages.forEach((m, i) => addTools(addMessage(m.role, m.content, m.stopped ? "stopped" : "", m), m, i === messages.length - 1));
@@ -1651,6 +1653,7 @@ $("activity-close").addEventListener("click", () => $("activity").close());
 async function run(path, body, prepare) {
   setBusy(true);
   state.turn = true;
+  loadSeq++;
   renderBots(); // the bot's row says it is writing
   prepare();
   const reply = addMessage("assistant", "", "pending");
