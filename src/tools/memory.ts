@@ -5,6 +5,8 @@ const LIST_LIMIT = 20;
 
 type Invalid = { ok: false; reason: "invalid_input"; message: string };
 const invalid = (message: string): Invalid => ({ ok: false, reason: "invalid_input", message });
+/** The person reads the summary in the activity log, so a cut says so and gives the full length. */
+const shorten = (text: string): string => (text.length > 80 ? `${text.slice(0, 80)}… (${text.length} characters)` : text);
 
 /**
  * The bot's own durable memory. Nothing is loaded into the prompt: the bot calls `list` (optionally with a
@@ -22,7 +24,7 @@ export function createMemoryTool(memories: Memories, owner: OwnerId, botId: stri
           const content = args.content;
           return {
             ok: true,
-            summary: `Remember: ${content.trim().slice(0, 80)}`,
+            summary: `Remember: ${shorten(content.trim())}`,
             run: () => {
               try {
                 const m = memories.add(owner, botId, content);
@@ -39,7 +41,7 @@ export function createMemoryTool(memories: Memories, owner: OwnerId, botId: stri
           const query = args.query;
           return {
             ok: true,
-            summary: query ? `Search memory for: ${query.slice(0, 80)}` : "List memory",
+            summary: query ? `Search memory for: ${shorten(query)}` : "List memory",
             run: () => {
               const found = memories.list(owner, botId, { query, limit: LIST_LIMIT + 1 });
               return {

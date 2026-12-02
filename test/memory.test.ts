@@ -10,6 +10,7 @@ import type { ToolName } from "../src/bots/tools.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
+import { listActivity } from "../src/activity/log.ts";
 import { createMemories, MAX_BOT_CHARS, MAX_ENTRY_CHARS, MemoryError } from "../src/memory/memory.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
@@ -154,6 +155,20 @@ test("the memory tool: remember, search, forget, and a bot can only reach its ow
   assert.equal(parse(await setA.call("memory", { op: "remember", content: "x".repeat(MAX_ENTRY_CHARS + 1) })).reason, "invalid");
   assert.equal(parse(await setA.call("memory", { op: "dance" })).reason, "invalid_input");
   assert.equal(parse(await setA.call("memory", { op: "forget", id: "1" })).reason, "invalid_input");
+});
+
+test("the activity log shows a short memory whole, and says when a long one was shortened", async () => {
+  const { db, toolbox, mk } = setup();
+  const a = mk("A");
+  const set = toolbox.forBot(LOCAL_OWNER, a)!;
+  const long = "Lives in Lisbon and prefers meetings after ten in the morning, never on Fridays, and always in Portuguese";
+  await set.call("memory", { op: "remember", content: "Prefers metric units" });
+  await set.call("memory", { op: "remember", content: long });
+
+  assert.deepEqual(listActivity(db, { ownerId: LOCAL_OWNER, botId: a.id }).map((e) => (e.detail as { summary: string }).summary), [
+    `Remember: ${long.slice(0, 80)}… (${long.length} characters)`,
+    "Remember: Prefers metric units",
+  ]);
 });
 
 test("nothing is loaded into the prompt: stored memories appear only if the bot asks", async () => {
