@@ -8,7 +8,7 @@ A workshop bench and a flight log: tools laid out where the hand reaches, and a 
 ## Colours (4 to 6, from `app.css`)
 - background: `#f6f6f4` (page), surface `#ffffff` (raised things: cards, inputs, menus)
 - text: `#1d1d1b`; muted text: `#6b6b66`
-- accent: `#2f5bea` (the primary action, a request that is waiting on the person, focus; nothing else)
+- accent: `#2f5bea` (the primary action, a request that is waiting on the person, the dot that marks a chat or bot with something new for them, focus; nothing else)
 - quiet fills: `--hover` and `--tint` are the text colour at 6% and 9%, so they sit on any surface in both schemes. Hover is `--hover`; the selected chat and the person's own message are `--tint`. `--accent-soft` (`#e9eefd`) is the fill of a waiting question or approval and of a search match.
 - status: error `#8a1f17` on `#fdecea`, ok `#1d5e2f` on `#e7f4ea`
 - bot identity: `--bot-1` to `--bot-8` (red `#e5484d`, orange `#f76b15`, yellow `#f2c200`, green `#30a46c`, teal `#12a594`, blue `#3e8ce0`, violet `#8e4ec6`, pink `#e93d82`) fill the avatar bodies, with `--bot-eye` (`#1d1d1b`) eyes. They are bright enough for both schemes, so one set serves both. They mark which bot, never state or action: nothing else on the page uses them, and the accent stays the only colour for actions and badges.
@@ -21,7 +21,7 @@ Changed with the chat rebuild: the person's own messages are no longer filled wi
 ## Type (one family)
 - body and display: system UI stack (`system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`), 16px, line height 1.5, max 65ch for reading text
 - meta and status lines: the same stack at 13px, or `--mono` only where the thing shown is machine text (paths, ids, commands, model names, times, keys)
-- the sidebar's meta (chips, previews, times, tabs) is 13px; bot names and the search label are 16px regular, so a name reads first without bolding a whole list. A row's time is in the UI face with tabular digits, since it can say "Yesterday" or "Sat"
+- the sidebar's meta (previews, times, group labels, the wordmark) is 13px; chat names are 16px regular, so a name reads first without bolding a whole list, and the switcher's bot name is 16px semibold. The Today / Yesterday / Earlier labels are 13px semibold uppercase with .04em tracking, the only tracked text. A row's time is in the UI face with tabular digits, since it can say "Sat" or "Nov 3"
 - weights: regular and semibold only
 
 ## Type scale
@@ -31,16 +31,16 @@ Changed with the chat rebuild: the person's own messages are no longer filled wi
 4 / 8 / 12 / 16 / 24 / 32. Related controls sit 8px apart; unrelated groups sit 24px or more apart; page gutters are 16px.
 
 ## Radius
-8px controls, inputs and list rows, 12px panels, menus, the search field, bot rows and the pinned tile, 14px message bubbles, 4px small marks (key caps, search matches, loading bars), 999px only for true pills (the bell count, file chips, the switch, unread badges, the round New chat and footer buttons).
+8px controls, inputs, list rows and the New chat button, 12px panels and menus, 14px message bubbles, 4px small marks (key caps, search matches, loading bars), 999px only for true pills (the bell count, file chips, the memory switch, the bot switcher, unread dots).
 
 ## Depth
 Flat, with 1px `line` borders where an edge is needed. The one shadow (`--shadow`) is for things that float over the page: menus, the search palette, the drawer, dialogs. Behind a dialog or the drawer the page dims with `--scrim`.
 
 ## Components
 - buttons: one filled accent button per region (the primary action): New chat in the sidebar, Send in the thread, Approve on an approval, the current step on first run. A filled button that cannot be pressed turns `--tint`, so an idle page shows the accent once. Other buttons are bordered surface buttons whose border takes the accent on hover; controls that sit in a list or a toolbar (rows, icon buttons, menu items) have no border and fill with `--hover`; destructive actions are text in the error colour, never filled. Changed from "one per view": a sidebar and a thread are on screen together and each has its own primary action.
-- sidebar: a roster of bots, like a messenger's contacts. Top: a search field that opens the Ctrl+K palette, beside a round filled New chat (+). Then All / Unread tabs over a 1px line, Unread counting bots with something waiting on you. Then the pinned bot as a 112px tile (pinned from a row's menu, remembered in this browser), then one 64px row per bot, most recent first: avatar with an unread badge, name, a chip with its newest chat's title, the time, and its last message (yours prefixed "You:"). The name keeps its width and the chip gives way first. Row actions (pin, new chat, edit) sit behind a "…" that shows on hover or focus. At the bottom, the Deorbital mark and round Usage and Settings buttons. Changed from a chat list with a bot switcher on request: the person wanted the bots themselves to be the list.
+- sidebar: the open bot's chats, kept quiet. Top: the bot switcher, a pill with the bot's avatar, its name and a chevron, which opens the bot list (in the order the bots were made, a dot on any with something new); at the right of the same row, a search icon that opens the Ctrl+K palette. Under it, New chat: a full-width filled accent button with a + and its label. Then the chats under Today / Yesterday / Earlier, by when each was last written to, newest first: one 60px row per chat, its name and time on the first line, and under them the bot's last reply as one muted line of plain text, with Markdown marks stripped (no `**`, ever). A chat with something new for you gets an accent dot before its time. Rename, archive and delete sit behind a "…" that takes the time's place on hover or focus. At the bottom, over a 1px line, the small Deorbital wordmark and muted Usage and Settings icons. Changed from a roster of bots: the person rated the bot list under a big search field about -3/10 ("putting the bots list at the top, plus the big search field, just looks terrible") and asked for a list of chats with one clear primary action.
 - avatars: a flat blob body with two dark eyes, one of seven shapes and eight colours, dealt in the order bots were made (colour steps by 3, shape by 2), so neighbours differ and the first 56 bots never repeat. No uploads, no gradients, no outlines.
-- chat title: the open chat's title in the thread header is a button that lists the bot's chats under Today / Yesterday / Earlier, with New chat at the top and Manage chats at the bottom.
+- chat title: the open chat's title in the thread header is a button that lists the bot's chats grouped as the sidebar groups them, with New chat at the top and Manage chats at the bottom.
 - thread: 65ch of text in a 44rem column that the message box and waiting cards share. Copy, edit and regenerate show on hover, on keyboard focus, and after a tap on a touch screen; the space they take is always there, so nothing moves.
 - waiting question or approval: above the message box, `--accent-soft` with an accent border, always in view
 - forms: every select shows the currently chosen value as its text; a select with nothing to choose is hidden, not shown empty
@@ -58,7 +58,9 @@ Flat, with 1px `line` borders where an edge is needed. The one shadow (`--shadow
 - never put a destructive action at the same visual level as navigation; instead bury it in the item's menu, in error colour
 - never animate anything that is not a state change; instead use presence, colour and weight
 - never leave message actions visible at rest; instead show them on hover, focus or tap
-- never list a bot's chats in the sidebar; instead the sidebar lists bots and the chat title lists that bot's chats
+- never list bots as rows in the sidebar; instead the switcher at its top opens the bot list, and the sidebar lists the open bot's chats
+- never filter the sidebar with a tab bar; instead mark a chat that has something new with a dot on its row
+- never show raw Markdown in a preview; instead strip the marks and keep the words
 
 ## Learned from edits
 (empty; rules land here after the user hand-edits a shipped screen)
