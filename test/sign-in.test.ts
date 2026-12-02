@@ -13,6 +13,7 @@ import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createDevices, type Devices } from "../src/devices/devices.ts";
+import { createLink } from "../src/devices/link.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
@@ -26,6 +27,7 @@ import { createApprovalsApi } from "../src/web/approvals.ts";
 import { loadAssets } from "../src/web/assets.ts";
 import { createAuthApi, SESSION_COOKIE } from "../src/web/auth.ts";
 import { createDevicesApi } from "../src/web/devices.ts";
+import { createLinkApi } from "../src/web/link.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
@@ -69,6 +71,7 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
   const queue = createQueue(db);
   triggers = createTriggers(db, { key: loadMasterKey(join(tmp, "vault.key")), queue, bots });
   devices = createDevices(db, { key: loadMasterKey(join(tmp, "vault.key")) });
+  const link = createLink(db, { devices });
   server = createWebServer({
     owner: LOCAL_OWNER,
     auth: createAuthApi({ auth, owner: LOCAL_OWNER, setupCode: SETUP_CODE, limiter }),
@@ -84,7 +87,8 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
     transfer: createTransfer({ db, vault, bots, providers }),
     wake: createWakeApi({ secret: SECRET, db, bots, chat, queue }),
     triggers: createTriggersApi({ triggers }),
-    devices: createDevicesApi({ devices, limiter: createLimiter({ now: () => limiterMs }) }),
+    devices: createDevicesApi({ devices, link, limiter: createLimiter({ now: () => limiterMs }) }),
+    link: createLinkApi({ db, devices, link }),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],
   });
@@ -149,7 +153,7 @@ function routesFromSource(): Route[] {
   return [...pages, ...routes];
 }
 
-const PUBLIC = new Set(["GET /login", "GET /app.css", "GET /api/auth/status", "POST /api/auth/login", "POST /api/auth/setup", `POST /api/bots/${UUID}/wake`, `POST /api/triggers/${UUID}/event`, "POST /api/devices/claim"]);
+const PUBLIC = new Set(["GET /login", "GET /app.css", "GET /api/auth/status", "POST /api/auth/login", "POST /api/auth/setup", `POST /api/bots/${UUID}/wake`, `POST /api/triggers/${UUID}/event`, "POST /api/devices/claim", `GET /api/devices/${UUID}/link`, `POST /api/devices/${UUID}/link`]);
 
 test("with no session every route except the public ones answers 401, and with one none does", async () => {
   await serve(true);

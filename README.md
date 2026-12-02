@@ -72,7 +72,7 @@ Deorbital is for one person, and only that person can use the page and its API. 
 - **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1` or `::1`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
 - **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count. For anything beyond your own machine, serve it over HTTPS and have the proxy set `X-Forwarded-Proto` to the real scheme (overwriting any value the client sent): over plain HTTP the setup code, your password and the session cookie cross the network in clear text. Browsers send a cookie to every port on the same host name, so run nothing you do not trust on another port of the host name you use for Deorbital.
 - **Backups and exports.** A backup of `app.db` holds the password hash, the sessions and the paired laptops. Restoring one brings back the password you had then, signs every browser out, and revokes every laptop, so each one pairs again. An export holds neither.
-- The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures. A laptop's [pairing claim](#pairing-a-laptop) needs no session either, and checks its one-time code instead.
+- The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures. A laptop's [pairing claim](#pairing-a-laptop) needs no session either, and checks its one-time code instead. A paired laptop's [link](#the-link-to-a-laptop) needs none, and checks the laptop's own signature on every request.
 
 ## How a bot works
 
@@ -205,6 +205,27 @@ Settings has a **Devices** card that lists the laptops paired with Deorbital. To
 - Pairing and revoking are written to the activity log as your actions, not a bot's.
 
 `GET /api/devices` lists the laptops, `POST /api/devices/pairing-code` makes a code, `PATCH /api/devices/<id>` with `{"name": "..."}` renames one, and `POST /api/devices/<id>/revoke` revokes one. These need a session.
+
+## The link to a laptop
+
+A paired laptop keeps one stream open to Deorbital. The server sends it one action at a time over that stream, and the laptop posts each result back. Every message, either way, is signed with the laptop's own key. Run Deorbital behind HTTPS (Tailscale Serve or Caddy) so nobody on the network can read the messages.
+
+- **The signature** is `sha256=` and the hex HMAC-SHA256, under the laptop's key, of these bytes and then the body:
+
+  ```
+  deorbital-link/1\n<direction>\n<laptop id>\n<sequence number>\n<timestamp>\n
+  ```
+
+  The direction is `to-server` or `to-laptop`, so a message cannot be sent back to its sender. The laptop id stops a message being used on another laptop. The timestamp is whole seconds since 1970 and must be within 5 minutes of the server's clock.
+- **Sequence numbers** stop replays and reordering. Each direction counts on its own, from 1. The server refuses a number that is not above the last one it accepted from that laptop, with `409` and a message that names that last number. Gaps are fine. The last numbers are kept in the database, so a replay after a restart is refused too. The laptop must check the server's numbers the same way.
+- **The stream.** `GET /api/devices/<id>/link` opens it, as server-sent events. The laptop signs an empty body and sends three headers: `X-Deorbital-Timestamp`, `X-Deorbital-Sequence` and `X-Deorbital-Signature`. A laptop has one stream: opening a new one closes the old one. Each event's data is `{"seq", "timestamp", "body", "signature"}`, where `body` is JSON text, either `{"type": "action", "id": "...", "action": {...}}` or `{"type": "stop"}`. A `: ping` comment arrives every 20 seconds to keep proxies from closing the stream.
+- **A result.** `POST /api/devices/<id>/link` with the same three headers and a JSON body, `{"id": "<action id>", "result": ...}` or `{"id": "<action id>", "error": "..."}`, up to 8 MiB. A result for an action the server is not waiting for gets `409`. A bad signature, a stale timestamp, or an unknown or revoked laptop gets `401`.
+- **When the stream drops**, the server gives up on that laptop's actions, and the laptop must stop what it is doing. On `{"type": "stop"}` it must stop too.
+- **Stop everything** in the Devices card, or `POST /api/devices/stop`, is the kill switch. It works on the first click. It ends every run's hold on the laptops, drops the actions in flight and waiting, denies every request to use the `computer` tool that waits for your approval, and tells each connected laptop to stop. It answers `{"stoppedActions", "deniedApprovals", "laptopsTold"}` and is written to the activity log.
+- **Check** in the Devices card, or `POST /api/devices/<id>/ping`, sends the laptop one `{"type": "ping"}` action and waits up to 15 seconds. It answers `{"result", "ms"}`, `409` when the laptop is not connected or answers with an error, and `504` when it does not answer in time.
+- **Revoke** rejects the laptop's actions, tells it to stop, closes its stream, and refuses its next request.
+
+The kill switch and the check need a session. `GET /api/devices` also says whether each laptop is `connected`.
 
 ## Wake on webhook (v3)
 
