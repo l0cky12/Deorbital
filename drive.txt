@@ -1,0 +1,107 @@
+PASS plain /settings opens About me
+PASS nav → About me — title=About me current=About me shown=1 url=undefined
+PASS nav → Providers — title=Providers current=Providers shown=1 url=/settings/providers
+PASS nav → Fallback model — title=Fallback model current=Fallback model shown=1 url=/settings/fallback
+PASS nav → Bots — title=Bots current=Bots shown=1 url=/settings/bots
+PASS nav → Schedules — title=Schedules current=Schedules shown=1 url=/settings/schedules
+PASS nav → Memories — title=Memories current=Memories shown=1 url=/settings/memories
+PASS nav → Tool permissions — title=Tool permissions current=Tool permissions shown=1 url=/settings/permissions
+PASS nav → Your data — title=Your data current=Your data shown=1 url=/settings/data
+PASS About me Save is idle until an edit
+PASS #provider-add is idle on an untouched form
+PASS #bot-submit is idle on an untouched form
+PASS #sched-add is idle on an untouched form
+PASS #watch-add is idle on an untouched form
+PASS an edit typed and taken back leaves the form clean
+PASS About me saves with an ok status — status ok | Saved. Every bot sees this from its next reply.
+PASS bad OpenRouter key shows its error under the key field — OpenRouter did not accept this key (401). Check the key and try again. Nothing was saved.
+PASS the key field is marked, described and focused
+PASS typing in the field clears its error
+PASS dirty provider form asks before leaving — Your changes to the new provider are not saved. Discard them to open Schedules.
+PASS discard opens Schedules and clears the provider form
+PASS bad cron shows its error under the When field — a schedule has five fields: minute hour day-of-month month day-of-week. Example: 0 9 * * 1-5
+PASS valid schedule is added
+PASS schedule switch pauses it — status ok | Schedule is off. It will not run until you turn it on.
+PASS Run now queues a run — status ok | Added to the bot's queue. The result goes in a new chat named after the schedule.
+PASS leave bar shows, section stays — Your changes to About me are not saved. Discard them to open Bots.
+PASS Keep editing keeps the draft and focuses it
+PASS Discard puts the saved text back
+PASS Edit fills the bot form
+PASS folded Tools row says what is on — 4 of 8
+PASS switching a tool on updates the summary
+PASS bot saves — status ok | Saved Research desk.
+PASS Edit over a draft asks first
+PASS Discard then edits the other bot
+PASS armed Delete says it deletes chats
+PASS disarmed Delete hides the warning
+PASS memory edit saves
+PASS switching bot over an open note asks first
+PASS rule change saves and says so in its row — Saved: now “Block”.
+PASS search finds a tool by name
+PASS Default names the built-in rule
+PASS Save fallback is idle while the pick is the fallback in use
+PASS fallback saves
+PASS search 'cron' leaves Schedules — ["Schedules"]
+PASS search 'api key' finds Providers — ["Providers","Your data"]
+PASS Enter opens the first match
+PASS no match says so
+PASS Escape clears the search
+PASS malformed hash opens About me — http://127.0.0.1:4710/settings#/settings/about
+PASS Edit after a draft does not warn falsely
+PASS focus lands on the new section after Discard — H1
+PASS About me status cleared by Discard path
+PASS Back with an unsaved edit asks
+PASS Discard after Back replaces, not pushes — 33 -> 33 Bots
+PASS first edit after Saved clears the line
+PASS Import is idle until a file is picked
+PASS picked file name shows
+PASS import reports what it did — status ok | Imported 0 bots, 0 providers and 0 chats. Already here, left as they were: 2 bots, 2 providers, 1 chat.
+PASS deep link to Memories survives reload
+PASS old #bot-form link opens Bots — http://127.0.0.1:4710/settings#/settings/bots
+PASS unknown hash opens About me
+PASS browser Back returns to the previous section — Providers
+PASS chat page links into Settings — ["/settings","/settings"]
+PASS Settings link opens the first section
+PASS 390 about: no sideways scroll — 390 vs 390
+PASS 390 account: no sideways scroll — 390 vs 390
+PASS 390 providers: no sideways scroll — 390 vs 390
+PASS 390 fallback: no sideways scroll — 390 vs 390
+PASS 390 bots: no sideways scroll — 390 vs 390
+PASS 390 schedules: no sideways scroll — 390 vs 390
+PASS 390 watches: no sideways scroll — 390 vs 390
+PASS 390 triggers: no sideways scroll — 390 vs 390
+PASS 390 memories: no sideways scroll — 390 vs 390
+PASS 390 permissions: no sideways scroll — 390 vs 390
+PASS 390 data: no sideways scroll — 390 vs 390
+PASS 390 drawer opens with the open section's row focused
+PASS 390 a hash change closes the open drawer
+PASS 390 rule rows: name left-aligned over a full-width select — 33,33,324,356
+PASS 390 bar names the open section — Your data
+PASS 390 picking a section closes the drawer and opens it
+PASS 1440 about: no sideways scroll — 1440 vs 1440
+PASS 1440 bots: no sideways scroll — 1440 vs 1440
+PASS 1440 data: no sideways scroll — 1440 vs 1440
+PASS Watches lists the bot's two watches — Tell me what changed in the grant rules and whether the deadline moved.https://example.com/battery-recycling-grantsEvery 60 minutes, must contain “deadline”. Next check Dec 3, 12:41 PM.Last checked Dec 2, 11:41 AM. No change.OnDeleteSummarise the status change in one line.https://api.example.org/v2/statusEvery 30 minutes.Last checked Dec 2, 11:41 AM.The check failed: the site answered 503OffDelete
+PASS a failed watch says why, in the error colour
+PASS New watch names the bot
+PASS a private address is refused under the address field
+PASS the unsent watch holds the section — Your changes to the new watch are not saved. Discard them to open Bots.
+PASS switching bots with a schedule draft asks first and keeps the bot — Your changes to the new schedule are not saved.
+PASS discarding moves to the other bot with an empty form —  for Inbox helper
+PASS saving the held form clears the leave bar
+PASS All schedules lists every bot's schedules — 3
+PASS filtering by a bot with none says so
+PASS Triggers lists the seeded trigger with its address — Review new pull requestshttp://127.0.0.1:4710/api/triggers/8b9477aa-403d-49ae-9ddb-551beeca3ad5/eventGitHub pull_request (opened, synchronize) in acme/battery-tracker. Up to 20 runs an hour.No event yet.Read the pull request and list anything that looks risky.OnCopy addressDelete
+PASS Add trigger is idle on an untouched form
+PASS a signed webhook shows its body filter, not GitHub's
+PASS a new trigger shows its secret once, in view
+PASS I saved it clears the secret from the page
+PASS the new trigger is listed
+PASS Account deep link opens Account when sign-in is on — Account
+PASS Account is in the nav under You
+PASS search 'sign out' finds Account first — ["Account","Triggers"]
+PASS no page errors
+PASS Sign out of all devices asks for a second click — Click again to sign out everywhere
+PASS Sign out goes to the sign-in page — http://127.0.0.1:4710/login
+
+105/105 passed
