@@ -90,4 +90,4 @@ Proof standards:
 
 Features covered: first-run setup, chat, approvals, schedules, usage caps, settings controls (About me, fallback, tool rules, memories, export and import) and the wake webhook. Skills (`<data dir>/skills`) and the per-bot skill switches have no recipe yet.
 
-Not covered: coding jobs and isolation (written but not connected to the app, per the README), the Claude and Codex CLI providers, and MCP servers (needs a local stdio server and `mcp.json` in the data dir).
+Not covered: the Claude and Codex CLI providers, and MCP servers (needs a local stdio server and `mcp.json` in the data dir).
