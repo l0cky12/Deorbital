@@ -24,14 +24,14 @@ import type { OwnerId } from "../db/owner.ts";
  *
  *   createQueue(db, {
  *     onFinish: (job) => {
- *       if (job.status === "failed") recordJobFailure(db, { ownerId: job.ownerId, subjectId: String(job.id), message: job.error! });
+ *       if (job.status === "failed") recordJobFailure(db, { ownerId: job.ownerId, botId: job.botId, jobId: job.id, subjectId: String(job.id), message: job.error! });
  *     },
  *   });
  */
 export type JobStatus = "queued" | "running" | "awaiting_approval" | "succeeded" | "failed" | "cancelled";
 
 /** The sources a job can come from. A new one joins by adding its name here. */
-const JOB_SOURCES = ["schedule", "handoff"] as const satisfies readonly RunSource[];
+const JOB_SOURCES = ["schedule", "wake", "handoff"] as const satisfies readonly RunSource[];
 export type JobSource = (typeof JOB_SOURCES)[number];
 
 export type NewJob = { ownerId: OwnerId; botId: string; prompt: string; title?: string; scheduleId?: string } & (
@@ -52,7 +52,7 @@ export type Job = {
   approvalId: number | null;
   /** Set exactly when `status` is `failed`. */
   error: string | null;
-  /** The id of the bot that handed this job over, or null for a job a person or a schedule created. */
+  /** The id of the bot that handed this job over, or null for a job that was not handed over. */
   delegatedBy: string | null;
   /** The short result a helper returned. Set only on a delegated job that succeeded. */
   summary: string | null;

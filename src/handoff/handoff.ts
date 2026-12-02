@@ -59,9 +59,9 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
   const canHelp = (owner: OwnerId, bot: Bot): boolean => opts.vault.get(owner, bot.selection.providerId)?.kind === "openrouter";
   const helpers = (owner: OwnerId, from: Pick<Bot, "id">): Bot[] => opts.bots.list(owner).filter((b) => b.id !== from.id && canHelp(owner, b));
 
-  function checkCap(owner: OwnerId, helper: Bot): void {
+  function checkCap(owner: OwnerId, helper: Bot, jobId?: number): void {
     try {
-      enforceCap(db, owner, helper);
+      enforceCap(db, owner, helper, { jobId });
     } catch (err) {
       throw err instanceof CapReached ? new HandoffError("capped", err.message) : err;
     }
@@ -109,7 +109,7 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
           throw new HandoffError("not_found", `${named.name} is no longer available`);
         }
         try {
-          checkCap(owner, helper);
+          checkCap(owner, helper, job.id);
         } catch (err) {
           if (err instanceof HandoffError) end({ status: "failed", error: err.message });
           throw err;
@@ -120,7 +120,7 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
           cwd: helper.workspacePath,
           signal,
           tools: opts.toolsFor(owner, helper, signal),
-        }, { openRouterOnly: true });
+        }, { botId: helper.id, jobId: job.id, openRouterOnly: true });
         recordUsage(db, { ownerId: owner, botId: helper.id, conversationId: `job-${job.id}`, usage: reply.usage });
         const text = reply.text.trim();
         if (text === "") {

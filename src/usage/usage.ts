@@ -59,8 +59,14 @@ const usd = (n: number): string => `$${n.toFixed(n < 0.01 ? 4 : 2)}`;
  * Call before a bot runs. Throws CapReached when today's reported cost has reached the bot's cap, and leaves
  * one alert per bot per day. Runs that report no cost add nothing, so a cap only counts what providers said.
  * A run that starts under the cap can finish over it: the cap stops the next run, not the current one.
+ * `jobId` is the queued job about to run, if any: the alert records it, so the bell shows the failure once.
  */
-export function enforceCap(db: DatabaseSync, ownerId: OwnerId, bot: { id: BotId; name: string }, now = new Date()): void {
+export function enforceCap(
+  db: DatabaseSync,
+  ownerId: OwnerId,
+  bot: { id: BotId; name: string },
+  { jobId, now = new Date() }: { jobId?: number; now?: Date } = {},
+): void {
   const cap = getCap(db, ownerId, bot.id);
   if (cap === null) return;
   const since = dayStart(now, 0);
@@ -70,7 +76,7 @@ export function enforceCap(db: DatabaseSync, ownerId: OwnerId, bot: { id: BotId;
   const alerted = db
     .prepare("SELECT 1 FROM alerts WHERE owner_id = ? AND kind = 'cap_reached' AND subject_id = ? AND created_at >= ?")
     .get(ownerId, bot.id, since);
-  if (!alerted) recordCapReached(db, { ownerId, subjectId: bot.id, message, detail: { capUsd: cap, spentUsd: spent } });
+  if (!alerted) recordCapReached(db, { ownerId, botId: bot.id, jobId, subjectId: bot.id, message, detail: { capUsd: cap, spentUsd: spent } });
   throw new CapReached(message);
 }
 

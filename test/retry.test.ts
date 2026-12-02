@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { listAlerts } from "../src/alerts/alerts.ts";
+import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createProviders } from "../src/providers/providers.ts";
@@ -43,6 +43,16 @@ function fakeCli(name: string, { stdout = "", stderr = "", code = 0 }: { stdout?
   return path;
 }
 
+type AlertRow = { kind: string; botId: string; subjectId: string; message: string; detail: unknown };
+
+/** The owner's alert rows, oldest first, as providers recorded them. */
+function alertRows(db: DatabaseSync, owner: OwnerId): AlertRow[] {
+  const rows = db
+    .prepare("SELECT kind, bot_id AS botId, subject_id AS subjectId, message, detail FROM alerts WHERE owner_id = ? ORDER BY id")
+    .all(owner) as (AlertRow & { detail: string | null })[];
+  return rows.map((r) => ({ ...r, detail: r.detail === null ? null : JSON.parse(r.detail) }));
+}
+
 let dbCount = 0;
 function setup(replies: Parameters<typeof stub>[0] = () => ({ status: 200 }), cli: { claudeCommand?: string } = {}) {
   const db = openDb(join(tmp, `app-${dbCount++}.db`));
@@ -58,7 +68,7 @@ function setup(replies: Parameters<typeof stub>[0] = () => ({ status: 200 }), cl
   const primary = vault.add(LOCAL_OWNER, { name: "primary", kind: "openrouter", apiKey: "sk-primary" });
   const backup = vault.add(LOCAL_OWNER, { name: "backup", kind: "openrouter", apiKey: "sk-backup" });
   const claude = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
-  const alerts = () => listAlerts(db, { ownerId: LOCAL_OWNER }).reverse();
+  const alerts = () => alertRows(db, LOCAL_OWNER);
   return { db, vault, providers, primary, backup, claude, waits, seen: openrouter.seen, alerts };
 }
 
@@ -85,7 +95,7 @@ test("waitFromHeaders: Retry-After as seconds or a date, and the x-ratelimit-res
 
 test("a 429 with Retry-After is retried after exactly that wait, with the same request", async () => {
   const p = setup((_m, attempt) => (attempt === 1 ? { status: 429, headers: { "retry-after": "2" } } : { status: 200 }));
-  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" });
+  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }, { botId: "test-bot" });
 
   assert.equal(out.text, "reply from m");
   assert.deepEqual(p.waits, [2000]);
@@ -96,13 +106,13 @@ test("a 429 with Retry-After is retried after exactly that wait, with the same r
 
 test("a 429 with x-ratelimit-reset waits until the reset", async () => {
   const p = setup((_m, attempt) => (attempt === 1 ? { status: 429, headers: { "x-ratelimit-reset": String(NOW + 4500) } } : { status: 200 }));
-  await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" });
+  await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }, { botId: "test-bot" });
   assert.deepEqual(p.waits, [4500]);
 });
 
 test("without headers it backs off 1s, 2s, 4s, then gives up as Exhausted", async () => {
   const p = setup(() => ({ status: 503 }));
-  const err = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }).catch((e: unknown) => e);
+  const err = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }, { botId: "test-bot" }).catch((e: unknown) => e);
 
   assert.ok(err instanceof Exhausted);
   assert.match(err.message, /still answering 503 after 3 retries/);
@@ -112,7 +122,7 @@ test("without headers it backs off 1s, 2s, 4s, then gives up as Exhausted", asyn
 
 test("a wait longer than the limit is not held: the provider is exhausted at once", async () => {
   const p = setup(() => ({ status: 429, headers: { "retry-after": "3600" } }));
-  const err = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }).catch((e: unknown) => e);
+  const err = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }, { botId: "test-bot" }).catch((e: unknown) => e);
 
   assert.ok(err instanceof Exhausted);
   assert.equal(err.retryAfterMs, 3_600_000);
@@ -125,7 +135,7 @@ test("other failures are not retried, and do not use the fallback", async () => 
   const p = setup((model) => (model === "m" ? { status: 401 } : { status: 200 }));
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "other" });
 
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }), /401.*stub 401/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }, { botId: "test-bot" }), /401.*stub 401/);
   assert.equal(p.seen.length, 1);
   assert.deepEqual(p.waits, []);
   assert.equal(p.alerts().length, 1);
@@ -140,20 +150,20 @@ test("cancelling a request while it waits to retry stops the wait", async () => 
 
   const controller = new AbortController();
   const started = Date.now();
-  const run = providers.run(LOCAL_OWNER, { providerId: or.id, model: "m" }, { prompt: "hi", signal: controller.signal });
+  const run = providers.run(LOCAL_OWNER, { providerId: or.id, model: "m" }, { prompt: "hi", signal: controller.signal }, { botId: "test-bot" });
   setTimeout(() => controller.abort(), 20);
 
   await assert.rejects(run, { name: "AbortError" });
   assert.ok(Date.now() - started < 2000, "it did not sit out the 20s wait");
   assert.equal(stubbed.seen.length, 1);
-  assert.deepEqual(listAlerts(db, { ownerId: LOCAL_OWNER }), [], "a cancelled call did not fail");
+  assert.deepEqual(alertRows(db, LOCAL_OWNER), [], "a cancelled call did not fail");
 });
 
 test("fallback swap: an exhausted OpenRouter model is answered by the fallback, and the alert says so", async () => {
   const p = setup((model) => (model === "primary/m" ? { status: 429, headers: { "retry-after": "3600" } } : { status: 200 }));
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
 
-  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" });
+  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot" });
 
   assert.equal(out.text, "reply from backup/m");
   assert.deepEqual(p.seen.map((s) => s.model), ["primary/m", "backup/m"]);
@@ -161,6 +171,7 @@ test("fallback swap: an exhausted OpenRouter model is answered by the fallback, 
   assert.equal(rest.length, 0);
   assert.equal(alert!.kind, "provider_error");
   assert.equal(alert!.subjectId, p.primary.id);
+  assert.equal(alert!.botId, "test-bot", "the alert names the bot the call ran for");
   assert.match(alert!.message, /asked for a 3600s wait/);
   assert.deepEqual(alert!.detail, { model: "primary/m", answeredBy: { providerId: p.backup.id, model: "backup/m" } });
 });
@@ -171,12 +182,12 @@ test("fallback swap: a run limited to OpenRouter skips a CLI fallback, and an or
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" });
   const on = { providerId: p.primary.id, model: "primary/m" };
 
-  assert.equal((await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" })).text, "reply from the CLI");
-  const limited = await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { openRouterOnly: true }).catch((e: unknown) => e);
+  assert.equal((await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot" })).text, "reply from the CLI");
+  const limited = await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot", openRouterOnly: true }).catch((e: unknown) => e);
   assert.ok(limited instanceof Exhausted, "the primary's own failure comes back, with no CLI run");
 
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
-  assert.equal((await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { openRouterOnly: true })).text, "reply from backup/m", "an OpenRouter fallback is still used");
+  assert.equal((await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot", openRouterOnly: true })).text, "reply from backup/m", "an OpenRouter fallback is still used");
 });
 
 test("fallback swap: a CLI that reports its usage limit hands over to the fallback", async () => {
@@ -184,11 +195,20 @@ test("fallback swap: a CLI that reports its usage limit hands over to the fallba
   const p = setup(() => ({ status: 200 }), { claudeCommand });
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
 
-  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" });
+  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }, { botId: "test-bot" });
 
   assert.equal(out.text, "reply from backup/m");
   assert.equal(p.alerts()[0]!.subjectId, p.claude.id);
   assert.match(p.alerts()[0]!.message, /usage limit reached/);
+});
+
+test("openRouterOnly keeps a CLI call's own fallback, since the CLI already ignores the tool set", async () => {
+  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ is_error: true, result: "Claude AI usage limit reached" }), code: 0 });
+  const p = setup(() => ({ status: 200 }), { claudeCommand });
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.claude.id, model: "opus" });
+
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }, { botId: "test-bot", openRouterOnly: true }), /usage limit/);
+  assert.deepEqual(p.alerts().map((a) => (a.detail as { model: string }).model), ["sonnet", "opus"], "the fallback was tried");
 });
 
 test("a CLI failure that is not a limit is not swapped", async () => {
@@ -196,13 +216,13 @@ test("a CLI failure that is not a limit is not swapped", async () => {
   const p = setup(() => ({ status: 200 }), { claudeCommand });
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
 
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }), /Not logged in/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }, { botId: "test-bot" }), /Not logged in/);
   assert.equal(p.seen.length, 0);
 });
 
 test("no fallback set: the exhausted error reaches the caller and one alert is recorded", async () => {
   const p = setup(() => ({ status: 429, headers: { "retry-after": "3600" } }));
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }), Exhausted);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }, { botId: "test-bot" }), Exhausted);
 
   assert.equal(p.alerts().length, 1);
   assert.deepEqual(p.alerts()[0]!.detail, { model: "m" });
@@ -212,7 +232,7 @@ test("the fallback also failing: the caller gets the fallback's error, and each 
   const p = setup(() => ({ status: 429, headers: { "retry-after": "3600" } }));
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
 
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }), Exhausted);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot" }), Exhausted);
 
   assert.deepEqual(p.alerts().map((a) => a.subjectId), [p.primary.id, p.backup.id]);
   assert.equal((p.alerts()[0]!.detail as { fallbackFailed: boolean }).fallbackFailed, true);
@@ -222,7 +242,7 @@ test("a fallback that names the very model that failed is not tried again", asyn
   const p = setup(() => ({ status: 429, headers: { "retry-after": "3600" } }));
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.primary.id, model: "m" });
 
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }), Exhausted);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }, { botId: "test-bot" }), Exhausted);
   assert.equal(p.seen.length, 1);
 });
 

@@ -460,10 +460,10 @@ fs.writeFileSync(argv[argv.indexOf("-o") + 1], "I changed src/app.txt");
   const bot = mkBot("Codey", codex.id);
   const selection = bot.selection;
 
-  await assert.rejects(providers.run(LOCAL_OWNER, selection, { prompt: "edit", cwd: bot.workspacePath }), /Not inside a trusted directory/);
+  await assert.rejects(providers.run(LOCAL_OWNER, selection, { prompt: "edit", cwd: bot.workspacePath }, { botId: "test-bot" }), /Not inside a trusted directory/);
 
   const job = await jobs.prepare(LOCAL_OWNER, input(bot));
-  const reply = await providers.run(LOCAL_OWNER, selection, { prompt: "edit", cwd: job.worktreePath });
+  const reply = await providers.run(LOCAL_OWNER, selection, { prompt: "edit", cwd: job.worktreePath }, { botId: "test-bot" });
   assert.equal(reply.text, "I changed src/app.txt");
 
   const pushed = await jobs.publish(LOCAL_OWNER, "1");

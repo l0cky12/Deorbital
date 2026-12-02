@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, test } from "node:test";
-import { listAlerts } from "../src/alerts/alerts.ts";
 import { createBots } from "../src/bots/bots.ts";
 import { ChatError, createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
@@ -16,6 +15,7 @@ import { openRouterDriver } from "../src/providers/openrouter.ts";
 import type { Providers } from "../src/providers/providers.ts";
 import type { Usage } from "../src/providers/types.ts";
 import { createMemories } from "../src/memory/memory.ts";
+import { listNotifications } from "../src/notifications/notifications.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -147,10 +147,10 @@ test("a bot at its daily cap stops: the provider is not called, one alert is lef
   await assert.rejects(say(), capped);
   assert.equal(runs(), 2, "a capped bot is stopped, not retried");
 
-  const alerts = listAlerts(db, { ownerId: LOCAL_OWNER });
+  const alerts = listNotifications(db, { ownerId: LOCAL_OWNER }).filter((n) => n.kind === "cap_reached");
   assert.equal(alerts.length, 1, "repeat attempts the same day do not pile up alerts");
-  assert.deepEqual([alerts[0]!.kind, alerts[0]!.subjectId], ["cap_reached", runaway.id]);
-  assert.deepEqual(alerts[0]!.detail, { capUsd: 0.05, spentUsd: 0.06 });
+  assert.equal(alerts[0]!.botId, runaway.id);
+  assert.match(alerts[0]!.text, /Runaway reached its daily cap of \$0\.05 \(\$0\.06 spent today\)/);
 
   await say(steady);
   assert.equal(runs(), 3, "another bot is unaffected");

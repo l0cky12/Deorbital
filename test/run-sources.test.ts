@@ -75,7 +75,7 @@ function setup(rule: Rule) {
   const handoffs = createHandoffs(db, { queue, bots, vault, providers, pollMs: 5, toolsFor: (o, b, signal) => toolbox.forBot(o, b, signal, { source: "handoff" }) });
   const toolbox = createToolbox(db, { handoffs, approvalPollMs: 5 });
   const chat = createChat(db, bots, providers, toolbox);
-  const wakeApi = createWakeApi({ secret: SECRET, db, bots, chat });
+  const wakeApi = createWakeApi({ secret: SECRET, db, bots, chat, queue });
 
   const away = setInterval(() => {
     for (const a of listPending(db, { ownerId: owner })) resolveApproval(db, { ownerId: owner, id: a.id, decision: "denied" });
@@ -271,7 +271,7 @@ test("upgrading a database from before job sources marks scheduled jobs 'schedul
   db.exec(`INSERT INTO jobs (owner_id, bot_id, prompt) VALUES ('${owner}', 'b1', 'scheduled');
            INSERT INTO jobs (owner_id, bot_id, prompt, delegated_by) VALUES ('${owner}', 'b1', 'handed over', 'boss')`);
 
-  assert.deepEqual(migrate(db), ["0013_job_source.sql"]);
+  assert.equal(migrate(db)[0], "0013_job_source.sql", "later migrations may follow");
   db.exec(`INSERT INTO jobs (owner_id, bot_id, prompt) VALUES ('${owner}', 'b1', 'written without a source')`);
   const rows = db.prepare("SELECT prompt, source FROM jobs ORDER BY id").all().map((r) => ({ ...r }));
   assert.deepEqual(rows, [

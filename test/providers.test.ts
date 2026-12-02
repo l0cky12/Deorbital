@@ -120,8 +120,8 @@ test("OpenRouter: malformed list entries are dropped and a missing context lengt
 
 test("OpenRouter: each call carries its own model, so switching models needs no other change", async () => {
   const { providers, openrouter } = setup();
-  const a = await providers.run(LOCAL_OWNER, { providerId: openrouter.id, model: "stepfun/step-5" }, { prompt: "hi" });
-  const b = await providers.run(LOCAL_OWNER, { providerId: openrouter.id, model: "openai/other" }, { prompt: "hi" });
+  const a = await providers.run(LOCAL_OWNER, { providerId: openrouter.id, model: "stepfun/step-5" }, { prompt: "hi" }, { botId: "test-bot" });
+  const b = await providers.run(LOCAL_OWNER, { providerId: openrouter.id, model: "openai/other" }, { prompt: "hi" }, { botId: "test-bot" });
 
   assert.equal(a.text, "reply from stepfun/step-5");
   assert.equal(b.text, "reply from openai/other");
@@ -136,15 +136,15 @@ test("OpenRouter: failures name the status and the server's message but never th
   const sel = { providerId: openrouter.id, model: "m" };
 
   respond = () => ({ status: 401, json: { error: { code: 401, message: "No auth credentials found" } } });
-  const err = await providers.run(LOCAL_OWNER, sel, { prompt: "hi" }).catch((e: Error) => e);
+  const err = await providers.run(LOCAL_OWNER, sel, { prompt: "hi" }, { botId: "test-bot" }).catch((e: Error) => e);
   assert.match((err as Error).message, /401.*No auth credentials found/);
   assert.ok(!(err as Error).message.includes(API_KEY));
 
   respond = () => ({ status: 200, json: { error: { message: "provider down" } } });
-  await assert.rejects(providers.run(LOCAL_OWNER, sel, { prompt: "hi" }), /provider down/);
+  await assert.rejects(providers.run(LOCAL_OWNER, sel, { prompt: "hi" }, { botId: "test-bot" }), /provider down/);
 
   respond = () => ({ status: 200, json: { choices: [{ message: { content: null } }] } });
-  await assert.rejects(providers.run(LOCAL_OWNER, sel, { prompt: "hi" }), /no text/);
+  await assert.rejects(providers.run(LOCAL_OWNER, sel, { prompt: "hi" }, { botId: "test-bot" }), /no text/);
 });
 
 test("Claude CLI: aliases are listed without starting the CLI, and run passes the model, prompt and workspace", async () => {
@@ -157,7 +157,7 @@ test("Claude CLI: aliases are listed without starting the CLI, and run passes th
   assert.deepEqual(models.map((m) => m.id), ["opus", "sonnet", "haiku"]);
   assert.equal(claude.calls().length, 0);
 
-  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "write a haiku", cwd: workspace });
+  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "write a haiku", cwd: workspace }, { botId: "test-bot" });
   assert.equal(out.text, "claude says: sonnet");
   const [call] = claude.calls();
   assert.deepEqual(call!.argv, ["-p", "--output-format", "json", "--model", "sonnet"]);
@@ -169,7 +169,7 @@ test("Claude CLI: switching the model changes only --model, and no safety flag i
   const claude = fakeClaude();
   const p = setup({ claude: claude.path });
   for (const model of ["sonnet", "opus", "claude-haiku-5-5"]) {
-    const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model }, { prompt: "hi" });
+    const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model }, { prompt: "hi" }, { botId: "test-bot" });
     assert.equal(out.text, `claude says: ${model}`);
   }
   const calls = claude.calls();
@@ -181,16 +181,16 @@ test("Claude CLI: an error result, a crash, bad output and a missing binary each
   const sel = (p: ReturnType<typeof setup>) => ({ providerId: p.claude.id, model: "sonnet" });
 
   let p = setup({ claude: fakeCli("claude", `console.log(JSON.stringify({ is_error: true, result: "Not logged in" }));`).path });
-  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }), /Not logged in/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /Not logged in/);
 
   p = setup({ claude: fakeCli("claude2", `process.stderr.write("boom"); process.exit(3);`).path });
-  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }), /code 3: boom/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /code 3: boom/);
 
   p = setup({ claude: fakeCli("claude3", `console.log("not json");`).path });
-  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }), SyntaxError);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), SyntaxError);
 
   p = setup({ claude: join(tmp, "does-not-exist") });
-  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }), /was not found/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /was not found/);
 });
 
 test("Codex CLI: hidden models are dropped from the real catalog shape", async () => {
@@ -211,7 +211,7 @@ test("Codex CLI: run passes the model, prompt and workspace, returns the final m
   mkdirSync(workspace);
 
   for (const model of ["gpt-6.2-sol", "gpt-6.2-astra"]) {
-    const out = await p.providers.run(LOCAL_OWNER, { providerId: p.codex.id, model }, { prompt: "fix the bug", cwd: workspace });
+    const out = await p.providers.run(LOCAL_OWNER, { providerId: p.codex.id, model }, { prompt: "fix the bug", cwd: workspace }, { botId: "test-bot" });
     assert.equal(out.text, `codex says: ${model}`);
   }
   const calls = codex.calls();
@@ -225,10 +225,10 @@ test("Codex CLI: run passes the model, prompt and workspace, returns the final m
 
 test("Codex CLI: a non-zero exit shows the CLI's own message, and a run with no final message fails", async () => {
   let p = setup({ codex: fakeCli("codex", `process.stderr.write("Not inside a trusted directory"); process.exit(1);`).path });
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.codex.id, model: "m" }, { prompt: "x" }), /trusted directory/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.codex.id, model: "m" }, { prompt: "x" }, { botId: "test-bot" }), /trusted directory/);
 
   p = setup({ codex: fakeCli("codex2", `// exits 0 and writes nothing`).path });
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.codex.id, model: "m" }, { prompt: "x" }), /without a final message/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.codex.id, model: "m" }, { prompt: "x" }, { botId: "test-bot" }), /without a final message/);
 });
 
 test("the router sends each selection to its own provider and only the owner's providers resolve", async () => {
@@ -236,7 +236,7 @@ test("the router sends each selection to its own provider and only the owner's p
   const codex = fakeCodex();
   const p = setup({ claude: claude.path, codex: codex.path });
   const run = (providerId: typeof p.claude.id, model: string, owner = LOCAL_OWNER) =>
-    p.providers.run(owner, { providerId, model }, { prompt: "hi" }).then((r) => r.text);
+    p.providers.run(owner, { providerId, model }, { prompt: "hi" }, { botId: "test-bot" }).then((r) => r.text);
 
   // One bot moving between providers and models in turn.
   assert.equal(await run(p.openrouter.id, "stepfun/step-5"), "reply from stepfun/step-5");
@@ -257,13 +257,13 @@ test("an abort signal stops a running CLI and a pending OpenRouter request", asy
   const p = setup({ claude: fakeCli("claude", `setTimeout(() => {}, 30000);`).path });
   const ac = new AbortController();
   const started = Date.now();
-  const pending = p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "x", signal: ac.signal });
+  const pending = p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "x", signal: ac.signal }, { botId: "test-bot" });
   setTimeout(() => ac.abort(), 100);
   await assert.rejects(pending, /abort/i);
   assert.ok(Date.now() - started < 5000, "the CLI should have been killed, not waited for");
 
   const aborted = AbortSignal.abort();
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.openrouter.id, model: "m" }, { prompt: "x", signal: aborted }), /abort/i);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.openrouter.id, model: "m" }, { prompt: "x", signal: aborted }, { botId: "test-bot" }), /abort/i);
 });
 
 const delta = (text: string) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`;
@@ -360,7 +360,7 @@ test("the CLI drivers call onText once with the whole reply", async () => {
     [p.codex.id, "gpt-6.2-sol", "codex says: gpt-6.2-sol"],
   ] as const) {
     const pieces: string[] = [];
-    const out = await p.providers.run(LOCAL_OWNER, { providerId, model }, { prompt: "hi", onText: (c) => pieces.push(c) });
+    const out = await p.providers.run(LOCAL_OWNER, { providerId, model }, { prompt: "hi", onText: (c) => pieces.push(c) }, { botId: "test-bot" });
     assert.deepEqual([pieces, out.text], [[expected], expected]);
   }
 });
