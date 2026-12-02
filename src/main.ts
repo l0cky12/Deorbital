@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { recordJobFailure } from "./alerts/alerts.ts";
+import { createAuth, signInMode } from "./auth/auth.ts";
 import { expireAllPending } from "./approvals/approvals.ts";
 import { cancelAllPending } from "./approvals/questions.ts";
 import { createBots } from "./bots/bots.ts";
@@ -22,8 +23,11 @@ import { createScheduler } from "./scheduler/scheduler.ts";
 import { createToolbox } from "./tools/toolbox.ts";
 import { createTransfer } from "./transfer/transfer.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
+import { createCheck } from "./watches/check.ts";
+import { createWatches } from "./watches/watches.ts";
 import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
+import { createAuthApi, newSetupCode } from "./web/auth.ts";
 import { loadAssets } from "./web/assets.ts";
 import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
@@ -31,6 +35,7 @@ import { createWebServer } from "./web/server.ts";
 import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUsageApi } from "./web/usage.ts";
+import { createWatchesApi } from "./web/watches.ts";
 
 // Configuration comes from the environment, read once here.
 const env = process.env;
@@ -38,6 +43,9 @@ const dataDir = resolve(env.DEORBITAL_DATA_DIR ?? "data");
 const host = env.HOST ?? "127.0.0.1";
 const port = Number(env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a number from 0 to 65535, got "${env.PORT}"`);
+
+// Sign-in is on unless DEORBITAL_NO_SIGN_IN=1, which is refused unless HOST is loopback.
+const mode = signInMode(env);
 
 // Database backups: every DEORBITAL_BACKUP_HOURS (default 24, 0 turns them off), keeping the newest DEORBITAL_BACKUP_KEEP.
 const backupHours = Number(env.DEORBITAL_BACKUP_HOURS ?? 24);
@@ -110,6 +118,7 @@ const toolbox = createToolbox(db, {
 });
 
 const scheduler = createScheduler(db, queue, bots);
+const watches = createWatches(db, { queue, bots, check: createCheck({ allowPrivateNetworks: privateNetworks }) });
 
 const chat = createChat(db, bots, providers, toolbox, {
   maxFiles: attachmentMaxFiles,
@@ -117,13 +126,19 @@ const chat = createChat(db, bots, providers, toolbox, {
   extensions: attachmentTypes,
 });
 
+// With no password yet, a code printed here is needed to set one, so whoever reaches the port first cannot claim the app.
+const auth = createAuth(db, mode);
+const setupCode = mode.required && !auth.hasPassword(LOCAL_OWNER) ? newSetupCode() : undefined;
+
 const server = createWebServer({
   owner: LOCAL_OWNER,
+  auth: createAuthApi({ auth, owner: LOCAL_OWNER, setupCode }),
   bots,
   chat,
   search: createSearch(db),
   settings: createSettingsApi({ vault, bots, providers, skills }),
   schedules: createSchedulesApi({ scheduler }),
+  watches: createWatchesApi({ watches }),
   approvals: createApprovalsApi({ db, bots }),
   usage: createUsageApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),
@@ -134,18 +149,25 @@ const server = createWebServer({
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });
 
-// Starting also runs anything that came due while the process was down, once.
+// Starting also runs anything that came due while the process was down, once. Watches check their pages on the same footing.
 const stopScheduler = scheduler.start();
+const stopWatches = watches.start();
 const stopWorker = startWorker({ db, queue, chat });
 
 server.listen(port, host, () => {
   const { port: actual } = server.address() as { port: number };
-  console.log(`Deorbital is running at http://${host}:${actual}  (data in ${dataDir})`);
+  const url = `http://${host.includes(":") ? `[${host}]` : host}:${actual}`;
+  console.log(`Deorbital is running at ${url}  (data in ${dataDir})`);
+  if (!mode.required) console.warn("Deorbital: sign-in is off (DEORBITAL_NO_SIGN_IN=1). Anyone who can reach this port acts as you.");
+  // A wildcard bind listens everywhere, but the server only answers to its allowed host names, and 0.0.0.0 is not one.
+  const wildcard = host === "0.0.0.0" || host === "::";
+  if (setupCode !== undefined) console.log(`Open ${wildcard ? `http://127.0.0.1:${actual}` : url}/login and enter this setup code: ${setupCode}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     stopScheduler();
+    stopWatches();
     stopWorker();
     backups?.stop();
     mcp.close();

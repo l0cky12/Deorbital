@@ -153,6 +153,7 @@ function launch(killAt?: KillPoint): App {
       ...process.env,
       DEORBITAL_DATA_DIR: tmp,
       HOST: "127.0.0.1",
+      DEORBITAL_NO_SIGN_IN: "1", // sign-in has its own tests; these call the API directly
       PORT: "0",
       DEORBITAL_BACKUP_HOURS: "0",
       DEORBITAL_OPENROUTER_URL: fakeUrl,

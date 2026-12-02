@@ -28,6 +28,7 @@ import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 import { createUsageApi } from "../src/web/usage.ts";
 
@@ -181,6 +182,7 @@ test("over HTTP: the usage page and API show spend, the cap is set and validated
   };
   const server = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(db),
     bots,
     chat,
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
@@ -261,6 +263,7 @@ test("the usage page's empty state: with no bots it shows where to start, not an
   };
   const server = createWebServer({
     owner: LOCAL_OWNER,
+    auth: noSignIn(db),
     bots,
     chat,
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),

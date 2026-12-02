@@ -9,6 +9,7 @@
     "start": "node --disable-warning=ExperimentalWarning src/main.ts",
     "reindex": "node --disable-warning=ExperimentalWarning src/search/reindex.ts",
     "restore": "node --disable-warning=ExperimentalWarning src/db/restore.ts",
+    "reset-password": "node --disable-warning=ExperimentalWarning src/auth/reset-password.ts",
     "typecheck": "tsc",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
   },

@@ -6,20 +6,25 @@ import type { OwnerId } from "../db/owner.ts";
 import { MAX_ABOUT_ME, type AboutMe } from "../profile/about-me.ts";
 import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
+import type { WatchId } from "../watches/watches.ts";
 import { exportToMarkdown, ImportRejected, type Transfer } from "../transfer/transfer.ts";
 import type { Search } from "../search/search.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { ApprovalsApi } from "./approvals.ts";
+import type { AuthApi } from "./auth.ts";
 import { HttpError, json, readBody, readJson } from "./http.ts";
 import type { MemoriesApi } from "./memories.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
 import type { UsageApi } from "./usage.ts";
 import type { WakeApi } from "./wake.ts";
+import type { WatchesApi } from "./watches.ts";
 
 export type WebDeps = {
-  /** Deorbital ships single-user: every request acts as this owner. */
+  /** Deorbital ships single-user: every signed-in request acts as this owner. */
   owner: OwnerId;
+  /** Sign-in. Every route outside PUBLIC_ROUTES needs the session it checks. */
+  auth: AuthApi;
   bots: Pick<Bots, "list">;
   chat: Chat;
   search: Pick<Search, "search">;
@@ -32,6 +37,8 @@ export type WebDeps = {
   aboutMe: AboutMe;
   /** Starts a run from a signed outside call. Without it POST /api/bots/:id/wake is not served. */
   wake?: WakeApi;
+  /** Pages the bots watch. Without it the /api/watches routes are not served. */
+  watches?: WatchesApi;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
@@ -42,6 +49,21 @@ const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400
 const ID = "([0-9a-f-]{36})";
 /** An import carries whole conversations, so it may be far larger than any other request. */
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
+
+/** The only routes served without a session. Everything else, unknown paths included, gets 401. */
+const PUBLIC_ROUTES: readonly (readonly [method: string, path: RegExp])[] = [
+  ["GET", /^\/login$/],
+  ["GET", /^\/app\.css$/],
+  ["GET", /^\/api\/auth\/status$/],
+  ["POST", /^\/api\/auth\/login$/],
+  ["POST", /^\/api\/auth\/setup$/],
+  ["POST", new RegExp(`^/api/bots/${ID}/wake$`)], // checks its own signature
+];
+const isPublic = (method: string | undefined, path: string): boolean => PUBLIC_ROUTES.some(([m, p]) => m === method && p.test(path));
+
+/** What a browser gets for a page it may not see yet: a 401 that sends it on to the sign-in page. */
+const SIGN_IN_REDIRECT =
+  '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/login"><title>Sign in · Deorbital</title><p><a href="/login">Sign in to Deorbital</a></p>';
 
 const CSP = [
   "default-src 'none'",
@@ -75,7 +97,11 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 }
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
+  const { owner, auth, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
+  const watchesApi = (): WatchesApi => {
+    if (!deps.watches) throw new HttpError(404, "not found");
+    return deps.watches;
+  };
 
   /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
   async function streamTurn(
@@ -90,7 +116,7 @@ export function createWebServer(deps: WebDeps): Server {
     const emit = (event: unknown): void => {
       if (!started) {
         started = true;
-        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+        res.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
         res.flushHeaders();
       }
       res.write(`data: ${JSON.stringify(event)}\n\n`);
@@ -124,6 +150,12 @@ export function createWebServer(deps: WebDeps): Server {
     const host = (req.headers.host ?? "").replace(/:\d+$/, "");
     if (!deps.allowedHosts.includes(host)) throw new HttpError(403, "unexpected host");
     // A page on another site can send a request from the user's browser. It cannot hide where it came from.
+    // The session cookie goes to any page on the same host name, whatever its port, so a write from "same-site"
+    // (another port here) is refused as well as one from another site. Only the app's own pages are "same-origin".
+    const fetchSite = req.headers["sec-fetch-site"];
+    if (req.method !== "GET" && req.method !== "HEAD" && (fetchSite === "same-site" || fetchSite === "cross-site")) {
+      throw new HttpError(403, "unexpected origin");
+    }
     if (req.method !== "GET" && req.method !== "HEAD" && req.headers.origin !== undefined) {
       let origin = "";
       try {
@@ -134,6 +166,14 @@ export function createWebServer(deps: WebDeps): Server {
 
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
+    res.setHeader("Cache-Control", "no-store"); // a shared cache must never answer for the session check
+    if (!isPublic(req.method, path) && !auth.signedIn(req)) {
+      if (path.startsWith("/api/")) return json(res, 401, { error: "sign in required" });
+      return void res
+        .writeHead(401, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff" })
+        .end(SIGN_IN_REDIRECT);
+    }
+
     const at = (method: string, pattern: string): RegExpExecArray | null =>
       req.method === method ? new RegExp(`^${pattern}$`).exec(path) : null;
     let m: RegExpExecArray | null;
@@ -143,6 +183,16 @@ export function createWebServer(deps: WebDeps): Server {
       res
         .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff" })
         .end(asset.body);
+    } else if (at("GET", "/api/auth/status")) {
+      json(res, 200, auth.status(req));
+    } else if (at("POST", "/api/auth/login")) {
+      await auth.login(req, res);
+    } else if (at("POST", "/api/auth/setup")) {
+      await auth.setup(req, res);
+    } else if (at("POST", "/api/auth/logout")) {
+      auth.logout(req, res);
+    } else if (at("POST", "/api/auth/logout-all")) {
+      auth.logoutAll(req, res);
     } else if (at("GET", "/api/bots")) {
       json(res, 200, bots.list(owner).map((b) => ({ id: b.id, name: b.name, model: b.selection.model })));
     } else if (at("POST", "/api/bots")) {
@@ -199,6 +249,14 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, run.added ? 202 : 200, run);
     } else if ((m = at("DELETE", `/api/schedules/${ID}`))) {
       json(res, 200, schedules.remove(owner, m[1] as ScheduleId));
+    } else if ((m = at("GET", `/api/bots/${ID}/watches`))) {
+      json(res, 200, watchesApi().list(owner, m[1] as BotId));
+    } else if ((m = at("POST", `/api/bots/${ID}/watches`))) {
+      json(res, 201, await watchesApi().create(owner, m[1] as BotId, await readJson(req)));
+    } else if ((m = at("PATCH", `/api/watches/${ID}`))) {
+      json(res, 200, watchesApi().setEnabled(owner, m[1] as WatchId, await readJson(req)));
+    } else if ((m = at("DELETE", `/api/watches/${ID}`))) {
+      json(res, 200, watchesApi().remove(owner, m[1] as WatchId));
     } else if ((m = at("GET", `/api/bots/${ID}/approvals`))) {
       json(res, 200, approvals.pending(owner, m[1] as BotId));
     } else if ((m = at("POST", "/api/approvals/([0-9]+)"))) {

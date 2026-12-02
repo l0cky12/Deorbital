@@ -23,6 +23,7 @@ import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createUsageApi } from "../src/web/usage.ts";
 import { createWebServer } from "../src/web/server.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
@@ -50,6 +51,7 @@ async function serve(owner: OwnerId): Promise<string> {
   };
   const server = createWebServer({
     owner,
+    auth: noSignIn(stack.db, owner),
     bots: stack.bots,
     chat: createChat(stack.db, stack.bots, { run: unused }),
     search: createSearch(stack.db),
