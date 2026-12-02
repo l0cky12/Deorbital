@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { recordJobFailure } from "./alerts/alerts.ts";
 import { expireAllPending } from "./approvals/approvals.ts";
 import { cancelAllPending } from "./approvals/questions.ts";
 import { createBots } from "./bots/bots.ts";
@@ -14,6 +15,7 @@ import { createMemories } from "./memory/memory.ts";
 import { createAboutMe } from "./profile/about-me.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
+import { startWorker } from "./queue/worker.ts";
 import { createSkills } from "./skills/skills.ts";
 import { createSearch } from "./search/search.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
@@ -70,8 +72,13 @@ const backups =
       });
 cancelAllPending(db); // a question belongs to a run, and no run survives a restart
 expireAllPending(db); // so does an approval request
-const queue = createQueue(db);
+const queue = createQueue(db, {
+  onFinish: (job) => {
+    if (job.status === "failed") recordJobFailure(db, { ownerId: job.ownerId, subjectId: String(job.id), message: job.error! });
+  },
+});
 queue.cancelDelegated(); // a handed-over task belongs to a run that waits for it, and no run survives a restart
+queue.recover(); // any other job left running was cut off, so it goes back to the front of its bot's line
 const vault = createVault(db, loadMasterKey(join(dataDir, "vault.key")));
 const providers = createProviders(db, vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
@@ -105,16 +112,16 @@ const toolbox = createToolbox(db, {
 
 const scheduler = createScheduler(db, queue, bots);
 
-const chat = createChat(db, bots, providers, toolbox);
+const chat = createChat(db, bots, providers, toolbox, {
+  maxFiles: attachmentMaxFiles,
+  maxBytes: Math.floor(attachmentMaxMb * 1024 * 1024),
+  extensions: attachmentTypes,
+});
 
 const server = createWebServer({
   owner: LOCAL_OWNER,
   bots,
-  chat: createChat(db, bots, providers, toolbox, {
-    maxFiles: attachmentMaxFiles,
-    maxBytes: Math.floor(attachmentMaxMb * 1024 * 1024),
-    extensions: attachmentTypes,
-  }),
+  chat,
   search: createSearch(db),
   settings: createSettingsApi({ vault, bots, providers, skills }),
   schedules: createSchedulesApi({ scheduler }),
@@ -130,6 +137,7 @@ const server = createWebServer({
 
 // Starting also runs anything that came due while the process was down, once.
 const stopScheduler = scheduler.start();
+const stopWorker = startWorker({ db, queue, chat });
 
 server.listen(port, host, () => {
   const { port: actual } = server.address() as { port: number };
@@ -139,6 +147,7 @@ server.listen(port, host, () => {
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     stopScheduler();
+    stopWorker();
     backups?.stop();
     mcp.close();
     server.close(() => {
