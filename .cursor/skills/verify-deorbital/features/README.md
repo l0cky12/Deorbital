@@ -4,7 +4,7 @@ This directory is the maintained source for verifying what a person can do in De
 
 ## Baseline preconditions
 
-- Launch with `.cursor/skills/verify-deorbital/scripts/launch.sh` and start the browser with `vd.mjs browser-start`. The data dir starts empty.
+- Launch with `.cursor/skills/verify-deorbital/scripts/launch.sh`, start the browser with `vd.mjs browser-start`, and sign in with `vd.mjs signin`. The data dir starts empty.
 - `S=.cursor/skills/verify-deorbital/scripts`. Every command below is `$S/vd.mjs <command>`.
 - Run `$S/doctor.sh` and require every line to PASS.
 - Approving a call (`approvals.md`) needs `launch.sh <id> DEORBITAL_ALLOW_PRIVATE_NETWORKS=1`. Other features run on a plain launch.

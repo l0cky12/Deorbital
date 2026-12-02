@@ -105,13 +105,14 @@
   .rows .select { flex: none; width: 18rem; max-width: 100%; margin-left: auto; }
   :is(#bots, #providers) .row-main { flex-basis: 14rem; }
   .row-warn, .row-meta.row-warn { color: var(--error-text); }
-  :is(#sched-list, #watch-list, #trig-list, #allsched-list) .row-main { flex-basis: 16rem; }
+  :is(#sched-list, #watch-list, #trig-list, #allsched-list, #dev-list) .row-main { flex-basis: 16rem; }
   .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
   .badge.error { background: var(--error-bg); color: var(--error-text); }
   /* The one-time secret waits on the person, so it takes the waiting look, like the unsaved-edit bar. */
   .card.reveal { margin-top: 24px; background: var(--accent-soft); border-color: var(--accent); }
   .reveal .help { color: var(--text); }
   .reveal code { overflow-wrap: anywhere; }
+  .pair-code { margin: 0; font-family: var(--mono); font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: .12em; }
   .row-actions .danger { margin-left: 12px; }
   #import-notes:empty { display: none; }
   /* After the row rules above, so a narrow card stacks a rule's select under its name. */
@@ -246,6 +247,7 @@
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></symbol>
 </svg>
 <div id="app">
@@ -260,6 +262,7 @@
     <div class="group"><p class="group-label" id="g-you">You</p><ul class="nav-list" aria-labelledby="g-you">
       <li><a class="nav-row" href="#/settings/about" data-slug="about"><svg class="i" aria-hidden="true"><use href="#i-user"/></svg>About me</a></li>
       <li hidden><a class="nav-row" href="#/settings/account" data-slug="account"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Account</a></li>
+      <li><a class="nav-row" href="#/settings/devices" data-slug="devices"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg>Devices</a></li>
     </ul></div>
     <div class="group"><p class="group-label" id="g-models">Models</p><ul class="nav-list" aria-labelledby="g-models">
       <li><a class="nav-row" href="#/settings/providers" data-slug="providers"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg>Providers</a></li>
@@ -612,6 +615,28 @@
       <div class="card-foot"><p id="trig-form-status" class="status" role="status"></p><button id="trig-add" class="primary" type="submit">Add trigger</button></div>
     </form>
     <p class="card-note">The address must be reachable from the sender, and its host name must be listed in <code>DEORBITAL_ALLOWED_HOSTS</code>. Claude and Codex bots run their own tools outside the approval step, so give triggers to OpenRouter bots: an event's text can come from strangers, such as the title of a pull request on a public repository.</p>
+  </section>
+
+  <section class="sec" data-slug="devices" data-words="laptop laptops pair pairing code client revoke rename computer" aria-labelledby="dev-title" hidden>
+    <h1 id="dev-title" tabindex="-1">Devices</h1>
+    <p class="intro">Laptops paired with Deorbital. To pair one, press Pair a laptop and enter the code in the Deorbital client on that laptop. The code works once, for 10 minutes.</p>
+    <h2 class="card-label" id="dev-label">Paired laptops</h2>
+    <div class="card"><ul id="dev-list" class="rows" aria-labelledby="dev-label"><li class="empty-note">Loading…</li></ul></div>
+    <div id="dev-code" class="card reveal" hidden role="status">
+      <div class="set wide">
+        <div class="set-name"><span>Enter this code on the laptop</span><p id="dev-code-expiry" class="help"></p></div>
+        <p id="dev-code-text" class="pair-code"></p>
+      </div>
+      <div class="card-foot"><button id="dev-code-done" class="primary" type="button">Done</button></div>
+    </div>
+    <p id="dev-status" class="status" role="status"></p>
+    <div class="card">
+      <div class="set status-row">
+        <div class="set-name"><span>Pair a laptop</span><p class="help">Pairing a new laptop ends any earlier code.</p></div>
+        <button id="dev-pair" class="primary" type="button">Pair a laptop</button>
+      </div>
+    </div>
+    <p class="card-note">Revoke cuts a laptop off at once. It stays in the list as revoked.</p>
   </section>
 
   <section class="sec" data-slug="memories" data-words="memory remember notes forget fix" aria-labelledby="mem-title" hidden>
@@ -2038,6 +2063,115 @@ async function loadRules(botId) {
 }
 $("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error")); });
 
+// ---------- devices
+
+const listDevices = async () => (await (await api("/api/devices")).json()).devices;
+
+async function loadDevices() {
+  const devices = await listDevices();
+  if (devices.length === 0) return $("dev-list").replaceChildren(empty("No laptop is paired yet. Press Pair a laptop to pair one."));
+  $("dev-list").replaceChildren(...devices.map((d) => {
+    const active = d.status === "active";
+    const seen = d.lastSeenAt ? "last seen " + when(d.lastSeenAt) : "not seen yet";
+    const rename = el("button", { type: "button", className: "quiet", textContent: "Rename" });
+    const li = row(el("strong", { textContent: d.name }),
+      [el("span", { textContent: d.platform }), el("span", { className: "badge" + (active ? " ok" : ""), textContent: active ? "Active" : "Revoked" })],
+      rename);
+    li.querySelector(".row-main").append(el("span", { className: "row-meta", textContent: "Paired " + when(d.createdAt) + ", " + seen + (active ? "." : ". Revoked " + when(d.revokedAt) + ".") }));
+    rename.addEventListener("click", () => renameDevice(li, d));
+    if (active) {
+      const revoke = el("button", { type: "button", className: "danger", textContent: "Revoke" });
+      confirmClick(revoke, "Click again to revoke", async () => {
+        try {
+          await send("POST", "/api/devices/" + d.id + "/revoke");
+          say($("dev-status"), "Revoked " + d.name + ". It can no longer connect.", "ok");
+        } catch (err) {
+          say($("dev-status"), err.message, "error");
+        }
+        await loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
+      });
+      li.querySelector(".row-actions").append(revoke);
+    }
+    return li;
+  }));
+}
+
+function renameDevice(row, d) {
+  const box = el("input", { value: d.name, maxLength: 80, ariaLabel: "Name for " + d.name });
+  const save = el("button", { type: "button", className: "primary", textContent: "Save" });
+  const cancel = el("button", { type: "button", className: "quiet", textContent: "Cancel" });
+  const reload = () => loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
+  save.addEventListener("click", async () => {
+    save.disabled = true;
+    try {
+      await send("PATCH", "/api/devices/" + d.id, { name: box.value });
+      say($("dev-status"), "Renamed.", "ok");
+      await reload();
+    } catch (err) {
+      say($("dev-status"), err.message, "error");
+      save.disabled = false;
+    }
+  });
+  cancel.addEventListener("click", reload);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") save.click();
+    if (e.key === "Escape") cancel.click();
+  });
+  row.className = "editing";
+  row.replaceChildren(box, el("span", { className: "row-actions" }, save, cancel));
+  box.focus();
+}
+
+/** Which pairing attempt is on screen. A poll that answers after its attempt ended is ignored. */
+let codeExpiry, codeWatch, attempt = 0;
+function hideCode() {
+  attempt += 1;
+  clearTimeout(codeExpiry);
+  clearInterval(codeWatch);
+  $("dev-code-text").textContent = "";
+  $("dev-code-expiry").textContent = "";
+  $("dev-code").hidden = true;
+}
+$("dev-pair").addEventListener("click", async () => {
+  $("dev-pair").disabled = true;
+  try {
+    const { code, expiresInSeconds } = await (await send("POST", "/api/devices/pairing-code")).json();
+    const expiresAt = Date.now() + expiresInSeconds * 1000; // from this browser's clock, which may differ from the server's
+    // Read after the new code exists: making it ended the old one, so any laptop the old one paired is already listed.
+    const known = new Set((await listDevices()).map((d) => d.id));
+    hideCode();
+    const mine = attempt;
+    $("dev-code-text").textContent = code;
+    $("dev-code-expiry").textContent = "It works once, until " + new Date(expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" }) + ". Any earlier code no longer works.";
+    $("dev-code").hidden = false;
+    say($("dev-status"), "");
+    codeExpiry = setTimeout(() => {
+      hideCode();
+      say($("dev-status"), "The pairing code expired. Press Pair a laptop for a new one.");
+    }, expiresInSeconds * 1000);
+    // The list is read, not redrawn, while the code waits, so a rename in progress is not wiped.
+    codeWatch = setInterval(async () => {
+      try {
+        const added = (await listDevices()).find((d) => !known.has(d.id));
+        if (!added || mine !== attempt) return;
+        hideCode();
+        say($("dev-status"), "Paired " + added.name + ".", "ok");
+        await loadDevices();
+      } catch (err) {
+        if (mine === attempt) say($("dev-status"), err.message, "error");
+      }
+    }, 3000);
+  } catch (err) {
+    say($("dev-status"), err.message, "error");
+  } finally {
+    $("dev-pair").disabled = false;
+  }
+});
+$("dev-code-done").addEventListener("click", () => {
+  hideCode();
+  loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
+});
+
 // ---------- your data
 
 const showFileName = () => { $("import-name").textContent = $("import-file").files[0] ? $("import-file").files[0].name : "No file chosen"; };
@@ -2102,6 +2236,7 @@ idle();
 
 (async function start() {
   loadAboutMe().catch((err) => say($("about-status"), "Could not load: " + err.message, "error"));
+  loadDevices().catch((err) => say($("dev-status"), "Could not load: " + err.message, "error"));
   try {
     allTools = await (await api("/api/tools")).json();
     const found = await (await api("/api/skills")).json();
@@ -2115,7 +2250,7 @@ idle();
     await loadBots();
   } catch (err) {
     say($("bot-status"), "Could not load settings: " + err.message, "error");
-    for (const id of ["providers", "bots", "sched-list", "allsched-list", "watch-list", "trig-list", "mem-list", "perm-rules"]) {
+    for (const id of ["providers", "bots", "sched-list", "allsched-list", "watch-list", "trig-list", "mem-list", "perm-rules", "dev-list"]) {
       if ($(id).textContent === "Loading…") $(id).replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load this: " + err.message + ". Reload the page to try again." }));
     }
   }
