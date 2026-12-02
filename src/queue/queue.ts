@@ -48,6 +48,8 @@ export type Job = {
   conversationId: ConversationId | null;
   /** The name its chat gets. Null to leave the chat unnamed. */
   title: string | null;
+  /** The schedule that added it, by a due run or Run now. Null for any other job. */
+  scheduleId: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -83,6 +85,7 @@ type Row = {
   summary: string | null;
   conversation_id: string | null;
   title: string | null;
+  schedule_id: string | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -96,14 +99,15 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
 
   return {
     /** Add a job to the back of a bot's line. Throws if `prompt` is blank. */
-    enqueue(j: { ownerId: OwnerId; botId: string; prompt: string; delegatedBy?: string; title?: string }): Job {
+    enqueue(j: { ownerId: OwnerId; botId: string; prompt: string; delegatedBy?: string; title?: string; scheduleId?: string }): Job {
       return one(
-        "INSERT INTO jobs (owner_id, bot_id, prompt, delegated_by, title) VALUES (?, ?, ?, ?, ?) RETURNING *",
+        "INSERT INTO jobs (owner_id, bot_id, prompt, delegated_by, title, schedule_id) VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
         j.ownerId,
         j.botId,
         j.prompt,
         j.delegatedBy ?? null,
         j.title ?? null,
+        j.scheduleId ?? null,
       )!;
     },
 
@@ -232,6 +236,17 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
       return one("SELECT * FROM jobs WHERE owner_id = ? AND id = ?", ownerId, id);
     },
 
+    /** For each of a bot's schedules with a job not yet finished, the oldest such job, keyed by schedule id. */
+    unfinishedBySchedule(ownerId: OwnerId, botId: string): Map<string, Job> {
+      const rows = db
+        .prepare(
+          `SELECT * FROM jobs WHERE owner_id = ? AND bot_id = ? AND schedule_id IS NOT NULL
+             AND status IN ('queued', 'running', 'awaiting_approval') ORDER BY id DESC`,
+        )
+        .all(ownerId, botId) as Row[];
+      return new Map(rows.map((r) => [r.schedule_id!, toJob(r)])); // newest first, so the oldest one per schedule is set last and wins
+    },
+
     /** One bot's jobs, oldest first. */
     list(ownerId: OwnerId, botId: string): Job[] {
       const rows = db.prepare("SELECT * FROM jobs WHERE owner_id = ? AND bot_id = ? ORDER BY id").all(ownerId, botId) as Row[];
@@ -255,6 +270,7 @@ function toJob(r: Row): Job {
     summary: r.summary,
     conversationId: r.conversation_id as ConversationId | null,
     title: r.title,
+    scheduleId: r.schedule_id,
     createdAt: r.created_at,
     startedAt: r.started_at,
     finishedAt: r.finished_at,

@@ -12,7 +12,7 @@ import { createBots, type Bot } from "../src/bots/bots.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createQueue } from "../src/queue/queue.ts";
-import { createScheduler } from "../src/scheduler/scheduler.ts";
+import { createScheduler, type Schedule, type Scheduler } from "../src/scheduler/scheduler.ts";
 import { recordUsage, setCap } from "../src/usage/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
@@ -31,12 +31,17 @@ let fakeUrl: string;
 let asked: Completion[];
 /** While true the fake never answers, like a provider that is still thinking. */
 let hang: boolean;
+/** While true the fake answers only when its answer is taken from `held` and called. */
+let hold: boolean;
+let held: (() => void)[];
 let apps: ChildProcess[];
 
 beforeEach(async () => {
   tmp = mkdtempSync(join(tmpdir(), "deorbital-scheduled-"));
   asked = [];
   hang = false;
+  hold = false;
+  held = [];
   apps = [];
   fake = createServer((req, res) => {
     let body = "";
@@ -50,8 +55,12 @@ beforeEach(async () => {
       const message = toolCall
         ? { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "workspace_files", arguments: '{"op":"list"}' } }] }
         : { role: "assistant", content: REPLY };
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ choices: [{ message }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
+      const reply = () => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ choices: [{ message }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } }));
+      };
+      if (hold) held.push(reply);
+      else reply();
     });
   });
   await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", resolve));
@@ -65,8 +74,11 @@ afterEach(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-/** A bot on the fake OpenRouter, with a schedule for it that is already due. `spent` is what it spent today against a $1 cap. */
-function seed(tools: "workspace_files"[], spent?: number): Bot {
+/**
+ * A bot on the fake OpenRouter, with a schedule for it that is already due. `spent` is what it spent today against a $1 cap.
+ * `also` adds more to the same database.
+ */
+function seed(tools: "workspace_files"[], spent?: number, also?: (scheduler: Scheduler, bot: Bot) => void): Bot {
   const db = openDb(join(tmp, "app.db"));
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
   const provider = vault.add(LOCAL_OWNER, { name: "OpenRouter", kind: "openrouter", apiKey: "test-key" });
@@ -77,8 +89,10 @@ function seed(tools: "workspace_files"[], spent?: number): Bot {
     setCap(db, LOCAL_OWNER, bot.id, 1);
     recordUsage(db, { ownerId: LOCAL_OWNER, botId: bot.id, conversationId: "earlier", usage: { inputTokens: 1, outputTokens: 1, costUsd: spent } });
   }
-  createScheduler(db, createQueue(db), bots).create(LOCAL_OWNER, { botId: bot.id, cron: "0 8 * * *", prompt: PROMPT });
+  const scheduler = createScheduler(db, createQueue(db), bots);
+  scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 8 * * *", prompt: PROMPT });
   db.exec("UPDATE schedules SET next_run_at = '2000-01-01T00:00:00.000Z'");
+  also?.(scheduler, bot);
   db.close();
   return bot;
 }
@@ -183,4 +197,39 @@ test("a bot over its daily cap does not run a scheduled job: the job fails and l
   assert.equal(asked.length, 0, "the provider was never asked");
   const id = failed.key.split(":")[1];
   assert.deepEqual(read<{ kind: string; subject_id: string }>("SELECT kind, subject_id FROM alerts WHERE kind = 'job_failed'"), [{ kind: "job_failed", subject_id: id }]);
+});
+
+test("run now on a schedule that is off waits behind the bot's running job, then answers in a new chat named after it", async () => {
+  const WEEKLY = "Write the weekly summary.";
+  let weekly!: Schedule;
+  const bot = seed([], undefined, (scheduler, b) => {
+    weekly = scheduler.create(LOCAL_OWNER, { botId: b.id, cron: "0 17 * * 5", prompt: WEEKLY });
+    weekly = scheduler.setEnabled(LOCAL_OWNER, weekly.id, false)!;
+  });
+  hold = true;
+  const base = await start();
+  await until("the due run to reach the provider", () => (held.length === 1 ? true : undefined));
+
+  const pressed = await fetch(`${base}/api/schedules/${weekly.id}/run`, { method: "POST" });
+  assert.equal(pressed.status, 202);
+  const { job } = (await pressed.json()) as { job: { id: number; status: string } };
+  assert.equal(job.status, "queued");
+  type Listed = Schedule & { inLine: string | null };
+  const listed = async () => (await get<{ schedules: Listed[] }>(base, `/api/bots/${bot.id}/schedules`)).schedules;
+  await new Promise((r) => setTimeout(r, 1_200)); // past the worker's next tick (every second): the bot is busy, so it must not start
+  const byPrompt = (rows: Listed[]) => Object.fromEntries(rows.map((s) => [s.prompt, s.inLine]));
+  assert.deepEqual(byPrompt(await listed()), { [PROMPT]: "running", [WEEKLY]: "queued" });
+  assert.equal(held.length, 1, "the provider has not been asked for the run now job");
+
+  hold = false;
+  for (const reply of held.splice(0)) reply();
+  const done = await until("the run now job", async () => (await notes(base)).find((n) => n.kind === "job_done" && n.key === `job:${job.id}`));
+  assert.deepEqual(jobs().map((j) => j.status), ["succeeded", "succeeded"]);
+
+  const after = (await listed()).find((s) => s.id === weekly.id)!;
+  assert.deepEqual([after.enabled, after.nextRunAt, after.inLine], [false, weekly.nextRunAt, null], "still off, next run unchanged");
+  const chats = await get<{ id: string; title: string }[]>(base, `/api/bots/${bot.id}/conversations`);
+  assert.deepEqual(chats.find((c) => c.id === done.conversationId)?.title, "Scheduled (0 17 * * 5): Write the weekly summary.");
+  const messages = await get<{ role: string; content: string }[]>(base, `/api/conversations/${done.conversationId}/messages`);
+  assert.deepEqual(messages.map((m) => [m.role, m.content]), [["user", WEEKLY], ["assistant", REPLY]]);
 });

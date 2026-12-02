@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
-import type { Job, Queue } from "../queue/queue.ts";
+import type { Job, JobStatus, Queue } from "../queue/queue.ts";
 import { InvalidSchedule, nextRun, parseCron } from "./cron.ts";
 
 export type ScheduleId = string & { readonly __brand: "ScheduleId" };
@@ -22,6 +22,9 @@ export type Schedule = {
 };
 
 export type NewSchedule = Pick<Schedule, "botId" | "cron" | "prompt">;
+
+/** A schedule as the Schedules card shows it: with where its unfinished run stands, or null when none is in line. */
+export type ListedSchedule = Schedule & { inLine: Extract<JobStatus, "queued" | "running" | "awaiting_approval"> | null };
 
 const MAX_PROMPT = 20_000;
 const DEFAULT_TICK_MS = 1_000;
@@ -54,6 +57,9 @@ function chatTitle(s: Pick<Schedule, "cron" | "prompt">): string {
   return clip(`Scheduled (${s.cron}): ${clip(s.prompt.trim().split("\n")[0]!, 80)}`, 200); // a chat name is at most 200 characters
 }
 
+/** The job a schedule adds, whether it came due or the owner pressed Run now. The one place a schedule becomes a job. */
+const jobFor = (s: Schedule & { ownerId: OwnerId }) => ({ ownerId: s.ownerId, botId: s.botId, prompt: s.prompt, title: chatTitle(s), scheduleId: s.id });
+
 /**
  * Time-based triggers. A schedule is a cron expression and a prompt for one bot. When it comes due, the
  * scheduler adds a job to the queue, and the job runs like any other, in a new chat named after the schedule.
@@ -68,10 +74,11 @@ function chatTitle(s: Pick<Schedule, "cron" | "prompt">): string {
  *   A crash loses nothing, and two schedulers on one database cannot both fire the same run.
  * - A disabled schedule never fires. Enabling it again counts from that moment, so it does not fire for
  *   the time it was off.
+ * - Run now adds the same job a due run adds, at once, and leaves `next_run_at` and `enabled` alone.
  */
 export function createScheduler(
   db: DatabaseSync,
-  queue: Pick<Queue, "enqueue">,
+  queue: Pick<Queue, "enqueue" | "unfinishedBySchedule">,
   bots: Pick<Bots, "get">,
   opts: { now?: () => Date } = {},
 ) {
@@ -89,7 +96,7 @@ export function createScheduler(
       const moved = db
         .prepare("UPDATE schedules SET next_run_at = ? WHERE id = ? AND enabled = 1 AND next_run_at = ?")
         .run(next, s.id, s.nextRunAt);
-      return moved.changes === 1 ? queue.enqueue({ ownerId: s.ownerId, botId: s.botId, prompt: s.prompt, title: chatTitle(s) }) : undefined;
+      return moved.changes === 1 ? queue.enqueue(jobFor(s)) : undefined;
     });
   }
 
@@ -113,9 +120,24 @@ export function createScheduler(
     get,
 
     /** One bot's schedules, oldest first. */
-    list(owner: OwnerId, botId: BotId): Schedule[] {
+    list(owner: OwnerId, botId: BotId): ListedSchedule[] {
       const rows = db.prepare(`SELECT ${COLUMNS} FROM schedules WHERE owner_id = ? AND bot_id = ? ORDER BY created_at, id`).all(owner, botId) as Row[];
-      return rows.map(toSchedule);
+      const inLine = queue.unfinishedBySchedule(owner, botId);
+      return rows.map((r) => ({ ...toSchedule(r), inLine: (inLine.get(r.id)?.status as ListedSchedule["inLine"]) ?? null }));
+    },
+
+    /**
+     * Run the schedule's prompt once, now, on or off. Adds the job a due run adds, unless one of this schedule's jobs
+     * is still in line: then that job is returned with `added: false`, so a double press does not pay for two runs.
+     * Undefined if the owner has no such schedule.
+     */
+    runNow(owner: OwnerId, id: ScheduleId): { job: Job; added: boolean } | undefined {
+      return inTransaction(db, () => {
+        const s = get(owner, id);
+        if (!s) return undefined;
+        const waiting = queue.unfinishedBySchedule(owner, s.botId).get(s.id);
+        return waiting ? { job: waiting, added: false } : { job: queue.enqueue(jobFor({ ...s, ownerId: owner })), added: true };
+      });
     },
 
     /** Throws InvalidSchedule for a bad expression, a blank or oversized prompt, or a bot the owner does not have. */

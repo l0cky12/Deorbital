@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { createBots, type Bot } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
+import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createQueue } from "../src/queue/queue.ts";
@@ -347,4 +349,161 @@ test("the schedules API creates, lists, toggles and deletes, and answers a mista
     await new Promise((r) => server.close(r));
     db.close();
   }
+});
+
+// ---------- run now
+
+test("run now adds the job a due run adds, on a schedule that is off, and leaves its next run alone", () => {
+  const { scheduler, queue, bot } = boot();
+  const s = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * 1-5", prompt: "Morning brief\nwith detail" });
+  scheduler.setEnabled(LOCAL_OWNER, s.id, false);
+  const before = scheduler.get(LOCAL_OWNER, s.id)!;
+
+  const run = scheduler.runNow(LOCAL_OWNER, s.id)!;
+  assert.equal(run.added, true);
+  assert.deepEqual([run.job.botId, run.job.prompt, run.job.status, run.job.title, run.job.scheduleId], [bot.id, "Morning brief\nwith detail", "queued", "Scheduled (0 9 * * 1-5): Morning brief", s.id]);
+  assert.deepEqual(scheduler.get(LOCAL_OWNER, s.id), before, "still off, and the next run did not move");
+
+  // The same job a due run adds: the same chat title and schedule, so the same rules.
+  scheduler.setEnabled(LOCAL_OWNER, s.id, true);
+  clock = at(6, 2, 9, 0); // a Tuesday
+  const [due] = scheduler.tick();
+  const shape = (j: typeof due) => [j!.botId, j!.prompt, j!.title, j!.scheduleId, j!.delegatedBy];
+  assert.deepEqual(shape(due), shape(run.job));
+  assert.deepEqual(queue.list(LOCAL_OWNER, bot.id).map((j) => j.id), [run.job.id, due!.id], "run now went in line first");
+});
+
+test("run now while the schedule's run is still in line returns that run instead of paying for a second", () => {
+  const { scheduler, queue, bot } = boot();
+  const s = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "brief" });
+  const other = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "other" });
+  /** Where each schedule's run stands, as [this one, the other one]. Read by id: two schedules made in one millisecond have no set order. */
+  const inLine = () => {
+    const rows = new Map(scheduler.list(LOCAL_OWNER, bot.id).map((x) => [x.id, x.inLine]));
+    return [rows.get(s.id), rows.get(other.id)];
+  };
+  assert.deepEqual(inLine(), [null, null]);
+
+  const first = scheduler.runNow(LOCAL_OWNER, s.id)!;
+  assert.deepEqual(inLine(), ["queued", null], "only that schedule's row says queued");
+  const again = scheduler.runNow(LOCAL_OWNER, s.id)!;
+  assert.deepEqual([again.added, again.job.id], [false, first.job.id]);
+
+  queue.claimNext({ ownerId: LOCAL_OWNER, botId: bot.id });
+  assert.deepEqual(inLine(), ["running", null]);
+  assert.equal(scheduler.runNow(LOCAL_OWNER, s.id)!.added, false);
+  assert.equal(scheduler.runNow(LOCAL_OWNER, other.id)!.added, true, "another schedule of the same bot waits its turn behind it");
+  assert.deepEqual(inLine(), ["running", "queued"]);
+
+  queue.finish({ ownerId: LOCAL_OWNER, id: first.job.id, outcome: { status: "succeeded" } });
+  assert.deepEqual(inLine(), [null, "queued"]);
+  assert.equal(scheduler.runNow(LOCAL_OWNER, s.id)!.added, true, "once it finished, a press runs it again");
+});
+
+test("run now reaches only the owner's own schedules, and not a deleted one", () => {
+  const { scheduler, queue, bot } = boot();
+  const s = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "* * * * *", prompt: "mine" });
+  assert.equal(scheduler.runNow(BOB, s.id), undefined);
+  scheduler.remove(LOCAL_OWNER, s.id);
+  assert.equal(scheduler.runNow(LOCAL_OWNER, s.id), undefined);
+  assert.deepEqual(queue.list(LOCAL_OWNER, bot.id), []);
+});
+
+test("POST /api/schedules/:id/run queues one run, answers a repeat with the same job, and a stranger's or a deleted schedule with a 404", async () => {
+  const { db, vault, bots, scheduler, bot } = boot();
+  const bobProvider = vault.add(BOB, { name: "claude", kind: "claude_cli" });
+  const bobBot = bots.create(BOB, { name: "Bob's", instructions: "", selection: { providerId: bobProvider.id, model: "sonnet" }, tools: [] });
+  const bobs = scheduler.create(BOB, { botId: bobBot.id, cron: "* * * * *", prompt: "Bob's prompt" });
+  const unused = (): never => {
+    throw new Error("not used by these tests");
+  };
+  const server: Server = createWebServer({
+    owner: LOCAL_OWNER,
+    bots,
+    chat: createChat(db, bots, { run: unused }),
+    search: createSearch(db),
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
+    schedules: createSchedulesApi({ scheduler }),
+    approvals: createApprovalsApi({ db, bots }),
+    usage: createUsageApi({ db, bots }),
+    memories: createMemoriesApi({ memories: createMemories(db), bots }),
+    aboutMe: createAboutMe(db),
+    assets: {},
+    allowedHosts: ["127.0.0.1"],
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(base + path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, json: (await res.json()) as any };
+  };
+  try {
+    const s = (await call("POST", `/api/bots/${bot.id}/schedules`, { cron: "0 9 * * *", prompt: "Morning brief" })).json;
+    await call("PATCH", `/api/schedules/${s.id}`, { enabled: false });
+
+    const run = await call("POST", `/api/schedules/${s.id}/run`);
+    assert.equal(run.status, 202);
+    assert.deepEqual([run.json.added, run.json.job.status, run.json.job.prompt, run.json.job.scheduleId], [true, "queued", "Morning brief", s.id]);
+    const listed = (await call("GET", `/api/bots/${bot.id}/schedules`)).json.schedules;
+    assert.deepEqual(listed.map((x: any) => [x.id, x.enabled, x.nextRunAt, x.inLine]), [[s.id, false, s.nextRunAt, "queued"]]);
+
+    const repeat = await call("POST", `/api/schedules/${s.id}/run`);
+    assert.equal(repeat.status, 200);
+    assert.deepEqual([repeat.json.added, repeat.json.job.id], [false, run.json.job.id]);
+
+    const stranger = await call("POST", `/api/schedules/${bobs.id}/run`);
+    assert.deepEqual([stranger.status, stranger.json.error], [404, "no such schedule"]);
+    assert.equal(scheduler.list(BOB, bobBot.id)[0]!.inLine, null, "Bob's schedule did not run");
+
+    await call("DELETE", `/api/schedules/${s.id}`);
+    assert.equal((await call("POST", `/api/schedules/${s.id}/run`)).status, 404);
+    assert.equal((await call("POST", `/api/schedules/00000000-0000-0000-0000-000000000000/run`)).status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    db.close();
+  }
+});
+
+test("upgrading links each scheduled job still in line to its schedule, and leaves a prompt two schedules share unlinked", () => {
+  // The database as it stood before jobs knew their schedule.
+  const before = mkdtempSync(join(tmp, "migrations-"));
+  cpSync(MIGRATIONS_DIR, before, { recursive: true, filter: (src) => !src.endsWith("0012_job_schedules.sql") });
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA foreign_keys = ON;");
+  migrate(db, before);
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  const bot = bots.create(LOCAL_OWNER, { name: "Helper", instructions: "", selection: { providerId: provider.id, model: "sonnet" }, tools: [] });
+  const scheduler = createScheduler(db, createQueue(db), bots, { now });
+  const brief = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "brief" });
+  scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "twice" });
+  scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 17 * * *", prompt: "twice" });
+  const add = (prompt: string, o: { status?: string; delegatedBy?: string; title?: string; createdAt?: string } = {}) => {
+    const status = o.status ?? "queued";
+    db.prepare("INSERT INTO jobs (owner_id, bot_id, prompt, status, delegated_by, title, created_at, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(LOCAL_OWNER, bot.id, prompt, status, o.delegatedBy ?? null, o.title ?? null, o.createdAt ?? "2999-01-01T00:00:00.000Z", status === "queued" ? null : "2026-06-01T09:00:00Z", status === "succeeded" ? "2026-06-01T09:01:00Z" : null);
+  };
+  add("brief", { status: "succeeded" });
+  add("brief");
+  add("twice");
+  add("brief", { delegatedBy: "another-bot" });
+  add("brief", { createdAt: "2000-01-01T00:00:00.000Z" }); // older than the schedule: a deleted one with the same prompt added it
+  add("brief", { title: "Scheduled (*/5 * * * *): brief" }); // a schedule with another cron added it
+  add("brief", { title: "Scheduled (0 9 * * *): brief" });
+
+  migrate(db);
+  const linked = db.prepare("SELECT prompt, status, delegated_by, schedule_id FROM jobs ORDER BY id").all().map((r) => ({ ...r }));
+  assert.deepEqual(linked, [
+    { prompt: "brief", status: "succeeded", delegated_by: null, schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: null, schedule_id: brief.id },
+    { prompt: "twice", status: "queued", delegated_by: null, schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: "another-bot", schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: null, schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: null, schedule_id: null },
+    { prompt: "brief", status: "queued", delegated_by: null, schedule_id: brief.id },
+  ]);
+  assert.deepEqual([scheduler.runNow(LOCAL_OWNER, brief.id)!.added], [false], "run now sees the job that was already in line");
+  db.close();
 });

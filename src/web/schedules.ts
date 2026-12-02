@@ -2,10 +2,11 @@ import type { BotId } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
 import { InvalidSchedule } from "../scheduler/cron.ts";
-import type { Schedule, ScheduleId, Scheduler } from "../scheduler/scheduler.ts";
+import type { Job } from "../queue/queue.ts";
+import type { ListedSchedule, Schedule, ScheduleId, Scheduler } from "../scheduler/scheduler.ts";
 import { HttpError } from "./http.ts";
 
-export type SchedulesDeps = { scheduler: Pick<Scheduler, "list" | "create" | "setEnabled" | "remove"> };
+export type SchedulesDeps = { scheduler: Pick<Scheduler, "list" | "create" | "setEnabled" | "remove" | "runNow"> };
 
 /** Run a scheduler call, turning "you sent something wrong" into a 400 and leaving real bugs alone. */
 function asRequest<T>(fn: () => T): T {
@@ -21,7 +22,7 @@ function asRequest<T>(fn: () => T): T {
 export function createSchedulesApi({ scheduler }: SchedulesDeps) {
   return {
     /** `timeZone` is the one schedule times are read in, so the page can say it. */
-    list: (owner: OwnerId, botId: BotId): { timeZone: string; schedules: Schedule[] } => ({
+    list: (owner: OwnerId, botId: BotId): { timeZone: string; schedules: ListedSchedule[] } => ({
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       schedules: scheduler.list(owner, botId),
     }),
@@ -37,6 +38,13 @@ export function createSchedulesApi({ scheduler }: SchedulesDeps) {
       const schedule = scheduler.setEnabled(owner, id, body.enabled);
       if (!schedule) throw new HttpError(404, "no such schedule");
       return schedule;
+    },
+
+    /** Queue one run of the schedule now. `added` is false when its run was already in line. */
+    runNow(owner: OwnerId, id: ScheduleId): { job: Job; added: boolean } {
+      const run = scheduler.runNow(owner, id);
+      if (!run) throw new HttpError(404, "no such schedule");
+      return run;
     },
 
     remove(owner: OwnerId, id: ScheduleId): { removed: ScheduleId } {
