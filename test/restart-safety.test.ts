@@ -141,7 +141,9 @@ function seed(): Bot {
   return bot;
 }
 
-type App = { exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>; stderr: () => string };
+type Exit = { code: number | null; signal: NodeJS.Signals | null };
+/** `exit` is undefined while the app runs, and its stderr is complete once it is set. */
+type App = { exit: () => Exit | undefined; stderr: () => string };
 
 /** Start `src/main.ts`, with the kill-at preload when `killAt` is given. */
 function launch(killAt?: KillPoint): App {
@@ -160,11 +162,10 @@ function launch(killAt?: KillPoint): App {
   });
   apps.push(app);
   let stderr = "";
+  let exit: Exit | undefined;
   app.stderr!.on("data", (d) => (stderr += d));
-  return {
-    exited: new Promise((resolve) => app.once("exit", (code, signal) => resolve({ code, signal }))),
-    stderr: () => stderr,
-  };
+  app.once("close", (code, signal) => (exit = { code, signal }));
+  return { exit: () => exit, stderr: () => stderr };
 }
 
 async function until<T>(what: string, check: () => T | undefined, ms = 15_000): Promise<T> {
@@ -222,7 +223,7 @@ for (const [point, c] of Object.entries(CASES) as [KillPoint, Case][]) {
       await until("the run to reach the provider", () => (held.length > 0 ? true : undefined));
       release();
     }
-    const exit = await doomed.exited;
+    const exit = await until(`the app to be killed ${point}`, doomed.exit);
     assert.deepEqual(exit, { code: null, signal: "SIGKILL" }, doomed.stderr());
     const fired = doomed.stderr().match(new RegExp(`^kill-at ${point}: (.*)$`, "m"))?.[1];
     assert.match(fired ?? "(the kill point never fired)", c.fired);
