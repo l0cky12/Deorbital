@@ -874,26 +874,32 @@ function markSeen() {
   if (!newest) return;
   try { localStorage.setItem("deorbital.notificationsSeenAt", newest); } catch {}
 }
-/** Opening a bot counts as seeing its finished jobs, so its row stops counting them. Remembered per bot. */
+/**
+ * Opening a bot counts as seeing its finished jobs, whose replies are in its chats, so its row stops counting
+ * them. Not its failures: those count until you open the list. Remembered per bot.
+ */
 function botSeen() {
   try { return JSON.parse(localStorage.getItem("deorbital.botSeenAt") || "{}"); } catch { return {}; }
 }
 function markBotSeen(id) {
-  const newest = notes.filter((n) => n.botId === id && isHistory(n)).map((n) => n.at).sort().pop();
+  const newest = notes.filter((n) => n.botId === id && n.kind === "job_done").map((n) => n.at).sort().pop();
   const seen = botSeen();
   if (!newest || (seen[id] ?? "") >= newest) return false;
   seen[id] = newest;
   try { localStorage.setItem("deorbital.botSeenAt", JSON.stringify(seen)); } catch {}
   return true;
 }
-const isUnseen = (n) => (isHistory(n) ? n.at > seenAt() && n.at > (botSeen()[n.botId] ?? "") : true);
+const isUnseen = (n) => {
+  if (!isHistory(n)) return true;
+  return n.at > seenAt() && (n.kind !== "job_done" || n.at > (botSeen()[n.botId] ?? ""));
+};
 
 let shownNotes = null;
 function renderNotifications() {
   const open = !$("notes-panel").hidden;
-  if (open) markSeen(); // a list you are looking at has been seen
-  // The open bot's finished jobs and failures stop counting, but only while you can see the page.
-  if (state.botId && document.visibilityState === "visible" && markBotSeen(state.botId)) renderBots();
+  const visible = document.visibilityState === "visible"; // a hidden tab has seen nothing
+  if (open && visible) markSeen(); // a list you are looking at has been seen
+  if (state.botId && visible && markBotSeen(state.botId)) renderBots(); // the open bot's finished jobs stop counting
   const unseen = notes.filter(isUnseen).length;
   const count = $("bell").querySelector(".count");
   count.hidden = unseen === 0;

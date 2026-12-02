@@ -249,7 +249,7 @@ test("failures of every kind come newest first, and another owner sees none of t
   assert.deepEqual(listNotifications(a.db, { ownerId: "bob" as OwnerId }), []);
 });
 
-test("upgrading keeps cap alerts with their bot, hides job and bot-less provider alerts, and drops the per-alert read state", () => {
+test("upgrading keeps cap alerts with their bot, leaves out bot-less provider alerts, and drops the per-alert read state", () => {
   const before = join(tmp, "migrations-before");
   mkdirSync(before);
   for (const f of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && f < "0014_alert_bots")) copyFileSync(join(MIGRATIONS_DIR, f), join(before, f));
@@ -267,7 +267,7 @@ test("upgrading keeps cap alerts with their bot, hides job and bot-less provider
   assert.deepEqual(migrate(db), ["0014_alert_bots.sql"]);
   const rows = db.prepare("SELECT kind, bot_id, job_id FROM alerts ORDER BY id").all().map((r) => ({ ...r }));
   assert.deepEqual(rows, [
-    { kind: "job_failed", bot_id: "b1", job_id: 1 },
+    { kind: "job_failed", bot_id: null, job_id: null },
     { kind: "provider_error", bot_id: null, job_id: null },
     { kind: "cap_reached", bot_id: "b2", job_id: null },
   ]);
