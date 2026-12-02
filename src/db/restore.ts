@@ -1,4 +1,4 @@
-import { existsSync, linkSync, rmSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { listBackups, restoreBackup, stamp, takenAt } from "./backup.ts";
@@ -54,9 +54,11 @@ function restore(chosen: string): void {
   const file = basename(chosen) === chosen ? join(backupsDir, chosen) : resolve(process.env.INIT_CWD ?? ".", chosen);
   if (!existsSync(file)) throw new Refused(`no backup at ${file}. Run npm run restore to list them. ${live} is unchanged.`);
 
-  // Check the backup into a staging file first, so a bad one never touches the current database.
-  const staged = join(dataDir, "app.db.restoring");
-  rmSync(staged, { force: true });
+  // Check the backup into a staging folder of this run's own first, so a bad one never touches the
+  // current database. It sits in the data folder so the final link stays on one filesystem.
+  mkdirSync(dataDir, { recursive: true });
+  const staging = mkdtempSync(join(dataDir, "restoring-"));
+  const staged = join(staging, "app.db");
   try {
     try {
       restoreBackup(file, staged);
@@ -77,7 +79,7 @@ function restore(chosen: string): void {
     if (existsSync(aside)) console.log(`The database it replaced is now ${aside}`);
     console.log("Start the server. It brings the restored database up to the current schema.");
   } finally {
-    rmSync(staged, { force: true });
+    rmSync(staging, { recursive: true, force: true });
   }
 }
 

@@ -59,7 +59,7 @@ export function restoreBackup(file: string, dest: string): void {
       const rows = check.prepare("PRAGMA integrity_check").all() as { integrity_check: string }[];
       if (rows.length !== 1 || rows[0]!.integrity_check !== "ok") throw new Error(`${file} failed the integrity check`);
       // An empty file passes the integrity check as an empty database.
-      if (!check.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'schema_migrations'").get()) throw new Error(`${file} is not a Deorbital database`);
+      if (!check.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'schema_migrations'").get()) throw new Error(`${file} is not a Deorbital database`);
     } finally {
       check.close();
     }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -102,7 +102,7 @@ test("a listed backup is put in place, and the database it replaces is kept besi
   assert.ok(run.out.includes(aside[0]!), "the output says where the old database went");
   assert.deepEqual(botNames(join(dataDir, aside[0]!)), ["Researcher", "Writer"], "the old database is whole");
   assert.ok(existsSync(file), "the backup itself stays");
-  assert.ok(!readdirSync(dataDir).some((f) => f.includes("restoring") || f.endsWith(".partial")), "no staging files left");
+  assert.ok(!readdirSync(dataDir).some((f) => f.startsWith("restoring-") || f.endsWith(".partial")), "no staging files left");
 });
 
 test("a backup given by path restores too", async () => {
@@ -202,6 +202,21 @@ test("a relative path is read from the folder npm was run in", async () => {
   });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(botNames(live), ["Researcher"]);
+});
+
+test("a backup restores into a data folder that does not exist yet, as on a new machine", async () => {
+  const file = await dataFolderWithBackup();
+  const external = join(tmpdir(), `deorbital-restore-external-${process.pid}.db`);
+  copyFileSync(file, external);
+  rmSync(dataDir, { recursive: true });
+  try {
+    const run = restore(external);
+    assert.equal(run.code, 0, run.err);
+    assert.deepEqual(botNames(live), ["Researcher"]);
+    assert.deepEqual(readdirSync(dataDir).sort(), ["app.db"], "no staging folder left");
+  } finally {
+    rmSync(external, { force: true });
+  }
 });
 
 test("a missing backup is refused with the reason, and the current database is unchanged", async () => {
