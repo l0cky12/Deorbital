@@ -192,6 +192,14 @@ test("every markdown shape a model writes leaves no symbols in the preview", () 
 
 test("the preview marks your own message and stops at 200 characters", () => {
   assert.equal(m.previewLine({ role: "user", content: "Can you **check** it?" }), "You: Can you check it?");
+  const said = (content: string) => m.previewLine({ role: "assistant", content });
+  assert.equal(said("## Summary\n**Done.** I wrote the report."), "Done. I wrote the report.");
+  assert.equal(said("# Heading one\nThen the first paragraph."), "Then the first paragraph.");
+  assert.equal(said("Setext heading\n===\nBody."), "Body.");
+  assert.equal(said("| A | B |\n|---|---|\n| 1 | 2 |\n\nTotals above."), "Totals above.");
+  assert.equal(said("```py\nprint('hi')\n```\nAfter the code block."), "After the code block.");
+  assert.equal(said("## Only a heading"), "Only a heading", "a message with no prose still shows its words");
+  assert.equal(said("| A | B |\n|---|---|\n| 1 | 2 |"), "A B 1 2");
   assert.equal(m.previewLine({ role: "assistant", content: "Done." }), "Done.");
   const long = m.previewLine({ role: "assistant", content: "🚀".repeat(500) });
   assert.equal([...long].length, 200);

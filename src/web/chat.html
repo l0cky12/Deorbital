@@ -29,7 +29,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
      13px group labels lined up with the avatars. */
   #sidebar { --row: 52px; flex: none; width: var(--side); min-height: 0; display: flex; flex-direction: column; padding: 12px 8px 8px; }
   .side-top { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 0 4px; }
-  #bots { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -8px; padding: 8px; }
+  #bots { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -8px; padding: 3px 8px 8px; }
   .group-label { margin: 16px 0 8px; padding: 0 8px; }
   .group:first-child .group-label { margin-top: 0; }
   .bot-list, .sk-bots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -39,18 +39,25 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .avatar-wrap { position: relative; flex: none; width: 36px; height: 36px; }
   .avatar { display: block; width: 40px; height: 40px; }
   .avatar-wrap .avatar { width: 44px; height: 44px; margin: -4px; }
-  .badge { position: absolute; right: -4px; bottom: -4px; min-width: 20px; height: 20px; padding: 0 4px; text-align: center; }
+  .badge { position: absolute; right: -4px; bottom: -4px; min-width: 20px; height: 20px; padding: 0 3px; text-align: center; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; }
+  .badge.dot { right: -1px; bottom: -1px; width: 14px; min-width: 14px; height: 14px; padding: 0; } /* past 99: no number, centred where the count's pill is */
   .bot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .line1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .bot-text .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .marks { flex: none; display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  /* The pin and mute marks sit in the "…" slot, on the column the top and bottom icons share, so hover swaps one for the other in place. */
+  .marks { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 32px; margin-right: -4px; }
+  .marks:empty { display: none; }
   .preview { min-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* The "…" sits over the right end of the row on the row's own colour, where the marks are. They step aside and
-     the text under it is covered, not moved. */
-  .icon-btn.bot-more { position: absolute; top: calc(50% - 16px); right: 8px; width: 32px; min-height: 32px; }
+  /* The "…" sits over the right end of the row on the row's own colour, where the marks are. While it shows, the
+     marks step aside and the text ends 8px short of it, so a cut line still ends in a whole ellipsis. */
+  .icon-btn.bot-more { position: absolute; top: calc(50% - 16px); right: 4px; width: 32px; min-height: 32px; }
   #bots .none { margin: 16px 0 0; padding: 0 8px; }
   #bots > .quiet-link { margin-top: 16px; }
-  .side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; }
+  .side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; border-top: 1px solid transparent; }
+  .side-top { border-bottom: 1px solid transparent; padding-bottom: 4px; } /* with the list's 3px, the same 8px as before */
+  #sidebar[data-more-below] .side-foot { border-top-color: var(--line); } /* the list runs on under it */
+  #sidebar[data-more-above] .side-top { border-bottom-color: var(--line); }
+  .side-foot .icon-btn { color: var(--muted); }
   .side-foot .brand { flex: 1; min-width: 0; padding: 0 4px; }
 
   /* The open chat's title is the way to the bot's other chats. */
@@ -259,18 +266,21 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bot-row.current, .bot-row.current:hover, .bot-row:has(.bot-open:active:not(:disabled)) { --row-fill: var(--tint-bg); }
   .bot-row .bot-open, .bot-row .bot-open:active { background: var(--row-fill); } /* one fill for the row, its "…" and its badge ring */
   .badge { border-radius: 999px; }
-  .bot-row .bot-more { opacity: 0; background: var(--row-fill); } /* stronger than the shared disabled-button dimming, which would show it during a reply */
+  .bot-row .bot-more { opacity: 0; background: var(--row-fill); color: var(--muted); }
+  .bot-row .bot-more:is(:hover, :focus-visible, :active, [aria-expanded="true"]) { color: var(--text); } /* stronger than the shared disabled-button dimming, which would show it during a reply */
   .bot-row .bot-more:hover:not(:disabled) { background: var(--row-fill); box-shadow: inset 0 0 0 32px var(--hover); }
   .bot-row .bot-more:active:not(:disabled) { background: var(--row-fill); box-shadow: inset 0 0 0 32px var(--tint); }
   .bot-row:is(:hover, :focus-within) .bot-more, .bot-more[aria-expanded="true"] { opacity: 1; }
   @media (hover: hover) {
-    .bot-row:is(:hover, :focus-within) .marks, .bot-row:has(.bot-more[aria-expanded="true"]) .marks { visibility: hidden; }
+    .bot-row:is(:hover, :focus-within) .marks, .bot-row:has(.bot-more[aria-expanded="true"]) .marks { display: none; }
+    .bot-row:is(:hover, :focus-within) .bot-open, .bot-row:has(.bot-more[aria-expanded="true"]) .bot-open { padding-right: 44px; }
   }
   /* Without hover every row shows its "…", and the text stops short of it: a tap on a row's right end then opens
      the menu it can see, never one it cannot. */
   @media (hover: none) {
     .bot-row .bot-more { opacity: 1; }
-    .bot-text { padding-right: 36px; }
+    .bot-row .bot-open { padding-right: 44px; }
+    .marks { min-width: 0; margin-right: 0; }
   }
   .round { border-radius: 999px; }
   #bots, #log, #approvals, #results, #activity-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -392,6 +402,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (pointer: coarse) {
     .icon-btn { width: 44px; min-height: 44px; }
     .icon-btn.bot-more { top: calc(50% - 22px); right: 4px; width: 44px; min-height: 44px; }
+    .bot-row .bot-open { padding-right: 56px; }
     .menu > button, .menu > a { min-height: 44px; }
     #bots > .quiet-link { min-height: 44px; }
   }
@@ -663,7 +674,8 @@ function showPop(panel, anchor, align) {
   panel.hidden = false;
   if (panel.classList.contains("menu")) panel.style.minWidth = Math.min(anchor.offsetWidth, 320) + "px";
   const a = anchor.getBoundingClientRect();
-  const left = align === "right" ? a.right - panel.offsetWidth : a.left;
+  const right = align === "right" ? (anchor.closest(".bot-row") ?? anchor).getBoundingClientRect().right : 0; // a row's menu covers the row to its edge
+  const left = align === "right" ? right - panel.offsetWidth : a.left;
   const below = a.bottom + 4;
   panel.style.left = Math.max(8, Math.min(left, innerWidth - panel.offsetWidth - 8)) + "px";
   panel.style.top = (below + panel.offsetHeight > innerHeight - 8 ? Math.max(8, a.top - panel.offsetHeight - 4) : below) + "px";
@@ -1111,7 +1123,8 @@ function avatar(botId) {
 }
 function avatarWith(botId, unread) {
   const wrap = el("span", { className: "avatar-wrap" }, avatar(botId));
-  if (unread > 0) wrap.append(el("span", { className: "badge", textContent: unread > 9 ? "9+" : String(unread) }));
+  if (unread > 99) wrap.append(el("span", { className: "badge dot", title: "More than 99 waiting" }));
+  else if (unread > 0) wrap.append(el("span", { className: "badge", textContent: String(unread) }));
   return wrap;
 }
 
@@ -1241,9 +1254,18 @@ function plain(text) {
     .trim()
     .replace(/(\d+)/g, (_, i) => escaped[Number(i)]);
 }
-/** The line under a bot's name for its last message: plain words, yours marked as yours, at most 200 characters. */
+/**
+ * The line under a bot's name for its last message: plain words, yours marked as yours, at most 200 characters.
+ * Headings, tables and code blocks are left out when the message has prose, so the line reads as a sentence.
+ */
 function previewLine(message) {
-  return [...((message.role === "user" ? "You: " : "") + plain(message.content))].slice(0, 200).join("");
+  const prose = message.content
+    .replace(/^ {0,3}(```|~~~)[^\n]*\n[\s\S]*?^ {0,3}\1[ \t]*$/gm, " ")
+    .replace(/^ {0,3}#{1,6}(?:[ \t].*)?$/gm, " ")
+    .replace(/^ {0,3}\S.*\n {0,3}(?:=+|-+)[ \t]*$/gm, " ")
+    .replace(/^[ \t]*\|.*$/gm, " ");
+  const words = plain(prose) || plain(message.content);
+  return [...((message.role === "user" ? "You: " : "") + words)].slice(0, 200).join("");
 }
 // sidebar model: end
 
@@ -1385,7 +1407,7 @@ function botMenuButton(b) {
 }
 function showBotMenu(b, more) {
   const hidden = flagged("hidden", b.id);
-  const remove = menuItem(["Delete agent"], () => deleteBot(b));
+  const remove = menuItem(["Delete"], () => deleteBot(b));
   remove.className = "danger";
   const move = el("button", { type: "button", textContent: "Move to…" });
   move.setAttribute("role", "menuitem");
@@ -1394,11 +1416,11 @@ function showBotMenu(b, more) {
     closePop();
     showSectionMenu(b, more);
   });
-  const edit = el("a", { href: "/settings?edit=" + b.id, textContent: "Edit agent" });
+  const edit = el("a", { href: "/settings?edit=" + b.id, textContent: "Edit" });
   edit.setAttribute("role", "menuitem");
   const waiting = waitingCount(b.id) > 0 || flagged("unread", b.id);
   $("bot-menu").replaceChildren(
-    menuItem([flagged("pinned", b.id) ? "Unpin" : "Pin to top"], () => setFlag("pinned", b.id, !flagged("pinned", b.id))),
+    menuItem([flagged("pinned", b.id) ? "Unpin" : "Pin"], () => setFlag("pinned", b.id, !flagged("pinned", b.id))),
     menuItem([waiting ? "Mark as read" : "Mark as unread"], () => {
       if (!waiting) return setFlag("unread", b.id, true);
       changePrefs((p) => withFlag(p, "unread", b.id, false));
@@ -1406,14 +1428,14 @@ function showBotMenu(b, more) {
       renderBots(true);
       if (waitingCount(b.id) > 0) toast(b.name + " still has something waiting on you.");
     }),
-    menuItem([flagged("muted", b.id) ? "Unmute agent" : "Mute agent"], () => setFlag("muted", b.id, !flagged("muted", b.id))),
+    menuItem([flagged("muted", b.id) ? "Unmute" : "Mute"], () => setFlag("muted", b.id, !flagged("muted", b.id))),
     menuItem(["New window"], () => window.open("/?bot=" + b.id, "_blank", "noopener")),
     move,
     el("hr", {}),
     edit,
     activityMenuItem(b.id),
-    menuItem(["Duplicate agent"], () => duplicateBot(b)),
-    menuItem([hidden ? "Show agent" : "Hide agent"], () => setFlag("hidden", b.id, !hidden)),
+    menuItem(["Duplicate"], () => duplicateBot(b)),
+    menuItem([hidden ? "Show" : "Hide"], () => setFlag("hidden", b.id, !hidden)),
     el("hr", {}),
     remove,
   );
@@ -1438,7 +1460,7 @@ function showSectionMenu(b, anchor) {
 }
 /** Opens the bot's activity. It only reads, so unlike `menuItem` it also works while a reply is running. */
 function activityMenuItem(botId) {
-  const b = el("button", { type: "button", textContent: "What " + botName(botId) + " did" });
+  const b = el("button", { type: "button", textContent: "Activity" });
   b.setAttribute("role", "menuitem");
   b.addEventListener("click", () => {
     closePop();
@@ -1454,9 +1476,9 @@ function botRow(b) {
   const marks = el("span", { className: "marks" });
   if (flagged("pinned", b.id)) marks.append(icon("pin"));
   if (flagged("muted", b.id)) marks.append(icon("bell-off"));
-  const line1 = el("span", { className: "line1" }, el("span", { className: "name", dir: "auto", textContent: b.name }), marks);
+  const line1 = el("span", { className: "line1" }, el("span", { className: "name", dir: "auto", textContent: b.name }));
   const open = el("button", { type: "button", className: "bot-open" },
-    avatarWith(b.id, unread), el("span", { className: "bot-text" }, line1, el("span", { className: "preview", dir: "auto", textContent: preview })));
+    avatarWith(b.id, unread), el("span", { className: "bot-text" }, line1, el("span", { className: "preview", dir: "auto", textContent: preview })), marks);
   const about = (flagged("pinned", b.id) ? ", pinned" : "") + (flagged("muted", b.id) ? ", muted" : "") + (unread > 0 ? ", " + unread + " unread" : "");
   open.setAttribute("aria-label", b.name + about + (preview ? ". " + preview : ""));
   if (current) open.setAttribute("aria-current", "true");
@@ -1508,7 +1530,16 @@ function renderBots(now) {
   }
   $("bots").replaceChildren(...parts);
   if (focused) $("bots").querySelector("." + focused.classList[0] + '[data-bot="' + focused.dataset.bot + '"]')?.focus();
+  markMoreBelow();
 }
+/** A line at the top or the footer while rows run on past it, so a cut-off row reads as scrolled, not broken. */
+function markMoreBelow() {
+  const list = $("bots");
+  $("sidebar").toggleAttribute("data-more-above", list.scrollTop > 0);
+  $("sidebar").toggleAttribute("data-more-below", list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+}
+$("bots").addEventListener("scroll", markMoreBelow, { passive: true });
+new ResizeObserver(markMoreBelow).observe($("bots"));
 $("bots").addEventListener("pointerenter", () => (pointerOnList = true));
 $("bots").addEventListener("pointerleave", () => {
   pointerOnList = false;
