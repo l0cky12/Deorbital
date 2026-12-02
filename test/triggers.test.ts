@@ -493,8 +493,8 @@ test("a release event reaches the model with its tag, title and notes, and an ov
   assert.match(prompt, /"untrusted_content":true/);
 });
 
-test("a webhook trigger keeps no row for an event that did not run, and forgets runs after an hour", async () => {
-  const t = triggers.create(LOCAL_OWNER, { botId: bot.id, name: "Hook", source: "webhook", prompt: "p", filter: { contains: "go" } });
+test("a webhook trigger keeps no row for an event that did not run, keeps runs for the hour's limit, and forgets them after", async () => {
+  const t = triggers.create(LOCAL_OWNER, { botId: bot.id, name: "Hook", source: "webhook", prompt: "p", filter: { contains: "go" }, maxRunsPerHour: 1 });
   const rows = () => (db.prepare("SELECT count(*) AS n FROM trigger_events").get() as { n: number }).n;
   const path = `/api/triggers/${t.trigger.id}/event`;
   const call = async (body: string) => {
@@ -506,9 +506,12 @@ test("a webhook trigger keeps no row for an event that did not run, and forgets 
   assert.equal(await call("nothing"), 204);
   assert.equal(rows(), 0);
   assert.equal(await call("go 1"), 202);
-  assert.equal(rows(), 1);
+  assert.equal(await call("nothing else"), 204);
+  assert.equal(rows(), 1, "only the run is kept");
+  assert.equal(await call("go 2"), 429, "the kept run still counts against the limit");
   clock = new Date(clock.getTime() + 61 * 60_000);
+  assert.equal(await call("go 3"), 202, "an hour later the old run is forgotten");
+  assert.equal(rows(), 1);
   assert.equal(await call("nothing"), 204);
-  assert.equal(rows(), 0, "the old run is gone");
   assert.equal(triggers.get(LOCAL_OWNER, t.trigger.id)!.lastResult, "filtered", "the trigger still shows the latest outcome");
 });

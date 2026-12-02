@@ -212,7 +212,7 @@ export function createTriggers(db: DatabaseSync, deps: { key: Buffer; queue: Pic
 
         const at = iso();
         // A webhook call has no id or hash to remember. Its runs are kept for the hour's count, and nothing else is.
-        db.prepare("DELETE FROM trigger_events WHERE trigger_id = ? AND delivery_id IS NULL AND at <= ?").run(id, iso(-HOUR_MS));
+        if (deliveryId === null) db.prepare("DELETE FROM trigger_events WHERE trigger_id = ? AND delivery_id IS NULL AND at <= ?").run(id, iso(-HOUR_MS));
         if (deliveryId !== null || result === "run") {
           db.prepare("INSERT INTO trigger_events (owner_id, trigger_id, delivery_id, body_hash, result, at) VALUES (?, ?, ?, ?, ?, ?)").run(owner, id, deliveryId, bodyHash, result, at);
         }
