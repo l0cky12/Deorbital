@@ -871,7 +871,7 @@ function seenAt() {
 }
 function markSeen() {
   const newest = notes.filter(isHistory).map((n) => n.at).sort().pop();
-  if (!newest) return;
+  if (!newest || newest <= seenAt()) return; // an older poll's list never moves it back
   try { localStorage.setItem("deorbital.notificationsSeenAt", newest); } catch {}
 }
 /**

@@ -202,6 +202,15 @@ test("fallback swap: a CLI that reports its usage limit hands over to the fallba
   assert.match(p.alerts()[0]!.message, /usage limit reached/);
 });
 
+test("openRouterOnly keeps a CLI call's own fallback, since the CLI already ignores the tool set", async () => {
+  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ is_error: true, result: "Claude AI usage limit reached" }), code: 0 });
+  const p = setup(() => ({ status: 200 }), { claudeCommand });
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.claude.id, model: "opus" });
+
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }, { botId: "test-bot", openRouterOnly: true }), /usage limit/);
+  assert.deepEqual(p.alerts().map((a) => (a.detail as { model: string }).model), ["sonnet", "opus"], "the fallback was tried");
+});
+
 test("a CLI failure that is not a limit is not swapped", async () => {
   const claudeCommand = fakeCli("claude", { stderr: "Not logged in", code: 1 });
   const p = setup(() => ({ status: 200 }), { claudeCommand });

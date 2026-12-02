@@ -79,8 +79,9 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
 
     /**
      * `at` names the bot the call runs for, and its job if one is running, so a failure's alert can say which.
-     * `openRouterOnly` is for a run whose tool limits only OpenRouter obeys: the owner's fallback is skipped
-     * when it names a CLI provider, because those drivers ignore the tool set.
+     * `openRouterOnly` is for a run whose tool limits only OpenRouter obeys: an OpenRouter call does not fall back
+     * to a CLI provider, because those drivers ignore the tool set. A CLI call already ignores it, so it keeps its
+     * fallback.
      */
     async run(owner: OwnerId, selection: ModelSelection, req: Omit<RunRequest, "model">, at: RunFor & { openRouterOnly?: boolean }): Promise<RunResult> {
       if (selection.model.trim() === "") throw new Error("a model is required");
@@ -88,7 +89,8 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
         return await runOn(owner, selection, req);
       } catch (err) {
         let fallback = err instanceof Exhausted ? fallbacks.get(owner) : undefined;
-        if (fallback && at.openRouterOnly && vault.get(owner, fallback.providerId)?.kind !== "openrouter") fallback = undefined;
+        const kind = (id: ModelSelection["providerId"]) => vault.get(owner, id)?.kind;
+        if (fallback && at.openRouterOnly && kind(selection.providerId) === "openrouter" && kind(fallback.providerId) !== "openrouter") fallback = undefined;
         if (!fallback || (fallback.providerId === selection.providerId && fallback.model === selection.model)) {
           alert(owner, at, selection, err, req);
           throw err;
