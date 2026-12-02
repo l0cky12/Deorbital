@@ -31,6 +31,7 @@
   .status { min-height: 1.5em; margin: 10px 0 0; color: var(--muted); font-size: .95rem; overflow-wrap: anywhere; }
   .status.error { background: var(--error-bg); color: var(--error-text); padding: 6px 10px; border-radius: 8px; }
   .status.ok { background: var(--ok-bg); color: var(--ok-text); padding: 6px 10px; border-radius: 8px; }
+  #fallback-models:empty { display: none; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -70,6 +71,23 @@
       <label id="key-label">API key <input id="provider-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…"></label>
       <div class="actions"><button id="provider-add" class="primary" type="submit">Add provider</button></div>
       <p id="provider-status" class="status" role="status"></p>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="fallback-title">
+    <h2 id="fallback-title">Fallback model</h2>
+    <p class="hint">A bot tries this model when its own provider has run out of retries.</p>
+    <p class="hint">A task one bot hands to another only falls back to an OpenRouter model, because the Claude and Codex command-line tools do not keep to the helper bot's tools.</p>
+    <p id="fallback-current" role="status">Loading…</p>
+    <form id="fallback-form" autocomplete="off">
+      <label id="fallback-provider-label" hidden>Provider <select id="fallback-provider"></select></label>
+      <label id="fallback-model-label" hidden>Model <select id="fallback-model"></select></label>
+      <p id="fallback-models" class="status" role="status"></p>
+      <div class="actions">
+        <button id="fallback-save" class="primary" type="submit" hidden>Save fallback</button>
+        <button id="fallback-off" type="button" hidden>Turn off</button>
+      </div>
+      <p id="fallback-status" class="status" role="status"></p>
     </form>
   </section>
 
@@ -156,7 +174,7 @@ const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
 const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools" };
 const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
-const state = { providers: [], editingId: null };
+const state = { providers: [], editingId: null, fallback: null };
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -248,6 +266,7 @@ async function loadProviders() {
   state.providers = await (await api("/api/providers")).json();
   renderProviders();
   fillProviderSelect($("bot-provider").value);
+  loadFallback().catch((err) => say($("fallback-status"), "Could not load the fallback: " + err.message, "error"));
 }
 
 $("provider-kind").addEventListener("change", () => {
@@ -277,6 +296,111 @@ $("provider-form").addEventListener("submit", async (e) => {
     $("provider-add").disabled = false;
   }
 });
+
+// ---------- fallback
+
+const providerLabel = (p) => p.name + " (" + (KIND_LABEL[p.kind] || p.kind) + ")";
+
+/** Removing a provider clears a fallback that named it, so this runs whenever the providers change. */
+async function loadFallback() {
+  const version = fallbackVersion;
+  const { fallback } = await (await api("/api/fallback")).json();
+  if (version === fallbackVersion) {
+    say($("fallback-status"), ""); // what an earlier Save or Turn off said may no longer be true
+    await showFallback(fallback);
+  } else fallbackMissed = true; // a change was running, so read again once it settles
+}
+
+function showFallback(fallback) {
+  state.fallback = fallback;
+  const provider = fallback && state.providers.find((p) => p.id === fallback.providerId);
+  $("fallback-current").replaceChildren(fallback
+    ? el("span", {}, el("strong", { textContent: "On: " }), el("code", { textContent: fallback.model }), " from " + (provider ? providerLabel(provider) : "a provider"))
+    : el("span", {}, el("strong", { textContent: "Off." }), " When a bot's provider runs out of retries, the reply fails and you get an alert."));
+  $("fallback-off").hidden = !fallback;
+  const none = state.providers.length === 0;
+  $("fallback-provider-label").hidden = none;
+  $("fallback-save").hidden = none;
+  if (none) {
+    fallbackModelsRequest++; // a model list still on its way is for a provider that is gone
+    fallbackModelsFor = null;
+    $("fallback-model-label").hidden = true;
+    return say($("fallback-models"), "Add a provider first, then you can pick one of its models here.");
+  }
+  if (/^Add a provider first/.test($("fallback-models").textContent)) say($("fallback-models"), "");
+  const select = $("fallback-provider");
+  const before = select.value;
+  select.replaceChildren(...state.providers.map((p) => new Option(providerLabel(p), p.id)));
+  select.value = state.providers.some((p) => p.id === before) ? before : fallback ? fallback.providerId : state.providers[0].id;
+  if (select.value === fallbackModelsFor) return; // that list is loaded or on its way: keep it and the owner's pick
+  return loadFallbackModels(select.value);
+}
+
+let fallbackModelsRequest = 0;
+let fallbackModelsFor = null;
+let fallbackChanging = false;
+let fallbackVersion = 0;
+let fallbackMissed = false;
+async function loadFallbackModels(providerId) {
+  const mine = ++fallbackModelsRequest;
+  fallbackModelsFor = providerId;
+  $("fallback-model-label").hidden = true;
+  $("fallback-save").disabled = true;
+  say($("fallback-models"), "Loading models…");
+  try {
+    const models = await (await api("/api/providers/" + providerId + "/models")).json();
+    if (mine !== fallbackModelsRequest) return;
+    if (models.length === 0) {
+      fallbackModelsFor = null;
+      return say($("fallback-models"), "This provider lists no models. Pick another provider.", "error");
+    }
+    $("fallback-model").replaceChildren(...models.map((m) => new Option(m.name, m.id)));
+    const current = state.fallback && state.fallback.providerId === providerId ? state.fallback.model : "";
+    $("fallback-model").value = models.some((m) => m.id === current) ? current : models[0].id;
+    $("fallback-model-label").hidden = false;
+    $("fallback-save").disabled = fallbackChanging;
+    say($("fallback-models"), "");
+  } catch (err) {
+    if (mine !== fallbackModelsRequest) return;
+    fallbackModelsFor = null;
+    say($("fallback-models"), "Could not load the model list (" + err.message + "). Pick another provider or try again later.", "error");
+  }
+}
+$("fallback-provider").addEventListener("change", () => loadFallbackModels($("fallback-provider").value));
+
+/** One change at a time, so a slow save cannot land after a later Turn off and switch the fallback back on. */
+async function changeFallback(request, pending, done) {
+  if (fallbackChanging) return;
+  fallbackChanging = true;
+  fallbackVersion++;
+  const status = $("fallback-status");
+  $("fallback-save").disabled = $("fallback-off").disabled = true;
+  say(status, pending);
+  try {
+    const { fallback } = await (await request()).json();
+    await showFallback(fallback);
+    say(status, done, "ok");
+  } catch (err) {
+    say(status, err.message, "error");
+  } finally {
+    fallbackVersion++;
+    fallbackChanging = false;
+    $("fallback-off").disabled = false;
+    $("fallback-save").disabled = $("fallback-model-label").hidden;
+  }
+  if (fallbackMissed) {
+    fallbackMissed = false;
+    loadFallback().catch((err) => say(status, "Could not load the fallback: " + err.message, "error"));
+  }
+}
+
+$("fallback-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  changeFallback(() => send("PUT", "/api/fallback", { providerId: $("fallback-provider").value, model: $("fallback-model").value }),
+    "Saving…", "Fallback saved.");
+});
+$("fallback-off").addEventListener("click", () =>
+  changeFallback(() => send("DELETE", "/api/fallback"), "Turning off…", "Turned off. Bots no longer try another model."));
 
 // ---------- bots
 

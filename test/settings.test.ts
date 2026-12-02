@@ -226,6 +226,74 @@ test("the model list for a provider comes back in one shape for every kind, and 
   assert.deepEqual([failed.status, failed.json.error], [502, "Could not load the model list. codex is not installed"]);
 });
 
+test("the owner's fallback is read, set, changed and turned off, and removing its provider turns it off", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const claude = (await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" })).json;
+  const codex = (await api(base, "POST", "/api/providers", { name: "codex", kind: "codex_cli" })).json;
+  assert.deepEqual((await api(base, "GET", "/api/fallback")).json, { fallback: null });
+
+  const set = await api(base, "PUT", "/api/fallback", { providerId: claude.id, model: " sonnet " });
+  assert.deepEqual([set.status, set.json], [200, { fallback: { providerId: claude.id, model: "sonnet" } }]);
+  assert.deepEqual((await api(base, "GET", "/api/fallback")).json, { fallback: { providerId: claude.id, model: "sonnet" } });
+
+  await api(base, "PUT", "/api/fallback", { providerId: codex.id, model: "gpt-6.2-astra" });
+  assert.deepEqual((await api(base, "GET", "/api/fallback")).json, { fallback: { providerId: codex.id, model: "gpt-6.2-astra" } });
+
+  const off = await api(base, "DELETE", "/api/fallback");
+  assert.deepEqual([off.status, off.json], [200, { fallback: null }]);
+  assert.deepEqual((await api(base, "GET", "/api/fallback")).json, { fallback: null });
+  assert.deepEqual((await api(base, "DELETE", "/api/fallback")).json, { fallback: null }, "turning it off twice is fine");
+
+  await api(base, "PUT", "/api/fallback", { providerId: codex.id, model: "gpt-6.2-sol" });
+  assert.equal((await api(base, "DELETE", `/api/providers/${codex.id}`)).status, 200);
+  assert.deepEqual((await api(base, "GET", "/api/fallback")).json, { fallback: null }, "its provider is gone, so the fallback is off");
+});
+
+test("a fallback on another owner's provider, or on a model the provider does not have, is refused and changes nothing", async () => {
+  const alice = await serve(LOCAL_OWNER);
+  const bob = await serve(BOB);
+  const claude = (await api(alice, "POST", "/api/providers", { name: "claude", kind: "claude_cli" })).json;
+  const bobs = (await api(bob, "POST", "/api/providers", { name: "claude", kind: "claude_cli" })).json;
+  await api(alice, "PUT", "/api/fallback", { providerId: claude.id, model: "opus" });
+
+  const bad: [string, unknown, number, RegExp][] = [
+    ["another owner's provider", { providerId: bobs.id, model: "sonnet" }, 404, /no such provider/],
+    ["a provider that does not exist", { providerId: "00000000-0000-0000-0000-000000000000", model: "sonnet" }, 404, /no such provider/],
+    ["a model the provider does not have", { providerId: claude.id, model: "gpt-6.2-sol" }, 400, /claude has no model named "gpt-6.2-sol"/],
+    ["a blank model", { providerId: claude.id, model: "  " }, 400, /needs a model/],
+    ["no model", { providerId: claude.id }, 400, /model must be text/],
+    ["no provider", { model: "sonnet" }, 400, /providerId must be text/],
+    ["not an object", ["x"], 400, /JSON object/],
+  ];
+  for (const [label, body, status, message] of bad) {
+    const r = await api(alice, "PUT", "/api/fallback", body);
+    assert.equal(r.status, status, label);
+    assert.match(r.json.error, message, label);
+  }
+  assert.equal((await api(bob, "PUT", "/api/fallback", { providerId: claude.id, model: "sonnet" })).status, 404, "Bob cannot point his fallback at Alice's provider");
+
+  const spare = (await api(alice, "POST", "/api/providers", { name: "spare", kind: "claude_cli" })).json;
+  const listModels = stack.providers.listModels;
+  stack.providers.listModels = async (owner, id, signal) => {
+    const models = await listModels(owner, id, signal);
+    stack.vault.remove(owner, id); // removed in another tab while the list loaded
+    return models;
+  };
+  const gone = await api(alice, "PUT", "/api/fallback", { providerId: spare.id, model: "sonnet" });
+  assert.deepEqual([gone.status, gone.json.error], [404, "no such provider"]);
+
+  stack.providers.listModels = async () => {
+    throw new Error("claude is not installed");
+  };
+  const down = await api(alice, "PUT", "/api/fallback", { providerId: claude.id, model: "sonnet" });
+  assert.deepEqual([down.status, down.json.error], [502, "Could not load the model list, so the fallback was not changed. claude is not installed"]);
+
+  assert.deepEqual((await api(alice, "GET", "/api/fallback")).json, { fallback: { providerId: claude.id, model: "opus" } }, "Alice's fallback is unchanged");
+  assert.deepEqual((await api(bob, "GET", "/api/fallback")).json, { fallback: null }, "Bob has none of his own");
+  assert.equal((await api(bob, "DELETE", "/api/fallback")).status, 200);
+  assert.deepEqual((await api(alice, "GET", "/api/fallback")).json, { fallback: { providerId: claude.id, model: "opus" } }, "Bob turning his off leaves Alice's alone");
+});
+
 async function withProvider(base: string) {
   const provider = (await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" })).json;
   const bot = (await api(base, "POST", "/api/bots", { name: "Coder", instructions: "Be careful.", providerId: provider.id, model: "sonnet", tools: ["workspace_files", "web_search", "web_search"] })).json;

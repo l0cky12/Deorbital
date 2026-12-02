@@ -61,14 +61,14 @@ beforeEach(async () => {
     },
   };
   const chat = createChat(db, bots, providers, createToolbox(db, { approvalPollMs: 5 }));
-  const unused = async () => {
+  const unused = (): never => {
     throw new Error("not used by these tests");
   };
   server = createWebServer({
     owner: LOCAL_OWNER,
     bots,
     chat,
-    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
     approvals: createApprovalsApi({ db, bots }),
     search: createSearch(db),

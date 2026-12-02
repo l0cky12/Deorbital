@@ -45,7 +45,7 @@ function build() {
 }
 
 async function serve(owner: OwnerId): Promise<string> {
-  const unused = async () => {
+  const unused = (): never => {
     throw new Error("not used by these tests");
   };
   const server = createWebServer({
@@ -53,7 +53,7 @@ async function serve(owner: OwnerId): Promise<string> {
     bots: stack.bots,
     chat: createChat(stack.db, stack.bots, { run: unused }),
     search: createSearch(stack.db),
-    settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused } }),
+    settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi(stack),
     usage: createUsageApi(stack),
