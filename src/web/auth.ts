@@ -76,8 +76,11 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
 
   /** Each check or setup hashes with scrypt (128 MiB, about 0.4 s). Past this many at once, more would only queue behind them. */
   let hashesRunning = 0;
-  async function hashing<T>(work: () => Promise<T>): Promise<T> {
+  /** Refuses a new attempt while the hashes are all busy. Asked before the address is charged, so a refusal costs it nothing. */
+  function assertHashSlot(): void {
     if (hashesRunning >= MAX_HASHES_AT_ONCE) throw new HttpError(503, "Deorbital is busy checking passwords. Try again in a moment.");
+  }
+  async function hashing<T>(work: () => Promise<T>): Promise<T> {
     hashesRunning += 1;
     try {
       return await work();
@@ -119,8 +122,9 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
     /** Body `{"password": "..."}`. */
     async login(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const password = await stringField(req, "password");
-      if (heldBack(req, res)) return;
       if (!auth.hasPassword(owner)) throw new HttpError(409, "no password is set yet: use the setup code from the terminal");
+      assertHashSlot();
+      if (heldBack(req, res)) return;
       const token = [...password].length > PASSWORD_MAX_CHARS ? null : await hashing(() => auth.signIn(owner, password));
       if (token === null) throw new HttpError(401, "wrong password");
       limiter.succeed(addressOf(req));
@@ -136,6 +140,7 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
       }
       const problem = passwordProblem(body.password);
       if (problem) throw new HttpError(400, problem);
+      assertHashSlot();
       if (heldBack(req, res)) return;
       if (setupCode === undefined) throw new HttpError(401, "setup is closed: run npm run reset-password to set the password");
       if (!timingSafeEqual(digest(normalizeCode(body.code)), digest(normalizeCode(setupCode)))) throw new HttpError(401, "wrong setup code");

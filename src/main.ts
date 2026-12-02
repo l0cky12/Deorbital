@@ -153,7 +153,9 @@ server.listen(port, host, () => {
   const url = `http://${host.includes(":") ? `[${host}]` : host}:${actual}`;
   console.log(`Deorbital is running at ${url}  (data in ${dataDir})`);
   if (!mode.required) console.warn("Deorbital: sign-in is off (DEORBITAL_NO_SIGN_IN=1). Anyone who can reach this port acts as you.");
-  if (setupCode !== undefined) console.log(`Open ${url}/login and enter this setup code: ${setupCode}`);
+  // A wildcard bind listens everywhere, but the server only answers to its allowed host names, and 0.0.0.0 is not one.
+  const wildcard = host === "0.0.0.0" || host === "::";
+  if (setupCode !== undefined) console.log(`Open ${wildcard ? `http://127.0.0.1:${actual}` : url}/login and enter this setup code: ${setupCode}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

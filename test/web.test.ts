@@ -148,6 +148,7 @@ test("a chat round trip: the reply streams over the wire while the bot is still 
   const res = await post(`/api/conversations/${id}/messages`, { content: "hi" }, { signal: AbortSignal.timeout(5000) });
   assert.equal(res.status, 200);
   assert.match(res.headers.get("content-type")!, /text\/event-stream/);
+  assert.equal(res.headers.get("cache-control"), "no-store", "a private reply is never stored by a cache");
 
   const seen: Event[] = [];
   for await (const event of events(res)) {

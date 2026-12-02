@@ -268,6 +268,30 @@ test("every response, public or not, says it must not be stored by a cache", asy
   }
 });
 
+test("a write from another port or site is refused, a write from the app itself and from a plain client is not", async () => {
+  await serve(true);
+  await auth.setPassword(LOCAL_OWNER, PASSWORD);
+  const cookie = await signIn();
+  for (const site of ["same-site", "cross-site"]) {
+    const res = await send("POST", "/api/auth/logout-all", { cookie, headers: { "Sec-Fetch-Site": site } });
+    assert.equal(res.status, 403, site);
+  }
+  assert.equal((await send("GET", "/api/bots", { cookie, headers: { "Sec-Fetch-Site": "same-site" } })).status, 200, "reads are not writes");
+  assert.equal((await send("POST", "/api/auth/logout-all", { cookie, headers: { "Sec-Fetch-Site": "same-origin" } })).status, 200);
+});
+
+test("a refused or impossible attempt does not lengthen the wait: only a wrong password does", async () => {
+  let charged = 0;
+  const counting = { ...createLimiter({ now: () => limiterMs }), fail: () => void charged++ } as ReturnType<typeof createLimiter>;
+  await serve(true, counting);
+  const login = (password: string) => send("POST", "/api/auth/login", { body: { password } });
+  assert.equal((await login(PASSWORD)).status, 409, "no password yet");
+  assert.equal(charged, 0, "that cost the address nothing, so first-run setup is not delayed");
+  await auth.setPassword(LOCAL_OWNER, PASSWORD);
+  assert.equal((await login("not the password")).status, 401);
+  assert.equal(charged, 1);
+});
+
 test("the session cookie is HttpOnly, SameSite=Strict, for the whole site, lasts 30 days, and is Secure over HTTPS", async () => {
   await serve(true);
   await auth.setPassword(LOCAL_OWNER, PASSWORD);

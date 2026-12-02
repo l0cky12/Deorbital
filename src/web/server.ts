@@ -108,7 +108,7 @@ export function createWebServer(deps: WebDeps): Server {
     const emit = (event: unknown): void => {
       if (!started) {
         started = true;
-        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+        res.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
         res.flushHeaders();
       }
       res.write(`data: ${JSON.stringify(event)}\n\n`);
@@ -142,6 +142,12 @@ export function createWebServer(deps: WebDeps): Server {
     const host = (req.headers.host ?? "").replace(/:\d+$/, "");
     if (!deps.allowedHosts.includes(host)) throw new HttpError(403, "unexpected host");
     // A page on another site can send a request from the user's browser. It cannot hide where it came from.
+    // The session cookie goes to any page on the same host name, whatever its port, so a write from "same-site"
+    // (another port here) is refused as well as one from another site. Only the app's own pages are "same-origin".
+    const fetchSite = req.headers["sec-fetch-site"];
+    if (req.method !== "GET" && req.method !== "HEAD" && (fetchSite === "same-site" || fetchSite === "cross-site")) {
+      throw new HttpError(403, "unexpected origin");
+    }
     if (req.method !== "GET" && req.method !== "HEAD" && req.headers.origin !== undefined) {
       let origin = "";
       try {

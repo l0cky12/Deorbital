@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
 import { openDb } from "../db/open.ts";
 import { LOCAL_OWNER } from "../db/owner.ts";
 import { createAuth } from "./auth.ts";
@@ -15,32 +16,23 @@ const live = join(dataDir, "app.db");
 /** Why the command will not go on. It leaves the password and sessions as they were. */
 class Refused extends Error {}
 
-/** One line typed on a terminal, not echoed. Ctrl+C or Ctrl+D gives up. */
+/** One line typed on a terminal, not echoed. readline reads the keys, so arrows and backspace edit the line as usual. Ctrl+C or Ctrl+D gives up. */
 function readHidden(prompt: string): Promise<string> {
-  const stdin = process.stdin;
   process.stdout.write(prompt);
-  stdin.setRawMode(true);
-  stdin.setEncoding("utf8");
-  stdin.resume();
+  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const rl = createInterface({ input: process.stdin, output: silent, terminal: true });
   return new Promise((resolve, reject) => {
-    let value: string[] = [];
-    const done = (result: () => void): void => {
-      stdin.off("data", onData);
-      stdin.setRawMode(false);
-      stdin.pause();
+    let answered = false;
+    rl.on("close", () => {
       process.stdout.write("\n");
-      result();
-    };
-    const onData = (chunk: string): void => {
-      for (const ch of chunk) {
-        if (ch === "\r" || ch === "\n") return done(() => resolve(value.join("")));
-        if (ch === "\u0003" || ch === "\u0004") return done(() => reject(new Refused("cancelled. Nothing changed.")));
-        if (ch === "\u001b") break; // an arrow or other key sends an escape sequence: it is not part of the password
-        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
-        else if (ch >= " ") value.push(ch);
-      }
-    };
-    stdin.on("data", onData);
+      if (!answered) reject(new Refused("cancelled. Nothing changed."));
+    });
+    rl.on("SIGINT", () => rl.close());
+    rl.question("", (line) => {
+      answered = true;
+      rl.close();
+      resolve(line);
+    });
   });
 }
 
