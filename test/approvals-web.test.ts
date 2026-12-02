@@ -432,12 +432,15 @@ test("cards say when always allow is offered, and refuse it where a saved rule w
   const woken = checkTool(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, tool: "http_request", summary: "POST", requireApproval: true });
   assert.equal(woken.outcome, "pending");
   const everyTool = woken.outcome === "pending" ? woken.approvalId : -1;
+  const wokenMcp = checkTool(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, tool: "mcp", summary: "Call a tool", requireApproval: true });
+  const everyToolMcp = wokenMcp.outcome === "pending" ? wokenMcp.approvalId : -1;
 
   const listed = await call(base, "GET", `/api/bots/${alice.id}/approvals`);
   assert.deepEqual(listed.json.map((a: { id: number; alwaysAllow: string }) => [a.id, a.alwaysAllow]), [
     [plain, "offered"],
     [mcp, "shared_rule"],
     [everyTool, "every_tool_run"],
+    [everyToolMcp, "shared_rule"],
   ]);
 
   const shared = await call(base, "POST", `/api/approvals/${mcp}`, { decision: "always_allow" });

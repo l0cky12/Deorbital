@@ -769,7 +769,9 @@ matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false))
  * seen without scrolling. What the bot wrote is untrusted text, so it goes in as text.
  */
 let shownWaiting = null;
-let waitingNote = null; // why the last answer was refused; drawn above the cards until an answer goes through
+/** Why the last answer was refused, and the requests on screen then. It goes when a new request arrives. */
+let waitingNote = null;
+const noteEl = () => el("p", { id: "approval-note", textContent: waitingNote.text });
 async function refreshWaiting() {
   const botId = state.botId;
   if (!botId) return;
@@ -798,6 +800,7 @@ async function refreshWaiting() {
   const key = approvals.map((a) => "a" + a.id).concat(questions.map((q) => "q" + q.id)).join();
   if (key === shownWaiting) return; // same requests: leave the buttons alone so a click is never lost to a redraw
   shownWaiting = key;
+  if (waitingNote && key.split(",").some((k) => k !== "" && !waitingNote.seen.includes(k))) waitingNote = null;
   const button = (text, className, onClick) => {
     const b = el("button", { type: "button", className, textContent: text });
     b.addEventListener("click", onClick);
@@ -811,9 +814,9 @@ async function refreshWaiting() {
       el("div", { className: "actions options" }, ...buttons));
   };
   keepBottom(() => {
-    $("approvals").hidden = key === "";
+    $("approvals").hidden = key === "" && !waitingNote;
     $("approvals").replaceChildren(
-      ...(waitingNote ? [el("p", { id: "approval-note", textContent: waitingNote })] : []),
+      ...(waitingNote ? [noteEl()] : []),
       ...questions.map((q) =>
         card(botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("/api/questions/" + q.id, { answer: o })))),
       ),
@@ -835,7 +838,9 @@ async function answerWaiting(path, body) {
     await postJson(path, body);
     waitingNote = null;
   } catch (err) {
-    waitingNote = err.message;
+    waitingNote = { text: err.message, seen: (shownWaiting ?? "").split(",") };
+    $("approval-note")?.remove();
+    $("approvals").prepend(noteEl()); // now, in case the refresh below fails
   }
   shownWaiting = null;
   await Promise.all([refreshWaiting(), refreshNotifications()]);
