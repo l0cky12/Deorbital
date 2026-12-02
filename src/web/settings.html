@@ -54,27 +54,42 @@
   .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
   .set textarea { min-height: 8lh; resize: vertical; }
   @container (max-width: 519.98px) {
-    .set { grid-template-columns: minmax(0, 1fr); }
+    .set, .set.status-row { grid-template-columns: minmax(0, 1fr); }
     .set > :is(button, .btn) { justify-self: start; }
+    .rows > li.rule { flex-direction: column; align-items: stretch; gap: 8px; }
+    .rows > li.rule > .row-main { flex-basis: auto; }
+    .rows > li.rule select { width: 100%; margin-left: 0; }
   }
   .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 16px; }
   .card-foot .status { flex: 1 1 12rem; margin: 0; }
+  .card-foot .status:empty { flex-basis: 0; }
   #fallback-models { margin: 0; padding: 12px 16px; border-radius: 0; }
   #fallback-models:empty { display: none; }
   #skills-hint { margin: 0; padding: 12px 16px; }
+  #skills-hint, .switches > p { max-width: calc(65ch + 32px); }
+  .help code { white-space: nowrap; }
+  .fold > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 16px; list-style: none; cursor: pointer; }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold > summary .i { transition: transform .15s ease; }
+  .fold[open] > summary .i { transform: rotate(180deg); }
+  .fold > summary:hover { background: var(--hover); border-radius: 11px; }
+  .fold[open] > summary:hover { border-radius: 11px 11px 0 0; }
+  .fold-count { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .card-end { margin-top: 16px; }
 
   /* Lists inside cards: one row per item, quiet actions on the right. */
   .rows { list-style: none; margin: 0; padding: 0; }
   .rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 56px; padding: 12px 16px; }
   .rows > li + li { border-top: 1px solid var(--line); }
-  .row-main { flex: 1 1 16rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .row-main { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
   .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .row-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .rows > li.editing { flex-direction: column; align-items: stretch; }
   .rows > li.editing textarea { width: 100%; min-height: 4lh; resize: vertical; }
   .rows > li.editing .row-actions { justify-content: flex-end; }
   .rows select { flex: none; width: 11rem; max-width: 100%; margin-left: auto; }
-  .rows > li.rule > .row-main { flex-basis: 8rem; }
+  :is(#bots, #providers) .row-main { flex-basis: 9rem; }
+  #sched-list .row-main { flex-basis: 16rem; }
   .row-actions .danger { margin-left: 12px; }
   #import-notes:empty { display: none; }
   .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
@@ -93,6 +108,7 @@
   .bar-title, .brand, .primary { font-weight: 600; }
   .nav-row[aria-current="page"] { font-weight: 600; }
   code, .mono { font-family: var(--mono); font-size: 13px; }
+  input.mono { font-size: 16px; }
   .danger[data-armed], strong { font-weight: 600; }
 
   /* 3. Colour. The nav and the page are the bench (bg); cards are surface. The accent is for the primary action,
@@ -104,6 +120,7 @@
   .nav-row, .nav-row[aria-current="page"] .i, .back:hover, .usage:hover, #nav-clear:hover { color: var(--text); }
   .empty-note.error { color: var(--error-text); }
   [aria-invalid="true"] { border-color: var(--error-text); }
+  [aria-invalid="true"]:focus-visible { outline-color: var(--error-text); }
   .nav-row[aria-current="page"] { background: var(--tint); }
   .card { background: var(--surface); border: 1px solid var(--line); }
   #nav-search { background: var(--surface); }
@@ -148,7 +165,8 @@
   .file-pick .btn:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   #import-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .switches > label:hover, .hit:hover { background: var(--hover); }
-  .hit { display: inline-grid; place-items: center; min-width: 44px; min-height: 32px; border-radius: 8px; cursor: pointer; }
+  .hit { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 20px; }
+  .hit > input { margin: 0; }
   .card.switches > label:first-child { border-radius: 11px 11px 0 0; }
   .card.switches > label:last-child { border-radius: 0 0 11px 11px; }
   .card.switches > label:only-child { border-radius: 11px; }
@@ -164,14 +182,18 @@
     #pane { padding: 0 16px 48px; border-left: 0; }
     .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; min-height: 56px; margin: 0 -16px 24px; padding: 8px; border-bottom: 1px solid var(--line); }
     .leave { top: 64px; }
+    .sec h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .sec .intro { margin-top: 0; }
+    .nav-row { min-height: 44px; }
   }
   @media (min-width: 720px) { #scrim { display: none; } }
-  @media (prefers-reduced-motion: reduce) { #side, input[type="checkbox"]::before { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #side, input[type="checkbox"]::before, .fold > summary .i { transition: none; } }
 </style>
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
   <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
@@ -244,7 +266,7 @@
       <div class="set wide">
         <div class="set-name">
           <label for="about-text" class="sr">About me</label>
-          <p class="help">It is added before each bot's own instructions, so you never have to repeat it in a chat. Up to 5,000 characters.</p>
+          <p class="help">Added before each bot's own instructions, so you never have to repeat it in a chat. Up to 5,000 characters.</p>
         </div>
         <textarea id="about-text" maxlength="5000" placeholder="For example: I'm a nurse in Leeds. Keep answers short and use metric units."></textarea>
       </div>
@@ -353,11 +375,17 @@
       </div>
       <p id="workspace-note" class="card-note"></p>
       <h2 class="card-label" id="tools-label">Tools it may use</h2>
-      <div class="card switches" id="tools" role="group" aria-labelledby="tools-label"></div>
+      <details class="card fold">
+        <summary><span class="set-name"><span id="tools-on"></span><span id="tools-names" class="help"></span></span><span class="fold-count help"><span id="tools-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
+        <div id="tools" class="switches" role="group" aria-labelledby="tools-label"></div>
+      </details>
       <h2 class="card-label" id="skills-label">Skills it may use</h2>
-      <div class="card">
+      <details class="card fold">
+        <summary><span class="set-name"><span id="skills-on"></span><span id="skills-names" class="help"></span></span><span class="fold-count help"><span id="skills-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
         <div id="skills" class="switches" role="group" aria-labelledby="skills-label"></div>
         <p id="skills-hint"></p>
+      </details>
+      <div class="card card-end">
         <div class="card-foot">
           <p id="bot-status" class="status" role="status"></p>
           <button id="bot-cancel" class="quiet" type="button" hidden>Cancel</button>
@@ -416,7 +444,7 @@
 
   <section class="sec" data-slug="permissions" data-words="allow ask me first approval block default rules tools" aria-labelledby="perm-title" hidden>
     <h1 id="perm-title" tabindex="-1">Tool permissions</h1>
-    <p class="intro">What a bot may do with each tool. “Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” follows the tool’s built-in rule: tools that stay in the bot’s workspace run on their own, and tools that reach the internet ask you first.</p>
+    <p class="intro">Choose what a bot may do with each tool.</p>
     <h2 class="card-label">Bot</h2>
     <div class="card">
       <div class="set">
@@ -427,6 +455,7 @@
     <h2 class="card-label" id="perm-label">Rules</h2>
     <div class="card"><ul id="perm-rules" class="rows" aria-labelledby="perm-label"><li class="empty-note">Loading…</li></ul></div>
     <p id="perm-status" class="status" role="status"></p>
+    <p class="card-note">“Allow” runs the tool. “Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” follows the tool’s built-in rule: tools that stay in the bot’s workspace run on their own, and tools that reach the internet ask you first.</p>
   </section>
 
   <section class="sec" data-slug="data" data-words="export import download backup json markdown file" aria-labelledby="data-title" hidden>
@@ -935,7 +964,20 @@ function switchRow(value, checked, name, help) {
 }
 function renderTools(tools, checked) {
   $("tools").replaceChildren(...tools.map((t) => switchRow(t, checked.includes(t), TOOL_LABEL[t] || t)));
+  summarise();
 }
+/** A folded card says what is on inside it, so the form can stay short without hiding the bot's setup. */
+function summarise() {
+  for (const [kind, names] of [["tools", (v) => TOOL_LABEL[v] || v], ["skills", (v) => v]]) {
+    const boxes = [...$(kind).querySelectorAll("input")];
+    const on = boxes.filter((b) => b.checked).map((b) => names(b.value));
+    $(kind + "-on").textContent = boxes.length === 0 ? "No " + kind + " found" : on.length === 0 ? "None on" : on.length === boxes.length ? "All on" : on.length + " on";
+    $(kind + "-names").textContent = on.join(", ");
+    $(kind + "-names").hidden = on.length === 0;
+    $(kind + "-count").textContent = boxes.length ? on.length + " of " + boxes.length : "";
+  }
+}
+$("bot-form").addEventListener("change", (e) => { if (e.target.type === "checkbox") summarise(); });
 const checkedTools = () => [...$("tools").querySelectorAll("input:checked")].map((i) => i.value);
 let allTools = [];
 
@@ -946,6 +988,8 @@ function renderSkills(skills, checked) {
   $("skills").replaceChildren(...(all.length === 0
     ? [el("p", {}, "No skills found. To add one, make a folder in ", state.skillsDir ? el("code", { textContent: state.skillsDir }) : "the skills folder", " with a ", el("code", { textContent: "SKILL.md" }), " file in it.")]
     : all.map((s) => switchRow(s.name, checked.includes(s.name), s.name, s.description))));
+  $("skills-hint").hidden = all.length === 0;
+  summarise();
 }
 const checkedSkills = () => [...$("skills").querySelectorAll("input:checked")].map((i) => i.value);
 let allSkills = [];
@@ -1155,7 +1199,7 @@ async function loadSchedules(botId, poll = false) {
     schedulesShown.runs.set(s.id, shown);
     showRun(shown, s.inLine);
     const next = s.enabled ? "Next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" }) : "Paused";
-    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], run, el("label", { className: "hit" }, toggle), del);
+    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], run, el("label", { className: "hit" }, el("span", { textContent: s.enabled ? "On" : "Off" }), toggle), del);
   }));
 }
 
