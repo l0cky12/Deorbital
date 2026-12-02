@@ -37,9 +37,6 @@
   .intro { margin: 8px 0 0; max-width: 65ch; }
   .help { margin: 0; max-width: 65ch; }
   .card-label { margin: 24px 0 8px; }
-  .sub { margin: 32px 0 0; }
-  .sub + .card-label { margin-top: 12px; }
-  .sub + .card { margin-top: 12px; }
   .card { margin: 0; container-type: inline-size; }
   .card > * + * { border-top: 1px solid var(--line); }
   .card-note { margin: 8px 0 0; max-width: 65ch; }
@@ -62,11 +59,6 @@
   @container (max-width: 519.98px) {
     .set:not(.status-row) { grid-template-columns: minmax(0, 1fr); }
   }
-  @container (max-width: 419.98px) {
-    .rows > li.rule { flex-direction: column; align-items: stretch; gap: 8px; }
-    .rows > li.rule > .row-main { flex-basis: auto; }
-    .rows > li.rule .select { width: 100%; margin-left: 0; }
-  }
   .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 16px; }
   .card-foot .status { flex: 1 1 12rem; margin: 0; }
   .card-foot .status:empty { flex-basis: 0; }
@@ -85,12 +77,16 @@
 
   /* Lists inside cards: one row per item, quiet actions on the right. */
   .rows { list-style: none; margin: 0; padding: 0; }
+  .rows > li.rule, .rows > li.empty-note { align-items: center; }
   .rows > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 56px; padding: 12px 16px; }
   .rows > li + li { border-top: 1px solid var(--line); }
   .row-main { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
   .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .row-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-  .rows > li.rule, .rows > li.empty-note { align-items: center; }
+  @media (min-width: 720px) { .row-actions { margin-block: -4px; } } /* 32px buttons centre on the title's 24px line */
+  .row-note { font-size: 13px; line-height: 20px; }
+  .row-note.ok { color: var(--ok-text); }
+  .row-note.error { color: var(--error-text); }
   .row-meta input[type="checkbox"] { margin: 0; }
   .rows > li.editing { flex-direction: column; align-items: stretch; }
   .rows > li.editing textarea { width: 100%; min-height: 4lh; resize: vertical; }
@@ -101,6 +97,12 @@
   #sched-list .row-main { flex-basis: 16rem; }
   .row-actions .danger { margin-left: 12px; }
   #import-notes:empty { display: none; }
+  /* After the row rules above, so a narrow card stacks a rule's select under its name. */
+  @container (max-width: 519.98px) {
+    .rows > li.rule { flex-direction: column; align-items: stretch; gap: 8px; }
+    .rows > li.rule > .row-main { flex-basis: auto; }
+    .rows > li.rule .select { width: 100%; margin-left: 0; }
+  }
   .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
   .switches > label + label, .switches > label + p { border-top: 1px solid var(--line); }
   .switches > p { margin: 0; padding: 12px 16px; }
@@ -111,7 +113,6 @@
 
   /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
   .sec h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
-  .sub { font-size: 18px; line-height: 24px; font-weight: 600; }
   .card-label, .group-label, .help, .card-note, .status, .back, .usage, .badge, .row-meta, #nav-none, .empty-note, .switches > p, #skills-hint { font-size: 13px; line-height: 20px; }
   .card-label { font-weight: 600; }
   .bar-title, .brand, .primary { font-weight: 600; }
@@ -141,8 +142,6 @@
   .status.ok { color: var(--ok-text); }
   .leave { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--text); }
   #scrim { background: var(--scrim); }
-  .nav-row[data-pending] { box-shadow: inset 2px 0 0 var(--accent); }
-  body.leaving .nav-row:hover:not([aria-current="page"]) { background: transparent; }
 
   /* 4. Details. Radius 8 for controls and rows, 12 for cards, the search field and bars, 4 for chips. Flat with 1px lines;
      only the drawer floats. Every pressable thing has hover, active and focus states. */
@@ -333,10 +332,7 @@
     <h2 class="card-label">Choose a fallback</h2>
     <div class="card">
       <div class="set" id="fallback-provider-label" hidden>
-        <div class="set-name">
-          <label for="fallback-provider">Provider</label>
-          <p class="help">Tasks one bot hands to another only fall back to OpenRouter models. The Claude and Codex command-line tools cannot be held to the helper bot's tools.</p>
-        </div>
+        <div class="set-name"><label for="fallback-provider">Provider</label></div>
         <span class="select"><select id="fallback-provider"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
       </div>
       <div class="set" id="fallback-model-label" hidden>
@@ -349,6 +345,7 @@
         <button id="fallback-save" class="primary" type="submit" hidden>Save fallback</button>
       </div>
     </div>
+    <p class="card-note">Tasks one bot hands to another only fall back to OpenRouter models. The Claude and Codex command-line tools cannot be held to the helper bot's tools.</p>
     </form>
   </section>
 
@@ -359,7 +356,7 @@
     <div class="card"><ul id="bots" class="rows" aria-labelledby="bots-label"><li class="empty-note">Loading…</li></ul></div>
     <p id="bots-list-status" class="status" role="status"></p>
     <form id="bot-form" autocomplete="off" data-name="the new bot">
-      <h2 id="bot-form-title" class="sub">New bot</h2>
+      <h2 id="bot-form-title" class="card-label">New bot</h2>
       <div class="card">
         <div class="set">
           <div class="set-name"><label for="bot-name">Name</label><p id="workspace-note" class="help"></p></div>
@@ -481,10 +478,10 @@
     </div>
     <h2 class="card-label">Import</h2>
     <form id="import-form" class="card" data-name="the import">
-      <div class="set">
+      <div class="set wide">
         <div class="set-name">
-          <label for="import-file">Export file (JSON)</label>
-          <p class="help">Importing adds what is missing and leaves everything already here as it is, so it is safe to import the same file twice. A provider that needs an API key must be added here first, with the same name.</p>
+          <label for="import-file">File to import</label>
+          <p class="help">A JSON export from Deorbital. Importing adds what is missing and leaves everything already here as it is, so it is safe to import the same file twice. A provider that needs an API key must be added here first, with the same name.</p>
         </div>
         <div class="file-pick">
           <label class="btn"><input id="import-file" class="sr" type="file" accept="application/json,.json">Choose file</label>
@@ -618,6 +615,7 @@ $("nav-groups").addEventListener("click", (e) => {
 });
 window.addEventListener("hashchange", () => {
   const { slug, target, unknown } = route(location.hash);
+  if (document.body.classList.contains("nav-open")) setNav(false);
   if (slug !== current && dirtyHere().length) {
     history.replaceState(null, "", "#/settings/" + current); // the edit stays on screen, so the address does too
     return askLeave(slug, false);
@@ -643,6 +641,8 @@ function filterNav() {
 }
 /** Read once, before any list loads, so a bot's name in a list does not make every section match it. */
 for (const s of SECTIONS) s.words = (s.label + " " + s.section.dataset.words + " " + s.section.textContent).toLowerCase().replace(/\s+/g, " ");
+/** The tools are listed only after they load, so their names are added to the sections that list them. */
+for (const slug of ["bots", "permissions"]) bySlug.get(slug).words += " " + Object.values(TOOL_LABEL).join(" ").toLowerCase();
 $("nav-search").addEventListener("input", filterNav);
 $("nav-clear").addEventListener("click", () => { $("nav-search").value = ""; filterNav(); $("nav-search").focus(); });
 $("nav-search").addEventListener("keydown", (e) => {
@@ -721,9 +721,7 @@ function ask(next) {
   pending = next;
   const ids = next.ids || dirtyHere();
   const names = ids.map((id) => id === "bot-form" && state.editingId ? "this bot" : $(id).dataset.name);
-  $("leave-text").textContent = "Your changes to " + names.join(" and ") + " are not saved.";
-  if (next.slug) bySlug.get(next.slug).link.dataset.pending = "";
-  document.body.classList.add("leaving");
+  $("leave-text").textContent = "Your changes to " + names.join(" and ") + " are not saved." + (next.slug ? " Discard them to open " + bySlug.get(next.slug).label + "." : "");
   $("leave").hidden = false;
   $("leave-stay").focus();
 }
@@ -735,8 +733,6 @@ function guard(ids, action) {
 }
 function hideLeave() {
   pending = null;
-  for (const s of SECTIONS) delete s.link.dataset.pending;
-  document.body.classList.remove("leaving");
   $("leave").hidden = true;
 }
 $("leave-stay").addEventListener("click", () => {
@@ -1014,7 +1010,8 @@ function summarise() {
   for (const [kind, names] of [["tools", (v) => TOOL_LABEL[v] || v], ["skills", (v) => v]]) {
     const boxes = [...$(kind).querySelectorAll("input")];
     const on = boxes.filter((b) => b.checked).map((b) => names(b.value));
-    $(kind + "-names").textContent = on.length ? on.join(", ") : "None on";
+    $(kind + "-names").textContent = on.join(", ");
+    $(kind + "-names").hidden = on.length === 0;
     $(kind + "-count").textContent = on.length + " of " + boxes.length;
   }
 }
@@ -1244,7 +1241,8 @@ async function loadSchedules(botId, poll = false) {
     schedulesShown.runs.set(s.id, shown);
     showRun(shown, s.inLine);
     const next = s.enabled ? "Next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" }) : "Paused";
-    return row(el("span", { textContent: s.prompt }), [el("label", { className: "hit" }, toggle), el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], run, del);
+    toggle.title = s.enabled ? "On: runs on its timetable" : "Off: paused";
+    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], el("label", { className: "hit" }, toggle), run, del);
   }));
 }
 
@@ -1359,20 +1357,24 @@ async function loadRules(botId) {
     const select = el("select", {}, ...RULE_CHOICES.map(([value, label]) => new Option(value === "" && TOOL_DEFAULT[r.tool] ? "Default (" + TOOL_DEFAULT[r.tool].toLowerCase() + ")" : label, value)));
     select.setAttribute("aria-label", (TOOL_LABEL[r.tool] || r.tool) + " rule");
     select.value = r.rule || "";
+    const note = el("span", { className: "row-note", role: "status" });
     select.addEventListener("change", async () => {
       select.disabled = true;
+      note.className = "row-note";
+      note.textContent = "Saving…";
       try {
         await (select.value === "" ? send("DELETE", "/api/bots/" + botId + "/rules/" + r.tool) : send("PUT", "/api/bots/" + botId + "/rules/" + r.tool, { rule: select.value }));
-        say($("perm-status"), "Saved: " + (TOOL_LABEL[r.tool] || r.tool) + " is now “" + select.selectedOptions[0].textContent + "”.", "ok");
+        note.className = "row-note ok";
+        note.textContent = "Saved: now “" + select.selectedOptions[0].textContent + "”.";
       } catch (err) {
-        say($("perm-status"), err.message, "error");
+        say($("perm-status"), (TOOL_LABEL[r.tool] || r.tool) + ": " + err.message + " The rule shown is the one in use.", "error");
         await loadRules(botId).catch(() => {}); // show what the server actually holds
       } finally {
         select.disabled = false;
       }
     });
     const chevron = document.querySelector(".select > .i").cloneNode(true);
-    return el("li", { className: "rule" }, el("span", { className: "row-main", textContent: TOOL_LABEL[r.tool] || r.tool }), el("span", { className: "select" }, select, chevron));
+    return el("li", { className: "rule" }, el("span", { className: "row-main" }, el("span", { textContent: TOOL_LABEL[r.tool] || r.tool }), note), el("span", { className: "select" }, select, chevron));
   }));
 }
 $("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error")); });
