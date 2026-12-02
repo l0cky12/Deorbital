@@ -123,7 +123,7 @@ test("restart mid-run: nothing is lost, the running job goes first again, order 
   assert.equal(q2.claimNext(bot("b1"))!.id, b.id);
 });
 
-test("a job waiting on an approval is still waiting after a restart", () => {
+test("a job waiting on an approval goes back in line after a restart, because the run that waited is gone", () => {
   const db1 = openDb(dbPath);
   const q1 = createQueue(db1);
   const a = q1.enqueue({ ownerId, botId: "b1", prompt: "a" });
@@ -133,9 +133,8 @@ test("a job waiting on an approval is still waiting after a restart", () => {
   db1.close();
 
   const q2 = createQueue(openDb(dbPath));
-  assert.equal(q2.recover(), 0);
-  assert.equal(q2.get(ownerId, a.id)!.approvalId, 3);
-  assert.equal(q2.claimNext(bot("b1")), null);
+  assert.equal(q2.recover(), 1);
+  assert.equal(q2.claimNext(bot("b1"))!.id, a.id, "it runs again, ahead of the job behind it");
 });
 
 test("a process killed mid-job loses nothing: two jobs enqueued, restart, both still run in order", async () => {

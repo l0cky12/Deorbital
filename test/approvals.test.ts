@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import {
   checkTool,
+  expireAllPending,
   getApproval,
   listPending,
   resolveApproval,
@@ -118,6 +119,28 @@ test("an answer that arrives after the deadline loses even when nothing read the
 
   assert.equal(resolveApproval(db, { ownerId, id, decision: "approved", now: at(2 * MINUTE) }), false);
   assert.equal(getApproval(db, { ownerId, id, now: at(2 * MINUTE) })?.status, "timed_out");
+});
+
+test("startup closes every owner's pending requests, leaves decided ones alone, and refuses a late answer", () => {
+  const db = openDb(join(tmp, "app.db"));
+  db.prepare("INSERT INTO users (id, name) VALUES ('bob', 'Bob')").run();
+  const bob = "bob" as OwnerId;
+  const ask = (owner: OwnerId) => pendingId(checkTool(db, { ownerId: owner, botId: "b1", tool: "post_tweet", risk: "internet", summary: "x", now: T0 }));
+  const mine = ask(ownerId);
+  const bobs = ask(bob);
+  const decided = ask(ownerId);
+  resolveApproval(db, { ownerId, id: decided, decision: "denied", now: T0 });
+  const overdue = pendingId(checkTool(db, { ownerId, botId: "b1", tool: "post_tweet", risk: "internet", summary: "x", ttlMs: 1, now: T0 }));
+
+  assert.equal(expireAllPending(db, at(MINUTE)), 3);
+  assert.equal(expireAllPending(db, at(2 * MINUTE)), 0, "a second call changes nothing");
+  assert.deepEqual([listPending(db, { ownerId, now: at(MINUTE) }), listPending(db, { ownerId: bob, now: at(MINUTE) })], [[], []]);
+  assert.equal(getApproval(db, { ownerId, id: mine, now: at(MINUTE) })?.status, "timed_out");
+  assert.equal(getApproval(db, { ownerId, id: mine, now: at(MINUTE) })?.decidedAt, at(MINUTE).toISOString());
+  assert.equal(getApproval(db, { ownerId: bob, id: bobs, now: at(MINUTE) })?.status, "timed_out");
+  assert.equal(getApproval(db, { ownerId, id: overdue, now: at(MINUTE) })?.decidedAt, at(1).toISOString(), "one already overdue timed out at its deadline");
+  assert.equal(getApproval(db, { ownerId, id: decided, now: at(MINUTE) })?.status, "denied");
+  assert.equal(resolveApproval(db, { ownerId, id: mine, decision: "approved", now: at(MINUTE) }), false);
 });
 
 test("rules and decisions survive closing and reopening the database", () => {

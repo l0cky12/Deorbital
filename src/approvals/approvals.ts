@@ -129,6 +129,15 @@ export function getApproval(
   return row && toApproval(row);
 }
 
+/**
+ * Close every pending request of every owner as `timed_out`. Call once at startup. A request belongs to the
+ * run that waits for it, and no run survives a restart, so an answer would reach nobody. Returns how many.
+ */
+export function expireAllPending(db: DatabaseSync, now: Date = new Date()): number {
+  const result = db.prepare("UPDATE approvals SET status = 'timed_out', decided_at = MIN(expires_at, ?) WHERE status = 'pending'").run(now.toISOString());
+  return Number(result.changes);
+}
+
 /** Requests still waiting for an answer, oldest first. The queue shows these to the person. */
 export function listPending(db: DatabaseSync, q: { ownerId: OwnerId; now?: Date }): Approval[] {
   expireDue(db, q.ownerId, (q.now ?? new Date()).toISOString());

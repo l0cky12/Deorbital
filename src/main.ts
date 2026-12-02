@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { expireAllPending } from "./approvals/approvals.ts";
 import { cancelAllPending } from "./approvals/questions.ts";
 import { createBots } from "./bots/bots.ts";
 import { DEFAULT_EXTENSIONS } from "./chat/attachments.ts";
@@ -68,6 +69,7 @@ const backups =
         onError: (err) => console.error(`Deorbital: database backup failed: ${err.message}`),
       });
 cancelAllPending(db); // a question belongs to a run, and no run survives a restart
+expireAllPending(db); // so does an approval request
 const queue = createQueue(db);
 queue.cancelDelegated(); // a handed-over task belongs to a run that waits for it, and no run survives a restart
 const vault = createVault(db, loadMasterKey(join(dataDir, "vault.key")));
