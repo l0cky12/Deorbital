@@ -594,7 +594,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
       <h2 id="activity-title">What the bot did</h2>
       <button id="activity-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
-    <p id="activity-about">Every tool call, newest first, described the way an approval request shows it. Header values, request bodies and file contents are never kept.</p>
+    <p id="activity-about">Every call to Deorbital's tools, newest first, described the way an approval request shows it. Header values, request bodies and file contents are never kept. Claude and Codex bots run their own tools, which are not listed.</p>
     <div class="manage-bar">
       <div class="seg" role="group" aria-label="What to show">
         <button id="activity-all" type="button" aria-pressed="true">Everything</button>
@@ -1514,7 +1514,7 @@ $("manage-close").addEventListener("click", () => $("manage").close());
 
 // activity rows: start. Only `el` and `stamp` from the page are used here, so the tests can run this block on a real response.
 const ACTIVITY_CLIP = 280;
-const OUTCOME_WORDS = { ran: "Ran", failed: "Failed", blocked: "Blocked by your settings", denied: "Not run: you denied it", timed_out: "Not run: nobody answered in time" };
+const OUTCOME_WORDS = { ran: "Ran", failed: "Tool error", blocked: "Blocked by your settings", denied: "Not run: you denied it", timed_out: "Not run: nobody answered in time" };
 function activityResult(e) {
   if (e.kind === "approval") return e.timedOut ? "Nobody answered in time" : e.decision === "approved" ? "You approved" : "You denied";
   return OUTCOME_WORDS[e.outcome] ?? (e.tool === "wake" ? "Woken from outside" : "");
@@ -1545,21 +1545,30 @@ function activityItem(e) {
 function activityEmpty(kind, name) {
   return kind === "approval"
     ? "No decisions yet. When " + name + " asks before using a tool, your answer shows here."
-    : name + " has not used a tool yet. Each time it does, you will see here when, which tool, and what it was asked to do.";
+    : "Nothing recorded for " + name + " yet. Each time it uses one of Deorbital's tools, you will see here when, which tool, and what it was asked to do.";
 }
 // activity rows: end
 
 /** What a bot did and what the person decided, newest first, a page at a time. */
-const activity = { botId: null, kind: null, before: null };
+const activity = { botId: null, kind: null, before: null, load: 0 };
 function activityNote(text) {
   $("activity-note").hidden = !text;
   $("activity-note").textContent = text ?? "";
 }
+/** Only the newest load may draw: an answer for another bot or filter that arrives late is dropped. */
 async function loadActivity(older) {
+  const load = ++activity.load;
   const q = new URLSearchParams({ limit: "50" });
   if (activity.kind) q.set("kind", activity.kind);
   if (older) q.set("before", String(activity.before));
-  const page = await (await api("/api/bots/" + activity.botId + "/activity?" + q)).json();
+  $("activity-more").disabled = true;
+  let page;
+  try {
+    page = await (await api("/api/bots/" + activity.botId + "/activity?" + q)).json();
+  } finally {
+    if (load === activity.load) $("activity-more").disabled = false;
+  }
+  if (load !== activity.load) return;
   const name = botName(activity.botId);
   activity.before = page.before;
   const items = page.entries.map(activityItem);

@@ -360,6 +360,6 @@ test("activity page: an empty bot gets a sentence saying what will show up, for 
   const base = await serve(LOCAL_OWNER);
   const { activityEmpty } = pageRows();
   assert.deepEqual((await activity(base, other.id)).json.entries, []);
-  assert.match(activityEmpty(null, "other"), /^other has not used a tool yet\. Each time it does/);
+  assert.match(activityEmpty(null, "other"), /^Nothing recorded for other yet\. Each time it uses one of Deorbital's tools/);
   assert.match(activityEmpty("approval", "other"), /^No decisions yet\. When other asks before using a tool/);
 });
