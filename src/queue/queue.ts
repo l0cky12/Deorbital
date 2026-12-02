@@ -268,6 +268,21 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
       return new Map(rows.map((r) => [r.schedule_id!, toJob(r)])); // newest first, so the oldest one per schedule is set last and wins
     },
 
+    /**
+     * For each of an owner's schedules that has run, its newest job that started and then finished, keyed by schedule id.
+     * A job cancelled while it was still queued never ran, so it does not count.
+     */
+    lastFinishedBySchedule(ownerId: OwnerId): Map<string, Job> {
+      const rows = db
+        .prepare(
+          `SELECT * FROM jobs WHERE id IN (
+             SELECT max(id) FROM jobs WHERE owner_id = ? AND schedule_id IS NOT NULL AND started_at IS NOT NULL AND finished_at IS NOT NULL
+             GROUP BY schedule_id)`,
+        )
+        .all(ownerId) as Row[];
+      return new Map(rows.map((r) => [r.schedule_id!, toJob(r)]));
+    },
+
     /** One bot's jobs, oldest first. */
     list(ownerId: OwnerId, botId: string): Job[] {
       const rows = db.prepare("SELECT * FROM jobs WHERE owner_id = ? AND bot_id = ? ORDER BY id").all(ownerId, botId) as Row[];

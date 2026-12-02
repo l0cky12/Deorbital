@@ -236,6 +236,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, await settings.setFallback(owner, await readJson(req), abortOnClose(res)));
     } else if (at("DELETE", "/api/fallback")) {
       json(res, 200, settings.clearFallback(owner));
+    } else if (at("GET", "/api/schedules")) {
+      json(res, 200, schedules.listAll(owner));
     } else if ((m = at("GET", `/api/bots/${ID}/schedules`))) {
       json(res, 200, schedules.list(owner, m[1] as BotId));
     } else if ((m = at("POST", `/api/bots/${ID}/schedules`))) {

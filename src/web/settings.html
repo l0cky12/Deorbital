@@ -15,6 +15,12 @@
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
   .row .grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
   .badge { display: inline-block; white-space: nowrap; font-size: .78rem; padding: 1px 8px; margin-right: 4px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); }
+  .badge.ok { background: var(--ok-bg); color: var(--ok-text); border-color: transparent; }
+  .badge.error { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
+  #allsched-list .danger { color: var(--error-text); }
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .filters select { width: auto; }
+  .filters label { display: inline-flex; align-items: center; gap: 6px; }
   .row-actions { display: flex; gap: 8px; margin-left: auto; }
   .muted { color: var(--muted); font-size: .9rem; }
   .empty-note { color: var(--muted); margin: 12px 0 0; }
@@ -132,6 +138,17 @@
       <div class="actions"><button id="sched-add" class="primary" type="submit">Add schedule</button></div>
       <p id="sched-status" class="status" role="status"></p>
     </form>
+  </section>
+
+  <section class="card" aria-labelledby="allsched-title">
+    <h2 id="allsched-title">All schedules</h2>
+    <p class="hint">Every schedule on every bot, in one list. Turn one off to pause it, or delete it. Each row shows how its last run ended. The list is read when this page opens and after you change a schedule. Times are in the server's time zone.</p>
+    <div class="filters">
+      <label class="muted">Bot <select id="allsched-bot" aria-label="Show schedules of"></select></label>
+      <label class="muted"><input id="allsched-hide-paused" type="checkbox"> Hide paused</label>
+    </div>
+    <ul id="allsched-list" class="rows"></ul>
+    <p id="allsched-status" class="status" role="status"></p>
   </section>
 
   <section class="card" aria-labelledby="watch-title">
@@ -499,6 +516,7 @@ $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-sta
 async function loadBots() {
   const bots = await (await api("/api/bots")).json();
   fillScheduleBots(bots);
+  fillAllScheduleBots(bots);
   fillWatchBots(bots);
   fillMemoryBots(bots);
   fillPermissionBots(bots);
@@ -650,6 +668,7 @@ async function loadSchedules(botId, poll = false) {
       }
       toggle.disabled = false;
       await loadSchedules(botId).catch(() => {}); // show what the server holds, including the new next run
+      refreshAllSchedules();
     });
     const run = el("button", { type: "button", textContent: "Run now" });
     run.addEventListener("click", async () => {
@@ -669,6 +688,7 @@ async function loadSchedules(botId, poll = false) {
       try {
         await send("DELETE", "/api/schedules/" + s.id);
         say($("sched-status"), "Deleted the schedule. Runs already in the queue stay there.", "ok");
+        refreshAllSchedules();
         await loadSchedules(botId);
       } catch (err) {
         say($("sched-status"), err.message, "error");
@@ -696,6 +716,7 @@ $("sched-form").addEventListener("submit", async (e) => {
     await send("POST", "/api/bots/" + botId + "/schedules", { cron: $("sched-cron").value, prompt: $("sched-prompt").value });
     $("sched-form").reset();
     say($("sched-status"), "Schedule added.", "ok");
+    refreshAllSchedules();
     await loadSchedules(botId);
   } catch (err) {
     say($("sched-status"), err.message, "error");
@@ -703,6 +724,118 @@ $("sched-form").addEventListener("submit", async (e) => {
     $("sched-add").disabled = false;
   }
 });
+// ---------- all schedules
+
+let allSchedules = { timeZone: "", schedules: [] };
+let allSchedulesRequest = 0;
+/** True while the card says its last refresh failed, so the next good read can take that message away. */
+let refreshWarning = false;
+/** The schedule whose checkbox was just used. A redraw gives its row's checkbox the focus back. */
+let focusScheduleId = null;
+const LAST_RUN_LABEL = { succeeded: "Succeeded", failed: "Failed", cancelled: "Cancelled" };
+const LAST_RUN_KIND = { succeeded: " ok", failed: " error", cancelled: "" };
+
+function fillAllScheduleBots(bots) {
+  const select = $("allsched-bot");
+  const before = select.value;
+  select.replaceChildren(new Option("All bots", ""), ...bots.map((b) => new Option(b.name, b.id)));
+  select.value = bots.some((b) => b.id === before) ? before : "";
+  loadAllSchedules().catch((err) => say($("allsched-status"), err.message, "error"));
+}
+
+/** Read every schedule from the server and draw the rows. A read that another one overtook is dropped. */
+async function loadAllSchedules() {
+  const mine = ++allSchedulesRequest;
+  let listed;
+  try {
+    listed = await (await api("/api/schedules")).json();
+  } catch (err) {
+    if (mine === allSchedulesRequest) throw err; // a read another one overtook has nothing to say
+    return;
+  }
+  if (mine !== allSchedulesRequest) return;
+  allSchedules = listed;
+  showAllSchedules();
+  if (refreshWarning) say($("allsched-status"), "");
+  refreshWarning = false;
+}
+
+/** Read the card again. When that fails the list may be out of date, and the card says so. */
+const refreshAllSchedules = () =>
+  loadAllSchedules().catch((err) => {
+    refreshWarning = true;
+    say($("allsched-status"), "Could not refresh the list: " + err.message, "error");
+  });
+
+/** After a change here, read this card again, then the per-bot card, so both show what the server holds. */
+async function reloadSchedulesAfterChange() {
+  await refreshAllSchedules();
+  if ($("sched-bot").value) await loadSchedules($("sched-bot").value).catch((err) => say($("sched-status"), "Could not refresh this card: " + err.message, "error"));
+}
+
+function showAllSchedules() {
+  const botId = $("allsched-bot").value;
+  const hidePaused = $("allsched-hide-paused").checked;
+  const { timeZone, schedules } = allSchedules;
+  const list = $("allsched-list");
+  if (schedules.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No schedules yet. Add one in Schedules above." }));
+  const shown = schedules.filter((s) => (!botId || s.botId === botId) && (s.enabled || !hidePaused));
+  if (shown.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No schedules match this filter." }));
+  const when = (iso) => new Date(iso).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" });
+  list.replaceChildren(...shown.map((s) => {
+    const toggle = el("input", { type: "checkbox", checked: s.enabled });
+    toggle.setAttribute("aria-label", "Run \"" + s.prompt.slice(0, 40) + "\" on " + s.botName);
+    toggle.addEventListener("change", async () => {
+      focusScheduleId = s.id;
+      toggle.disabled = true;
+      try {
+        const updated = await (await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked })).json();
+        Object.assign(allSchedules.schedules.find((x) => x.id === s.id) ?? s, updated); // keep the cached row true even if the refresh below fails; a read that ran meanwhile replaced the row
+        showAllSchedules();
+        say($("allsched-status"), toggle.checked ? "Schedule is on." : "Schedule is paused. It adds no new runs until you turn it on. A run already in line still goes ahead.", "ok");
+      } catch (err) {
+        toggle.checked = !toggle.checked; // it did not change on the server
+        say($("allsched-status"), err.message, "error");
+      }
+      toggle.disabled = false;
+      await reloadSchedulesAfterChange();
+      focusScheduleId = null;
+    });
+    const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(del, "Click again to delete", async () => {
+      try {
+        await send("DELETE", "/api/schedules/" + s.id);
+        allSchedules.schedules = allSchedules.schedules.filter((x) => x.id !== s.id);
+        showAllSchedules();
+        say($("allsched-status"), "Deleted the schedule. Runs already in the queue stay there.", "ok");
+      } catch (err) {
+        say($("allsched-status"), err.message, "error");
+      }
+      await reloadSchedulesAfterChange();
+    });
+    const prompt = s.prompt.trim().split("\n")[0];
+    const last = s.lastRun
+      ? [el("span", { className: "badge" + LAST_RUN_KIND[s.lastRun.status], textContent: "Last run " + LAST_RUN_LABEL[s.lastRun.status].toLowerCase() }), " " + when(s.lastRun.finishedAt),
+         ...(s.lastRun.error ? [el("br"), s.lastRun.error.length > 120 ? s.lastRun.error.slice(0, 119) + "…" : s.lastRun.error] : [])]
+      : ["No run recorded"];
+    const row = el("li", { className: "row" },
+      el("label", { className: "muted" }, toggle, " On"),
+      el("span", { className: "grow" },
+        el("strong", { textContent: s.botName }), " ", el("code", { textContent: s.cron }),
+        el("span", { className: "muted", textContent: " · " + (s.enabled ? "next run " + when(s.nextRunAt) : "paused") }), el("br"),
+        prompt.length > 80 ? prompt.slice(0, 79) + "…" : prompt, el("br"),
+        el("span", { className: "muted" }, "Created " + new Date(s.createdAt).toLocaleDateString(undefined, { timeZone, dateStyle: "medium" }) + " · ", ...last)),
+      el("span", { className: "row-actions" }, del));
+    row.dataset.id = s.id;
+    return row;
+  }));
+  if (focusScheduleId) list.querySelector('[data-id="' + focusScheduleId + '"] input')?.focus();
+}
+
+$("allsched-bot").addEventListener("change", showAllSchedules);
+$("allsched-hide-paused").addEventListener("change", showAllSchedules);
+
+
 // ---------- watches
 
 function fillWatchBots(bots) {

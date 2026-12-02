@@ -26,6 +26,12 @@ export type NewSchedule = Pick<Schedule, "botId" | "cron" | "prompt">;
 /** A schedule as the Schedules card shows it: with where its unfinished run stands, or null when none is in line. */
 export type ListedSchedule = Schedule & { inLine: Extract<JobStatus, "queued" | "running" | "awaiting_approval"> | null };
 
+/** How a schedule's newest finished run ended. `error` is set exactly when `status` is `failed`. */
+export type LastRun = { status: Extract<JobStatus, "succeeded" | "failed" | "cancelled">; finishedAt: string; error: string | null };
+
+/** A schedule as the all-schedules card shows it: with its bot's name and how its last run ended, or null when it has not run. */
+export type OverviewSchedule = Schedule & { botName: string; lastRun: LastRun | null };
+
 const MAX_PROMPT = 20_000;
 const DEFAULT_TICK_MS = 1_000;
 
@@ -78,7 +84,7 @@ const jobFor = (s: Schedule & { ownerId: OwnerId }) => ({ ownerId: s.ownerId, bo
  */
 export function createScheduler(
   db: DatabaseSync,
-  queue: Pick<Queue, "enqueue" | "unfinishedBySchedule">,
+  queue: Pick<Queue, "enqueue" | "unfinishedBySchedule" | "lastFinishedBySchedule">,
   bots: Pick<Bots, "get">,
   opts: { now?: () => Date } = {},
 ) {
@@ -124,6 +130,23 @@ export function createScheduler(
       const rows = db.prepare(`SELECT ${COLUMNS} FROM schedules WHERE owner_id = ? AND bot_id = ? ORDER BY created_at, id`).all(owner, botId) as Row[];
       const inLine = queue.unfinishedBySchedule(owner, botId);
       return rows.map((r) => ({ ...toSchedule(r), inLine: (inLine.get(r.id)?.status as ListedSchedule["inLine"]) ?? null }));
+    },
+
+    /** Every schedule the owner has, on every bot, grouped by bot name and then oldest first. */
+    listAll(owner: OwnerId): OverviewSchedule[] {
+      const rows = db
+        .prepare(
+          `SELECT s.id, s.bot_id, s.cron, s.prompt, s.enabled, s.next_run_at, s.created_at, b.name AS bot_name FROM schedules s
+             JOIN bots b ON b.id = s.bot_id AND b.owner_id = s.owner_id
+             WHERE s.owner_id = ? ORDER BY b.name, s.created_at, s.id`,
+        )
+        .all(owner) as (Row & { bot_name: string })[];
+      const lastRuns = queue.lastFinishedBySchedule(owner);
+      return rows.map((r) => {
+        const job = lastRuns.get(r.id);
+        const lastRun = job && { status: job.status as LastRun["status"], finishedAt: job.finishedAt!, error: job.error };
+        return { ...toSchedule(r), botName: r.bot_name, lastRun: lastRun ?? null };
+      });
     },
 
     /**

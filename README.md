@@ -125,6 +125,8 @@ Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`
 - A schedule that came due while Deorbital was off adds one job when it starts, not one per missed time.
 - You can turn a schedule off or delete it. Deleting it leaves runs already in the queue.
 
+Settings also has an **All schedules** card. It lists every schedule on every bot in one place: the bot, the time, the start of the prompt, whether it is on, the next run, the day it was made, and how its last run ended (succeeded, failed or cancelled, with the reason for a failure). Turn a schedule off there to pause it, or delete it. Delete asks you to click twice. A filter shows one bot, and **Hide paused** leaves out the schedules that are off. The card reads the list when the page opens and after you change a schedule, so a run that ends later shows after you reload. A schedule whose runs ended before Deorbital began tracking them reads "No run recorded".
+
 Each run gets a new chat, named after the schedule, such as "Scheduled (0 9 * * 1-5): Check the nightly build". The bell on the chat page lists each finished or failed run, and clicking it opens that chat.
 
 To try a schedule without waiting for its time, press **Run now** on its row. It adds one run to the bot's queue at once, the same run a due schedule adds, with the same rules, spend cap and new chat. It works on a schedule that is off, and it does not change when the schedule next runs. While the bot is busy the run waits its turn, and the row says **Queued**, then **Running**. Pressing Run now again while that run is still in line does not add a second one.
