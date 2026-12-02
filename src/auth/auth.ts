@@ -16,14 +16,15 @@ export const SESSION_MS = 30 * 24 * 3_600_000;
  */
 export type SignInMode = { required: true } | { required: false };
 
-const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
+/** Numeric addresses only: a name such as `localhost` is resolved by the system when the server binds, and could land anywhere. */
+const LOOPBACK = new Set(["127.0.0.1", "::1"]);
 
 /** The sign-in mode the environment asks for. Throws, so the server will not start, when the opt-out is set on a non-loopback HOST. */
 export function signInMode(env: { DEORBITAL_NO_SIGN_IN?: string; HOST?: string }): SignInMode {
   if (env.DEORBITAL_NO_SIGN_IN !== "1") return { required: true };
   const host = env.HOST ?? "127.0.0.1";
   if (!LOOPBACK.has(host)) {
-    throw new Error(`DEORBITAL_NO_SIGN_IN=1 is only allowed when HOST is 127.0.0.1, ::1 or localhost, got "${host}". Remove it, or listen on loopback.`);
+    throw new Error(`DEORBITAL_NO_SIGN_IN=1 is only allowed when HOST is 127.0.0.1 or ::1, got "${host}". Remove it, or listen on loopback.`);
   }
   return { required: false };
 }

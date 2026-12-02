@@ -76,7 +76,7 @@ test("sign-in can be turned off only on a loopback HOST", () => {
   assert.deepEqual(signInMode({}), { required: true });
   assert.deepEqual(signInMode({ HOST: "0.0.0.0" }), { required: true });
   assert.deepEqual(signInMode({ DEORBITAL_NO_SIGN_IN: "true" }), { required: true }, "only 1 turns it off");
-  for (const HOST of [undefined, "127.0.0.1", "::1", "localhost"]) {
+  for (const HOST of [undefined, "127.0.0.1", "::1"]) {
     assert.deepEqual(signInMode({ DEORBITAL_NO_SIGN_IN: "1", HOST }), { required: false }, String(HOST));
   }
   for (const HOST of ["0.0.0.0", "::", "192.168.1.5", "example.com"]) {
@@ -103,4 +103,8 @@ test("a sign-in that checked the old password while a reset landed gets no sessi
   db.prepare("DELETE FROM sessions").run();
   assert.equal(await racing, null);
   assert.equal((db.prepare("SELECT count(*) AS n FROM sessions").get() as { n: number }).n, 0);
+});
+
+test("the opt-out is refused for a host name, which the system could resolve to any address", () => {
+  assert.throws(() => signInMode({ DEORBITAL_NO_SIGN_IN: "1", HOST: "localhost" }), /only allowed when HOST is 127\.0\.0\.1 or ::1/);
 });

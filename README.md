@@ -47,7 +47,7 @@ Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits 
 | `PORT` | `3000` | Port to listen on. |
 | `HOST` | `127.0.0.1` | Address to listen on. |
 | `DEORBITAL_DATA_DIR` | `data` | Where the data lives. |
-| `DEORBITAL_NO_SIGN_IN` | off | Set to `1` to turn [sign-in](#sign-in) off. Allowed only when `HOST` is `127.0.0.1`, `::1` or `localhost`. |
+| `DEORBITAL_NO_SIGN_IN` | off | Set to `1` to turn [sign-in](#sign-in) off. Allowed only when `HOST` is `127.0.0.1` or `::1`. |
 | `DEORBITAL_ALLOWED_HOSTS` | none | Extra host names the server accepts, for a proxy or another name. |
 | `DEORBITAL_WAKE_SECRET` | off | Turns on [wake on webhook](#wake-on-webhook-v3). At least 32 characters. |
 | `DEORBITAL_BACKUP_HOURS` | `24` | Hours between database snapshots. `0` turns them off. |
@@ -69,7 +69,7 @@ Deorbital is for one person, and only that person can use the page and its API. 
 - **Sessions.** Signing in keeps this browser signed in for 30 days. The cookie cannot be read by the page's scripts, is not sent from other sites, and is marked `Secure` when the request came over HTTPS. Sign out, or sign out of all devices, in Settings under **Account**.
 - **Wrong passwords.** After each wrong password or setup code in a row, the address must wait before the next try: 1 second, then 2, 4, and so on, up to 15 minutes. A right password clears the wait.
 - **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It also sets the first password, in place of the setup code. Nothing is sent anywhere.
-- **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1`, `::1` or `localhost`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
+- **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1` or `::1`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
 - **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count. For anything beyond your own machine, serve it over HTTPS and have the proxy set `X-Forwarded-Proto` to the real scheme (overwriting any value the client sent): over plain HTTP the setup code, your password and the session cookie cross the network in clear text. Browsers send a cookie to every port on the same host name, so run nothing you do not trust on another port of the host name you use for Deorbital.
 - **Backups and exports.** A backup of `app.db` holds the password hash and the sessions. Restoring one brings back the password you had then and signs every browser out. An export holds neither.
 - The [wake route](#wake-on-webhook-v3) needs no session. It checks its own signature.

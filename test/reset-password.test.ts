@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -81,4 +81,19 @@ test("reset-password changes nothing when the two passwords differ, one is too s
   const run = reset(`${NEW}\n${NEW}\n`);
   assert.equal(run.code, 1);
   assert.match(run.err, /no database at/);
+});
+
+test("it exits by itself even when whatever feeds it keeps stdin open", async () => {
+  const db = openDb(join(dataDir, "app.db"));
+  db.close();
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", RESET], { env: { ...process.env, DEORBITAL_DATA_DIR: dataDir } });
+  child.stdin.write(`${NEW}\n${NEW}\n`); // and never ends stdin
+  const code = await new Promise<number | null>((resolve) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      resolve(-1);
+    }, 15_000);
+    child.on("exit", (c) => (clearTimeout(timer), resolve(c)));
+  });
+  assert.equal(code, 0, "it finished without waiting for end of input");
 });

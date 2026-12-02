@@ -39,9 +39,12 @@ function readHidden(prompt: string): Promise<string> {
 /** The new password, twice. Hidden on a terminal; from the first two lines of stdin otherwise. */
 async function readPasswordTwice(): Promise<[string, string]> {
   if (process.stdin.isTTY) return [await readHidden("New password: "), await readHidden("Type it again: ")];
-  const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+  const rl = createInterface({ input: process.stdin });
+  const lines = rl[Symbol.asyncIterator]();
   const first = await lines.next();
   const second = await lines.next();
+  rl.close(); // the producer may keep stdin open, and two lines are all this needs
+  process.stdin.pause();
   if (first.done || second.done) throw new Refused("give the new password on two lines of input. Nothing changed.");
   return [first.value, second.value];
 }

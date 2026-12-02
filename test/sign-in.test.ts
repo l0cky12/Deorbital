@@ -374,7 +374,7 @@ test("the app will not start with sign-in off on a HOST other than loopback", ()
     timeout: 20_000,
   });
   assert.notEqual(run.status, 0);
-  assert.match(run.stderr, /DEORBITAL_NO_SIGN_IN=1 is only allowed when HOST is 127\.0\.0\.1, ::1 or localhost, got "0\.0\.0\.0"/);
+  assert.match(run.stderr, /DEORBITAL_NO_SIGN_IN=1 is only allowed when HOST is 127\.0\.0\.1 or ::1, got "0\.0\.0\.0"/);
 });
 
 test("an export holds neither the password hash nor the sessions", async () => {
