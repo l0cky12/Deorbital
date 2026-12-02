@@ -59,8 +59,16 @@
   .combo > input { width: 100%; padding-right: 36px; }
   .combo > input::-webkit-calendar-picker-indicator { display: none !important; }
   .combo > .i { pointer-events: auto; cursor: pointer; } /* the field takes typing; the chevron lists the models */
+  .unit { display: flex; align-items: center; gap: 8px; justify-self: end; }
+  .unit > input { width: 6rem; text-align: right; }
+  .set > .field-error { grid-column: -2; margin: 0; }
+  .set:has(> .field-error) { align-items: start; } /* the field on its name's line, its error right under it */
+  .set:has(> .field-error) > .set-name { grid-row: span 2; }
   @container (max-width: 519.98px) {
-    .set:not(.status-row) { grid-template-columns: minmax(0, 1fr); }
+    .set:not(summary), .set.status-row:not(summary) { grid-template-columns: minmax(0, 1fr); }
+    .set > :is(button:not(.danger), .btn) { justify-self: stretch; }
+    .unit { justify-self: start; }
+    .set:has(> .field-error) > .set-name { grid-row: auto; }
   }
   .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 16px; }
   .card-foot .status { flex: 1 1 12rem; margin: 0; }
@@ -69,7 +77,7 @@
   #fallback-models:empty { display: none; }
   #skills-hint { margin: 0; padding: 12px 16px; }
   #skills-hint, .switches > p { max-width: calc(65ch + 32px); }
-  .help code { white-space: nowrap; }
+  :is(.help, .card-note) code { white-space: nowrap; }
   .fold > summary { list-style: none; cursor: pointer; }
   .fold > * + * { border-top: 1px solid var(--line); }
   .fold > summary::-webkit-details-marker { display: none; }
@@ -114,7 +122,6 @@
     /* A schedule's switch starts its own line, with Run now and Delete across from it. */
     :is(#sched-list, #watch-list) .row-actions { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
     :is(#sched-list, #watch-list) .hit { justify-self: start; }
-    #fallback-off { align-self: start; } /* on the "Fallback is on" line; the status line keeps its role, so it is not unwrapped */
   }
   .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
   .switches > label + label, .switches > label + p { border-top: 1px solid var(--line); }
@@ -126,7 +133,7 @@
 
   /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
   .sec h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
-  .card-label, .group-label, .help, .card-note, .status, .back, .usage, .badge, .row-meta, #nav-none, .empty-note, .switches > p, #skills-hint { font-size: 13px; line-height: 20px; }
+  .card-label, .group-label, .help, .card-note, .status, .field-error, .back, .usage, .badge, .row-meta, #nav-none, .empty-note, .switches > p, #skills-hint { font-size: 13px; line-height: 20px; }
   .card-label { font-weight: 600; }
   .bar-title, .brand, .primary { font-weight: 600; }
   .nav-row[aria-current="page"] { font-weight: 600; }
@@ -149,7 +156,8 @@
   #nav-search { background: var(--surface); }
   a { color: var(--accent); }
   .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
-  .danger { color: var(--error-text); }
+  .danger, .field-error { color: var(--error-text); }
+  :is(.help, .card-note) a { color: var(--text); } /* a link in running text is underlined, not accent: the accent is for actions */
   .badge { background: var(--hover); color: var(--text); }
   .status.error { background: var(--error-bg); color: var(--error-text); }
   .status.ok { color: var(--ok-text); }
@@ -189,6 +197,7 @@
   .file-pick .btn:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   #import-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .switches > label:hover, .hit:hover { background: var(--hover); }
+  .hit > span { min-width: 2em; } /* "On" and "Off" take one width, so the switches in a list line up */
   .hit { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; min-width: 44px; margin: -4px 8px -4px -8px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
 
   /* Under 720px the section list is the chat page's drawer, opened from a bar that names the page. */
@@ -314,16 +323,11 @@
       </div>
       <div class="set">
         <div class="set-name"><span>All devices</span><p class="help">Ends every session, this one too.</p></div>
-        <button id="sign-out-all" type="button">Sign out of all devices</button>
+        <button id="sign-out-all" class="danger" type="button">Sign out of all devices</button>
       </div>
     </div>
     <p id="account-status" class="status" role="status"></p>
-    <h2 class="card-label">Password</h2>
-    <div class="card">
-      <div class="set wide">
-        <div class="set-name"><span>Change your password</span><p class="help">Run <code>npm run reset-password</code> in the Deorbital folder.</p></div>
-      </div>
-    </div>
+    <p class="card-note">To change your password, run <code>npm run reset-password</code> in the Deorbital folder.</p>
   </section>
 
   <section class="sec" data-slug="providers" data-words="openrouter claude codex cli api key login" aria-labelledby="providers-title" hidden>
@@ -485,16 +489,16 @@
     <h2 class="card-label" id="watch-label">This bot's watches</h2>
     <div class="card"><ul id="watch-list" class="rows" aria-labelledby="watch-label"><li class="empty-note">Loading…</li></ul></div>
     <p id="watch-status" class="status" role="status"></p>
-    <p class="card-note">Deorbital reads the page on an interval with one plain request, which costs no model tokens. Each change starts a new chat named after the page, and every tool call in it waits for your approval, because the page's text is not yours. After 3 failed checks in a row the watch turns itself off and the bell says so.</p>
+    <p class="card-note">The switch saves at once. Deorbital reads the page on an interval with one plain request, which costs no model tokens. Each change starts a new chat named after the page, and every tool call in it waits for your approval, because the page's text is not yours. After 3 failed checks in a row the watch turns itself off and the bell says so.</p>
     <h2 class="card-label">New watch<span id="watch-for"></span></h2>
     <form id="watch-form" class="card" autocomplete="off" data-name="the new watch">
-      <div class="set">
+      <div class="set wide">
         <div class="set-name"><label for="watch-url">Page or API address</label><p class="help">A page the site asks bots not to read is refused.</p></div>
         <input id="watch-url" class="mono" type="url" required maxlength="2048" placeholder="https://example.com/product" spellcheck="false">
       </div>
       <div class="set">
-        <div class="set-name"><label for="watch-interval">Check every</label><p class="help">In minutes, at least 5.</p></div>
-        <input id="watch-interval" type="number" required min="5" max="10080" step="1" value="60">
+        <div class="set-name"><label for="watch-interval">Check every</label><p class="help">At least 5 minutes.</p></div>
+        <span class="unit"><input id="watch-interval" type="number" required min="5" max="10080" step="1" value="60"><span aria-hidden="true">minutes</span></span>
       </div>
       <div class="set">
         <div class="set-name"><label for="watch-contains">Must contain</label><p class="help">Optional. With this set, a change runs the bot only if the page has this text, in any letter case.</p></div>
@@ -527,7 +531,7 @@
 
   <section class="sec" data-slug="permissions" data-words="allow ask me first approval block default rules tools" aria-labelledby="perm-title" hidden>
     <h1 id="perm-title" tabindex="-1">Tool permissions</h1>
-    <p class="intro">Choose what a bot may do with each tool.</p>
+    <p class="intro">Choose what a bot may do with each tool. A rule is saved as soon as you pick it.</p>
     <h2 class="card-label">Bot</h2>
     <div class="card">
       <div class="set">
@@ -538,12 +542,12 @@
     <h2 class="card-label" id="perm-label">Rules</h2>
     <div class="card"><ul id="perm-rules" class="rows" aria-labelledby="perm-label"><li class="empty-note">Loading…</li></ul></div>
     <p id="perm-status" class="status" role="status"></p>
-    <p class="card-note">A rule is saved as soon as you pick it. “Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” is the tool’s built-in rule, shown in brackets: tools that stay in the bot’s workspace are allowed, and tools that reach the internet or an MCP server ask you first.</p>
+    <p class="card-note">“Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” is the tool’s built-in rule, shown in brackets: tools that stay in the bot’s workspace are allowed, and tools that reach the internet or an MCP server ask you first.</p>
   </section>
 
   <section class="sec" data-slug="data" data-words="export import download backup json markdown file" aria-labelledby="data-title" hidden>
     <h1 id="data-title" tabindex="-1">Your data</h1>
-    <p class="intro">Export your providers (names only), bots, tool rules, fallback model and chats. API keys and other secrets are never included.</p>
+    <p class="intro">Export your providers (names only), bots, tool rules, fallback model and chats, or import them from another install. API keys and other secrets are never included.</p>
     <h2 class="card-label">Export</h2>
     <div class="card">
       <div class="set status-row">
@@ -793,7 +797,7 @@ for (const [id, { status }] of Object.entries(GUARDED)) {
   $(id).addEventListener("pointerdown", keep);
   /** The first edit after a save makes "Saved." untrue, so that line goes; a field marked wrong is unmarked as it is fixed. */
   const mark = (e) => {
-    if (e.target.getAttribute("aria-invalid")) e.target.removeAttribute("aria-invalid");
+    if (e.target.getAttribute("aria-invalid")) clearFieldError(e.target);
     if (values(id) === before[id]) return clean(id);
     if (!dirty.has(id) && $(status).classList.contains("ok")) say($(status), "");
     dirty.add(id);
@@ -803,12 +807,31 @@ for (const [id, { status }] of Object.entries(GUARDED)) {
   $(id).addEventListener("change", mark);
 }
 /** Point at the field a server error names, so the error is next to the thing that failed. */
-function markField(field) {
-  if (!field) return;
+/**
+ * Show a failed save next to the thing that failed: under the field the server's message names, or in the card's
+ * status line when it names none.
+ */
+function fieldError(field, status, message) {
+  if (!field) return say(status, message, "error");
+  say(status, "");
+  clearFieldError(field);
+  const note = el("p", { className: "field-error", id: field.id + "-error", textContent: message });
+  (field.closest(".select, .combo, .unit") || field).after(note);
   field.setAttribute("aria-invalid", "true");
+  field.setAttribute("aria-describedby", note.id);
   field.focus();
 }
-const clean = (id) => { dirty.delete(id); before[id] = values(id); idle(); };
+function clearFieldError(field) {
+  field.removeAttribute("aria-invalid");
+  field.removeAttribute("aria-describedby");
+  if ($(field.id + "-error")) $(field.id + "-error").remove();
+}
+const clean = (id) => {
+  for (const field of $(id).querySelectorAll("[aria-invalid]")) clearFieldError(field);
+  dirty.delete(id);
+  before[id] = values(id);
+  idle();
+};
 /** Each form's filled button, and what else keeps it from being pressed. Import and the fallback have their own rules. */
 const SUBMIT = {
   "about-form": { button: "about-save" },
@@ -951,8 +974,7 @@ $("provider-form").addEventListener("submit", async (e) => {
     say(status, "Added " + added.name + ".", "ok");
     await loadProviders();
   } catch (err) {
-    say(status, err.message, "error");
-    markField(/key/i.test(err.message) && kind === "openrouter" ? $("provider-key") : /name/i.test(err.message) ? $("provider-name") : null);
+    fieldError(/key/i.test(err.message) && kind === "openrouter" ? $("provider-key") : /name/i.test(err.message) ? $("provider-name") : null, status, err.message);
   } finally {
     busy.delete("provider-form");
     idle();
@@ -1330,7 +1352,7 @@ async function loadSchedules(botId, poll = false) {
       toggle.disabled = true;
       try {
         await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked });
-        say($("sched-status"), toggle.checked ? "Schedule is on." : "Schedule is paused. It will not run until you turn it on.", "ok");
+        say($("sched-status"), toggle.checked ? "Schedule is on." : "Schedule is off. It will not run until you turn it on.", "ok");
       } catch (err) {
         toggle.checked = !toggle.checked; // it did not change on the server
         say($("sched-status"), err.message, "error");
@@ -1365,9 +1387,9 @@ async function loadSchedules(botId, poll = false) {
     const shown = { badge, run };
     schedulesShown.runs.set(s.id, shown);
     showRun(shown, s.inLine);
-    const next = s.enabled ? "Next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" }) : "Paused";
-    toggle.title = s.enabled ? "On: runs on its timetable" : "Off: paused";
-    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], el("label", { className: "hit" }, toggle, el("span", { textContent: s.enabled ? "On" : "Paused" })), run, del);
+    const next = s.enabled ? el("span", { textContent: "Next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }) }) : "";
+    toggle.title = s.enabled ? "On: runs on its timetable" : "Off: does not run";
+    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), next, badge], el("label", { className: "hit" }, toggle, el("span", { textContent: s.enabled ? "On" : "Off" })), run, del);
   }));
 }
 
@@ -1386,8 +1408,7 @@ $("sched-form").addEventListener("submit", async (e) => {
     say($("sched-form-status"), "Schedule added.", "ok");
     await loadSchedules(botId);
   } catch (err) {
-    say($("sched-form-status"), err.message, "error");
-    markField(/field|cron|minute|hour|day|month|time/i.test(err.message) ? $("sched-cron") : null);
+    fieldError(/field|cron|minute|hour|day|month|time/i.test(err.message) ? $("sched-cron") : null, $("sched-form-status"), err.message);
   } finally {
     busy.delete("sched-form");
     idle();
@@ -1431,12 +1452,12 @@ async function loadWatches(botId) {
     const toggle = el("input", { type: "checkbox", checked: w.enabled });
     toggle.setAttribute("role", "switch");
     toggle.setAttribute("aria-label", "Check " + w.url + " on its interval");
-    toggle.title = w.enabled ? "On: checks the page on its interval" : "Off: paused";
+    toggle.title = w.enabled ? "On: checks the page on its interval" : "Off: does not check";
     toggle.addEventListener("change", async () => {
       toggle.disabled = true;
       try {
         await send("PATCH", "/api/watches/" + w.id, { enabled: toggle.checked });
-        say($("watch-status"), toggle.checked ? "Watch is on." : "Watch is paused. It will not check the page until you turn it on.", "ok");
+        say($("watch-status"), toggle.checked ? "Watch is on." : "Watch is off. It will not check the page until you turn it on.", "ok");
       } catch (err) {
         toggle.checked = !toggle.checked; // it did not change on the server
         say($("watch-status"), err.message, "error");
@@ -1457,11 +1478,12 @@ async function loadWatches(botId) {
     const failed = w.lastResult === "failed";
     const result = WATCH_RESULT[w.lastResult] + (failed ? ": " + w.lastMessage : "");
     const rule = "Every " + w.intervalMinutes + " minutes" + (w.mustContain ? ", must contain \u201c" + w.mustContain + "\u201d" : "");
-    const next = w.enabled ? "Next check " + when(w.nextCheckAt) : "Paused";
+    const next = w.enabled ? " Next check " + when(w.nextCheckAt) + "." : "";
     const li = row(el("span", { textContent: w.prompt }), el("code", { textContent: w.url }),
-      el("label", { className: "hit" }, toggle, el("span", { textContent: w.enabled ? "On" : "Paused" })), del);
-    li.querySelector(".row-main").append(el("span", { className: "row-meta", textContent: rule + ". " + next + "." }),
-      el("span", { className: failed ? "row-meta row-warn" : "row-meta", textContent: "Last checked " + when(w.lastCheckedAt) + ". " + result }));
+      el("label", { className: "hit" }, toggle, el("span", { textContent: w.enabled ? "On" : "Off" })), del);
+    li.querySelector(".row-main").append(el("span", { className: "row-meta", textContent: rule + "." + next }),
+      el("span", { className: "row-meta", textContent: "Last checked " + when(w.lastCheckedAt) + "." + (failed ? "" : " " + result) }),
+      failed ? el("span", { className: "row-meta row-warn", textContent: result }) : "");
     return li;
   }));
 }
@@ -1487,8 +1509,7 @@ $("watch-form").addEventListener("submit", async (e) => {
     say($("watch-form-status"), "Watch added. The page as it is now counts as seen.", "ok");
     await loadWatches(botId);
   } catch (err) {
-    say($("watch-form-status"), err.message, "error");
-    markField(/address|url|page|robots/i.test(err.message) ? $("watch-url") : /interval|minute/i.test(err.message) ? $("watch-interval") : null);
+    fieldError(/address|url|page|robots/i.test(err.message) ? $("watch-url") : /interval|minute/i.test(err.message) ? $("watch-interval") : null, $("watch-form-status"), err.message);
   } finally {
     busy.delete("watch-form");
     idle();
@@ -1655,18 +1676,18 @@ else openFromAddress();
 
 // ---------- account
 
-for (const [id, path] of [["sign-out", "/api/auth/logout"], ["sign-out-all", "/api/auth/logout-all"]]) {
-  $(id).addEventListener("click", async () => {
-    $(id).disabled = true;
-    try {
-      await api(path, { method: "POST" });
-      location.replace("/login");
-    } catch (err) {
-      say($("account-status"), "Could not sign out: " + err.message, "error");
-      $(id).disabled = false;
-    }
-  });
+async function signOut(button, path) {
+  button.disabled = true;
+  try {
+    await api(path, { method: "POST" });
+    location.replace("/login");
+  } catch (err) {
+    say($("account-status"), "Could not sign out: " + err.message, "error");
+    button.disabled = false;
+  }
 }
+$("sign-out").addEventListener("click", () => signOut($("sign-out"), "/api/auth/logout"));
+confirmClick($("sign-out-all"), "Click again to sign out everywhere", () => signOut($("sign-out-all"), "/api/auth/logout-all"));
 
 idle();
 
