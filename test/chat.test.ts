@@ -236,6 +236,22 @@ test("conversations list newest first with a preview, and deleting the bot delet
   assert.equal(db.prepare("SELECT count(*) AS n FROM messages").get()?.n, 0);
 });
 
+test("a listed chat says when it was last written to and how the bot's newest reply starts", async () => {
+  const { chat, bot, reply } = setup();
+  const quiet = chat.start(LOCAL_OWNER, bot.id);
+  const busy = chat.start(LOCAL_OWNER, bot.id);
+  reply(["first answer"]);
+  await chat.send(LOCAL_OWNER, busy.id, "hello");
+  reply(["**second** answer ", "z".repeat(300)]);
+  await chat.send(LOCAL_OWNER, busy.id, "again");
+
+  const listed = new Map(chat.list(LOCAL_OWNER, bot.id).map((c) => [c.id, c]));
+  assert.deepEqual([listed.get(quiet.id)!.lastAt, listed.get(quiet.id)!.reply], [quiet.createdAt, null]);
+  const newest = chat.messages(LOCAL_OWNER, busy.id).at(-1)!;
+  assert.equal(listed.get(busy.id)!.lastAt, newest.createdAt);
+  assert.equal(listed.get(busy.id)!.reply, ("**second** answer " + "z".repeat(300)).slice(0, 200));
+});
+
 /** A provider that says `said`, then waits until it is aborted, as a bot does when the user presses Stop. */
 function stoppable(said: string[]) {
   return async (req: Req) => {

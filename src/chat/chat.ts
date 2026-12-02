@@ -30,6 +30,10 @@ export type Conversation = {
   /** The name the user gave it, or null. */
   title: string | null;
   preview: string | null;
+  /** When the newest message was written, or when the chat started if it has none. */
+  lastAt: string;
+  /** The start of the bot's newest reply, or null before its first. */
+  reply: string | null;
   archived: boolean;
   /** False for a chat the owner turned memory off in: its bot is not offered the memory tool. */
   memory: boolean;
@@ -234,7 +238,7 @@ export function createChat(
       const row = db
         .prepare("INSERT INTO conversations (id, owner_id, bot_id) VALUES (?, ?, ?) RETURNING created_at")
         .get(id, owner, botId) as { created_at: string };
-      return { id, botId, createdAt: row.created_at, title: null, preview: null, archived: false, memory: true };
+      return { id, botId, createdAt: row.created_at, title: null, preview: null, lastAt: row.created_at, reply: null, archived: false, memory: true };
     },
 
     /** Turn memory on or off for one conversation. Off means the bot is not given its memory tool in it. */
@@ -249,7 +253,10 @@ export function createChat(
       const rows = db
         .prepare(
           `SELECT c.id, c.created_at, c.title, c.archived_at, c.memory_off,
-                  (SELECT content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id LIMIT 1) AS preview
+                  (SELECT content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id LIMIT 1) AS preview,
+                  (SELECT created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at,
+                  (SELECT substr(content, 1, 200) FROM messages m
+                    WHERE m.conversation_id = c.id AND m.role = 'assistant' ORDER BY m.id DESC LIMIT 1) AS reply
              FROM conversations c
             WHERE c.owner_id = ? AND c.bot_id = ? AND (c.archived_at IS NOT NULL) = ?
             ORDER BY c.created_at DESC, c.rowid DESC`,
@@ -261,6 +268,8 @@ export function createChat(
         archived_at: string | null;
         memory_off: number;
         preview: string | null;
+        last_at: string | null;
+        reply: string | null;
       }[];
       return rows.map((r) => ({
         id: r.id as ConversationId,
@@ -268,6 +277,8 @@ export function createChat(
         createdAt: r.created_at,
         title: r.title,
         preview: r.preview?.slice(0, 80) ?? null,
+        lastAt: r.last_at ?? r.created_at,
+        reply: r.reply,
         archived: r.archived_at !== null,
         memory: r.memory_off === 0,
       }));
