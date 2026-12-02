@@ -39,6 +39,7 @@
   .card-label { margin: 24px 0 8px; }
   .sub { margin: 32px 0 0; }
   .sub + .card-label { margin-top: 12px; }
+  .sub + .card { margin-top: 12px; }
   .card { margin: 0; container-type: inline-size; }
   .card > * + * { border-top: 1px solid var(--line); }
   .card-note { margin: 8px 0 0; max-width: 65ch; }
@@ -49,16 +50,22 @@
   .set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 18rem); align-items: center; gap: 8px 24px; padding: 12px 16px; }
   .set.wide { grid-template-columns: minmax(0, 1fr); }
   .set-name { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-  .set > :is(input, select, textarea) { width: 100%; }
+  .set > :is(input, select, textarea, .select) { width: 100%; }
   .set > :is(button, .btn) { justify-self: end; }
   .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
   .set textarea { min-height: 8lh; resize: vertical; }
+  #bot-instructions, #sched-prompt { min-height: 4lh; }
+  .set.wide .help { max-width: none; }
+  .select { position: relative; display: block; min-width: 0; }
+  .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; }
+  .select > .i { position: absolute; top: 50%; right: 12px; translate: 0 -50%; pointer-events: none; }
   @container (max-width: 519.98px) {
-    .set, .set.status-row { grid-template-columns: minmax(0, 1fr); }
-    .set > :is(button, .btn) { justify-self: start; }
+    .set:not(.status-row) { grid-template-columns: minmax(0, 1fr); }
+  }
+  @container (max-width: 419.98px) {
     .rows > li.rule { flex-direction: column; align-items: stretch; gap: 8px; }
     .rows > li.rule > .row-main { flex-basis: auto; }
-    .rows > li.rule select { width: 100%; margin-left: 0; }
+    .rows > li.rule .select { width: 100%; margin-left: 0; }
   }
   .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 16px; }
   .card-foot .status { flex: 1 1 12rem; margin: 0; }
@@ -68,27 +75,29 @@
   #skills-hint { margin: 0; padding: 12px 16px; }
   #skills-hint, .switches > p { max-width: calc(65ch + 32px); }
   .help code { white-space: nowrap; }
-  .fold > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 16px; list-style: none; cursor: pointer; }
+  .fold > summary { list-style: none; cursor: pointer; }
+  .fold > * + * { border-top: 1px solid var(--line); }
   .fold > summary::-webkit-details-marker { display: none; }
   .fold > summary .i { transition: transform .15s ease; }
   .fold[open] > summary .i { transform: rotate(180deg); }
-  .fold > summary:hover { background: var(--hover); border-radius: 11px; }
-  .fold[open] > summary:hover { border-radius: 11px 11px 0 0; }
+  .fold > summary:hover { background: var(--hover); }
   .fold-count { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-  .card-end { margin-top: 16px; }
 
   /* Lists inside cards: one row per item, quiet actions on the right. */
   .rows { list-style: none; margin: 0; padding: 0; }
-  .rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 56px; padding: 12px 16px; }
+  .rows > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 56px; padding: 12px 16px; }
   .rows > li + li { border-top: 1px solid var(--line); }
   .row-main { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
   .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .row-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .rows > li.rule, .rows > li.empty-note { align-items: center; }
+  .row-meta input[type="checkbox"] { margin: 0; }
   .rows > li.editing { flex-direction: column; align-items: stretch; }
   .rows > li.editing textarea { width: 100%; min-height: 4lh; resize: vertical; }
   .rows > li.editing .row-actions { justify-content: flex-end; }
-  .rows select { flex: none; width: 11rem; max-width: 100%; margin-left: auto; }
-  :is(#bots, #providers) .row-main { flex-basis: 9rem; }
+  .rows .select { flex: none; width: 14rem; max-width: 100%; margin-left: auto; }
+  :is(#bots, #providers) .row-main { flex-basis: 14rem; }
+  .row-warn { color: var(--error-text); }
   #sched-list .row-main { flex-basis: 16rem; }
   .row-actions .danger { margin-left: 12px; }
   #import-notes:empty { display: none; }
@@ -115,7 +124,7 @@
      focus, and the unsaved-changes bar that waits on the person. Muted text never sits on a fill. */
   #side, #pane, .bar { background: var(--bg); }
   #pane { border-left: 1px solid var(--line); }
-  .back, .usage, .group-label, .intro, .help, .card-label, .card-note, .status, .row-meta, #nav-none, .empty-note, .find > .i, .nav-row .i, #nav-clear,
+  .back, .usage, .group-label, .intro, .help, .card-label, .card-note, .status, .row-meta, #nav-none, .empty-note, .find > .i, .nav-row .i, #nav-clear, .select > .i,
   .switches > p, #skills-hint { color: var(--muted); }
   .nav-row, .nav-row[aria-current="page"] .i, .back:hover, .usage:hover, #nav-clear:hover { color: var(--text); }
   .empty-note.error { color: var(--error-text); }
@@ -132,6 +141,8 @@
   .status.ok { color: var(--ok-text); }
   .leave { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--text); }
   #scrim { background: var(--scrim); }
+  .nav-row[data-pending] { box-shadow: inset 2px 0 0 var(--accent); }
+  body.leaving .nav-row:hover:not([aria-current="page"]) { background: transparent; }
 
   /* 4. Details. Radius 8 for controls and rows, 12 for cards, the search field and bars, 4 for chips. Flat with 1px lines;
      only the drawer floats. Every pressable thing has hover, active and focus states. */
@@ -165,12 +176,7 @@
   .file-pick .btn:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   #import-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .switches > label:hover, .hit:hover { background: var(--hover); }
-  .hit { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 20px; }
-  .hit > input { margin: 0; }
-  .card.switches > label:first-child { border-radius: 11px 11px 0 0; }
-  .card.switches > label:last-child { border-radius: 0 0 11px 11px; }
-  .card.switches > label:only-child { border-radius: 11px; }
-  .card > .switches > label:last-child { border-radius: 0 0 11px 11px; }
+  .hit { display: inline-flex; align-items: center; min-height: 24px; min-width: 44px; margin: -4px 0 -4px -8px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
 
   /* Under 720px the section list is the chat page's drawer, opened from a bar that names the page. */
   @media (max-width: 719.98px) {
@@ -185,6 +191,8 @@
     .sec h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .sec .intro { margin-top: 0; }
     .nav-row { min-height: 44px; }
+    button, .btn, input:not([type="checkbox"]), .select > select, .hit { min-height: 44px; }
+    .hit { margin-block: -12px; } /* a 44px target that does not make its line taller */
   }
   @media (min-width: 720px) { #scrim { display: none; } }
   @media (prefers-reduced-motion: reduce) { #side, input[type="checkbox"]::before, .fold > summary .i { transition: none; } }
@@ -282,6 +290,7 @@
     <p class="intro">Where your bots get their models. The Claude and Codex command-line tools use their own login.</p>
     <h2 class="card-label" id="providers-label">Your providers</h2>
     <div class="card"><ul id="providers" class="rows" aria-labelledby="providers-label"><li class="empty-note">Loading…</li></ul></div>
+    <p id="providers-list-status" class="status" role="status"></p>
     <h2 class="card-label">Add a provider</h2>
     <form id="provider-form" class="card" autocomplete="off" data-name="the new provider">
       <div class="set">
@@ -290,11 +299,11 @@
       </div>
       <div class="set">
         <div class="set-name"><label for="provider-kind">Type</label></div>
-        <select id="provider-kind">
+        <span class="select"><select id="provider-kind">
           <option value="openrouter">OpenRouter (API key)</option>
           <option value="claude_cli">Claude CLI</option>
           <option value="codex_cli">Codex CLI</option>
-        </select>
+        </select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
       </div>
       <div class="set" id="key-label">
         <div class="set-name">
@@ -326,13 +335,13 @@
       <div class="set" id="fallback-provider-label" hidden>
         <div class="set-name">
           <label for="fallback-provider">Provider</label>
-          <p class="help">A task one bot hands to another only falls back to an OpenRouter model, because the Claude and Codex command-line tools do not keep to the helper bot's tools.</p>
+          <p class="help">Tasks one bot hands to another only fall back to OpenRouter models. The Claude and Codex command-line tools cannot be held to the helper bot's tools.</p>
         </div>
-        <select id="fallback-provider"></select>
+        <span class="select"><select id="fallback-provider"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
       </div>
       <div class="set" id="fallback-model-label" hidden>
         <div class="set-name"><label for="fallback-model">Model</label></div>
-        <select id="fallback-model"></select>
+        <span class="select"><select id="fallback-model"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
       </div>
       <p id="fallback-models" class="status" role="status"></p>
       <div class="card-foot">
@@ -345,15 +354,15 @@
 
   <section class="sec" data-slug="bots" data-words="create edit delete name instructions model tools skills workspace folder" aria-labelledby="bots-title" hidden>
     <h1 id="bots-title" tabindex="-1">Bots</h1>
-    <p class="intro">A bot has a name, instructions, a model from one of your providers, and the tools it may use. Each gets its own workspace folder.</p>
+    <p class="intro">A bot has a name, instructions, a model from one of your providers, and the tools it may use.</p>
     <h2 class="card-label" id="bots-label">Your bots</h2>
     <div class="card"><ul id="bots" class="rows" aria-labelledby="bots-label"><li class="empty-note">Loading…</li></ul></div>
+    <p id="bots-list-status" class="status" role="status"></p>
     <form id="bot-form" autocomplete="off" data-name="the new bot">
       <h2 id="bot-form-title" class="sub">New bot</h2>
-      <h2 class="card-label">Name and model</h2>
       <div class="card">
         <div class="set">
-          <div class="set-name"><label for="bot-name">Name</label></div>
+          <div class="set-name"><label for="bot-name">Name</label><p id="workspace-note" class="help"></p></div>
           <input id="bot-name" required maxlength="80">
         </div>
         <div class="set wide">
@@ -365,27 +374,25 @@
         </div>
         <div class="set">
           <div class="set-name"><label for="bot-provider">Provider</label></div>
-          <select id="bot-provider" required></select>
+          <span class="select"><select id="bot-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
         </div>
         <div class="set">
           <div class="set-name"><label for="bot-model">Model</label><p id="model-hint" class="help"></p></div>
           <input id="bot-model" required list="models" maxlength="200" placeholder="Pick or type a model">
         </div>
         <datalist id="models"></datalist>
-      </div>
-      <p id="workspace-note" class="card-note"></p>
-      <h2 class="card-label" id="tools-label">Tools it may use</h2>
-      <details class="card fold">
-        <summary><span class="set-name"><span id="tools-on"></span><span id="tools-names" class="help"></span></span><span class="fold-count help"><span id="tools-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
-        <div id="tools" class="switches" role="group" aria-labelledby="tools-label"></div>
-      </details>
-      <h2 class="card-label" id="skills-label">Skills it may use</h2>
-      <details class="card fold">
-        <summary><span class="set-name"><span id="skills-on"></span><span id="skills-names" class="help"></span></span><span class="fold-count help"><span id="skills-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
-        <div id="skills" class="switches" role="group" aria-labelledby="skills-label"></div>
-        <p id="skills-hint"></p>
-      </details>
-      <div class="card card-end">
+        <details class="fold" id="tools-fold">
+          <summary class="set status-row"><span class="set-name"><span id="tools-label">Tools it may use</span><span id="tools-names" class="help"></span></span><span class="fold-count help"><span id="tools-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
+          <div id="tools" class="switches" role="group" aria-labelledby="tools-label"></div>
+        </details>
+        <details class="fold" id="skills-fold">
+          <summary class="set status-row"><span class="set-name"><span id="skills-label">Skills it may use</span><span id="skills-names" class="help"></span></span><span class="fold-count help"><span id="skills-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
+          <div id="skills" class="switches" role="group" aria-labelledby="skills-label"></div>
+          <p id="skills-hint"></p>
+        </details>
+        <div class="set" id="skills-none" hidden>
+          <div class="set-name"><span>Skills it may use</span><p id="skills-none-text" class="help"></p></div>
+        </div>
         <div class="card-foot">
           <p id="bot-status" class="status" role="status"></p>
           <button id="bot-cancel" class="quiet" type="button" hidden>Cancel</button>
@@ -402,14 +409,14 @@
     <div class="card">
       <div class="set">
         <div class="set-name"><label for="sched-bot">Show schedules for</label><p class="help">Times are in the server's time zone: <span id="sched-zone">loading…</span>.</p></div>
-        <select id="sched-bot"></select>
+        <span class="select"><select id="sched-bot"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
       </div>
     </div>
     <h2 class="card-label" id="sched-label">This bot's schedules</h2>
     <div class="card"><ul id="sched-list" class="rows" aria-labelledby="sched-label"><li class="empty-note">Loading…</li></ul></div>
-    <p class="card-note">Run now adds one run at once, even when the schedule is off, and does not change its next run. A run missed while Deorbital was off is added once when it starts again.</p>
     <p id="sched-status" class="status" role="status"></p>
-    <h2 class="card-label">New schedule</h2>
+    <p class="card-note">Run now adds one run at once, even when the schedule is off, and does not change its next run. A run missed while Deorbital was off is added once when it starts again.</p>
+    <h2 class="card-label">New schedule<span id="sched-for"></span></h2>
     <form id="sched-form" class="card" autocomplete="off" data-name="the new schedule">
       <div class="set">
         <div class="set-name">
@@ -422,7 +429,7 @@
         <div class="set-name"><label for="sched-prompt">Prompt</label></div>
         <textarea id="sched-prompt" required placeholder="What the bot should do each time."></textarea>
       </div>
-      <div class="card-foot"><button id="sched-add" class="primary" type="submit">Add schedule</button></div>
+      <div class="card-foot"><p id="sched-form-status" class="status" role="status"></p><button id="sched-add" class="primary" type="submit">Add schedule</button></div>
     </form>
   </section>
 
@@ -433,13 +440,13 @@
     <div class="card">
       <div class="set">
         <div class="set-name"><label for="mem-bot">Show memories for</label><p id="mem-usage" class="help"></p></div>
-        <select id="mem-bot"></select>
+        <span class="select"><select id="mem-bot"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
       </div>
     </div>
     <h2 class="card-label" id="mem-label">What it remembers</h2>
     <div class="card"><ul id="mem-list" class="rows" aria-labelledby="mem-label" data-name="a memory"><li class="empty-note">Loading…</li></ul></div>
-    <p class="card-note">A bot's memory has a size limit, so it has to forget before it saves more.</p>
     <p id="mem-status" class="status" role="status"></p>
+    <p class="card-note">A bot's memory has a size limit, so it has to forget before it saves more.</p>
   </section>
 
   <section class="sec" data-slug="permissions" data-words="allow ask me first approval block default rules tools" aria-labelledby="perm-title" hidden>
@@ -449,13 +456,13 @@
     <div class="card">
       <div class="set">
         <div class="set-name"><label for="perm-bot">Set rules for</label></div>
-        <select id="perm-bot"></select>
+        <span class="select"><select id="perm-bot"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
       </div>
     </div>
     <h2 class="card-label" id="perm-label">Rules</h2>
     <div class="card"><ul id="perm-rules" class="rows" aria-labelledby="perm-label"><li class="empty-note">Loading…</li></ul></div>
     <p id="perm-status" class="status" role="status"></p>
-    <p class="card-note">“Allow” runs the tool. “Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” follows the tool’s built-in rule: tools that stay in the bot’s workspace run on their own, and tools that reach the internet ask you first.</p>
+    <p class="card-note">“Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” is the tool’s built-in rule, shown in brackets: tools that stay in the bot’s workspace are allowed, and tools that reach the internet or an MCP server ask you first.</p>
   </section>
 
   <section class="sec" data-slug="data" data-words="export import download backup json markdown file" aria-labelledby="data-title" hidden>
@@ -463,11 +470,11 @@
     <p class="intro">Export your providers (names only), bots, tool rules, fallback model and chats. API keys and other secrets are never included.</p>
     <h2 class="card-label">Export</h2>
     <div class="card">
-      <div class="set">
+      <div class="set status-row">
         <div class="set-name"><span>JSON</span><p class="help">Can be imported on another install.</p></div>
         <a class="btn" id="export-json" href="/api/export?format=json" download>Download JSON</a>
       </div>
-      <div class="set">
+      <div class="set status-row">
         <div class="set-name"><span>Markdown</span><p class="help">For reading.</p></div>
         <a class="btn" id="export-md" href="/api/export?format=markdown" download>Download Markdown</a>
       </div>
@@ -499,6 +506,11 @@ const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
 const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools" };
 const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
+/**
+ * What "Default" does for each tool: the rule that follows from the risk each tool declares in src/tools
+ * (local: allow; internet and irreversible: ask first). Change it here when a tool's risk changes there.
+ */
+const TOOL_DEFAULT = { web_search: "Ask me first", web_browse: "Ask me first", http_request: "Ask me first", workspace_files: "Allow", ask_user: "Allow", memory: "Allow", delegate: "Allow", mcp: "Ask me first" };
 const state = { providers: [], editingId: null, fallback: null, aboutMe: "", skillsDir: "" };
 
 async function api(path, init) {
@@ -529,20 +541,24 @@ function row(main, meta, ...actions) {
 }
 const empty = (text) => el("li", { className: "empty-note", textContent: text });
 
-/** Deleting asks twice: the first click arms the button, the second does it. It disarms after a few seconds. */
-function confirmClick(button, armedText, action) {
+/**
+ * Deleting asks twice: the first click arms the button, the second does it. It disarms after a few seconds.
+ * `warn`, when given, is shown while armed, so what the second click also removes is said before it.
+ */
+function confirmClick(button, armedText, action, warn) {
   const label = button.textContent;
   let timer;
+  const disarm = () => { delete button.dataset.armed; button.textContent = label; if (warn) warn.hidden = true; };
   button.addEventListener("click", async () => {
     if (button.dataset.armed) {
       clearTimeout(timer);
-      delete button.dataset.armed;
-      button.textContent = label;
+      disarm();
       return action();
     }
     button.dataset.armed = "1";
     button.textContent = armedText;
-    timer = setTimeout(() => { delete button.dataset.armed; button.textContent = label; }, 4000);
+    if (warn) warn.hidden = false;
+    timer = setTimeout(disarm, 4000);
   });
 }
 
@@ -666,7 +682,7 @@ const GUARDED = {
   "provider-form": { status: "provider-status", reset: () => { $("provider-form").reset(); syncKeyField(); } },
   "fallback-form": { status: "fallback-status", reset: () => resetFallbackForm() },
   "bot-form": { status: "bot-status", reset: () => state.editingId ? editBot(state.editingId).catch((err) => say($("bot-status"), err.message, "error")) : resetBotForm() },
-  "sched-form": { status: "sched-status", reset: () => $("sched-form").reset() },
+  "sched-form": { status: "sched-form-status", reset: () => $("sched-form").reset() },
   "mem-list": { status: "mem-status", reset: () => loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")) },
   "import-form": { status: "import-status", reset: () => $("import-form").reset() },
 };
@@ -677,6 +693,7 @@ for (const [id, { status }] of Object.entries(GUARDED)) {
     if (!dirty.has(id) && $(status).classList.contains("ok")) say($(status), "");
     if (e.target.getAttribute("aria-invalid")) e.target.removeAttribute("aria-invalid");
     dirty.add(id);
+    idle();
   };
   $(id).addEventListener("input", mark);
   $(id).addEventListener("change", mark);
@@ -687,34 +704,53 @@ function markField(field) {
   field.setAttribute("aria-invalid", "true");
   field.focus();
 }
-const clean = (id) => dirty.delete(id);
+const clean = (id) => { dirty.delete(id); idle(); };
+/** A filled button with nothing to do turns the quiet fill, so a clean page shows the accent only where there is work. */
+function idle() {
+  $("about-save").disabled = !dirty.has("about-form");
+  $("import-go").disabled = !$("import-file").files.length;
+  syncFallbackSave();
+}
 const dirtyHere = () => [...dirty].filter((id) => $(id).closest("section").dataset.slug === current);
 
-let leavingTo = null;
-let leavingPush = true;
-function askLeave(slug, push) {
-  leavingTo = slug;
-  leavingPush = push;
-  const names = dirtyHere().map((id) => id === "bot-form" && state.editingId ? "this bot" : $(id).dataset.name);
+/** What the person asked for that would drop an edit: another section (`slug`, `push`), or an action in this one (`run`, `ids`). */
+let pending = null;
+function askLeave(slug, push) { ask({ slug, push }); }
+function ask(next) {
+  hideLeave();
+  pending = next;
+  const ids = next.ids || dirtyHere();
+  const names = ids.map((id) => id === "bot-form" && state.editingId ? "this bot" : $(id).dataset.name);
   $("leave-text").textContent = "Your changes to " + names.join(" and ") + " are not saved.";
+  if (next.slug) bySlug.get(next.slug).link.dataset.pending = "";
+  document.body.classList.add("leaving");
   $("leave").hidden = false;
   $("leave-stay").focus();
 }
+/** Run `action` now, or ask first when one of the `ids` holds an edit that is not saved. */
+function guard(ids, action) {
+  const held = ids.filter((id) => dirty.has(id));
+  if (held.length === 0) return action();
+  ask({ run: action, ids: held });
+}
 function hideLeave() {
-  leavingTo = null;
+  pending = null;
+  for (const s of SECTIONS) delete s.link.dataset.pending;
+  document.body.classList.remove("leaving");
   $("leave").hidden = true;
 }
 $("leave-stay").addEventListener("click", () => {
-  const first = $(dirtyHere()[0]);
+  const first = $((pending && pending.ids || dirtyHere())[0]);
   hideLeave();
   const field = first && first.querySelector("input:not([type=checkbox]), textarea, select");
   if (field) field.focus();
 });
 $("leave-go").addEventListener("click", () => {
-  const to = leavingTo;
-  for (const id of dirtyHere()) { GUARDED[id].reset(); clean(id); }
+  const next = pending;
+  for (const id of next.ids || dirtyHere()) { if (!next.run) GUARDED[id].reset(); clean(id); }
   hideLeave();
-  if (to) go(to, leavingPush);
+  if (next.run) return next.run(); // the action replaces what was being edited
+  go(next.slug, next.push);
   bySlug.get(current).section.querySelector("h1").focus(); // the button that had focus is gone
 });
 window.addEventListener("beforeunload", (e) => { if (dirty.size) e.preventDefault(); });
@@ -740,7 +776,7 @@ $("about-form").addEventListener("submit", async (e) => {
   } catch (err) {
     say(status, err.message, "error");
   } finally {
-    $("about-save").disabled = false;
+    idle();
   }
 });
 
@@ -761,10 +797,10 @@ function renderProviders() {
     confirmClick(remove, "Click again to remove", async () => {
       try {
         await send("DELETE", "/api/providers/" + p.id);
-        say($("provider-status"), "Removed " + p.name + ".", "ok");
+        say($("providers-list-status"), "Removed " + p.name + ".", "ok");
         await loadProviders();
       } catch (err) {
-        say($("provider-status"), err.message, "error");
+        say($("providers-list-status"), err.message, "error");
       }
     });
     return row(el("span", { textContent: p.name }), meta, remove);
@@ -856,6 +892,13 @@ function resetFallbackForm() {
   showFallback(state.fallback);
 }
 
+/** Save is pressable once the models are loaded, nothing is saving, and the pick differs from the fallback in use. */
+function syncFallbackSave() {
+  const same = state.fallback && $("fallback-provider").value === state.fallback.providerId && $("fallback-model").value === state.fallback.model;
+  $("fallback-save").disabled = fallbackChanging || $("fallback-model-label").hidden || Boolean(same);
+}
+$("fallback-model").addEventListener("change", syncFallbackSave);
+
 let fallbackModelsRequest = 0;
 let fallbackModelsFor = null;
 let fallbackChanging = false;
@@ -878,7 +921,7 @@ async function loadFallbackModels(providerId) {
     const current = state.fallback && state.fallback.providerId === providerId ? state.fallback.model : "";
     $("fallback-model").value = models.some((m) => m.id === current) ? current : models[0].id;
     $("fallback-model-label").hidden = false;
-    $("fallback-save").disabled = fallbackChanging;
+    syncFallbackSave();
     say($("fallback-models"), "");
   } catch (err) {
     if (mine !== fallbackModelsRequest) return;
@@ -907,7 +950,7 @@ async function changeFallback(request, pending, done) {
     fallbackVersion++;
     fallbackChanging = false;
     $("fallback-off").disabled = false;
-    $("fallback-save").disabled = $("fallback-model-label").hidden;
+    syncFallbackSave();
   }
   if (fallbackMissed) {
     fallbackMissed = false;
@@ -966,15 +1009,13 @@ function renderTools(tools, checked) {
   $("tools").replaceChildren(...tools.map((t) => switchRow(t, checked.includes(t), TOOL_LABEL[t] || t)));
   summarise();
 }
-/** A folded card says what is on inside it, so the form can stay short without hiding the bot's setup. */
+/** A folded row says what is on inside it, so the form stays short without hiding the bot's setup. */
 function summarise() {
   for (const [kind, names] of [["tools", (v) => TOOL_LABEL[v] || v], ["skills", (v) => v]]) {
     const boxes = [...$(kind).querySelectorAll("input")];
     const on = boxes.filter((b) => b.checked).map((b) => names(b.value));
-    $(kind + "-on").textContent = boxes.length === 0 ? "No " + kind + " found" : on.length === 0 ? "None on" : on.length === boxes.length ? "All on" : on.length + " on";
-    $(kind + "-names").textContent = on.join(", ");
-    $(kind + "-names").hidden = on.length === 0;
-    $(kind + "-count").textContent = boxes.length ? on.length + " of " + boxes.length : "";
+    $(kind + "-names").textContent = on.length ? on.join(", ") : "None on";
+    $(kind + "-count").textContent = on.length + " of " + boxes.length;
   }
 }
 $("bot-form").addEventListener("change", (e) => { if (e.target.type === "checkbox") summarise(); });
@@ -985,10 +1026,10 @@ function renderSkills(skills, checked) {
   const names = new Set(skills.map((s) => s.name));
   const missing = checked.filter((n) => !names.has(n)).map((n) => ({ name: n, description: "No longer in the skills folder." }));
   const all = [...skills, ...missing];
-  $("skills").replaceChildren(...(all.length === 0
-    ? [el("p", {}, "No skills found. To add one, make a folder in ", state.skillsDir ? el("code", { textContent: state.skillsDir }) : "the skills folder", " with a ", el("code", { textContent: "SKILL.md" }), " file in it.")]
-    : all.map((s) => switchRow(s.name, checked.includes(s.name), s.name, s.description))));
-  $("skills-hint").hidden = all.length === 0;
+  $("skills").replaceChildren(...all.map((s) => switchRow(s.name, checked.includes(s.name), s.name, s.description)));
+  $("skills-fold").hidden = all.length === 0;
+  $("skills-none").hidden = all.length > 0;
+  $("skills-none-text").replaceChildren("No skills found. To add one, make a folder in ", state.skillsDir ? el("code", { textContent: state.skillsDir }) : "the skills folder", " with a ", el("code", { textContent: "SKILL.md" }), " file in it.");
   summarise();
 }
 const checkedSkills = () => [...$("skills").querySelectorAll("input:checked")].map((i) => i.value);
@@ -1017,19 +1058,22 @@ async function loadBots() {
   if (bots.length === 0) return list.replaceChildren(empty("No bots yet. Create your first one below."));
   list.replaceChildren(...bots.map((b) => {
     const edit = el("button", { type: "button", className: "quiet", textContent: "Edit" });
-    edit.addEventListener("click", () => editBot(b.id).catch((err) => say($("bot-status"), err.message, "error")));
+    edit.addEventListener("click", () => guard(["bot-form"], () => editBot(b.id).catch((err) => say($("bot-status"), err.message, "error"))));
     const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    const warn = el("span", { className: "row-meta row-warn", textContent: "Deleting it also deletes its chats. Its workspace folder stays.", hidden: true });
     confirmClick(del, "Click again to delete", async () => {
       try {
         const gone = await (await send("DELETE", "/api/bots/" + b.id)).json();
         if (state.editingId === b.id) resetBotForm();
-        say($("bot-status"), "Deleted " + gone.name + ". Its chats are gone. Its workspace folder stays at " + gone.workspacePath + ".", "ok");
+        say($("bots-list-status"), "Deleted " + gone.name + ". Its chats are gone. Its workspace folder stays at " + gone.workspacePath + ".", "ok");
         await Promise.all([loadBots(), loadProviders()]);
       } catch (err) {
-        say($("bot-status"), err.message, "error");
+        say($("bots-list-status"), err.message, "error");
       }
-    });
-    return row(el("span", { textContent: b.name }), el("code", { textContent: b.model }), edit, del);
+    }, warn);
+    const item = row(el("span", { textContent: b.name }), el("code", { textContent: b.model }), edit, del);
+    item.querySelector(".row-main").append(warn);
+    return item;
   }));
 }
 
@@ -1092,6 +1136,7 @@ function fillBotPicker(select, bots) {
 
 function fillScheduleBots(bots) {
   fillBotPicker($("sched-bot"), bots);
+  nameScheduleBot();
   const none = bots.length === 0;
   $("sched-add").disabled = none;
   if (none) {
@@ -1199,11 +1244,12 @@ async function loadSchedules(botId, poll = false) {
     schedulesShown.runs.set(s.id, shown);
     showRun(shown, s.inLine);
     const next = s.enabled ? "Next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" }) : "Paused";
-    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], run, el("label", { className: "hit" }, el("span", { textContent: s.enabled ? "On" : "Off" }), toggle), del);
+    return row(el("span", { textContent: s.prompt }), [el("label", { className: "hit" }, toggle), el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], run, del);
   }));
 }
 
-$("sched-bot").addEventListener("change", () => { say($("sched-status"), ""); showSchedulesOf($("sched-bot").value); });
+const nameScheduleBot = () => { const o = $("sched-bot").selectedOptions[0]; $("sched-for").textContent = o ? " for " + o.textContent : ""; };
+$("sched-bot").addEventListener("change", () => { say($("sched-status"), ""); nameScheduleBot(); showSchedulesOf($("sched-bot").value); });
 
 $("sched-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1213,10 +1259,10 @@ $("sched-form").addEventListener("submit", async (e) => {
     await send("POST", "/api/bots/" + botId + "/schedules", { cron: $("sched-cron").value, prompt: $("sched-prompt").value });
     $("sched-form").reset();
     clean("sched-form");
-    say($("sched-status"), "Schedule added.", "ok");
+    say($("sched-form-status"), "Schedule added.", "ok");
     await loadSchedules(botId);
   } catch (err) {
-    say($("sched-status"), err.message, "error");
+    say($("sched-form-status"), err.message, "error");
     markField(/field|cron|minute|hour|day|month|time/i.test(err.message) ? $("sched-cron") : null);
   } finally {
     $("sched-add").disabled = false;
@@ -1224,8 +1270,10 @@ $("sched-form").addEventListener("submit", async (e) => {
 });
 // ---------- memories
 
+let memBotShown = null;
 function fillMemoryBots(bots) {
   fillBotPicker($("mem-bot"), bots);
+  if (bots.length && $("mem-bot").value === memBotShown && $("mem-list").querySelector(".editing")) return; // keep the note being edited
   if (bots.length === 0) {
     $("mem-usage").textContent = "";
     $("mem-list").replaceChildren(empty("Create a bot to see its memories."));
@@ -1237,6 +1285,7 @@ function fillMemoryBots(bots) {
 let memoriesRequest = 0;
 async function loadMemories(botId) {
   const mine = ++memoriesRequest;
+  memBotShown = botId;
   const { memories, usedChars, limitChars } = await (await api("/api/bots/" + botId + "/memories")).json();
   if (mine !== memoriesRequest) return;
   clean("mem-list");
@@ -1280,7 +1329,15 @@ async function loadMemories(botId) {
     return item;
   }));
 }
-$("mem-bot").addEventListener("change", () => { say($("mem-status"), ""); loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")); });
+$("mem-bot").addEventListener("change", () => {
+  const wanted = $("mem-bot").value;
+  $("mem-bot").value = memBotShown; // the open note stays until the person says to drop it
+  guard(["mem-list"], () => {
+    $("mem-bot").value = wanted;
+    say($("mem-status"), "");
+    loadMemories(wanted).catch((err) => say($("mem-status"), err.message, "error"));
+  });
+});
 
 // ---------- tool permissions
 
@@ -1299,7 +1356,7 @@ async function loadRules(botId) {
   const rules = await (await api("/api/bots/" + botId + "/rules")).json();
   if (mine !== rulesRequest) return;
   $("perm-rules").replaceChildren(...rules.map((r) => {
-    const select = el("select", {}, ...RULE_CHOICES.map(([value, label]) => new Option(label, value)));
+    const select = el("select", {}, ...RULE_CHOICES.map(([value, label]) => new Option(value === "" && TOOL_DEFAULT[r.tool] ? "Default (" + TOOL_DEFAULT[r.tool].toLowerCase() + ")" : label, value)));
     select.setAttribute("aria-label", (TOOL_LABEL[r.tool] || r.tool) + " rule");
     select.value = r.rule || "";
     select.addEventListener("change", async () => {
@@ -1314,7 +1371,8 @@ async function loadRules(botId) {
         select.disabled = false;
       }
     });
-    return el("li", { className: "rule" }, el("span", { className: "row-main", textContent: TOOL_LABEL[r.tool] || r.tool }), select);
+    const chevron = document.querySelector(".select > .i").cloneNode(true);
+    return el("li", { className: "rule" }, el("span", { className: "row-main", textContent: TOOL_LABEL[r.tool] || r.tool }), el("span", { className: "select" }, select, chevron));
   }));
 }
 $("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error")); });
@@ -1322,8 +1380,8 @@ $("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); load
 // ---------- your data
 
 const showFileName = () => { $("import-name").textContent = $("import-file").files[0] ? $("import-file").files[0].name : "No file chosen"; };
-$("import-file").addEventListener("change", showFileName);
-$("import-form").addEventListener("reset", () => setTimeout(showFileName));
+$("import-file").addEventListener("change", () => { showFileName(); idle(); });
+$("import-form").addEventListener("reset", () => setTimeout(() => { showFileName(); idle(); }));
 
 $("import-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1349,7 +1407,7 @@ $("import-form").addEventListener("submit", async (e) => {
   } catch (err) {
     say(status, err.message, "error");
   } finally {
-    $("import-go").disabled = false;
+    idle();
   }
 });
 
@@ -1359,6 +1417,8 @@ $("import-form").addEventListener("submit", async (e) => {
   if (target || unknown) history.replaceState(null, "", "#/settings/" + slug);
   if (target) target.scrollIntoView({ block: "start" });
 }
+
+idle();
 
 (async function start() {
   loadAboutMe().catch((err) => say($("about-status"), "Could not load: " + err.message, "error"));
