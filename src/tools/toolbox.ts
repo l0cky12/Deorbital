@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { checkTool, getApproval, type Risk } from "../approvals/approvals.ts";
-import { recordAction, recordApproval } from "../activity/log.ts";
+import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
@@ -286,7 +286,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         if (!prepared.ok) return JSON.stringify(prepared);
 
         const subject = { ownerId: owner, botId: bot.id, tool: tool.ruleTool ?? name };
-        const log = (outcome: string): void => void recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome } });
+        const log = (outcome: Outcome): void => void recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome } });
         const verdict = checkTool(db, { ...subject, risk: tool.risk, summary: prepared.summary, requireApproval: turn.approveEveryTool });
         if (verdict.outcome === "block") {
           log("blocked");

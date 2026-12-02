@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { checkTool, getApproval } from "../src/approvals/approvals.ts";
+import { runInNewContext } from "node:vm";
+import { recordAction } from "../src/activity/log.ts";
+import { checkTool, getApproval, listPending, resolveApproval, setRule } from "../src/approvals/approvals.ts";
 import { createBots, type Bot } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
@@ -23,6 +25,7 @@ import { createUsageApi } from "../src/web/usage.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
+import { createToolbox } from "../src/tools/toolbox.ts";
 
 const BOB = "bob" as OwnerId;
 const UNKNOWN_BOT = "00000000-0000-4000-8000-000000000000";
@@ -200,4 +203,163 @@ test("rules reject unknown tools, unknown rules and unknown bots", async () => {
   assert.equal((await call(base, "PUT", `/api/bots/${UNKNOWN_BOT}/rules/web_browse`, { rule: "allow" })).status, 404);
   assert.equal((await call(base, "GET", `/api/bots/${UNKNOWN_BOT}/approvals`)).status, 404);
   assert.equal((await call(base, "GET", `/api/bots/${alice.id}/rules`)).json.every((r: { rule: unknown }) => r.rule === null), true);
+});
+
+// ---- the activity log --------------------------------------------------------------------------------
+
+type View = { id: number; kind: string; tool: string; asked: string | null; outcome?: string | null; decision?: string; timedOut?: boolean };
+const activity = async (base: string, botId: string, query = "") => call(base, "GET", `/api/bots/${botId}/activity${query}`);
+
+/** Runs real tool calls for `bot` through the toolbox: one that runs, one blocked, and one the person denies. */
+async function useTools(bot: Bot): Promise<void> {
+  const tools = createToolbox(stack.db, { approvalPollMs: 5 }).forBot(LOCAL_OWNER, bot)!;
+  await tools.call("workspace_files", { op: "write", path: "plan.txt", content: "the plan" });
+  setRule(stack.db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "workspace_files", rule: "block" });
+  await tools.call("workspace_files", { op: "list" });
+  setRule(stack.db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "workspace_files", rule: "approval" });
+  const held = tools.call("workspace_files", { op: "read", path: "plan.txt" });
+  let waiting = listPending(stack.db, { ownerId: LOCAL_OWNER });
+  while (waiting.length === 0) {
+    await new Promise((r) => setTimeout(r, 5));
+    waiting = listPending(stack.db, { ownerId: LOCAL_OWNER });
+  }
+  resolveApproval(stack.db, { ownerId: LOCAL_OWNER, id: waiting[0]!.id, decision: "denied" });
+  await held;
+}
+
+const filer = () =>
+  stack.bots.create(LOCAL_OWNER, { name: "filer", instructions: "", selection: alice.selection, tools: ["workspace_files"] });
+
+test("activity: one bot's tool calls and the person's decisions, newest first, as the person was shown them", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const bot = filer();
+  await useTools(bot);
+
+  const got = await activity(base, bot.id);
+  assert.equal(got.status, 200);
+  assert.equal(got.json.before, null);
+  assert.deepEqual(
+    got.json.entries.map((e: View) => [e.kind, e.tool, e.asked, e.kind === "action" ? e.outcome : `${e.decision}${e.timedOut ? " (timed out)" : ""}`]),
+    [
+      ["action", "workspace_files", "read plan.txt", "denied"],
+      ["approval", "workspace_files", "read plan.txt", "denied"],
+      ["action", "workspace_files", "list .", "blocked"],
+      ["action", "workspace_files", "write 8 bytes to plan.txt", "ran"],
+    ],
+  );
+  assert.ok(got.json.entries.every((e: { at: string }) => !Number.isNaN(Date.parse(e.at))));
+  assert.deepEqual((await activity(base, bot.id, "?kind=approval")).json.entries.map((e: View) => e.kind), ["approval"]);
+  assert.deepEqual((await activity(base, bot.id, "?kind=action")).json.entries.map((e: View) => e.kind), ["action", "action", "action"]);
+});
+
+test("activity: pages with before and limit, and says when there is no more", async () => {
+  const base = await serve(LOCAL_OWNER);
+  for (let i = 1; i <= 5; i++) recordAction(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, action: "web_browse", detail: { summary: `read page ${i}`, outcome: "ran" } });
+
+  const first = (await activity(base, alice.id, "?limit=2")).json;
+  assert.deepEqual(first.entries.map((e: View) => e.asked), ["read page 5", "read page 4"]);
+  assert.equal(first.before, first.entries[1].id);
+  const second = (await activity(base, alice.id, `?limit=2&before=${first.before}`)).json;
+  assert.deepEqual(second.entries.map((e: View) => e.asked), ["read page 3", "read page 2"]);
+  const last = (await activity(base, alice.id, `?limit=2&before=${second.before}`)).json;
+  assert.deepEqual(last.entries.map((e: View) => e.asked), ["read page 1"]);
+  assert.equal(last.before, null);
+  // A full last page does not promise another one.
+  assert.equal((await activity(base, alice.id, "?limit=5")).json.before, null);
+});
+
+test("activity: an empty bot is an empty page, not an error", async () => {
+  const base = await serve(LOCAL_OWNER);
+  assert.deepEqual((await activity(base, other.id)).json, { entries: [], before: null });
+  assert.deepEqual((await activity(base, other.id, "?kind=approval")).json, { entries: [], before: null });
+});
+
+test("activity: only the owner's own records, and nothing for another owner's bot", async () => {
+  const mine = await serve(LOCAL_OWNER);
+  const bob = await serve(BOB);
+  recordAction(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, action: "web_browse", detail: { summary: "mine", outcome: "ran" } });
+  recordAction(stack.db, { ownerId: BOB, botId: alice.id, action: "web_browse", detail: { summary: "bob's, same bot id", outcome: "ran" } });
+  recordAction(stack.db, { ownerId: LOCAL_OWNER, botId: other.id, action: "web_browse", detail: { summary: "another bot", outcome: "ran" } });
+
+  assert.deepEqual((await activity(mine, alice.id)).json.entries.map((e: View) => e.asked), ["mine"]);
+  assert.equal((await activity(bob, alice.id)).status, 404);
+  assert.equal((await activity(mine, UNKNOWN_BOT)).status, 404);
+});
+
+test("activity: bad paging and filter values are refused", async () => {
+  const base = await serve(LOCAL_OWNER);
+  for (const q of ["?limit=0", "?limit=101", "?limit=abc", "?limit=1.5", "?before=0", "?before=-3", "?kind=chat", "?kind="]) {
+    assert.equal((await activity(base, alice.id, q)).status, 400, q);
+  }
+});
+
+// The page's activity rows, run on what the server really sends. `el` builds plain objects instead of DOM nodes.
+const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
+type Fake = { tag: string; kids: Fake[]; textContent?: string; className?: string; removed: boolean; click?: () => void };
+function pageRows() {
+  const start = PAGE.indexOf("// activity rows: start");
+  const end = PAGE.indexOf("// activity rows: end");
+  assert.ok(start > 0 && end > start, "the page marks its activity rows");
+  const el = (tag: string, props: object, ...kids: Fake[]): Fake => {
+    const node: Fake & { addEventListener(type: string, f: () => void): void; remove(): void } = {
+      tag,
+      kids,
+      removed: false,
+      addEventListener: (_type, f) => (node.click = f),
+      remove: () => (node.removed = true),
+    };
+    return Object.assign(node, props);
+  };
+  const ctx = { el, stamp: (iso: string) => `at ${iso}` };
+  return runInNewContext(`${PAGE.slice(start, end)}\n({ activityItem, activityEmpty })`, ctx) as {
+    activityItem(e: unknown): Fake;
+    activityEmpty(kind: string | null, name: string): string;
+  };
+}
+const textOf = (n: Fake): string => (n.removed ? "" : n.textContent ?? n.kids.map(textOf).filter(Boolean).join(" | "));
+const find = (n: Fake, cls: string): Fake | undefined => (n.className?.split(" ").includes(cls) ? n : n.kids.map((k) => find(k, cls)).find(Boolean));
+
+test("activity page: each row shows when, which tool, how it ended and what it was asked, as text", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const bot = filer();
+  await useTools(bot);
+  recordAction(stack.db, { ownerId: LOCAL_OWNER, botId: bot.id, action: "wake", detail: { conversationId: "c1" } });
+  const { activityItem } = pageRows();
+
+  const rows = (await activity(base, bot.id)).json.entries.map((e: View & { at: string }) => [textOf(activityItem(e)), e.at]);
+  assert.deepEqual(rows.map(([text, at]: string[]) => text.replace(at!, "AT")), [
+    "wake | Woken from outside | at AT | A signed request from outside started a run in a new chat.",
+    "workspace_files | Not run: you denied it | at AT | read plan.txt",
+    "workspace_files | You denied | at AT | read plan.txt",
+    "workspace_files | Blocked by your settings | at AT | list .",
+    "workspace_files | Ran | at AT | write 8 bytes to plan.txt",
+  ]);
+});
+
+test("activity page: a long request is cut and says so, and markup in it stays text", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const task = `<img src=x onerror=alert(1)> ${"summarise the report ".repeat(40)}`;
+  recordAction(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, action: "delegate", detail: { summary: `Hand a task to other: ${task}`, outcome: "ran" } });
+  const [entry] = (await activity(base, alice.id)).json.entries;
+  const row = pageRows().activityItem(entry);
+
+  const asked = find(row, "act-asked")!;
+  assert.equal(asked.tag, "p");
+  assert.ok(asked.textContent!.startsWith("Hand a task to other: <img src=x onerror=alert(1)>"), "markup must arrive as text");
+  assert.equal(asked.textContent!.length, 281);
+  assert.ok(asked.textContent!.endsWith("…"));
+  const cut = find(row, "act-cut")!;
+  assert.equal(cut.textContent, `Shortened here. Show all ${entry.asked.length.toLocaleString()} characters`);
+
+  cut.click!();
+  assert.equal(asked.textContent, entry.asked);
+  assert.equal(cut.removed, true);
+});
+
+test("activity page: an empty bot gets a sentence saying what will show up, for either filter", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { activityEmpty } = pageRows();
+  assert.deepEqual((await activity(base, other.id)).json.entries, []);
+  assert.match(activityEmpty(null, "other"), /^other has not used a tool yet\. Each time it does/);
+  assert.match(activityEmpty("approval", "other"), /^No decisions yet\. When other asks before using a tool/);
 });
