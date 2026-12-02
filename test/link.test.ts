@@ -580,6 +580,18 @@ test("ending a session stops its own actions and no other session's", async () =
   assert.equal(await kept, "done");
 });
 
+test("an action that cannot be sent as JSON is refused at once and does not hold up the laptop", async () => {
+  const laptop = pair();
+  const stream = await openStream(laptop);
+  const session = sessionOn(laptop);
+  await assert.rejects(session.act({ big: 1n }), TypeError);
+  const kept = session.act("next");
+  const next = await sentAction(stream);
+  assert.equal(next.action, "next");
+  assert.equal((await answer(laptop, { id: next.id, result: "done" })).status, 200);
+  assert.equal(await kept, "done");
+});
+
 test("a result that is not valid JSON or not a result is refused, and an empty body can never be one", async () => {
   const laptop = pair();
   const stream = await openStream(laptop);

@@ -185,6 +185,7 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
           if (session.ended) throw new LinkError("stopped");
           if (signal?.aborted) throw new LinkError("aborted");
           if (!channel.open) throw new LinkError("offline");
+          JSON.stringify(action); // throws here, not once the action holds the laptop's one slot
           const actionId = randomUUID() as ActionId;
           const callOffThis = (): void => callOff(id, channel, (w) => w.id === actionId, "aborted");
           signal?.addEventListener("abort", callOffThis, { once: true });
