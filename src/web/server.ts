@@ -192,6 +192,9 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 201, schedules.create(owner, m[1] as BotId, await readJson(req)));
     } else if ((m = at("PATCH", `/api/schedules/${ID}`))) {
       json(res, 200, schedules.setEnabled(owner, m[1] as ScheduleId, await readJson(req)));
+    } else if ((m = at("POST", `/api/schedules/${ID}/run`))) {
+      const run = schedules.runNow(owner, m[1] as ScheduleId);
+      json(res, run.added ? 202 : 200, run);
     } else if ((m = at("DELETE", `/api/schedules/${ID}`))) {
       json(res, 200, schedules.remove(owner, m[1] as ScheduleId));
     } else if ((m = at("GET", `/api/bots/${ID}/approvals`))) {
