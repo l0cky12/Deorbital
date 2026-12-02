@@ -1,3 +1,4 @@
+import { listActivity, OUTCOMES, type Decision, type Outcome } from "../activity/log.ts";
 import { clearRule, getApproval, listPending, listRules, resolveApproval, RULES, setRule, type Approval, type Rule } from "../approvals/approvals.ts";
 import { answerQuestion, listPendingQuestions, type Question } from "../approvals/questions.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
@@ -11,10 +12,38 @@ import { HttpError } from "./http.ts";
 /** One line of a bot's permissions. `rule` is null when the person set none and the tool's default applies. */
 export type RuleView = { tool: string; rule: Rule | null };
 
+/**
+ * One line of a bot's activity, as the page shows it. `asked` is the summary the person was shown for the call,
+ * or null when the entry has none (a wake). An approval that nobody answered in time is recorded as denied.
+ */
+export type ActivityView = { id: number; at: string; tool: string; asked: string | null } & (
+  | { kind: "action"; outcome: Outcome | null }
+  | { kind: "approval"; decision: Decision; timedOut: boolean }
+);
+
+/** A page of activity, newest first. Pass `before` back to get the next one; it is null when there is no more. */
+export type ActivityPage = { entries: ActivityView[]; before: number | null };
+
+const ACTIVITY_LIMIT = { default: 50, max: 100 };
+
+/** Reads `before`, `limit` and `kind` from the address. Anything else there is ignored. */
+function activityQuery(params: URLSearchParams): { before?: number; limit: number; kind?: "action" | "approval" } {
+  const whole = (name: string, min: number, max: number): number | undefined => {
+    const raw = params.get(name);
+    if (raw === null) return undefined;
+    const n = /^[0-9]+$/.test(raw) ? Number(raw) : NaN;
+    if (!(n >= min && n <= max)) throw new HttpError(400, `${name} must be a whole number from ${min} to ${max}`);
+    return n;
+  };
+  const kind = params.get("kind");
+  if (kind !== null && kind !== "action" && kind !== "approval") throw new HttpError(400, 'kind must be "action" or "approval"');
+  return { before: whole("before", 1, Number.MAX_SAFE_INTEGER), limit: whole("limit", 1, ACTIVITY_LIMIT.max) ?? ACTIVITY_LIMIT.default, kind: kind ?? undefined };
+}
+
 export type ApprovalsDeps = { db: DatabaseSync; bots: Pick<Bots, "get"> };
 
 /**
- * The calls behind the approval prompt, the bot's questions, the notification list and the tool-permission settings. Every call takes the owner and
+ * The calls behind the approval prompt, the bot's questions, the notification list, the activity log and the tool-permission settings. Every call takes the owner and
  * only ever touches that owner's records, the same as the settings API.
  */
 export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
@@ -65,6 +94,20 @@ export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
     /** What needs the person now, and the latest finished jobs, newest first. */
     notifications(owner: OwnerId): Notification[] {
       return listNotifications(db, { ownerId: owner });
+    },
+
+    /** What the bot did and what the person decided, newest first, one page at a time. */
+    activity(owner: OwnerId, botId: BotId, params: URLSearchParams): ActivityPage {
+      ownedBot(owner, botId);
+      const q = activityQuery(params);
+      const found = listActivity(db, { ownerId: owner, botId, kind: q.kind, before: q.before, limit: q.limit + 1 });
+      const entries = found.slice(0, q.limit).map((e): ActivityView => {
+        const detail = isRecord(e.detail) ? e.detail : {};
+        const base = { id: e.id, at: e.createdAt, tool: e.action, asked: typeof detail.summary === "string" ? detail.summary : null };
+        if (e.kind === "approval") return { ...base, kind: "approval", decision: e.decision, timedOut: detail.status === "timed_out" };
+        return { ...base, kind: "action", outcome: OUTCOMES.find((o) => o === detail.outcome) ?? null };
+      });
+      return { entries, before: found.length > q.limit ? entries.at(-1)!.id : null };
     },
 
     /** Every tool the bot could be given, with the person's rule for it or null for the default. */

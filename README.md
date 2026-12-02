@@ -6,7 +6,7 @@ Deorbital is a self-hosted, open-source, web-first personal agent app. You run i
 
 Deorbital runs. You can start it, add a provider, create bots, chat, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
 
-Some features are written and tested but not yet connected to the running app: scheduled runs, coding jobs with isolation, and the activity log page. [Not connected yet](#not-connected-yet) says what that means. The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
+Some features are written and tested but not yet connected to the running app: scheduled runs and coding jobs with isolation. [Not connected yet](#not-connected-yet) says what that means. The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
 
 ## Self-host quickstart
 
@@ -88,6 +88,8 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Approvals.** You set a rule for each tool: allow, require approval, or block. By default, a bot needs your approval for any action that reaches the internet or cannot be undone. For other risky actions that no rule covers, the bot asks you live. If nobody answers, the action is denied.
 
+**Activity log.** To see what a bot did, open its "…" menu in the sidebar, or the chat title menu, and pick **What Scout did** (for a bot named Scout). The list shows every call to Deorbital's tools, newest first: when it happened, which tool, how it ended (ran, failed, blocked by your rule, denied, or nobody answered), and what the bot asked to do, in the same words as an approval request. Approval requests are in the list too, with your answer or a note that nobody answered in time, and **Approvals** shows only those. A webhook wake also has an entry. Claude and Codex bots run their own tools, so their calls are not in the list. The log keeps only that summary and never a tool's result. For the web, HTTP and file tools the summary leaves out header values, request bodies and file contents. An MCP tool's summary includes its arguments, up to 400 characters. If a summary is longer than 280 characters, the page cuts it and shows a **Shortened here** button that opens the rest. Some tools shorten what they record, such as a long memory note or MCP arguments. These entries end with the full length in characters. Older entries load 50 at a time. `GET /api/bots/<bot id>/activity` returns the same list as JSON. It accepts `limit` (1 to 100, default 50), `before` (the `before` value from the last page, which is `null` when there are no more entries), and `kind` (`action` or `approval`).
+
 **Questions and notifications.** Give a bot the "Ask me questions" tool and it can stop mid-run, ask you a question with a few options, and continue with the one you pick. Answer from the chat page. A question only takes an answer while the bot is still waiting. The bell on the chat page lists what needs you (approvals, questions) and recently finished jobs, and the browser tab title shows the count, like "(2) Deorbital". Question asking works with OpenRouter bots. The CLI providers run their own tools.
 
 **Handoffs.** Give a bot the "Hand tasks to other bots" tool and it can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on and cannot create schedules. A busy helper finishes its current job first. Every tool call the helper makes waits for your approval, and its cost counts against its own daily cap. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
@@ -98,7 +100,7 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Stack.** TypeScript end to end, in one repository, with a web app, an API server, and a SQLite database.
 
-v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did. Chatting, approving and handoffs work today. Giving a bot a task to run later and seeing its activity log are the gaps: see [Not connected yet](#not-connected-yet).
+v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did. Chatting, approving, handoffs and seeing what a bot did work today. Giving a bot a task to run later is the gap: see [Not connected yet](#not-connected-yet).
 
 ## Schedules (v2)
 
@@ -117,8 +119,6 @@ Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`
 Some code for these is in the repository and has tests, but `src/main.ts` does not start it and the web app has no page for it. Do not expect it to work from a browser today.
 
 **The job queue worker.** Schedules add jobs to a bot's queue (and handoffs use the same queue). Handoff jobs are started by the handoff code. No code in `src/main.ts` starts a job from a schedule, runs it through the bot, and records how it ended, so scheduled prompts wait in the queue and never run. Jobs left `running` by a crash are also not recovered at start. The queue functions `claimNext` and `recover` exist and are tested.
-
-**Activity log.** Tool calls and approval decisions are recorded in the database, and `listActivity` in `src/activity/log.ts` reads them back. No web page or API route shows them yet, so for now the only view is the database itself.
 
 **Coding jobs.** The Claude and Codex drivers can run chats today. What is not connected is the job layer in `src/coding/`, meant to give each coding job its own branch, let the bot push only to that branch, open a pull request from one button, and end with a fixed-section report that says what the bot could not check. Nothing creates these jobs yet.
 

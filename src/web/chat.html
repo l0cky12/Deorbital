@@ -152,6 +152,14 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   #manage-list label { display: flex; align-items: center; gap: 12px; padding: 4px 8px; }
   #manage-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #manage-list .none { padding: 4px 8px; }
+  #activity { width: min(640px, calc(100vw - 32px)); }
+  #activity-about { margin: -8px 0 12px; }
+  #activity-list { list-style: none; flex: 1; min-height: 96px; overflow-y: auto; margin: 12px -8px 0; padding: 0; }
+  #activity-list > li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px; overflow-wrap: anywhere; }
+  #activity-list .none { padding: 4px 8px; }
+  .act-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; width: 100%; }
+  .act-head time { margin-left: auto; }
+  .act-asked { margin: 0; white-space: pre-wrap; }
   #palette { margin-top: 12vh; width: min(600px, calc(100vw - 32px)); max-height: 64vh; }
   .palette-field { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
   #search { flex: 1; min-width: 0; padding: 0; }
@@ -196,7 +204,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   .primary { font-weight: 600; }
   #chats-menu h3 { font-size: 13px; line-height: 20px; font-weight: 400; }
   #chat-title { font-size: 16px; line-height: 24px; }
-  #chat-meta, .msg .note, #memory-toggle, #approval-note, #toast, #manage-note, #palette-hint, #results small, #notes small, #notes .none, #notes-panel h2 { font-size: 13px; line-height: 20px; }
+  #chat-meta, .msg .note, #memory-toggle, #approval-note, #toast, #manage-note, #activity-note, #activity-about, .act-head, #palette-hint, #results small, #notes small, #notes .none, #notes-panel h2 { font-size: 13px; line-height: 20px; }
   #notes-panel h2 { font-weight: 400; }
   #notes b { font-weight: 600; }
   .start h2, dialog h2 { font-size: 18px; line-height: 24px; }
@@ -229,7 +237,9 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   .avatar .eye { fill: var(--bot-eye); }
   a { color: var(--accent); }
   .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
-  .danger, #manage-note, #notes b.job_failed { color: var(--error-text); }
+  .danger, #manage-note, #activity-note, #notes b.job_failed { color: var(--error-text); }
+  #activity-about, .act-head time { color: var(--muted); }
+  .act-result { font-weight: 600; }
   #notes b.needs_approval, #notes b.question { color: var(--accent); }
   #notes b.job_done { color: var(--ok-text); }
   .msg.user .body { background: var(--tint); }
@@ -298,7 +308,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   .round:hover:not(:disabled) { background: var(--tint); }
   .chat-switch { font: inherit; font-weight: 600; }
   #chats-menu .chat-item[aria-checked="true"] { background: var(--tint); }
-  #bots, #log, #approvals, #results, #manage-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  #bots, #log, #approvals, #results, #manage-list, #activity-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 
   #thread.scrolled .bar { border-bottom-color: var(--line); }
   #bell { grid-auto-flow: column; gap: 4px; width: auto; min-width: 32px; padding: 0 8px; }
@@ -345,6 +355,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   #ask-input { padding: 3px 12px; }
   .seg button[aria-pressed="true"] { background: var(--tint); }
   #manage-list label { border-radius: 8px; cursor: pointer; }
+  #activity-list > li + li { border-top: 1px solid var(--line); }
   #manage-list label:hover { background: var(--hover); }
   #manage-list input { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--accent); }
   .palette-field { border-bottom: 1px solid var(--line); }
@@ -575,6 +586,28 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
       <button id="ask-ok" type="submit"></button>
     </div>
   </form>
+</dialog>
+
+<dialog id="activity" aria-labelledby="activity-title">
+  <div class="dialog-body">
+    <div class="dialog-head">
+      <h2 id="activity-title">What the bot did</h2>
+      <button id="activity-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <p id="activity-about">Every call to Deorbital's tools, newest first, described the way an approval request shows it. The web, HTTP and file tools never keep header values, request bodies or file contents. An MCP tool's entry includes its arguments. Claude and Codex bots run their own tools, which are not listed.</p>
+    <div class="manage-bar">
+      <div class="seg" role="group" aria-label="What to show">
+        <button id="activity-all" type="button" aria-pressed="true">Everything</button>
+        <button id="activity-decisions" type="button" aria-pressed="false">Approvals</button>
+      </div>
+    </div>
+    <ol id="activity-list" aria-label="What the bot did, newest first"></ol>
+    <p id="activity-note" role="status" hidden></p>
+    <div class="dialog-actions">
+      <button id="activity-more" type="button" hidden>Show older</button>
+      <button id="activity-start" class="primary" type="button" hidden>Message the bot</button>
+    </div>
+  </div>
 </dialog>
 
 <dialog id="manage" aria-labelledby="manage-title">
@@ -901,7 +934,8 @@ function setBusy(busy) {
   syncSend();
   $("attach").disabled = !ready || state.limits.maxFiles === 0;
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
-  for (const b of document.querySelectorAll("#log button, #bots button, #chat-more, #chat-switch")) b.disabled = busy;
+  for (const b of document.querySelectorAll("#log button, #bots button, #chat-more")) b.disabled = busy;
+  $("chat-switch").disabled = state.botId === null; // during a run its menu offers only the bot's activity
   $("new").disabled = !ready;
   $("memory").disabled = !ready;
   $("open-search").disabled = !ready;
@@ -1158,6 +1192,7 @@ function botMenuButton(b) {
     $("bot-menu").replaceChildren(
       menuItem([pinned ? "Unpin" : "Pin to top"], () => setPinned(pinned ? null : b.id)),
       menuItem(["New chat with " + b.name], () => (b.id === state.botId ? openChat(null) : selectBot(b.id, null).catch((err) => showProblem(err.message)))),
+      activityMenuItem(b.id),
       el("hr", {}),
       el("a", { href: "/settings#bots-title", textContent: "Edit bots in Settings" }),
     );
@@ -1236,8 +1271,26 @@ for (const name of ["all", "unread"]) {
   });
 }
 
-/** The open chat's title opens the list of this bot's chats, grouped by day, with New chat and Manage chats. */
+/** Opens the bot's activity. It only reads, so unlike `menuItem` it also works while a reply is running. */
+function activityMenuItem(botId) {
+  const b = el("button", { type: "button", textContent: "What " + botName(botId) + " did" });
+  b.setAttribute("role", "menuitem");
+  b.addEventListener("click", () => {
+    closePop();
+    openActivity(botId);
+  });
+  return b;
+}
+
+/**
+ * The open chat's title opens the list of this bot's chats, grouped by day, with New chat, Manage chats and the
+ * bot's activity. While a reply is running only the activity is offered: switching chats would leave the run.
+ */
 function showChatsMenu() {
+  if (state.sending) {
+    $("chats-menu").replaceChildren(activityMenuItem(state.botId));
+    return showPop($("chats-menu"), $("chat-switch"), "left");
+  }
   const items = [menuItem([icon("plus"), "New chat"], () => openChat(null))];
   const groups = new Map();
   for (const c of state.chats) groups.set(dayGroup(c.createdAt), [...(groups.get(dayGroup(c.createdAt)) ?? []), c]);
@@ -1252,7 +1305,9 @@ function showChatsMenu() {
       items.push(item);
     }
   }
-  if (state.chats.length > 0) items.push(el("hr", {}), menuItem(["Manage chats…"], openManage));
+  items.push(el("hr", {}));
+  if (state.chats.length > 0) items.push(menuItem(["Manage chats…"], openManage));
+  items.push(activityMenuItem(state.botId));
   $("chats-menu").replaceChildren(...items);
   showPop($("chats-menu"), $("chat-switch"), "left");
   $("chats-menu").querySelector('[aria-checked="true"]')?.focus();
@@ -1475,6 +1530,110 @@ $("manage-delete").addEventListener("click", async () => {
   bulk((id) => api("/api/conversations/" + id, { method: "DELETE" }), "deleted").catch((e) => manageNote(e.message));
 });
 $("manage-close").addEventListener("click", () => $("manage").close());
+
+// activity rows: start. Only `el` from the page is used here, so the tests can run this block on a real response.
+const ACTIVITY_CLIP = 280;
+/** A log can span years, so its times always carry the year. */
+const activityWhen = (iso) => new Date(iso).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const OUTCOME_WORDS = { ran: "Ran", failed: "Tool error", blocked: "Blocked by your settings", denied: "Not run: you denied it", timed_out: "Not run: nobody answered in time" };
+function activityResult(e) {
+  if (e.kind === "approval") return e.timedOut ? "Nobody answered in time" : e.decision === "approved" ? "You approved" : "You denied";
+  return OUTCOME_WORDS[e.outcome] ?? (e.tool === "wake" ? "Woken from outside" : "");
+}
+const activityAsked = (e) =>
+  e.asked ?? (e.tool === "wake" ? "A signed request from outside started a run in a new chat." : "No details were recorded.");
+/** One entry: when, which tool, how it ended, and what it was asked to do. A long request is cut, and says so. */
+function activityItem(e) {
+  const asked = activityAsked(e);
+  const text = el("p", { className: "act-asked", textContent: asked.length > ACTIVITY_CLIP ? asked.slice(0, ACTIVITY_CLIP) + "…" : asked });
+  const kids = [
+    el("div", { className: "act-head" },
+      el("code", { className: "act-tool", textContent: e.tool }),
+      el("span", { className: "act-result", textContent: activityResult(e) }),
+      el("time", { dateTime: e.at, textContent: activityWhen(e.at) })),
+    text,
+  ];
+  if (asked.length > ACTIVITY_CLIP) {
+    const more = el("button", { type: "button", className: "quiet-link act-cut", textContent: "Shortened here. Show the rest" });
+    more.addEventListener("click", () => {
+      text.textContent = asked;
+      more.remove();
+    });
+    kids.push(more);
+  }
+  return el("li", {}, ...kids);
+}
+function activityEmpty(kind, name) {
+  return kind === "approval"
+    ? "No approvals yet. When " + name + " asks before using a tool, your answer, or that nobody answered in time, shows here."
+    : "Nothing recorded for " + name + " yet. Each time it uses one of Deorbital's tools, you will see here when, which tool, and what it was asked to do.";
+}
+// activity rows: end
+
+/** What a bot did and what the person decided, newest first, a page at a time. */
+const activity = { botId: null, kind: null, before: null, load: 0 };
+function activityNote(text) {
+  $("activity-note").hidden = !text;
+  $("activity-note").textContent = text ?? "";
+}
+/**
+ * Only the newest load may draw or report: an answer for another bot or filter that arrives late is dropped.
+ * A first page starts from an empty list, so a failed switch never leaves the old rows under the new filter.
+ */
+async function loadActivity(older) {
+  const load = ++activity.load;
+  const q = new URLSearchParams({ limit: "50" });
+  if (activity.kind) q.set("kind", activity.kind);
+  if (older) q.set("before", String(activity.before));
+  else {
+    activity.before = null;
+    $("activity-list").replaceChildren();
+    $("activity-more").hidden = true;
+    $("activity-start").hidden = true;
+  }
+  activityNote(null);
+  $("activity-more").disabled = true;
+  let page;
+  try {
+    page = await (await api("/api/bots/" + activity.botId + "/activity?" + q)).json();
+  } catch (err) {
+    if (load === activity.load) activityNote((older ? "Could not load older entries: " : "Could not load the activity: ") + err.message);
+    return;
+  } finally {
+    if (load === activity.load) $("activity-more").disabled = false;
+  }
+  if (load !== activity.load) return;
+  const name = botName(activity.botId);
+  activity.before = page.before;
+  const items = page.entries.map(activityItem);
+  if (older) $("activity-list").append(...items);
+  else $("activity-list").replaceChildren(...(items.length > 0 ? items : [el("li", { className: "none", textContent: activityEmpty(activity.kind, name) })]));
+  $("activity-more").hidden = page.before === null;
+  $("activity-start").hidden = older || items.length > 0;
+  $("activity-start").textContent = "Message " + name;
+}
+function showActivity(kind) {
+  activity.kind = kind;
+  $("activity-all").setAttribute("aria-pressed", String(kind === null));
+  $("activity-decisions").setAttribute("aria-pressed", String(kind === "approval"));
+  return loadActivity(false);
+}
+async function openActivity(botId) {
+  setNav(false);
+  activity.botId = botId;
+  $("activity-title").textContent = "What " + botName(botId) + " did";
+  $("activity").showModal();
+  await showActivity(null);
+}
+$("activity-all").addEventListener("click", () => showActivity(null));
+$("activity-decisions").addEventListener("click", () => showActivity("approval"));
+$("activity-more").addEventListener("click", () => loadActivity(true));
+$("activity-start").addEventListener("click", () => {
+  $("activity").close();
+  openBot(activity.botId);
+  focusInput();
+});
+$("activity-close").addEventListener("click", () => $("activity").close());
 
 /**
  * Stream one turn into the log, then reload the stored chat so message ids, the Stopped note and

@@ -144,13 +144,15 @@ test("without tools the request is the plain one it always was", async () => {
 
 // ---- the toolbox: approvals and execution --------------------------------------------------------------
 
-function toolboxFor(tools: ToolName[], web: { allowPrivateNetworks?: boolean } = {}) {
+const PROVIDER_KEY = "sk-or-v1-provider-key-from-the-vault";
+
+function toolboxFor(tools: ToolName[], web: { allowPrivateNetworks?: boolean } = {}, http: { allowPrivateNetworks?: boolean } = {}) {
   const db = openDb(join(tmp, "app.db"));
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
   const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
-  const provider = vault.add(LOCAL_OWNER, { name: "or", kind: "openrouter", apiKey: "sk-test" });
+  const provider = vault.add(LOCAL_OWNER, { name: "or", kind: "openrouter", apiKey: PROVIDER_KEY });
   const bot = bots.create(LOCAL_OWNER, { name: "Scout", instructions: "Be brief.", selection: { providerId: provider.id, model: "stub" }, tools });
-  const toolbox = createToolbox(db, { web, approvalPollMs: 5 });
+  const toolbox = createToolbox(db, { web, http, approvalPollMs: 5 });
   return { db, vault, bots, bot, toolbox, provider };
 }
 
@@ -291,8 +293,8 @@ test("leaving mid-wait stops the call and it never runs", async () => {
 // ---- the whole thing, through the real web server ------------------------------------------------------
 
 /** Start the app's real chat, toolbox and web server on top of the stub OpenRouter, and a stub web page. */
-async function app(openRouterBase: string, tools: ToolName[]) {
-  const { db, vault, bots, bot, toolbox } = toolboxFor(tools, { allowPrivateNetworks: true });
+async function app(openRouterBase: string, tools: ToolName[], http: { allowPrivateNetworks?: boolean } = {}) {
+  const { db, vault, bots, bot, toolbox } = toolboxFor(tools, { allowPrivateNetworks: true }, http);
   const providers = createProviders(db, vault, { openRouter: { baseUrl: openRouterBase } });
   const chat = createChat(db, bots, providers, toolbox);
   const settings = createSettingsApi({ vault, bots, providers });
@@ -364,4 +366,49 @@ test("chat: a blocked call reaches the model as a refusal, and the model's reply
   assert.equal(events(out.body).at(-1)!.assistant!.content, "I could not read it: blocked");
   assert.equal(fetched, false, "a blocked call must never touch the network");
   assert.deepEqual(listPending(db, { ownerId: LOCAL_OWNER }), []);
+});
+
+test("chat: the activity log keeps what the person was shown, never the provider key, header values, a request body or a file's content", async () => {
+  const secrets = { header: "Bearer header-value-secret", body: "request-body-secret", file: "file-content-secret" };
+  let received = "";
+  const api = await listen(
+    createServer((req, res) => {
+      req.on("data", (d) => (received += d));
+      req.on("end", () => res.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":true}'));
+      received += JSON.stringify(req.headers);
+    }),
+  );
+  // The model was told the token by its owner earlier in the chat, so it sends it in a header and a body.
+  const { base: orBase, seen } = await stubOpenRouter((w, n) =>
+    n === 1
+      ? toolCall("c1", "http_request", { method: "POST", url: `${api}/items?page=2`, headers: { authorization: secrets.header }, body: secrets.body })
+      : n === 2
+        ? toolCall("c2", "workspace_files", { op: "write", path: "notes.txt", content: secrets.file })
+        : { role: "assistant", content: "done" },
+  );
+  const { db, bot, chat, base } = await app(orBase, ["http_request", "workspace_files"], { allowPrivateNetworks: true });
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+
+  const reply = post(base, `/api/conversations/${conv.id}/messages`, { content: "Post the item, then note it down" });
+  const shown = await decideNext(db, "approved");
+  assert.equal((await reply).status, 200);
+
+  // The calls really ran with the secrets in them, so their absence below means something.
+  assert.match(received, /header-value-secret/);
+  assert.match(received, /request-body-secret/);
+  assert.equal(seen.length, 3);
+
+  const stored = JSON.stringify(db.prepare("SELECT * FROM activity_log").all());
+  for (const secret of [PROVIDER_KEY, secrets.header, secrets.body, secrets.file]) assert.ok(!stored.includes(secret), `the activity log holds ${secret}`);
+  // The model never sees the provider key, so it cannot pass it to a tool either.
+  assert.ok(!JSON.stringify(seen).includes(PROVIDER_KEY));
+  // What the log keeps is the summary the approval card showed, and the outcome.
+  assert.deepEqual(
+    listActivity(db, { ownerId: LOCAL_OWNER, botId: bot.id }).map((e) => [e.kind, e.action, e.detail]).reverse(),
+    [
+      ["approval", "http_request", { summary: shown.summary, status: "approved" }],
+      ["action", "http_request", { summary: `POST ${api}/items?page=2 with a 19-byte body and the headers authorization`, outcome: "ran" }],
+      ["action", "workspace_files", { summary: "write 19 bytes to notes.txt", outcome: "ran" }],
+    ],
+  );
 });

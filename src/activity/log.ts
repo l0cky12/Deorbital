@@ -3,6 +3,10 @@ import type { OwnerId } from "../db/owner.ts";
 
 export type Decision = "approved" | "denied";
 
+/** How a tool call ended. The toolbox writes one of these as `outcome` in an action's detail. */
+export const OUTCOMES = ["ran", "failed", "blocked", "denied", "timed_out"] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
 type Entry = {
   id: number;
   ownerId: OwnerId;

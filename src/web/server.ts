@@ -198,6 +198,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.answerQuestion(owner, Number(m[1]), await readJson(req)));
     } else if (at("GET", "/api/notifications")) {
       json(res, 200, approvals.notifications(owner));
+    } else if ((m = at("GET", `/api/bots/${ID}/activity`))) {
+      json(res, 200, approvals.activity(owner, m[1] as BotId, url.searchParams));
     } else if ((m = at("GET", `/api/bots/${ID}/rules`))) {
       json(res, 200, approvals.rules(owner, m[1] as BotId));
     } else if ((m = at("PUT", `/api/bots/${ID}/rules/([a-z_]+)`))) {
