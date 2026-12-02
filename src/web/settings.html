@@ -831,6 +831,7 @@ const clean = (id) => {
   dirty.delete(id);
   before[id] = values(id);
   idle();
+  if (pending && !(pending.ids || dirtyHere()).some((held) => dirty.has(held))) hideLeave(); // nothing left to warn about
 };
 /** Each form's filled button, and what else keeps it from being pressed. Import and the fallback have their own rules. */
 const SUBMIT = {
@@ -1393,8 +1394,21 @@ async function loadSchedules(botId, poll = false) {
   }));
 }
 
-const nameScheduleBot = () => { const o = $("sched-bot").selectedOptions[0]; $("sched-for").textContent = o ? " for " + o.textContent : ""; };
-$("sched-bot").addEventListener("change", () => { say($("sched-status"), ""); nameScheduleBot(); showSchedulesOf($("sched-bot").value); });
+/** The bot the new-schedule form is for. Picking another bot moves the draft to it, so a draft with edits asks first. */
+let schedBotShown = "";
+const nameScheduleBot = () => { schedBotShown = $("sched-bot").value; const o = $("sched-bot").selectedOptions[0]; $("sched-for").textContent = o ? " for " + o.textContent : ""; };
+$("sched-bot").addEventListener("change", () => {
+  const wanted = $("sched-bot").value;
+  $("sched-bot").value = schedBotShown;
+  guard(["sched-form"], () => {
+    $("sched-form").reset();
+    clean("sched-form");
+    $("sched-bot").value = wanted;
+    say($("sched-status"), "");
+    nameScheduleBot();
+    showSchedulesOf(wanted);
+  });
+});
 
 $("sched-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1488,8 +1502,21 @@ async function loadWatches(botId) {
   }));
 }
 
-const nameWatchBot = () => { const o = $("watch-bot").selectedOptions[0]; $("watch-for").textContent = o ? " for " + o.textContent : ""; };
-$("watch-bot").addEventListener("change", () => { say($("watch-status"), ""); nameWatchBot(); showWatchesOf($("watch-bot").value); });
+/** The bot the new-watch form is for; a draft with edits asks before it moves to another bot. */
+let watchBotShown = "";
+const nameWatchBot = () => { watchBotShown = $("watch-bot").value; const o = $("watch-bot").selectedOptions[0]; $("watch-for").textContent = o ? " for " + o.textContent : ""; };
+$("watch-bot").addEventListener("change", () => {
+  const wanted = $("watch-bot").value;
+  $("watch-bot").value = watchBotShown;
+  guard(["watch-form"], () => {
+    $("watch-form").reset();
+    clean("watch-form");
+    $("watch-bot").value = wanted;
+    say($("watch-status"), "");
+    nameWatchBot();
+    showWatchesOf(wanted);
+  });
+});
 
 $("watch-form").addEventListener("submit", async (e) => {
   e.preventDefault();
