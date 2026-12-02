@@ -23,6 +23,7 @@ import { createToolbox } from "../src/tools/toolbox.ts";
 import { setCap } from "../src/usage/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault, type Vault } from "../src/vault/vault.ts";
+import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createLinkApi } from "../src/web/link.ts";
 
 const SCREEN = { width: 1280, height: 800 };
@@ -334,4 +335,29 @@ test("the tool is offered only with a laptop picked, and never to a helper anoth
   assert.equal(names(noLaptop, "chat"), undefined);
   assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, maxSteps: 0 } }), /maxSteps must be a whole number from 1 to 200/);
   assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, deviceId: "nope" as DeviceId } }), /not one of your paired laptops/);
+});
+
+test("the approvals API hands the card its screenshot and point, offers no Always allow, and the activity links each screenshot", async () => {
+  const s = await setup(script(computerCall({ action: "screenshot" }), computerCall({ action: "click", x: 40, y: 30 })));
+  const api = createApprovalsApi({ db: s.db, bots: s.bots });
+  let seenCard: (Approval & { alwaysAllow: string }) | undefined;
+  const person = owner(s.db, (a) => {
+    if (a.summary.startsWith("Click")) {
+      seenCard = api.pending(LOCAL_OWNER, s.bot.id)[0];
+      assert.throws(() => api.answer(LOCAL_OWNER, a.id, { decision: "always_allow" }), /Every action on a laptop asks you first/);
+    }
+    return "approved";
+  });
+  await ask(s);
+  person.stop();
+
+  assert.equal(seenCard?.alwaysAllow, "every_action");
+  const card = seenCard!.detail as ComputerApproval;
+  assert.deepEqual(card.action, { type: "click", x: 40, y: 30 });
+  const shot = api.screenshot(LOCAL_OWNER, card.screenshotId!);
+  assert.deepEqual([shot.mime, shot.width, shot.height, shot.data.toString("base64")], ["image/jpeg", 1280, 800, JPEG]);
+  assert.throws(() => api.screenshot(LOCAL_OWNER, 9999), /no such screenshot/);
+
+  const page = api.activity(LOCAL_OWNER, s.bot.id, new URLSearchParams("kind=action"));
+  assert.deepEqual(page.entries.map((e) => e.kind === "action" && typeof e.screenshotId === "number"), [true, true]);
 });
