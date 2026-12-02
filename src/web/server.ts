@@ -16,6 +16,7 @@ import type { ApprovalsApi } from "./approvals.ts";
 import type { AuthApi } from "./auth.ts";
 import type { DevicesApi } from "./devices.ts";
 import { HttpError, json, readBody, readJson } from "./http.ts";
+import type { LinkApi } from "./link.ts";
 import type { MemoriesApi } from "./memories.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
@@ -47,6 +48,8 @@ export type WebDeps = {
   triggers?: TriggersApi;
   /** Paired laptops. Without it the /api/devices routes are not served. */
   devices?: DevicesApi;
+  /** The signed link to those laptops, and its kill switch. Without it their routes are not served. */
+  link?: LinkApi;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
@@ -68,6 +71,8 @@ const PUBLIC_ROUTES: readonly (readonly [method: string, path: RegExp])[] = [
   ["POST", new RegExp(`^/api/bots/${ID}/wake$`)], // checks its own signature
   ["POST", new RegExp(`^/api/triggers/${ID}/event$`)], // so does a trigger
   ["POST", /^\/api\/devices\/claim$/], // checks its own pairing code
+  ["GET", new RegExp(`^/api/devices/${ID}/link$`)], // a laptop signs each link request with its own key
+  ["POST", new RegExp(`^/api/devices/${ID}/link$`)],
 ];
 const isPublic = (method: string | undefined, path: string): boolean => PUBLIC_ROUTES.some(([m, p]) => m === method && p.test(path));
 
@@ -119,6 +124,10 @@ export function createWebServer(deps: WebDeps): Server {
   const devicesApi = (): DevicesApi => {
     if (!deps.devices) throw new HttpError(404, "not found");
     return deps.devices;
+  };
+  const linkApi = (): LinkApi => {
+    if (!deps.link) throw new HttpError(404, "not found");
+    return deps.link;
   };
 
   /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
@@ -297,6 +306,14 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, devicesApi().rename(owner, m[1] as DeviceId, await readJson(req)));
     } else if ((m = at("POST", `/api/devices/${ID}/revoke`))) {
       json(res, 200, devicesApi().revoke(owner, m[1] as DeviceId));
+    } else if (at("POST", "/api/devices/stop")) {
+      json(res, 200, linkApi().stop(owner));
+    } else if ((m = at("POST", `/api/devices/${ID}/ping`))) {
+      json(res, 200, await linkApi().ping(owner, m[1] as DeviceId));
+    } else if ((m = at("GET", `/api/devices/${ID}/link`))) {
+      linkApi().open(m[1] as DeviceId, req, res);
+    } else if ((m = at("POST", `/api/devices/${ID}/link`))) {
+      json(res, 200, await linkApi().result(m[1] as DeviceId, req));
     } else if ((m = at("GET", `/api/bots/${ID}/approvals`))) {
       json(res, 200, approvals.pending(owner, m[1] as BotId));
     } else if ((m = at("POST", "/api/approvals/([0-9]+)"))) {

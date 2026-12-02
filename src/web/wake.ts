@@ -31,6 +31,15 @@ export function signaturesMatch(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * A request's timestamp in milliseconds, or undefined when it is not whole seconds since 1970 or is further from
+ * `now` than the tolerance, either way.
+ */
+export function freshTimestampMs(timestamp: string, now: Date): number | undefined {
+  const at = /^[0-9]{1,15}$/.test(timestamp) ? Number(timestamp) * 1000 : NaN;
+  return Math.abs(now.getTime() - at) <= TOLERANCE_MS ? at : undefined;
+}
+
 type Headers = Record<string, string | string[] | undefined>;
 
 /**
@@ -45,9 +54,9 @@ export function createSignedCallCheck(now: () => Date) {
     const signature = headers[SIGNATURE_HEADER];
     if (typeof timestamp !== "string" || typeof signature !== "string") throw new HttpError(401, "unsigned request");
 
-    const at = /^[0-9]{1,15}$/.test(timestamp) ? Number(timestamp) * 1000 : NaN;
     if (!signaturesMatch(signature, signWake(secret, timestamp, path, body))) throw new HttpError(401, "bad signature");
-    if (!(Math.abs(now().getTime() - at) <= TOLERANCE_MS)) throw new HttpError(401, "stale or malformed timestamp");
+    const at = freshTimestampMs(timestamp, now());
+    if (at === undefined) throw new HttpError(401, "stale or malformed timestamp");
 
     const t = now().getTime();
     for (const [sig, expires] of used) if (expires < t) used.delete(sig);

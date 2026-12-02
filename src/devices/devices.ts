@@ -166,6 +166,11 @@ export function createDevices(db: DatabaseSync, deps: { key: Buffer; now?: () =>
       return r && { owner: r.owner_id as OwnerId, secret: open(deps.key, bind(r.owner_id, id), r.secret) };
     },
 
+    /** Note that an active laptop was just heard from. */
+    seen(id: DeviceId): void {
+      db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ? AND status = 'active'").run(now().toISOString(), id);
+    },
+
     /** Hear of each revoke after it is saved, to close what the device still has open. Returns the unsubscribe. */
     onRevoke(listener: (id: DeviceId, owner: OwnerId) => void): () => void {
       revokeListeners.add(listener);

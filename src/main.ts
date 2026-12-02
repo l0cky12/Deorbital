@@ -10,6 +10,7 @@ import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
 import { createDevices } from "./devices/devices.ts";
+import { createLink } from "./devices/link.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
 import { loadMcpConfig, startMcp } from "./mcp/mcp.ts";
 import { createHandoffs } from "./handoff/handoff.ts";
@@ -31,6 +32,7 @@ import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
 import { createAuthApi, newSetupCode } from "./web/auth.ts";
 import { createDevicesApi } from "./web/devices.ts";
+import { createLinkApi } from "./web/link.ts";
 import { loadAssets } from "./web/assets.ts";
 import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
@@ -125,6 +127,7 @@ const toolbox = createToolbox(db, {
 const scheduler = createScheduler(db, queue, bots);
 const triggers = createTriggers(db, { key: vaultKey, queue, bots });
 const devices = createDevices(db, { key: vaultKey });
+const link = createLink(db, { devices });
 const watches = createWatches(db, { queue, bots, check: createCheck({ allowPrivateNetworks: privateNetworks }) });
 
 const chat = createChat(db, bots, providers, toolbox, {
@@ -147,7 +150,8 @@ const server = createWebServer({
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),
-  devices: createDevicesApi({ devices }),
+  devices: createDevicesApi({ devices, link }),
+  link: createLinkApi({ db, devices, link }),
   approvals: createApprovalsApi({ db, bots }),
   usage: createUsageApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),
