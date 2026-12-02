@@ -1,11 +1,12 @@
 import { createHmac } from "node:crypto";
 import type { BotId } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { signaturesMatch } from "../devices/link-signature.ts";
 import { isRecord } from "../providers/types.ts";
 import { GITHUB_NAME } from "../triggers/filter.ts";
 import { InvalidTrigger, type Trigger, type TriggerId, type Triggers } from "../triggers/triggers.ts";
 import { HttpError, parseJson } from "./http.ts";
-import { createSignedCallCheck, signaturesMatch } from "./wake.ts";
+import { createSignedCallCheck } from "./wake.ts";
 
 export const GITHUB_SIGNATURE_HEADER = "x-hub-signature-256";
 const GITHUB_EVENT_HEADER = "x-github-event";

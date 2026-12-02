@@ -6,37 +6,25 @@ import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
 import type { DeviceId, Devices } from "../devices/devices.ts";
 import { COMPUTER_TOOL, LinkError, type ActionOutcome, type Link, type LinkStream } from "../devices/link.ts";
-import { signLink, type LinkFrame } from "../devices/link-signature.ts";
+import {
+  freshTimestampMs,
+  HELLO_HEADER,
+  parseHello,
+  SEQUENCE_HEADER,
+  SIGNATURE_HEADER,
+  signaturesMatch,
+  signLink,
+  TIMESTAMP_HEADER,
+} from "../devices/link-signature.ts";
 import { isRecord } from "../providers/types.ts";
 import { HttpError, json, parseJson, readBody } from "./http.ts";
-import { freshTimestampMs, SIGNATURE_HEADER, signaturesMatch, TIMESTAMP_HEADER } from "./wake.ts";
 
-export const SEQUENCE_HEADER = "x-deorbital-sequence";
 /** A result may carry a screenshot. */
 const MAX_RESULT_BYTES = 8 * 1024 * 1024;
 const KEEPALIVE_MS = 20_000;
 const PING_TIMEOUT_MS = 15_000;
 
 type Headers = Record<string, string | string[] | undefined>;
-
-/** The three headers a laptop sends with a request it signed with `signLink`, direction `to-server`. */
-export function linkHeaders(secret: string, deviceId: string, seq: number, timestamp: string, body: Buffer | string): Record<string, string> {
-  return {
-    [TIMESTAMP_HEADER]: timestamp,
-    [SEQUENCE_HEADER]: String(seq),
-    [SIGNATURE_HEADER]: signLink(secret, { direction: "to-server", deviceId, seq, timestamp }, body),
-  };
-}
-
-/**
- * What a frame from the server says, or undefined unless the server signed it for this laptop. The laptop must still
- * refuse a `seq` that is not above the last one it took, and a `timestamp` that is too old.
- */
-export function readFrame(secret: string, deviceId: string, frame: LinkFrame): unknown {
-  const { seq, timestamp, body, signature } = frame;
-  if (!signaturesMatch(signature, signLink(secret, { direction: "to-laptop", deviceId, seq, timestamp }, body))) return undefined;
-  return JSON.parse(body);
-}
 
 function signedHeaders(headers: Headers): { timestamp: string; signature: string; seq: number } {
   const { [TIMESTAMP_HEADER]: timestamp, [SIGNATURE_HEADER]: signature, [SEQUENCE_HEADER]: sequence } = headers;
@@ -87,9 +75,14 @@ export function createLinkApi({ db, devices, link, now = () => new Date(), pingT
   }
 
   return {
-    /** A laptop opens its stream of actions, as server-sent events. Its signed body is empty. */
+    /** A laptop opens its stream of actions, as server-sent events. It signs its hello header as the body. */
     open(id: DeviceId, req: IncomingMessage, res: ServerResponse): void {
-      const credentials = verify(id, signedHeaders(req.headers), Buffer.alloc(0));
+      const signed = signedHeaders(req.headers);
+      const helloText = req.headers[HELLO_HEADER];
+      if (typeof helloText !== "string") throw new HttpError(400, `send the laptop's platform and screen size in the ${HELLO_HEADER} header`);
+      const hello = parseHello(helloText);
+      if ("invalid" in hello) throw new HttpError(400, hello.invalid); // before the sequence number is taken, so a client's mistake does not use it up
+      const credentials = verify(id, signed, Buffer.from(helloText));
       res.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff" });
       res.flushHeaders();
       const stream: LinkStream = {
@@ -102,7 +95,7 @@ export function createLinkApi({ db, devices, link, now = () => new Date(), pingT
         clearInterval(keepalive);
         link.closed(id, stream);
       });
-      link.open(id, credentials, stream);
+      link.open(id, credentials, stream, hello);
     },
 
     /** A laptop posts the result of the action it was sent. 409 for an action that is not the one in flight on it. */

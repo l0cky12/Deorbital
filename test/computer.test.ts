@@ -95,7 +95,7 @@ function fakeLaptop(link: Link, devices: Devices, opts: { onAction?: (a: Action)
       });
     },
     close() {},
-  });
+  }, { platform: "Linux", screen: SCREEN });
   return { id: device.id, actions };
 }
 

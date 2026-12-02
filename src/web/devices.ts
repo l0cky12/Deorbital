@@ -3,13 +3,14 @@ import { createLimiter, type Limiter } from "../auth/limiter.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { deviceInput, InvalidDevice, type Device, type DeviceId, type Devices } from "../devices/devices.ts";
 import type { Link } from "../devices/link.ts";
+import type { Hello } from "../devices/link-signature.ts";
 import { isRecord } from "../providers/types.ts";
 import { addressOf, heldBack } from "./auth.ts";
 import { HttpError, json, readJson } from "./http.ts";
 
 export type DevicesDeps = {
   devices: Pick<Devices, "list" | "startPairing" | "claim" | "rename" | "revoke">;
-  link: Pick<Link, "connected">;
+  link: Pick<Link, "connection">;
   /** Wrong pairing codes per address. Its own, so a laptop's wrong guesses never slow the owner's sign-in. */
   limiter?: Limiter;
 };
@@ -31,8 +32,10 @@ export function createDevicesApi({ devices, link, limiter = createLimiter() }: D
   };
 
   return {
-    /** `connected` says whether the laptop's stream is open now. */
-    list: (owner: OwnerId): { devices: (Device & { connected: boolean })[] } => ({ devices: devices.list(owner).map((d) => ({ ...d, connected: link.connected(d.id) })) }),
+    /** `connection` is what the laptop said about itself when its stream opened, or null when it is not connected now. */
+    list: (owner: OwnerId): { devices: (Device & { connection: Hello | null })[] } => ({
+      devices: devices.list(owner).map((d) => ({ ...d, connection: link.connection(d.id) ?? null })),
+    }),
 
     startPairing: (owner: OwnerId): ReturnType<Devices["startPairing"]> => devices.startPairing(owner),
 

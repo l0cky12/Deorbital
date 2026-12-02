@@ -14,7 +14,7 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createDevices, type DeviceId, type Devices } from "../src/devices/devices.ts";
 import { COMPUTER_TOOL, createLink, LinkError, type Link, type LinkErrorCode, type LinkSession } from "../src/devices/link.ts";
-import { signLink, type LinkFrame } from "../src/devices/link-signature.ts";
+import { HELLO_HEADER, linkHeaders, readFrame, SEQUENCE_HEADER, SIGNATURE_HEADER, signLink, TIMESTAMP_HEADER, type LinkFrame } from "../src/devices/link-signature.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
@@ -27,13 +27,12 @@ import { createApprovalsApi } from "../src/web/approvals.ts";
 import { loadAssets } from "../src/web/assets.ts";
 import { createAuthApi } from "../src/web/auth.ts";
 import { createDevicesApi } from "../src/web/devices.ts";
-import { createLinkApi, linkHeaders, readFrame, SEQUENCE_HEADER } from "../src/web/link.ts";
+import { createLinkApi } from "../src/web/link.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 import { createUsageApi } from "../src/web/usage.ts";
-import { SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
 
 const PASSWORD = "correct horse battery";
 const PING_TIMEOUT_MS = 150;
@@ -124,7 +123,11 @@ function sign(laptop: Laptop, body: string, seq: number = (laptop.seq += 1)): Si
   return linkHeaders(laptop.secret, laptop.id, seq, stamp(), body);
 }
 
-const getLink = (id: string, headers: Signed, signal?: AbortSignal) => fetch(`${base}/api/devices/${id}/link`, { headers, signal });
+const HELLO = { platform: "Linux X11", screen: { width: 1920, height: 1080 } };
+/** The hello every stream request carries. The laptop signs it as the request's body. */
+const HELLO_TEXT = JSON.stringify(HELLO);
+const getLink = (id: string, headers: Signed, signal?: AbortSignal, hello: string | null = HELLO_TEXT) =>
+  fetch(`${base}/api/devices/${id}/link`, { headers: hello === null ? headers : { [HELLO_HEADER]: hello, ...headers }, signal });
 const postLink = (id: string, body: string, headers: Signed) => fetch(`${base}/api/devices/${id}/link`, { method: "POST", headers, body });
 const answer = (laptop: Laptop, body: unknown) => postLink(laptop.id, JSON.stringify(body), sign(laptop, JSON.stringify(body)));
 const owner = (method: string, path: string, withCookie = true) => fetch(base + path, { method, headers: withCookie ? { Cookie: cookie } : {} });
@@ -145,7 +148,7 @@ type Stream = {
 
 async function openStream(laptop: Laptop): Promise<Stream> {
   const abort = new AbortController();
-  const res = await getLink(laptop.id, sign(laptop, ""), abort.signal);
+  const res = await getLink(laptop.id, sign(laptop, HELLO_TEXT), abort.signal);
   assert.equal(res.status, 200, "the stream opens");
   assert.equal(res.headers.get("content-type"), "text/event-stream");
   const reader = res.body!.getReader();
@@ -219,10 +222,10 @@ async function stillWaiting(act: Promise<unknown>): Promise<void> {
 
 test("a valid message: the server sends an action over the stream, the laptop posts its result, and the caller gets it", async () => {
   const laptop = pair();
-  assert.equal(link.connected(laptop.id), false);
+  assert.equal(link.connection(laptop.id), undefined);
   clock = new Date(clock.getTime() + 60_000);
   const stream = await openStream(laptop);
-  assert.equal(link.connected(laptop.id), true);
+  assert.deepEqual(link.connection(laptop.id), HELLO);
   assert.equal(devices.list(LOCAL_OWNER)[0]!.lastSeenAt, clock.toISOString(), "a verified request marks the laptop as seen");
 
   const act = sessionOn(laptop).act({ type: "click", x: 10, y: 20 });
@@ -270,7 +273,7 @@ test("a replay: the same signed request sent twice is refused the second time", 
   assert.equal(await act, "done");
   await refused(await postLink(laptop.id, body, headers), 409, /sequence number 2 is not above 2/);
 
-  const open = sign(laptop, "");
+  const open = sign(laptop, HELLO_TEXT);
   const reopened = await getLink(laptop.id, open);
   assert.equal(reopened.status, 200);
   await reopened.body!.cancel();
@@ -326,10 +329,10 @@ test("a revoked key: the laptop's actions end, its stream gets a signed stop and
   await rejectsWith(queued, "revoked");
   assert.deepEqual((await stream.message()).says, { type: "stop" });
   assert.equal(await stream.next(), undefined, "the server closed the stream");
-  assert.equal(link.connected(laptop.id), false);
+  assert.equal(link.connection(laptop.id), undefined);
 
   await refused(await answer(laptop, { id, result: "late" }), 401, /this laptop is not paired/);
-  await refused(await getLink(laptop.id, sign(laptop, "")), 401, /this laptop is not paired/);
+  await refused(await getLink(laptop.id, sign(laptop, HELLO_TEXT)), 401, /this laptop is not paired/);
   await rejectsWith(session.act("third"), "stopped");
   assert.throws(() => sessionOn(laptop), LinkError);
 });
@@ -404,7 +407,7 @@ test("a held-back message: one delivered after a later one, or more than 5 minut
 
 test("a replay after a restart is still refused, and the server's own numbers keep rising", async () => {
   const laptop = pair();
-  const openHeaders = sign(laptop, "");
+  const openHeaders = sign(laptop, HELLO_TEXT);
   const first = await getLink(laptop.id, openHeaders);
   assert.equal(first.status, 200);
   const act = sessionOn(laptop).act("before");
@@ -463,8 +466,8 @@ test("the kill switch stops a running action, the waiting ones and the run, deni
   assert.equal(logged.length, 1);
   assert.deepEqual(JSON.parse(logged[0]!.detail), { stoppedActions: 2, deniedApprovals: 1, laptopsTold: 2, summary: "Stopped everything on the paired laptops." });
 
-  const listed = (await (await owner("GET", "/api/devices")).json()) as { devices: { id: string; connected: boolean }[] };
-  assert.deepEqual(listed.devices.map((d) => d.connected), [true, true], "the streams stay open");
+  const listed = (await (await owner("GET", "/api/devices")).json()) as { devices: { id: string; connection: unknown }[] };
+  assert.deepEqual(listed.devices.map((d) => d.connection), [HELLO, HELLO], "the streams stay open");
   const next = sessionOn(laptop).act("a new run");
   const fresh = await sentAction(stream);
   assert.equal((await answer(laptop, { id: fresh.id, result: "works" })).status, 200);
@@ -478,7 +481,22 @@ test("the kill switch and the ping need a session, and the laptop's routes do no
   }
   await refused(await getLink(laptop.id, {}), 401, /unsigned request/);
   await refused(await postLink(laptop.id, "{}", {}), 401, /unsigned request/);
-  await refused(await getLink("00000000-0000-4000-8000-000000000000", sign(laptop, "")), 401, /this laptop is not paired/);
+  await refused(await getLink("00000000-0000-4000-8000-000000000000", sign(laptop, HELLO_TEXT)), 401, /this laptop is not paired/);
+});
+
+test("the stream needs a signed hello with the platform and screen size, and a bad one does not use up the number", async () => {
+  const laptop = pair();
+  await refused(await getLink(laptop.id, sign(laptop, ""), undefined, null), 400, /platform and screen size/);
+  for (const bad of ["not json", "{}", JSON.stringify({ ...HELLO, extra: 1 }), JSON.stringify({ ...HELLO, platform: " " }), JSON.stringify({ ...HELLO, screen: { width: 0, height: 800 } })]) {
+    await refused(await getLink(laptop.id, sign(laptop, bad), undefined, bad), 400, /hello|platform|screen/);
+  }
+  const forged = JSON.stringify({ ...HELLO, screen: { width: 640, height: 480 } });
+  await refused(await getLink(laptop.id, sign(laptop, HELLO_TEXT), undefined, forged), 401, /bad signature/);
+
+  const res = await getLink(laptop.id, sign(laptop, HELLO_TEXT, 1));
+  assert.equal(res.status, 200, "none of the refusals above took sequence number 1");
+  assert.deepEqual(link.connection(laptop.id), HELLO);
+  await res.body!.cancel();
 });
 
 test("the whole loop over HTTP: pair with a code, open the stream, and answer the owner's ping", async () => {
@@ -487,12 +505,12 @@ test("the whole loop over HTTP: pair with a code, open the stream, and answer th
   assert.equal(claimed.status, 201);
   const { device, secret } = (await claimed.json()) as { device: { id: DeviceId }; secret: string };
   const laptop: Laptop = { id: device.id, secret, seq: 0 };
-  const connected = async () => ((await (await owner("GET", "/api/devices")).json()) as { devices: { connected: boolean }[] }).devices[0]!.connected;
+  const connection = async () => ((await (await owner("GET", "/api/devices")).json()) as { devices: { connection: unknown }[] }).devices[0]!.connection;
 
-  assert.equal(await connected(), false);
+  assert.equal(await connection(), null);
   await refused(await owner("POST", `/api/devices/${laptop.id}/ping`), 409, /this laptop is not connected/);
   const stream = await openStream(laptop);
-  assert.equal(await connected(), true);
+  assert.deepEqual(await connection(), HELLO, "the owner sees the platform and screen size the laptop said when it connected");
 
   const ping = owner("POST", `/api/devices/${laptop.id}/ping`);
   const sent = await sentAction(stream);
@@ -532,13 +550,13 @@ test("a dropped stream ends the laptop's actions as offline, and a new stream re
   const second = await openStream(laptop);
   await rejectsWith(lost, "offline");
   assert.equal(await first.next(), undefined, "the server closed the stream it replaced");
-  assert.equal(link.connected(laptop.id), true);
+  assert.deepEqual(link.connection(laptop.id), HELLO);
 
   const dropped = session.act("second");
   await sentAction(second);
   second.drop();
   await rejectsWith(dropped, "offline");
-  assert.equal(link.connected(laptop.id), false);
+  assert.equal(link.connection(laptop.id), undefined);
 });
 
 test("a caller's signal calls an action off: the laptop is told to stop, and the next action goes out", async () => {

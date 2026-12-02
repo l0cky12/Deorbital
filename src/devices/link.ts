@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { OwnerId } from "../db/owner.ts";
 import type { DeviceId, Devices } from "./devices.ts";
-import { signedFrame, type LinkDirection, type LinkFrame } from "./link-signature.ts";
+import { signedFrame, type Hello, type LinkDirection, type LinkFrame } from "./link-signature.ts";
 
 /** The tool whose pending approvals the kill switch denies. */
 export const COMPUTER_TOOL = "computer";
@@ -38,7 +38,7 @@ type SessionState = { ended: boolean };
 type Channel = {
   owner: OwnerId;
   /** The key is kept with the stream, so a revoked laptop can still be sent a signed stop. */
-  open?: { secret: string; stream: LinkStream };
+  open?: { secret: string; stream: LinkStream; hello: Hello };
   inFlight?: Waiting;
   queue: Waiting[];
   sessions: Set<SessionState>;
@@ -148,11 +148,11 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
     },
 
     /** A laptop's verified stream is open. It replaces the one that laptop had, whose actions are lost with it. */
-    open(id: DeviceId, credentials: { owner: OwnerId; secret: string }, stream: LinkStream): void {
+    open(id: DeviceId, credentials: { owner: OwnerId; secret: string }, stream: LinkStream, hello: Hello): void {
       const channel = channelOf(id, credentials.owner);
       const old = channel.open;
       rejectAll(channel, "offline");
-      channel.open = { secret: credentials.secret, stream };
+      channel.open = { secret: credentials.secret, stream, hello };
       old?.stream.close();
     },
 
@@ -229,7 +229,8 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
       return { stoppedActions, laptopsTold };
     },
 
-    connected: (id: DeviceId): boolean => channels.get(id)?.open !== undefined,
+    /** What a connected laptop said about itself when its stream opened. Undefined when it is not connected. */
+    connection: (id: DeviceId): Hello | undefined => channels.get(id)?.open?.hello,
   };
 }
 
