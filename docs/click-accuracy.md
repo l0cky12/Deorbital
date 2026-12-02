@@ -34,7 +34,7 @@ Cost is the `usage.cost` OpenRouter returns for each call. GLM's 20 calls cost $
 - Each task is scored on the first action only, not on a chain of steps. A "type in a field" task counts the click into the field.
 - The screens are clean and the targets are labelled. Dense web pages, small high-DPI text, and screens that scale differently are untested.
 - Coordinates must be in screenshot pixels. Gemma shows a model can silently answer on another grid, so #104 should check the model it ships with, not assume it.
-- One run per model at temperature 0.
+- Temperature 0, so each model answers the same way on a rerun. GLM was run twice; Gemma once.
 
 ## Rerun
 
