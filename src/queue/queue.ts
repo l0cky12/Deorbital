@@ -34,9 +34,9 @@ export type JobStatus = "queued" | "running" | "awaiting_approval" | "succeeded"
 const JOB_SOURCES = ["schedule", "handoff"] as const satisfies readonly RunSource[];
 export type JobSource = (typeof JOB_SOURCES)[number];
 
-export type NewJob = { ownerId: OwnerId; botId: string; prompt: string; title?: string; scheduleId?: string; conversationId?: ConversationId } & (
-  | { source: Exclude<JobSource, "handoff"> }
-  | { source: "handoff"; delegatedBy: string }
+export type NewJob = { ownerId: OwnerId; botId: string; prompt: string; title?: string; scheduleId?: string } & (
+  | { source: Exclude<JobSource, "handoff">; conversationId?: ConversationId }
+  | { source: "handoff"; delegatedBy: string; conversationId?: never }
 );
 
 export type Job = {
