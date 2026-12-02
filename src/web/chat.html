@@ -769,6 +769,7 @@ matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false))
  * seen without scrolling. What the bot wrote is untrusted text, so it goes in as text.
  */
 let shownWaiting = null;
+let waitingNote = null; // why the last answer was refused; drawn above the cards until an answer goes through
 async function refreshWaiting() {
   const botId = state.botId;
   if (!botId) return;
@@ -812,6 +813,7 @@ async function refreshWaiting() {
   keepBottom(() => {
     $("approvals").hidden = key === "";
     $("approvals").replaceChildren(
+      ...(waitingNote ? [el("p", { id: "approval-note", textContent: waitingNote })] : []),
       ...questions.map((q) =>
         card(botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("/api/questions/" + q.id, { answer: o })))),
       ),
@@ -831,10 +833,9 @@ async function answerWaiting(path, body) {
   for (const b of $("approvals").querySelectorAll("button")) b.disabled = true;
   try {
     await postJson(path, body);
-    $("approval-note")?.remove();
+    waitingNote = null;
   } catch (err) {
-    $("approval-note")?.remove();
-    $("approvals").prepend(el("p", { id: "approval-note", textContent: err.message }));
+    waitingNote = err.message;
   }
   shownWaiting = null;
   await Promise.all([refreshWaiting(), refreshNotifications()]);
@@ -1436,6 +1437,7 @@ async function selectBot(botId, conversationId, focusMessageId) {
     remember("deorbital.lastBot", botId);
     $("memory").checked = true;
     shownWaiting = null;
+    waitingNote = null;
     $("approvals").hidden = true;
     renderHead();
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
