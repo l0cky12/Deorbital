@@ -24,14 +24,18 @@ export function shotSize(screen: Size): Size {
   return { width: Math.max(1, Math.round(screen.width * scale)), height: Math.max(1, Math.round(screen.height * scale)) };
 }
 
-/** Runs a command and resolves with its output. Rejects when it fails, or with an AbortError when `signal` aborts. */
-function run(command: string, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string> {
+/**
+ * Runs a command, with `input` on its standard input, and resolves with its output. Rejects when it fails, or with an
+ * AbortError when `signal` aborts.
+ */
+function run(command: string, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal, input = ""): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(command, args, { env, signal, encoding: "utf8" }, (err, stdout, stderr) => {
+    const child = execFile(command, args, { env, signal, encoding: "utf8" }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout);
       if (signal.aborted) return reject(signal.reason);
       reject(Object.assign(new Error(`${command} failed: ${stderr.trim() || err.message}`), { code: (err as { code?: unknown }).code, stderr }));
     });
+    child.stdin?.end(input);
   });
 }
 
@@ -109,8 +113,8 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
     return { mime: "image/jpeg", data: data.toString("base64"), width: shot.width, height: shot.height };
   }
 
-  async function xdotool(args: string[], signal: AbortSignal): Promise<void> {
-    await run("xdotool", args, env, signal);
+  async function xdotool(args: string[], signal: AbortSignal, input?: string): Promise<void> {
+    await run("xdotool", args, env, signal, input);
     await sleep(SETTLE_MS, undefined, { signal });
   }
 
@@ -136,7 +140,7 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
       }
       case "type":
       case "type_secret":
-        return xdotool(["type", "--delay", String(TYPE_DELAY_MS), "--", action.text], signal);
+        return xdotool(["type", "--delay", String(TYPE_DELAY_MS), "--file", "-"], signal, action.text); // on stdin, so ps never shows it
       case "key":
         return xdotool(["key", action.keys], signal);
       case "wait":
@@ -152,9 +156,10 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
       const now = await x.rectOf(x.root);
       return now.width === screen.width && now.height === screen.height ? undefined : { width: now.width, height: now.height };
     },
-    async windowAt(aim: Aim): Promise<Target> {
+    async windowAt(aim: Aim, signal: AbortSignal): Promise<Target | "private"> {
       const top = aim === "keyboard" ? await x.keyboardTarget() : await x.windowAt(toScreen(aim.x, aim.y), opts.banner);
-      return top === undefined || top === x.root ? null : x.describe(top);
+      if (top === undefined || top === x.root) return null;
+      return (await privateWindows(signal)).has(top) ? "private" : x.describe(top);
     },
     /** Rejects only once every key and button a stopped action held down is let go. */
     async act(action: LaptopAction, signal: AbortSignal) {

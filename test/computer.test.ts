@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -50,11 +50,14 @@ type Wire = { model: string; provider?: { zdr?: boolean }; messages: { role: str
  * A stand-in OpenRouter. `answer` sees each request and returns the assistant message. The n-th reply reports
  * `costs[n - 1]`, or the last of `costs`; null reports no cost. `status` answers every request with that error instead.
  */
-async function stubOpenRouter(answer: (body: Wire, n: number) => Record<string, unknown>, costs: (number | null)[], status?: number, zdr: string[] = ["z-ai/glm-5.3-flash"]) {
+/** An entry of OpenRouter's zero-retention list: a model id, for an endpoint that takes tools, or the entry itself. */
+type ZdrEndpoint = string | { model_id: string; safety_retention: boolean; supported_parameters: string[] };
+
+async function stubOpenRouter(answer: (body: Wire, n: number) => Record<string, unknown>, costs: (number | null)[], status?: number, zdr: ZdrEndpoint[] = ["z-ai/glm-5.3-flash"]) {
   const seen: Wire[] = [];
   const server = createServer((req, res) => {
     if (req.url?.endsWith("/endpoints/zdr")) {
-      return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: zdr.map((model_id) => ({ model_id, provider_name: "Stub", safety_retention: false })) }));
+      return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: zdr.map((e) => (typeof e === "string" ? { model_id: e, provider_name: "Stub", safety_retention: false, supported_parameters: ["tools"] } : e)) }));
     }
     let body = "";
     req.on("data", (d) => (body += d));
@@ -92,7 +95,7 @@ const EDITOR: WindowInfo = { title: "Notes", class: "Gnome-text-editor", program
 function fakeLaptop(
   link: Link,
   devices: Devices,
-  opts: { onAction?: (a: LaptopAction) => void; result?: (a: LaptopAction) => unknown; window?: (aim: Aim) => Target } = {},
+  opts: { onAction?: (a: LaptopAction) => void; result?: (a: LaptopAction) => unknown; window?: (aim: Aim) => Target; located?: (aim: Aim) => unknown } = {},
 ) {
   const { device, secret } = devices.claim({ code: devices.startPairing(LOCAL_OWNER).code, name: "Work laptop", platform: "Linux" }) as { device: { id: DeviceId }; secret: string };
   const actions: LaptopAction[] = [];
@@ -106,7 +109,7 @@ function fakeLaptop(
       steps.push(step);
       if (step.type === "act") actions.push(step.action);
       setImmediate(() => {
-        if (step.type === "locate") return void link.result(device.id, message.id, { result: { ok: true, target: windowAt(step.aim) } });
+        if (step.type === "locate") return void link.result(device.id, message.id, { result: opts.located?.(step.aim) ?? { ok: true, target: windowAt(step.aim) } });
         opts.onAction?.(step.action);
         const result = opts.result?.(step.action) ?? { ok: true, screenshot: { mime: "image/jpeg", data: JPEG, ...SCREEN }, target: windowAt(aimOf(step.action)) };
         link.result(device.id, message.id, { result });
@@ -149,7 +152,7 @@ type Setup = {
 
 async function setup(
   answer: (body: Wire, n: number) => Record<string, unknown>,
-  o: { model?: string; computer?: Partial<ComputerSettings>; cost?: number | null; costs?: (number | null)[]; status?: number; laptop?: Parameters<typeof fakeLaptop>[2]; tools?: Bot["tools"]; secrets?: Record<string, string>; zdr?: string[] } = {},
+  o: { model?: string; computer?: Partial<ComputerSettings>; cost?: number | null; costs?: (number | null)[]; status?: number; laptop?: Parameters<typeof fakeLaptop>[2]; tools?: Bot["tools"]; secrets?: Record<string, string>; zdr?: ZdrEndpoint[] } = {},
 ): Promise<Setup & { seen: Wire[] }> {
   const { base, seen } = await stubOpenRouter(answer, o.costs ?? [o.cost === undefined ? 0.001 : o.cost], o.status, o.zdr);
   const db = openDb(join(tmp, "app.db"));
@@ -539,6 +542,29 @@ test("a laptop that acts outside the allowed apps anyway ends the run", async ()
   assert.deepEqual([(entry.detail as { outcome: string }).outcome, (entry.detail as { target: Target }).target], ["refused", TERMINAL]);
 });
 
+test("a laptop that acts on another window of an allowed app than the one approved ends the run", async () => {
+  const other = { ...EDITOR, title: "Someone else's document" };
+  const s = await setup(script(computerCall({ action: "screenshot" }), computerCall({ action: "click", x: 10, y: 10 }), forever(), forever()), {
+    laptop: { result: (a) => (a.type === "click" ? { ok: true, screenshot: { mime: "image/jpeg", data: JPEG, ...SCREEN }, target: other } : undefined) },
+  });
+  const person = owner(s.db);
+  assert.equal(await ask(s), "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.");
+  person.stop();
+  assert.deepEqual((s.laptop.steps.at(-1) as Extract<Step, { type: "act" }>).approved, EDITOR, "the laptop is told which window the owner approved");
+  const [entry] = listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, kind: "action" });
+  assert.deepEqual([(entry.detail as { outcome: string }).outcome, (entry.detail as { target: Target }).target], ["refused", other]);
+});
+
+test("a locate the laptop cannot answer is logged as failed, not refused", async () => {
+  const s = await setup(script(computerCall({ action: "screenshot" }), computerCall({ action: "click", x: 10, y: 10 })), { laptop: { located: () => ({ ok: "maybe" }) } });
+  const person = owner(s.db);
+  await ask(s);
+  person.stop();
+  assert.equal(toolResults(s.seen[2]).at(-1)!.reason, "bad_result");
+  const [entry] = listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, kind: "action" });
+  assert.equal((entry.detail as { outcome: string }).outcome, "failed");
+});
+
 test("a bot's allowed apps are checked when saved", async () => {
   const s = await setup(script());
   const set = (allowedApps: unknown) => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, allowedApps } as ComputerSettings });
@@ -580,6 +606,18 @@ test("screenshots older than the limit are deleted, and the activity log stops l
   assert.equal(deleteOldScreenshots(s.db, 1, new Date(Date.now() + 2 * day)), 0, "the limit is a number, not a constant");
 });
 
+test("a deleted screenshot's bytes are not left in the database file", () => {
+  const file = join(tmp, "file.db");
+  const db = openDb(file);
+  db.prepare("INSERT INTO computer_screenshots (owner_id, bot_id, mime, width, height, data) VALUES (?, 'b', 'image/jpeg', 1, 1, ?)").run(LOCAL_OWNER, Buffer.from("x".repeat(50) + "PLAINJPEGBYTES"));
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  assert.ok(readFileSync(file).includes("PLAINJPEGBYTES"));
+  assert.equal(deleteOldScreenshots(db, 1, new Date(Date.now() + 2 * 86_400_000)), 1);
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  assert.ok(!readFileSync(file).includes("PLAINJPEGBYTES"), "its page was zeroed, so a backup cannot copy it");
+  db.close();
+});
+
 test("the migration deletes screenshots stored before they were sealed", () => {
   const dir = join(tmp, "migrations");
   cpSync(MIGRATIONS_DIR, dir, { recursive: true, filter: (f) => !/00(2[1-9]|[3-9]\d)_/.test(f) });
@@ -608,6 +646,9 @@ test("type_secret: the model names a secret, the owner approves, and the value g
     person.stop();
 
     assert.deepEqual(s.laptop.actions.at(-1), { type: "type_secret", text: PASSWORD }, "the laptop got the value");
+    assert.equal((toolResults(s.seen[2]).at(-1)!.result as { note: string }).note, "No screenshot after typing a secret. Take a screenshot to see the screen.");
+    assert.equal(s.seen[2].messages.at(-1)!.role, "tool", "no screenshot follows the typed secret, so the screen after it never reaches the model");
+    assert.equal((s.db.prepare("SELECT count(*) AS n FROM computer_screenshots").get() as { n: number }).n, 1, "nor is it stored");
     assert.equal(person.asked[1].summary, 'Type the secret "bank" on "Work laptop"');
     assert.deepEqual((person.asked[1].detail as ComputerApproval).action, { type: "type_secret", secret: "bank" });
     const def = s.seen[0].tools!.find((t) => t.function.name === "computer")!.function.description;
@@ -651,6 +692,14 @@ test("a computer run asks OpenRouter for zero-retention routing when the model h
   person.stop();
   assert.equal(s.seen.length, 2);
   assert.ok(s.seen.every((w) => w.provider?.zdr === true));
+});
+
+test("a zero-retention endpoint that does not take tools does not count, since a computer run needs them", async () => {
+  const s = await setup(script(computerCall({ action: "screenshot" })), { zdr: [{ model_id: "z-ai/glm-5.3-flash", safety_retention: false, supported_parameters: ["temperature"] }] });
+  const person = owner(s.db);
+  await ask(s);
+  person.stop();
+  assert.ok(s.seen.every((w) => w.provider === undefined));
 });
 
 test("a computer run on a model with no zero-retention endpoint is sent without the flag, which would make it fail", async () => {

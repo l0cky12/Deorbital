@@ -777,7 +777,9 @@ async function refreshWaiting() {
     if (!detail || detail.target === undefined || /^(screenshot|wait)$/.test(detail.action.type)) return [];
     const t = detail.target;
     if (t === null) return [el("span", { textContent: "Goes to no window: the bare desktop." })];
-    return [el("span", {}, "In ", el("strong", { textContent: t.program || t.class || "an unnamed program" }), t.title ? ", window “" + t.title + "”" : "", ".")];
+    const where = el("span", {}, "In ", el("strong", { textContent: t.program || t.class || "an unnamed program" }), t.title ? ", window “" + t.title + "”" : "", ".");
+    if (detail.action.type !== "type_secret") return [where];
+    return [where, el("strong", { textContent: "Approve only if the field the cursor is in hides what is typed, as a password field does. Later screenshots show the screen as it is." })];
   };
   const stopAll = async () => {
     try {

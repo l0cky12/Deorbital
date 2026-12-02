@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { LOCAL_OWNER } from "../../src/db/owner.ts";
-import { parseActionResult, type LaptopAction } from "../../src/devices/actions.ts";
+import { aimOf, parseActionResult, type LaptopAction } from "../../src/devices/actions.ts";
 import type { DeviceId } from "../../src/devices/devices.ts";
 import { LinkError } from "../../src/devices/link.ts";
 import { startLinkServer, type LinkServer } from "../../test/link-server.ts";
@@ -68,7 +68,8 @@ async function pairAndRun(): Promise<DeviceId> {
   return id;
 }
 
-const actStep = (action: LaptopAction) => ({ type: "act", action, allowed: [{ app: "Xev" }] });
+const EVENT_LOG = { title: "Event log", class: "Xev", program: "" };
+const actStep = (action: LaptopAction) => ({ type: "act", action, allowed: [{ app: "Xev" }], approved: aimOf(action) ? EVENT_LOG : null });
 
 const typedA = (): number => xev.events("KeyPress").filter((e) => e.key === "a").length;
 
@@ -150,7 +151,7 @@ test("pair, connect with the platform and screen size, show the banner, and carr
 
   const located = await session.act({ type: "locate", aim: { x: 640, y: 360 } });
   assert.deepEqual(located, { ok: true, target: { title: "Event log", class: "Xev", program: "" } }, "the server can ask which window an action would reach");
-  const outside = parseActionResult(await session.act({ type: "act", action: { type: "click", x: 640, y: 360 }, allowed: [{ app: "firefox" }] }));
+  const outside = parseActionResult(await session.act({ type: "act", action: { type: "click", x: 640, y: 360 }, allowed: [{ app: "firefox" }], approved: EVENT_LOG }));
   assert.equal(outside.ok, false, "the laptop refuses an app the bot may not use, whatever the server asked");
   assert.equal(xev.events("ButtonPress").length, 2);
 

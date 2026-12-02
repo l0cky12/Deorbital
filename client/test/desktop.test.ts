@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
-import type { ActionResult, AppRule, LaptopAction, LocateResult } from "../../src/devices/actions.ts";
+import { aimOf, type ActionResult, type AppRule, type LaptopAction, type LocateResult, type Target } from "../../src/devices/actions.ts";
 import { neverCaptureFile } from "../config.ts";
 import { createDesktop, shotSize, type Desktop } from "../desktop.ts";
 import { createSteps, PRIVATE_WINDOW } from "../steps.ts";
@@ -41,10 +41,17 @@ type Done = Awaited<ReturnType<Desktop["act"]>>;
 const act = (action: LaptopAction): Promise<Done> => desktop.act(action, new AbortController().signal);
 
 const ALL: AppRule[] = [{ app: "Xev" }];
-const step = (action: LaptopAction, allowed: AppRule[] = ALL): Promise<ActionResult> =>
-  createSteps(desktop, home).handle({ type: "act", action, allowed }, new AbortController().signal) as Promise<ActionResult>;
 const locate = (aim: { x: number; y: number } | "keyboard"): Promise<LocateResult> =>
   createSteps(desktop, home).handle({ type: "locate", aim }, new AbortController().signal) as Promise<LocateResult>;
+const actStep = (action: LaptopAction, allowed: AppRule[], approved: Target): Promise<ActionResult> =>
+  createSteps(desktop, home).handle({ type: "act", action, allowed, approved }, new AbortController().signal) as Promise<ActionResult>;
+/** Locates the action's window first and sends it as the approved one, the way the server does. */
+async function step(action: LaptopAction, allowed: AppRule[] = ALL): Promise<ActionResult> {
+  const aim = aimOf(action);
+  const located = aim && (await locate(aim));
+  return actStep(action, allowed, located && located.ok ? located.target : null);
+}
+const EVENT_LOG = { title: "Event log", class: "Xev", program: "" };
 
 function ok<T extends Done | ActionResult>(result: T): Extract<T, { ok: true }> {
   assert.ok(result.ok, result.ok ? "" : result.error);
@@ -210,6 +217,61 @@ test("type_secret types the value, and a failure never echoes it", async () => {
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(xev.events("KeyPress").map((e) => e.key), ["p", "w"]);
   const failing = createSteps({ ...desktop, act: async () => ({ ok: false as const, error: "xdotool failed: could not type pw" }) }, home);
-  const result = await failing.handle({ type: "act", action: { type: "type_secret", text: "pw" }, allowed: ALL }, new AbortController().signal);
-  assert.deepEqual(result, { ok: false, error: "the secret could not be typed", target: { title: "Event log", class: "Xev", program: "" } });
+  const result = await failing.handle({ type: "act", action: { type: "type_secret", text: "pw" }, allowed: ALL, approved: EVENT_LOG }, new AbortController().signal);
+  assert.deepEqual(result, { ok: false, error: "the secret could not be typed", target: EVENT_LOG });
+});
+
+test("typed text goes to xdotool on its standard input, so no other program can read it in the process list", async () => {
+  await xdotool(display.env, "mousemove", "500", "500");
+  const value = "q".repeat(120);
+  const typing = step({ type: "type_secret", text: value });
+  const commandLines: string[] = [];
+  while (xev.events("KeyPress").length < 100) {
+    for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
+      try {
+        const line = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ");
+        if (line.includes("xdotool") && line.includes(" type ")) commandLines.push(line);
+      } catch {
+        // the process exited while we looked
+      }
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  ok(await typing);
+  assert.ok(commandLines.length > 0, "xdotool was seen while it typed");
+  assert.ok(commandLines.every((l) => !l.includes("qqq")), commandLines.join("\n"));
+});
+
+test("an action is refused when its window is no longer the one the owner approved, even if that app is allowed", async () => {
+  await xdotool(display.env, "mousemove", "500", "500");
+  const other = { title: "Other document", class: "Xev", program: "" };
+  const refused = await actStep({ type: "click", x: 300, y: 300 }, ALL, other);
+  assert.deepEqual(refused, { ok: false, error: "the window changed after the owner approved this action", target: EVENT_LOG });
+  assert.deepEqual((await actStep({ type: "type_secret", text: "pw" }, ALL, other)).ok, false);
+  assert.equal(xev.events("ButtonPress").length + xev.events("KeyPress").length, 0, "nothing reached the window");
+  ok(await actStep({ type: "click", x: 300, y: 300 }, ALL, EVENT_LOG));
+});
+
+test("a window title longer than the server accepts is cut to fit", async () => {
+  const long = await startXev(display.env, "300x200+1500+100", "T".repeat(1500));
+  try {
+    const located = await locate({ x: Math.floor(1600 / 1.5), y: Math.floor(200 / 1.5) });
+    assert.ok(located.ok);
+    assert.equal(located.target?.title, "T".repeat(1000));
+  } finally {
+    await long.stop();
+  }
+});
+
+test("a never-capture line that matches only a window's instance name is refused, as it is blacked out", async () => {
+  const vault = await startXev(display.env, "300x200+1500+100", "Notes", "Notes", "vaultapp");
+  try {
+    writeFileSync(neverCaptureFile(home), "vaultapp\n");
+    const inside = { x: Math.floor(1600 / 1.5), y: Math.floor(200 / 1.5) };
+    assert.deepEqual(await locate(inside), { ok: false, error: PRIVATE_WINDOW });
+    assert.deepEqual(await actStep({ type: "click", ...inside }, [{ app: "notes" }], { title: "Notes", class: "Notes", program: "" }), { ok: false, error: PRIVATE_WINDOW });
+    assert.equal(vault.events("ButtonPress").length, 0);
+  } finally {
+    await vault.stop();
+  }
 });

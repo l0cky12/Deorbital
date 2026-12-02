@@ -104,8 +104,8 @@ createServer(async (req, res) => {
   if (url.pathname === "/api/v1/endpoints/zdr") {
     return json(res, 200, {
       data: [
-        { model_id: "fake/alpha", provider_name: "Fake ZDR", safety_retention: false },
-        { model_id: "fake/beta", provider_name: "Fake Safety", safety_retention: true },
+        { model_id: "fake/alpha", provider_name: "Fake ZDR", safety_retention: false, supported_parameters: ["tools"] },
+        { model_id: "fake/beta", provider_name: "Fake Safety", safety_retention: true, supported_parameters: ["tools"] },
       ],
     });
   }

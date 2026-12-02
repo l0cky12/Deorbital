@@ -92,8 +92,15 @@ export function allows(rules: readonly AppRule[], target: Target): boolean {
 /** A window in words, for the approval card, the activity log and refusals. */
 export const windowName = (w: WindowInfo): string => `${w.program || w.class || "an unnamed program"}${w.title ? `: "${w.title}"` : ""}`;
 
-/** What the server sends a laptop for one action. */
-export type Step = { type: "locate"; aim: Aim } | { type: "act"; action: LaptopAction; allowed: AppRule[] };
+/** True when `a` and `b` are the same window as far as the bot can tell: same title, class and program, or both none. */
+export const sameWindow = (a: Target, b: Target): boolean =>
+  a === null || b === null ? a === b : a.title === b.title && a.class === b.class && a.program === b.program;
+
+/**
+ * What the server sends a laptop for one action. `approved` is the window the owner saw on the approval card, from the
+ * laptop's answer to `locate`; null for an action with no aim.
+ */
+export type Step = { type: "locate"; aim: Aim } | { type: "act"; action: LaptopAction; allowed: AppRule[]; approved: Target };
 
 export type Screenshot = { mime: "image/jpeg"; data: string; width: number; height: number };
 
@@ -248,8 +255,8 @@ export function parseStep(raw: unknown): Step {
     return { type: "locate", aim: parseAim(raw.aim) };
   }
   if (raw.type !== "act") throw new InvalidAction("a step's type must be locate or act");
-  onlyFields(raw, ["type", "action", "allowed"], "an act step");
-  return { type: "act", action: parseLaptopAction(raw.action), allowed: parseAppRules(raw.allowed) };
+  onlyFields(raw, ["type", "action", "allowed", "approved"], "an act step");
+  return { type: "act", action: parseLaptopAction(raw.action), allowed: parseAppRules(raw.allowed), approved: parseTarget(raw.approved) };
 }
 
 /** Read a laptop's answer to `locate`. Throws InvalidAction unless `raw` is exactly one of the shapes of `LocateResult`. */

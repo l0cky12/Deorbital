@@ -75,15 +75,16 @@ test("the server's steps are locate, with a point or the keyboard, and act, with
   const steps = [
     { type: "locate", aim: { x: 3, y: 4 } },
     { type: "locate", aim: "keyboard" },
-    { type: "act", action: { type: "click", x: 1, y: 2 }, allowed: [{ app: "firefox" }, { app: "firefox", title: "GitHub" }] },
-    { type: "act", action: { type: "type_secret", text: "hunter2" }, allowed: [] },
+    { type: "act", action: { type: "click", x: 1, y: 2 }, allowed: [{ app: "firefox" }, { app: "firefox", title: "GitHub" }], approved: { title: "GitHub", class: "firefox", program: "firefox" } },
+    { type: "act", action: { type: "type_secret", text: "hunter2" }, allowed: [], approved: null },
   ];
   for (const st of steps) assert.deepEqual(parseStep(st), st);
   const bad: [unknown, RegExp][] = [
     [{ type: "locate", aim: "mouse" }, /aim must be a point or "keyboard"/],
-    [{ type: "act", action: { type: "screenshot" } }, /allowed apps must be a list/],
-    [{ type: "act", action: { type: "type_secret", secret: "bank" }, allowed: [] }, /unknown fields: secret/],
-    [{ type: "act", action: { type: "screenshot" }, allowed: [{ app: "x", url: "y" }] }, /unknown fields: url/],
+    [{ type: "act", action: { type: "screenshot" }, approved: null }, /allowed apps must be a list/],
+    [{ type: "act", action: { type: "screenshot" }, allowed: [] }, /target must be a window or null/],
+    [{ type: "act", action: { type: "type_secret", secret: "bank" }, allowed: [], approved: null }, /unknown fields: secret/],
+    [{ type: "act", action: { type: "screenshot" }, allowed: [{ app: "x", url: "y" }], approved: null }, /unknown fields: url/],
     [{ type: "drag" }, /type must be locate or act/],
   ];
   for (const [raw, message] of bad) assert.throws(() => parseStep(raw), (err: unknown) => err instanceof InvalidAction && message.test(err.message), JSON.stringify(raw));

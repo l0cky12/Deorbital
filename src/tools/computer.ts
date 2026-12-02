@@ -13,6 +13,7 @@ import {
   parseAction,
   parseActionResult,
   parseLocateResult,
+  sameWindow,
   windowName,
   type Action,
   type Aim,
@@ -168,6 +169,12 @@ export type ComputerApproval = { action: Action; screenshotId: number | null; sc
 
 const refuse = (reason: string, message: string) => ({ ok: false as const, reason, message });
 
+/** Reasons that mean the action was refused on purpose, not that the laptop could not be reached or answered badly. */
+const REFUSALS = new Set(["laptop_refused", "not_allowed"]);
+
+/** No screenshot follows a typed secret. The card asks the owner to approve only a field that hides what is typed. */
+const SECRET_TYPED = "No screenshot after typing a secret. Take a screenshot to see the screen.";
+
 export type ComputerDeps = {
   db: DatabaseSync;
   /** The vault key, which seals the screenshots. */
@@ -231,10 +238,13 @@ export function createComputerTool(
     }
   }
 
-  type Done = { ok: true; screenshotId: number; target: Target; result: unknown } | (ReturnType<typeof refuse> & { target?: Target });
+  type Done = { ok: true; screenshotId: number | null; target: Target; result: unknown } | (ReturnType<typeof refuse> & { target?: Target });
 
-  async function act(action: LaptopAction, s: LinkSession): Promise<Done> {
-    const sent = await send({ type: "act", action, allowed }, s);
+  /** True when the laptop says it reached a window other than the one approved, or one outside the allowed apps. */
+  const strayed = (action: LaptopAction, approved: Target, reached: Target): boolean => aimOf(action) !== undefined && (!allows(allowed, reached) || !sameWindow(reached, approved));
+
+  async function act(action: LaptopAction, approved: Target, s: LinkSession): Promise<Done> {
+    const sent = await send({ type: "act", action, allowed, approved }, s);
     if (!sent.ok) return sent;
     let result;
     try {
@@ -243,15 +253,18 @@ export function createComputerTool(
       return badResult(err);
     }
     if (!result.ok) return { ...refuse("laptop_error", result.error), target: result.target };
-    if (aimOf(action) && !allows(allowed, result.target)) {
+    if (strayed(action, approved, result.target)) {
       s.end();
-      return { ...refuse("bad_result", "the laptop acted on a window outside the allowed apps, so this run stopped"), target: result.target };
+      return { ...refuse("bad_result", "the laptop acted on a window other than the one approved, so this run stopped"), target: result.target };
     }
     const { width, height } = result.screenshot;
+    const window = result.target ? windowName(result.target) : null;
+    if (action.type === "type_secret") {
+      return { ok: true, screenshotId: null, target: result.target, result: { ok: true, screen: { width, height }, window, note: SECRET_TYPED } };
+    }
     const screenshotId = saveScreenshot(db, key, { ownerId: owner, botId: who.bot.id, screenshot: result.screenshot });
     latest = { id: screenshotId, width, height };
     fresh = result.screenshot;
-    const window = result.target ? windowName(result.target) : null;
     return { ok: true, screenshotId, target: result.target, result: { ok: true, screen: { width, height }, window, note: "The new screenshot is in the next message." } };
   }
 
@@ -266,7 +279,7 @@ export function createComputerTool(
       ownerId: owner,
       botId: who.bot.id,
       action: COMPUTER_TOOL,
-      detail: { summary: describe(action, laptopName), outcome: "refused", reason: refusal.message, action, ...(target === undefined ? {} : { target }) },
+      detail: { summary: describe(action, laptopName), outcome: REFUSALS.has(refusal.reason) ? "refused" : "failed", reason: refusal.message, action, ...(target === undefined ? {} : { target }) },
     });
     return refusal;
   }
@@ -351,13 +364,13 @@ export function createComputerTool(
               outcome = "failed";
               return refuse("unknown_secret", "that secret was deleted after it was approved");
             }
-            const done = await act(sent, s);
+            const done = await act(sent, target, s);
             if (!done.ok) {
               if (done.target !== undefined) reached = done.target;
-              outcome = aim && done.target !== undefined && !allows(allowed, done.target) ? "refused" : "failed";
+              outcome = done.target !== undefined && strayed(sent, target, done.target) ? "refused" : "failed";
               return done;
             }
-            after = done.screenshotId;
+            after = done.screenshotId ?? undefined;
             reached = done.target;
             return done.result;
           },

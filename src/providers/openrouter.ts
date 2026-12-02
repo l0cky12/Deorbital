@@ -34,11 +34,13 @@ function dropScreenshots(messages: WireMessage[]): void {
 export type OpenRouterOptions = { apiKey: string; baseUrl?: string; fetch?: typeof fetch };
 
 const ZDR_LIST_TTL_MS = 3_600_000;
+const takesTools = (e: Record<string, unknown>): boolean => Array.isArray(e.supported_parameters) && e.supported_parameters.includes("tools");
 const zdrLists = new Map<string, { at: number; models: Set<string> }>();
 
 /**
- * The models with at least one zero-data-retention endpoint, from OpenRouter's public list (`GET /endpoints/zdr`),
- * fetched at most once an hour. Endpoints marked `safety_retention` keep some data, so they do not count.
+ * The models with at least one zero-data-retention endpoint that takes tools, from OpenRouter's public list
+ * (`GET /endpoints/zdr`), fetched at most once an hour. Endpoints marked `safety_retention` keep some data, so they do
+ * not count.
  * Undefined when the list cannot be read.
  */
 async function zdrModels(baseUrl: string, doFetch: typeof fetch, signal?: AbortSignal): Promise<Set<string> | undefined> {
@@ -48,7 +50,7 @@ async function zdrModels(baseUrl: string, doFetch: typeof fetch, signal?: AbortS
     const res = await doFetch(`${baseUrl}/endpoints/zdr`, { signal });
     const body: unknown = res.ok ? await res.json() : undefined;
     if (!isRecord(body) || !Array.isArray(body.data)) return undefined;
-    const models = new Set(body.data.flatMap((e) => (isRecord(e) && typeof e.model_id === "string" && e.safety_retention !== true ? [e.model_id] : [])));
+    const models = new Set(body.data.flatMap((e) => (isRecord(e) && typeof e.model_id === "string" && e.safety_retention !== true && takesTools(e) ? [e.model_id] : [])));
     zdrLists.set(baseUrl, { at: Date.now(), models });
     return models;
   } catch {
