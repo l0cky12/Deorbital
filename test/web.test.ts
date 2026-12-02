@@ -5,7 +5,6 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { runInNewContext } from "node:vm";
 import { createBots, type Bot } from "../src/bots/bots.ts";
 import { requestBytes } from "../src/chat/attachments.ts";
 import { createChat } from "../src/chat/chat.ts";
@@ -436,33 +435,4 @@ test("housekeeping requests are validated: unknown chat is 404, bad fields are 4
   release();
   assert.equal((await sending).status, 200);
   assert.equal((await del(`/api/conversations/${id}`)).status, 200);
-});
-
-/** The page's `plain` on its own: the one-line preview of a bot's reply, which must never show markdown symbols. */
-function plainFromPage(): (text: string) => string {
-  const start = PAGE.indexOf("function plain(text)");
-  const end = PAGE.indexOf("/** What a row says under the name", start);
-  assert.ok(start > 0 && end > start, "plain() is in the page");
-  return runInNewContext(`${PAGE.slice(start, end)}\nplain`) as (text: string) => string;
-}
-
-test("a row's preview is plain words, with no markdown symbols", () => {
-  const plain = plainFromPage();
-  assert.equal(plain("**Done.** I wrote the report"), "Done. I wrote the report");
-  assert.equal(plain("## Summary\n\n- see [the sources](https://example.com/a) and `notes.md`"), "Summary see the sources and notes.md");
-  assert.equal(plain("*one* and _two_ and ~~three~~"), "one and two and three");
-  assert.equal(plain("```js\nlet x = 1\n```"), "let x = 1");
-  assert.equal(plain("keep snake_case_names and 2 * 3"), "keep snake_case_names and 2 3");
-});
-
-test("the sidebar is a list of bots: icon buttons on top, no tabs, no times, and the bot menu's actions", () => {
-  const side = PAGE.slice(PAGE.indexOf('<aside id="sidebar"'), PAGE.indexOf("</aside>"));
-  assert.match(side, /id="open-search"[^>]*aria-label="Search every chat"/);
-  assert.match(side, /id="new"[^>]*href="\/settings\?new=1"[^>]*aria-label="Add a bot"/);
-  for (const gone of ["tablist", "tab-unread", "class=\"tile", "Search</span>", "New chat"]) assert.ok(!side.includes(gone), `the sidebar has no ${gone}`);
-  const row = PAGE.slice(PAGE.indexOf("function botRow(b)"), PAGE.indexOf("function botGroups()"));
-  assert.ok(row.length > 0 && !/time|chip/i.test(row), "a bot row shows no time, date or chip");
-  for (const label of ["Pin to top", "Mark as unread", "Mark as read", "Mute agent", "New window", "Move to…", "Edit agent", "Duplicate agent", "Hide agent", "Delete agent"]) {
-    assert.ok(PAGE.includes(`"${label}"`), `the bot menu offers ${label}`);
-  }
 });

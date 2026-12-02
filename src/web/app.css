@@ -5,6 +5,8 @@
   --ok-bg: #e7f4ea; --ok-text: #1d5e2f;
   /* Quiet fills that sit on any surface: hover, then selected and the person's own message. A pale accent for things waiting on the person. */
   --hover: rgb(29 29 27 / .06); --tint: rgb(29 29 27 / .09); --accent-soft: #e9eefd;
+  /* The same two fills made solid over the page background, for a thing that must hide what is under it. */
+  --hover-bg: color-mix(in srgb, var(--text) 6%, var(--bg)); --tint-bg: color-mix(in srgb, var(--text) 9%, var(--bg));
   /* The only shadow, for things that float over the page (menus, the search palette, the drawer), and the dim behind them. */
   --shadow: 0 8px 24px rgb(20 20 21 / .14); --scrim: rgb(20 20 21 / .4);
   /* Machine text: model ids, times, keys. */
@@ -19,6 +21,7 @@
     --accent: #5b82ff; --accent-text: #0d0d10; --error-bg: #3a1a17; --error-text: #ffb4ab;
     --ok-bg: #16301e; --ok-text: #9fdcaf;
     --hover: rgb(236 236 234 / .07); --tint: rgb(236 236 234 / .11); --accent-soft: #212945;
+    --hover-bg: color-mix(in srgb, var(--text) 4%, var(--bg)); --tint-bg: color-mix(in srgb, var(--text) 7%, var(--bg));
     --shadow: 0 8px 24px rgb(0 0 0 / .5); --scrim: rgb(0 0 0 / .6);
   }
 }
