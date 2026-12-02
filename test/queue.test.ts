@@ -103,6 +103,17 @@ test("a throwing hook does not undo the saved state", () => {
   assert.equal(q.get(ownerId, a.id)!.status, "succeeded");
 });
 
+test("claimNext never starts a job ahead of an older handed-over job, and takes the next one once it is done", () => {
+  const q = createQueue(openDb(dbPath));
+  const handed = q.enqueue({ ownerId, botId: "b1", prompt: "handed over", delegatedBy: "boss" });
+  q.enqueue({ ownerId, botId: "b1", prompt: "scheduled" });
+
+  assert.equal(q.claimNext(bot("b1")), null, "the handoff is first in line, and only claim starts it");
+  assert.equal(q.claim({ ownerId, id: handed.id })!.id, handed.id);
+  q.finish({ ownerId, id: handed.id, outcome: { status: "succeeded", summary: "ok" } });
+  assert.equal(q.claimNext(bot("b1"))!.prompt, "scheduled");
+});
+
 test("restart mid-run: nothing is lost, the running job goes first again, order holds", () => {
   const db1 = openDb(dbPath);
   const q1 = createQueue(db1);
