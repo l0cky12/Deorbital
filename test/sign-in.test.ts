@@ -48,7 +48,7 @@ let limiterMs: number;
 let signInCalls: number;
 let auth: Auth;
 
-async function serve(required: boolean): Promise<void> {
+async function serve(required: boolean, limiter: ReturnType<typeof createLimiter> = createLimiter({ now: () => limiterMs })): Promise<void> {
   const real = createAuth(db, { required, now: () => clock });
   auth = { ...real, signIn: (owner, password) => (signInCalls++, real.signIn(owner, password)) };
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
@@ -63,7 +63,7 @@ async function serve(required: boolean): Promise<void> {
   const queue = createQueue(db);
   server = createWebServer({
     owner: LOCAL_OWNER,
-    auth: createAuthApi({ auth, owner: LOCAL_OWNER, setupCode: SETUP_CODE, limiter: createLimiter({ now: () => limiterMs }) }),
+    auth: createAuthApi({ auth, owner: LOCAL_OWNER, setupCode: SETUP_CODE, limiter }),
     bots,
     chat,
     settings: createSettingsApi({ vault, bots, providers }),
@@ -245,6 +245,27 @@ test("a burst of parallel wrong passwords is held back after the first, so guess
   assert.equal(signInCalls, 1);
   const setupBurst = await Promise.all(Array.from({ length: 20 }, () => send("POST", "/api/auth/setup", { body: { code: "ZZZZZ-ZZZZZ", password: PASSWORD } })));
   assert.ok(setupBurst.every((r) => r.status === 409), "setup is closed once a password exists");
+});
+
+test("password checks from many addresses at once are capped, so they cannot pile up on scrypt", async () => {
+  const noLimit = { wait: () => 0, fail() {}, succeed() {}, size: 0 } as ReturnType<typeof createLimiter>;
+  await serve(true, noLimit);
+  await auth.setPassword(LOCAL_OWNER, PASSWORD);
+  const burst = await Promise.all(Array.from({ length: 12 }, (_, i) => send("POST", "/api/auth/login", { body: { password: `guess number ${i}` } })));
+  const statuses = burst.map((r) => r.status);
+  assert.ok(statuses.every((s) => s === 401 || s === 503), statuses.join());
+  assert.ok(statuses.includes(503), "the excess was refused before it was queued");
+  assert.ok(signInCalls <= 4, `${signInCalls} checks ran at once`);
+});
+
+test("every response, public or not, says it must not be stored by a cache", async () => {
+  await serve(true);
+  await auth.setPassword(LOCAL_OWNER, PASSWORD);
+  const cookie = await signIn();
+  for (const [path, c] of [["/api/bots", cookie], ["/api/bots", undefined], ["/", undefined], ["/api/auth/status", undefined], ["/login", undefined]] as const) {
+    const res = await send("GET", path, { cookie: c });
+    assert.equal(res.headers.get("cache-control"), "no-store", `${path} ${res.status}`);
+  }
 });
 
 test("the session cookie is HttpOnly, SameSite=Strict, for the whole site, lasts 30 days, and is Secure over HTTPS", async () => {

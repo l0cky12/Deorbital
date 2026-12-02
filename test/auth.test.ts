@@ -83,3 +83,24 @@ test("sign-in can be turned off only on a loopback HOST", () => {
     assert.throws(() => signInMode({ DEORBITAL_NO_SIGN_IN: "1", HOST }), /only allowed when HOST is/, HOST);
   }
 });
+
+test("two first-run setups at once leave one password and one session; the loser is told a password exists", async () => {
+  const db = openDb(":memory:");
+  const auth = createAuth(db, { required: true });
+  const [a, b] = await Promise.all([auth.createFirstPassword(LOCAL_OWNER, PASSWORD), auth.createFirstPassword(LOCAL_OWNER, "another long password")]);
+  assert.equal([a, b].filter((t) => t !== null).length, 1);
+  const winner = a !== null ? PASSWORD : "another long password";
+  assert.ok(await auth.signIn(LOCAL_OWNER, winner), "the winner's password is the one kept");
+  assert.equal(await auth.signIn(LOCAL_OWNER, a !== null ? "another long password" : PASSWORD), null);
+});
+
+test("a sign-in that checked the old password while a reset landed gets no session", async () => {
+  const db = openDb(":memory:");
+  const auth = createAuth(db, { required: true });
+  await auth.setPassword(LOCAL_OWNER, PASSWORD);
+  const racing = auth.signIn(LOCAL_OWNER, PASSWORD); // reads the stored hash now, finishes hashing later
+  db.prepare("UPDATE owner_passwords SET hash = 'replaced by a reset'").run(); // what reset-password does in the meantime
+  db.prepare("DELETE FROM sessions").run();
+  assert.equal(await racing, null);
+  assert.equal((db.prepare("SELECT count(*) AS n FROM sessions").get() as { n: number }).n, 0);
+});

@@ -71,7 +71,7 @@ Deorbital is for one person, and only that person can use the page and its API. 
 - **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It also sets the first password, in place of the setup code. Nothing is sent anywhere.
 - **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1`, `::1` or `localhost`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
 - **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count.
-- **Backups and exports.** A backup of `app.db` holds the password hash and the sessions, so restoring one brings back the password you had then. An export holds neither.
+- **Backups and exports.** A backup of `app.db` holds the password hash and the sessions. Restoring one brings back the password you had then and signs every browser out. An export holds neither.
 - The [wake route](#wake-on-webhook-v3) needs no session. It checks its own signature.
 
 ## How a bot works

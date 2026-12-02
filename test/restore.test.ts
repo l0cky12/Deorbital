@@ -253,3 +253,22 @@ test("a missing backup is refused with the reason, and the current database is u
   assert.match(run.err, /no backup at .*app-20200101T000000000Z\.db/i);
   assert.ok(readFileSync(live).equals(bytes));
 });
+
+test("sign-in sessions in a backup are ended on restore, but the password is kept", async () => {
+  const app = openApp();
+  const provider = app.vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  assert.ok(provider);
+  app.db.prepare("INSERT INTO owner_passwords (owner_id, hash) VALUES (?, 'scrypt$kept')").run(LOCAL_OWNER);
+  app.db.prepare("INSERT INTO sessions (token_hash, owner_id, created_at, expires_at) VALUES ('t', ?, '2026-12-01T00:00:00Z', '2099-01-01T00:00:00Z')").run(LOCAL_OWNER);
+  await backupNow(app.db, backups);
+  app.db.close();
+  const done = restore(readdirSync(backups)[0]!);
+  assert.equal(done.code, 0, done.err);
+  const db = new DatabaseSync(live);
+  try {
+    assert.equal((db.prepare("SELECT count(*) AS n FROM sessions").get() as { n: number }).n, 0);
+    assert.equal((db.prepare("SELECT hash FROM owner_passwords").get() as { hash: string }).hash, "scrypt$kept");
+  } finally {
+    db.close();
+  }
+});

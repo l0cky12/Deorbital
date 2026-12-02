@@ -35,7 +35,7 @@
     <form id="signin" hidden novalidate>
       <h2>Sign in</h2>
       <label for="signin-password">Password</label>
-      <input id="signin-password" type="password" autocomplete="current-password" required maxlength="128">
+      <input id="signin-password" type="password" autocomplete="current-password" required>
       <p id="signin-error" class="error" role="alert"></p>
       <button id="signin-go" class="primary" type="submit">Sign in</button>
     </form>
@@ -47,9 +47,9 @@
       <input id="setup-code" class="code" autocomplete="off" spellcheck="false" required maxlength="20" placeholder="XXXXX-XXXXX">
       <p id="setup-code-error" class="error" role="alert"></p>
       <label for="setup-password">New password</label>
-      <input id="setup-password" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+      <input id="setup-password" type="password" autocomplete="new-password" required minlength="12">
       <label for="setup-confirm">Confirm password</label>
-      <input id="setup-confirm" type="password" autocomplete="new-password" required minlength="12" maxlength="128">
+      <input id="setup-confirm" type="password" autocomplete="new-password" required minlength="12">
       <p id="setup-error" class="error" role="alert"></p>
       <button id="setup-go" class="primary" type="submit">Set password and sign in</button>
     </form>

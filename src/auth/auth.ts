@@ -46,6 +46,23 @@ export function createAuth(db: DatabaseSync, opts: AuthOptions) {
     db.prepare("DELETE FROM sessions WHERE owner_id = ?").run(owner);
   }
 
+  /**
+   * Start a session, but only while `hash` is still the owner's password. The check and the insert are one
+   * statement, so a password reset that lands while a sign-in is still hashing cannot be followed by a session.
+   */
+  function startSession(owner: OwnerId, hash: string): SessionToken | null {
+    const token = randomBytes(32).toString("base64url") as SessionToken;
+    const at = now();
+    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(at.toISOString());
+    const started = db
+      .prepare(
+        `INSERT INTO sessions (token_hash, owner_id, created_at, expires_at)
+         SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM owner_passwords WHERE owner_id = ? AND hash = ?)`,
+      )
+      .run(hashToken(token), owner, at.toISOString(), new Date(at.getTime() + SESSION_MS).toISOString(), owner, hash);
+    return started.changes === 0 ? null : token;
+  }
+
   return {
     required: opts.required,
 
@@ -65,20 +82,28 @@ export function createAuth(db: DatabaseSync, opts: AuthOptions) {
       });
     },
 
+    /**
+     * The first password, with a session for the person who set it, or null when a password already exists.
+     * The insert only happens while none does, so two setups at once cannot overwrite each other or a password
+     * the recovery command just set.
+     */
+    async createFirstPassword(owner: OwnerId, password: string): Promise<SessionToken | null> {
+      const problem = passwordProblem(password);
+      if (problem) throw new Error(problem);
+      const hash = await hashPassword(password);
+      return inTransaction(db, () => {
+        const inserted = db
+          .prepare("INSERT INTO owner_passwords (owner_id, hash, set_at) VALUES (?, ?, ?) ON CONFLICT (owner_id) DO NOTHING")
+          .run(owner, hash, now().toISOString());
+        return inserted.changes === 0 ? null : startSession(owner, hash);
+      });
+    },
+
     /** A new session's token when `password` is the owner's, else null. Clears out expired sessions on the way. */
     async signIn(owner: OwnerId, password: string): Promise<SessionToken | null> {
       const stored = storedHash(owner);
       if (stored === undefined || !(await verifyPassword(password, stored))) return null;
-      const token = randomBytes(32).toString("base64url") as SessionToken;
-      const at = now();
-      db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(at.toISOString());
-      db.prepare("INSERT INTO sessions (token_hash, owner_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(
-        hashToken(token),
-        owner,
-        at.toISOString(),
-        new Date(at.getTime() + SESSION_MS).toISOString(),
-      );
-      return token;
+      return startSession(owner, stored);
     },
 
     /** Whose session `token` is, or null when it is unknown, ended or expired. */

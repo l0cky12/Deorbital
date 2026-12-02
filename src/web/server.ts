@@ -152,6 +152,7 @@ export function createWebServer(deps: WebDeps): Server {
 
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
+    res.setHeader("Cache-Control", "no-store"); // a shared cache must never answer for the session check
     if (!isPublic(req.method, path) && !auth.signedIn(req)) {
       if (path.startsWith("/api/")) return json(res, 401, { error: "sign in required" });
       return void res

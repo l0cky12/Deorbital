@@ -35,6 +35,7 @@ function readHidden(prompt: string): Promise<string> {
       for (const ch of chunk) {
         if (ch === "\r" || ch === "\n") return done(() => resolve(value.join("")));
         if (ch === "\u0003" || ch === "\u0004") return done(() => reject(new Refused("cancelled. Nothing changed.")));
+        if (ch === "\u001b") break; // an arrow or other key sends an escape sequence: it is not part of the password
         if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1);
         else if (ch >= " ") value.push(ch);
       }

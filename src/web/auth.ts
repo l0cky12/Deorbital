@@ -8,6 +8,9 @@ import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
 import { HttpError, json, readJson } from "./http.ts";
 
+/** How many password hashes may run at once, all addresses together. */
+const MAX_HASHES_AT_ONCE = 4;
+
 export const SESSION_COOKIE = "deorbital_session";
 
 /** No 0/O or 1/I/L, so the code reads off a terminal without doubt. */
@@ -71,6 +74,18 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
       }
     : () => true; // the owner opted out on loopback: every request acts as the owner
 
+  /** Each check or setup hashes with scrypt (128 MiB, about 0.4 s). Past this many at once, more would only queue behind them. */
+  let hashesRunning = 0;
+  async function hashing<T>(work: () => Promise<T>): Promise<T> {
+    if (hashesRunning >= MAX_HASHES_AT_ONCE) throw new HttpError(503, "Deorbital is busy checking passwords. Try again in a moment.");
+    hashesRunning += 1;
+    try {
+      return await work();
+    } finally {
+      hashesRunning -= 1;
+    }
+  }
+
   const addressOf = (req: IncomingMessage): string => req.socket.remoteAddress ?? "";
 
   /**
@@ -106,7 +121,7 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
       const password = await stringField(req, "password");
       if (heldBack(req, res)) return;
       if (!auth.hasPassword(owner)) throw new HttpError(409, "no password is set yet: use the setup code from the terminal");
-      const token = [...password].length > PASSWORD_MAX_CHARS ? null : await auth.signIn(owner, password);
+      const token = [...password].length > PASSWORD_MAX_CHARS ? null : await hashing(() => auth.signIn(owner, password));
       if (token === null) throw new HttpError(401, "wrong password");
       limiter.succeed(addressOf(req));
       signedInResponse(req, res, token);
@@ -125,10 +140,8 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
       if (setupCode === undefined) throw new HttpError(401, "setup is closed: run npm run reset-password to set the password");
       if (!timingSafeEqual(digest(normalizeCode(body.code)), digest(normalizeCode(setupCode)))) throw new HttpError(401, "wrong setup code");
       limiter.succeed(addressOf(req));
-      await auth.setPassword(owner, body.password);
-      // Null only when a second setup or reset-password changed the password in the moment between.
-      const token = await auth.signIn(owner, body.password);
-      if (token === null) throw new HttpError(409, "the password changed while it was being set: sign in instead");
+      const token = await hashing(() => auth.createFirstPassword(owner, body.password as string));
+      if (token === null) throw new HttpError(409, "a password is already set: sign in instead");
       signedInResponse(req, res, token);
     },
 

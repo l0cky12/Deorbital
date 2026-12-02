@@ -48,6 +48,16 @@ function list(): void {
   }
 }
 
+/** Delete every sign-in session from the database at `file`. A backup from before sign-in has no sessions table. */
+function endSessions(file: string): void {
+  const db = new DatabaseSync(file);
+  try {
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get()) db.exec("DELETE FROM sessions");
+  } finally {
+    db.close();
+  }
+}
+
 function restore(chosen: string): void {
   // A bare name, as `npm run restore` lists them, is in the backups folder. A path is from where the owner
   // ran npm, which `npm run` records in INIT_CWD before it moves to the package folder.
@@ -65,6 +75,7 @@ function restore(chosen: string): void {
     } catch (err) {
       throw new Refused(`${file} cannot be restored: ${(err as Error).message}. ${live} is unchanged.`);
     }
+    endSessions(staged); // a cookie that sign-out or a password reset ended must not come back with the backup
     if (inUse(live)) throw new Refused(`${live} is open in another process, so the server looks to be running. Stop the server first, then run this again.`);
 
     // Move the database aside with its write-ahead log and shared-memory files under one name, so
