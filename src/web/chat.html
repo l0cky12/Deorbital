@@ -1409,7 +1409,9 @@ function fillConversations(list, selectedId) {
 
 async function loadMessages(focusMessageId) {
   if (!state.conversationId) return showStart();
-  const messages = await (await api("/api/conversations/" + state.conversationId + "/messages")).json();
+  const id = state.conversationId;
+  const messages = await (await api("/api/conversations/" + id + "/messages")).json();
+  if (id !== state.conversationId) return; // the owner opened another chat while this one loaded
   $("log").replaceChildren();
   if (messages.length === 0) showStart();
   messages.forEach((m, i) => addTools(addMessage(m.role, m.content, m.stopped ? "stopped" : "", m), m, i === messages.length - 1));

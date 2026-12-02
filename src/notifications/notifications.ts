@@ -21,7 +21,7 @@ export type Notification = {
   text: string;
   /** When it happened: when the request was made, or when the job finished. */
   at: string;
-  /** For a job: the chat it ran in, where its result is. Absent when it had none, or the owner deleted it. */
+  /** For a job: the chat it ran in, where its result is. Absent when it had none, or the owner deleted or archived it. */
   conversationId?: string;
 };
 
@@ -41,7 +41,7 @@ export function listNotifications(db: DatabaseSync, q: { ownerId: OwnerId; now?:
   const jobs = db
     .prepare(
       `SELECT j.id, j.bot_id, j.prompt, j.status, j.error, j.finished_at, c.id AS conversation_id FROM jobs j
-       LEFT JOIN conversations c ON c.owner_id = j.owner_id AND c.id = j.conversation_id
+       LEFT JOIN conversations c ON c.owner_id = j.owner_id AND c.id = j.conversation_id AND c.archived_at IS NULL
        WHERE j.owner_id = ? AND j.status IN ('succeeded', 'failed') ORDER BY j.finished_at DESC, j.id DESC LIMIT ?`,
     )
     .all(q.ownerId, RECENT_JOBS) as JobRow[];
