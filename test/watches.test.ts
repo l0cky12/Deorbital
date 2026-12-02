@@ -500,3 +500,23 @@ test("a check that finishes after the watch was paused and turned on again is st
   assert.deepEqual(jobs(), []);
   assert.equal(watches.get(LOCAL_OWNER, w.id)!.lastResult, "baseline");
 });
+
+test("a JSON string written with an escape matches the text it spells", async () => {
+  routes["/api"] = { type: "application/json", body: '{"name":"Cafe"}' };
+  await add({ url: `${origin}/api`, mustContain: "Café" });
+  routes["/api"] = { type: "application/json", body: '{"name":"Caf\\u00e9"}' };
+  advance(10);
+  await watches.tick();
+  assert.equal(jobs().length, 1);
+});
+
+test("a check given up on after its deadline starts no further request", async () => {
+  let release!: () => void;
+  routes["/start"] = { status: 301, headers: { location: "/next" }, hold: new Promise<void>((r) => (release = r)) };
+  routes["/next"] = page("arrived");
+  const result = await createCheck({ allowPrivateNetworks: true, deadlineMs: 100 })(`${origin}/start`);
+  assert.deepEqual(result, { ok: false, message: "the check took too long" });
+  release();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.ok(!hits.includes("/next"));
+});

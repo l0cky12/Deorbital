@@ -9,12 +9,14 @@ export type Checked = { ok: true; text: string } | { ok: false; message: string 
 export type Check = (url: string) => Promise<Checked>;
 
 export type CheckOptions = {
+  /** The longest a whole check may take. Default 90 seconds. */
+  deadlineMs?: number;
   /** Lets a check reach loopback, private and link-local addresses: `DEORBITAL_ALLOW_PRIVATE_NETWORKS`, and tests. */
   allowPrivateNetworks?: boolean;
   timeoutMs?: number;
 };
 
-/** The longest a whole check may take, robots.txt and redirects included. Each request has its own time cap besides. */
+/** The longest a whole check may take by default, robots.txt and redirects included. Each request has its own time cap besides. */
 const CHECK_DEADLINE_MS = 90_000;
 /** The most bytes read from one answer. A longer page is read up to here, and a change after it goes unseen. */
 const MAX_BYTES = 1024 * 1024;
@@ -23,6 +25,7 @@ const REDIRECTS = [301, 302, 303, 307, 308];
 const HTML = ["text/html", "application/xhtml+xml"];
 
 type Failed = { ok: false; message: string };
+const TOO_LONG: Failed = { ok: false, message: "the check took too long" };
 /** `movedOff`: the page redirected to another host, which a check never follows. */
 type Got = { ok: true; res: Responded } | (Failed & { movedOff?: true });
 
@@ -44,9 +47,10 @@ export function createCheck(opts: CheckOptions = {}): Check {
   }
 
   /** GET, following redirects within one host. `beforeHop` runs before each request and can stop it. */
-  async function follow(start: URL, accept: string, beforeHop?: (url: URL) => Promise<Failed | undefined>): Promise<Got> {
+  async function follow(start: URL, accept: string, over: AbortSignal, beforeHop?: (url: URL) => Promise<Failed | undefined>): Promise<Got> {
     let url = start;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (over.aborted) return TOO_LONG; // the check was given up on, so no hop starts another request
       const stop = await beforeHop?.(url);
       if (stop) return stop;
       const got = await get(url, accept);
@@ -71,8 +75,8 @@ export function createCheck(opts: CheckOptions = {}): Check {
    * The web tool's rule. A network error is reported as itself, not as a robots refusal. `cache` holds this check's
    * robots.txt reads, so a redirect within the host does not read it again.
    */
-  async function robotsGate(url: URL, cache: Map<string, Promise<Got>>): Promise<Failed | undefined> {
-    if (!cache.has(url.origin)) cache.set(url.origin, follow(new URL("/robots.txt", url), "text/plain"));
+  async function robotsGate(url: URL, cache: Map<string, Promise<Got>>, over: AbortSignal): Promise<Failed | undefined> {
+    if (!cache.has(url.origin)) cache.set(url.origin, follow(new URL("/robots.txt", url), "text/plain", over));
     const robots = await cache.get(url.origin)!;
     if (!robots.ok && !robots.movedOff) return robots;
     // A 200 whose body is not text, or was cut at the size cap, cannot be trusted, so it closes the site like a robots.txt that moved off the host.
@@ -83,11 +87,11 @@ export function createCheck(opts: CheckOptions = {}): Check {
     return verdict === "allowed" ? undefined : { ok: false, message: `${url.hostname} asks bots not to read ${url.pathname}` };
   }
 
-  async function read(raw: string): Promise<Checked> {
+  async function read(raw: string, over: AbortSignal): Promise<Checked> {
     const parsed = parsePage(raw);
     if (!(parsed instanceof URL)) return parsed;
     const robots = new Map<string, Promise<Got>>();
-    const got = await follow(parsed, "text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8", (url) => robotsGate(url, robots));
+    const got = await follow(parsed, "text/html,application/xhtml+xml,application/json;q=0.9,text/plain;q=0.8", over, (url) => robotsGate(url, robots, over));
     if (!got.ok) return got;
     const { status, body, headers } = got.res;
     if (status !== 200) return { ok: false, message: `the server answered ${status}` };
@@ -101,9 +105,9 @@ export function createCheck(opts: CheckOptions = {}): Check {
   }
 
   return (raw) => {
-    const timer = AbortSignal.timeout(CHECK_DEADLINE_MS);
-    const late = new Promise<Checked>((resolve) => timer.addEventListener("abort", () => resolve({ ok: false, message: "the check took too long" })));
-    return Promise.race([read(raw), late]);
+    const over = AbortSignal.timeout(opts.deadlineMs ?? CHECK_DEADLINE_MS);
+    const late = new Promise<Checked>((resolve) => over.addEventListener("abort", () => resolve(TOO_LONG)));
+    return Promise.race([read(raw, over), late]);
   };
 }
 
@@ -128,20 +132,22 @@ function parsePage(raw: string): URL | Failed {
 /**
  * Breaks JSON into lines after each `{`, `[` and `,` and before each `}` and `]` outside strings, so a change to one
  * value is one changed line. Nothing is parsed or rewritten, so a large number keeps every digit, and the text is at
- * most twice as long as the answer.
+ * most twice as long as the answer. A `\uXXXX` escape in a string is written as its character, so "Café" is found in
+ * `Caf\u00e9`.
  */
 function jsonLines(body: string): string {
   let out = "";
   let inString = false;
-  let escaped = false;
-  for (const c of body) {
-    if (inString) {
-      out += c;
-      if (escaped) escaped = false;
-      else if (c === "\\") escaped = true;
-      else if (c === '"') inString = false;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]!;
+    if (inString && c === "\\") {
+      const hex = /^u([0-9a-fA-F]{4})/.exec(body.slice(i + 1, i + 6));
+      out += hex ? String.fromCharCode(parseInt(hex[1]!, 16)) : c + (body[i + 1] ?? "");
+      i += hex ? 5 : 1;
     } else if (c === '"') {
-      inString = true;
+      inString = !inString;
+      out += c;
+    } else if (inString) {
       out += c;
     } else if (c === "{" || c === "[" || c === ",") {
       out += c + "\n";
