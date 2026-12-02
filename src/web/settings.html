@@ -17,6 +17,7 @@
   .badge { display: inline-block; white-space: nowrap; font-size: .78rem; padding: 1px 8px; margin-right: 4px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); }
   .badge.ok { background: var(--ok-bg); color: var(--ok-text); border-color: transparent; }
   .badge.error { background: var(--error-bg); color: var(--error-text); border-color: transparent; }
+  #allsched-list .danger { color: var(--error-text); }
   .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   .filters select { width: auto; }
   .filters label { display: inline-flex; align-items: center; gap: 6px; }
@@ -615,7 +616,6 @@ async function loadSchedules(botId, poll = false) {
   const { timeZone, schedules } = listed;
   if (mine !== schedulesRequest || botId !== $("sched-bot").value) return; // another read started, or another bot is shown now
   const inLine = schedules.some((s) => s.inLine);
-  if (schedulesShown.inLine && !inLine) loadAllSchedules().catch(() => {}); // a run just ended, so its row there has a new last run
   if (inLine) pollSchedules(botId);
   const key = JSON.stringify([botId, timeZone, schedules.map((s) => [s.id, s.enabled, s.nextRunAt])]);
   if (poll && key === schedulesShown.key) {
@@ -721,7 +721,7 @@ async function loadAllSchedules() {
 
 /** After a change here, read this card again, then the per-bot card, so both show what the server holds. */
 async function reloadSchedulesAfterChange() {
-  await loadAllSchedules().catch(() => {});
+  await loadAllSchedules().catch((err) => say($("allsched-status"), "Could not refresh the list: " + err.message, "error"));
   if ($("sched-bot").value) await loadSchedules($("sched-bot").value).catch(() => {});
 }
 
@@ -735,11 +735,13 @@ function showAllSchedules() {
   if (shown.length === 0) return list.replaceChildren(el("li", { className: "empty-note", textContent: "No schedules match this filter." }));
   const when = (iso) => new Date(iso).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" });
   list.replaceChildren(...shown.map((s) => {
-    const toggle = el("input", { type: "checkbox", checked: s.enabled, "aria-label": "Run \"" + s.prompt.slice(0, 40) + "\" on " + s.botName });
+    const toggle = el("input", { type: "checkbox", checked: s.enabled });
+    toggle.setAttribute("aria-label", "Run \"" + s.prompt.slice(0, 40) + "\" on " + s.botName);
     toggle.addEventListener("change", async () => {
       toggle.disabled = true;
       try {
-        await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked });
+        Object.assign(s, await (await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked })).json()); // keep the cached row true even if the refresh below fails
+        showAllSchedules();
         say($("allsched-status"), toggle.checked ? "Schedule is on." : "Schedule is paused. It will not run until you turn it on.", "ok");
       } catch (err) {
         toggle.checked = !toggle.checked; // it did not change on the server
@@ -752,6 +754,8 @@ function showAllSchedules() {
     confirmClick(del, "Click again to delete", async () => {
       try {
         await send("DELETE", "/api/schedules/" + s.id);
+        allSchedules.schedules = allSchedules.schedules.filter((x) => x.id !== s.id);
+        showAllSchedules();
         say($("allsched-status"), "Deleted the schedule. Runs already in the queue stay there.", "ok");
       } catch (err) {
         say($("allsched-status"), err.message, "error");
@@ -762,7 +766,7 @@ function showAllSchedules() {
     const last = s.lastRun
       ? [el("span", { className: "badge" + LAST_RUN_KIND[s.lastRun.status], textContent: "Last run " + LAST_RUN_LABEL[s.lastRun.status].toLowerCase() }), " " + when(s.lastRun.finishedAt),
          ...(s.lastRun.error ? [el("br"), s.lastRun.error.length > 120 ? s.lastRun.error.slice(0, 119) + "…" : s.lastRun.error] : [])]
-      : ["Not run yet"];
+      : ["No run recorded"];
     return el("li", { className: "row" },
       el("label", { className: "muted" }, toggle, " On"),
       el("span", { className: "grow" },

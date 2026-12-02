@@ -520,7 +520,8 @@ test("listAll returns every schedule of the owner across their bots, with the bo
   scheduler.create(BOB, { botId: bobBot.id, cron: "0 12 * * *", prompt: "Bob's prompt" });
 
   const mine = scheduler.listAll(LOCAL_OWNER);
-  assert.deepEqual(mine.map((s) => [s.botName, s.prompt]), [["Archivist", "archivist one"], ["Helper", "helper one"], ["Helper", "helper two"]]);
+  assert.deepEqual(mine.map((s) => s.botName), ["Archivist", "Helper", "Helper"], "grouped by bot name");
+  assert.deepEqual(mine.map((s) => s.prompt).sort(), ["archivist one", "helper one", "helper two"]); // two made in one millisecond have no fixed order
   assert.deepEqual(scheduler.listAll(BOB).map((s) => [s.botName, s.prompt]), [["Bob's", "Bob's prompt"]]);
   assert.deepEqual(scheduler.listAll("nobody" as OwnerId), []);
 });
