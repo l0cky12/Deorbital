@@ -40,7 +40,7 @@ const ACTION_TIMEOUT_MS = 30_000;
 
 const usd = (n: number): string => `$${n.toFixed(n < 0.1 ? 4 : 2)}`;
 
-function definition(system: CoordinateSystem, laptop: string): ToolDefinition {
+export function computerDefinition(system: CoordinateSystem, laptop: string): ToolDefinition {
   const points =
     system === "pixels"
       ? "x and y are pixels of the latest screenshot, origin at the top left."
@@ -211,7 +211,7 @@ export function createComputerTool(
   };
 
   return {
-    definition: definition(system, laptop.name),
+    definition: computerDefinition(system, laptop.name),
     loop,
     gated: {
       risk: "irreversible" as const,
