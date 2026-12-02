@@ -638,7 +638,7 @@ async function loadSchedules(botId, poll = false) {
       }
       toggle.disabled = false;
       await loadSchedules(botId).catch(() => {}); // show what the server holds, including the new next run
-      loadAllSchedules().catch(() => {});
+      refreshAllSchedules();
     });
     const run = el("button", { type: "button", textContent: "Run now" });
     run.addEventListener("click", async () => {
@@ -658,7 +658,7 @@ async function loadSchedules(botId, poll = false) {
       try {
         await send("DELETE", "/api/schedules/" + s.id);
         say($("sched-status"), "Deleted the schedule. Runs already in the queue stay there.", "ok");
-        loadAllSchedules().catch(() => {});
+        refreshAllSchedules();
         await loadSchedules(botId);
       } catch (err) {
         say($("sched-status"), err.message, "error");
@@ -686,7 +686,7 @@ $("sched-form").addEventListener("submit", async (e) => {
     await send("POST", "/api/bots/" + botId + "/schedules", { cron: $("sched-cron").value, prompt: $("sched-prompt").value });
     $("sched-form").reset();
     say($("sched-status"), "Schedule added.", "ok");
-    loadAllSchedules().catch(() => {});
+    refreshAllSchedules();
     await loadSchedules(botId);
   } catch (err) {
     say($("sched-status"), err.message, "error");
@@ -719,9 +719,12 @@ async function loadAllSchedules() {
   showAllSchedules();
 }
 
+/** Read the card again. When that fails the list may be out of date, and the card says so. */
+const refreshAllSchedules = () => loadAllSchedules().catch((err) => say($("allsched-status"), "Could not refresh the list: " + err.message, "error"));
+
 /** After a change here, read this card again, then the per-bot card, so both show what the server holds. */
 async function reloadSchedulesAfterChange() {
-  await loadAllSchedules().catch((err) => say($("allsched-status"), "Could not refresh the list: " + err.message, "error"));
+  await refreshAllSchedules();
   if ($("sched-bot").value) await loadSchedules($("sched-bot").value).catch(() => {});
 }
 
@@ -740,9 +743,10 @@ function showAllSchedules() {
     toggle.addEventListener("change", async () => {
       toggle.disabled = true;
       try {
-        Object.assign(s, await (await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked })).json()); // keep the cached row true even if the refresh below fails
+        const updated = await (await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked })).json();
+        Object.assign(allSchedules.schedules.find((x) => x.id === s.id) ?? s, updated); // keep the cached row true even if the refresh below fails; a read that ran meanwhile replaced the row
         showAllSchedules();
-        say($("allsched-status"), toggle.checked ? "Schedule is on." : "Schedule is paused. It will not run until you turn it on.", "ok");
+        say($("allsched-status"), toggle.checked ? "Schedule is on." : "Schedule is paused. It adds no new runs until you turn it on. A run already in line still goes ahead.", "ok");
       } catch (err) {
         toggle.checked = !toggle.checked; // it did not change on the server
         say($("allsched-status"), err.message, "error");
@@ -773,7 +777,7 @@ function showAllSchedules() {
         el("strong", { textContent: s.botName }), " ", el("code", { textContent: s.cron }),
         el("span", { className: "muted", textContent: " · " + (s.enabled ? "next run " + when(s.nextRunAt) : "paused") }), el("br"),
         prompt.length > 80 ? prompt.slice(0, 79) + "…" : prompt, el("br"),
-        el("span", { className: "muted" }, "Created " + new Date(s.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" }) + " · ", ...last)),
+        el("span", { className: "muted" }, "Created " + new Date(s.createdAt).toLocaleDateString(undefined, { timeZone, dateStyle: "medium" }) + " · ", ...last)),
       el("span", { className: "row-actions" }, del));
   }));
 }
