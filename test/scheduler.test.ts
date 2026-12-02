@@ -468,7 +468,7 @@ test("POST /api/schedules/:id/run queues one run, answers a repeat with the same
 test("upgrading links each scheduled job still in line to its schedule, and leaves a prompt two schedules share unlinked", () => {
   // The database as it stood before jobs knew their schedule.
   const before = mkdtempSync(join(tmp, "migrations-"));
-  cpSync(MIGRATIONS_DIR, before, { recursive: true, filter: (src) => !src.endsWith("0012_job_schedules.sql") });
+  cpSync(MIGRATIONS_DIR, before, { recursive: true, filter: (src) => !/00(12|13)_[^/]*\.sql$/.test(src) });
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA foreign_keys = ON;");
   migrate(db, before);

@@ -5,3 +5,8 @@
 ALTER TABLE jobs ADD COLUMN source TEXT NOT NULL DEFAULT 'handoff';
 -- Until now every job nobody handed over came from a schedule.
 UPDATE jobs SET source = 'schedule' WHERE delegated_by IS NULL;
+-- A job keeps the source it was added with. Changing it after the fact would change how its tool calls are approved.
+CREATE TRIGGER jobs_source_is_fixed BEFORE UPDATE OF source ON jobs WHEN NEW.source IS NOT OLD.source
+BEGIN
+  SELECT RAISE(ABORT, 'a job''s source cannot change');
+END;

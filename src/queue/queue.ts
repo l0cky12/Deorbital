@@ -35,7 +35,7 @@ const JOB_SOURCES = ["schedule", "handoff"] as const satisfies readonly RunSourc
 export type JobSource = (typeof JOB_SOURCES)[number];
 
 export type NewJob = { ownerId: OwnerId; botId: string; prompt: string; title?: string; scheduleId?: string; conversationId?: ConversationId } & (
-  | { source: "schedule" }
+  | { source: Exclude<JobSource, "handoff"> }
   | { source: "handoff"; delegatedBy: string }
 );
 
@@ -116,6 +116,9 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
      * that chat instead of a new one.
      */
     enqueue(j: NewJob): Job {
+      if (j.conversationId && !db.prepare("SELECT 1 FROM conversations WHERE owner_id = ? AND id = ? AND bot_id = ?").get(j.ownerId, j.conversationId, j.botId)) {
+        throw new Error("that chat does not belong to this bot");
+      }
       return one(
         "INSERT INTO jobs (owner_id, bot_id, prompt, source, delegated_by, title, schedule_id, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
         j.ownerId,
