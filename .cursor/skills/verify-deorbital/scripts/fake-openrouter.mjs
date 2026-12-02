@@ -98,6 +98,8 @@ createServer(async (req, res) => {
         { id: "fake/alpha", name: "Fake: Alpha", context_length: 128000 },
         { id: "fake/beta", name: "Fake: Beta", context_length: 64000 },
         { id: "fake/fallback", name: "Fake: Fallback", context_length: 32000 },
+        // Milo, the starter bot made with the first provider, uses this model when the provider lists it (src/bots/starter.ts).
+        { id: "z-ai/glm-5.3-flash", name: "Fake: GLM Flash", context_length: 128000 },
       ],
     });
   }

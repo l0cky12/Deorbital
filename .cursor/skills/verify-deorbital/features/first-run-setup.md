@@ -1,13 +1,14 @@
 # First-run setup
 
-A person who opens an empty Deorbital sees two setup steps, adds a provider (a bad key is refused, a good one is stored), creates a bot, and sends the first message.
+A person who opens an empty Deorbital sees two setup steps, adds a provider (a bad key is refused, a good one is stored and the app makes Milo, a starter bot, on it), creates a bot of their own, and sends the first message.
 
 ## Sub-features
 
 - `setup-welcome` shows the two steps with `0 of 2 steps done` on an app with no providers and no bots.
 - `setup-provider-bad` refuses a key the provider rejects and saves nothing.
 - `setup-provider-good` stores a key the provider accepts and lists the provider as `key saved`.
-- `setup-bot` creates a bot and reports its workspace folder.
+- `setup-starter-bot` makes Milo with the first provider that is added, once: not for a bad key, not again after Milo is deleted.
+- `setup-bot` creates a second bot and reports its workspace folder.
 - `setup-first-message` sends the first message from the chat page and shows the reply.
 
 ## How to get to it (user POV)
@@ -25,14 +26,15 @@ Preconditions:
 - **Welcome.** Run `vd.mjs goto /` then `vd.mjs text --selector ".welcome-main"`. The text contains `0 of 2 steps done`, `Not added yet` and `Needs a provider first`.
 - **Open settings.** Run `vd.mjs click --role link --name "Add a provider" --exact` and `vd.mjs wait --url /settings`. The Settings page loads.
 - **Bad key.** Run `vd.mjs fill --selector "#provider-name" --value "My OpenRouter"`, `vd.mjs fill --selector "#provider-key" --value "bad-key"`, `vd.mjs click --role button --name "Add provider"`. `vd.mjs wait --text "Nothing was saved"` succeeds and `#provider-key-error`, under the key field, reads `OpenRouter did not accept this key (401). Check the key and try again. Nothing was saved.`
-- **Good key.** Run `vd.mjs fill --selector "#provider-key" --value "good-key"` and `vd.mjs click --role button --name "Add provider"`. `#provider-status` reads `Added My OpenRouter.` and `#providers` lists `My OpenRouter` with `key saved`.
-- **Create bot.** Run `vd.mjs fill --selector "#bot-name" --value "Scout"`, `vd.mjs fill --selector "#bot-instructions" --value "You are Scout."`, `vd.mjs fill --selector "#bot-model" --value "fake/alpha"`, `vd.mjs click --role button --name "Create bot"`. `#bot-status` reads `Created Scout. Its workspace folder is <run dir>/data/workspaces/<id>.` and `#bots` lists `Scout · fake/alpha`.
-- **First message.** Run `vd.mjs goto /`, `vd.mjs fill --role textbox --name "Message" --value "hello there"`, `vd.mjs click --role button --name "Send"`, `vd.mjs wait --text "Echo from fake/alpha"`. `#log` shows `hello there` and `Echo from fake/alpha: You are Scout. hello there`.
+- **Good key.** Run `vd.mjs fill --selector "#provider-key" --value "good-key"` and `vd.mjs click --role button --name "Add provider"`. `#provider-status` reads `Added My OpenRouter. Milo is ready to chat.` and `#providers` lists `My OpenRouter` with `key saved` and `Used by Milo`.
+- **Milo.** After the good key, `vd.mjs api GET /api/bots` lists one bot, `Milo` on `z-ai/glm-5.3-flash`. After the bad key it listed none. Run `vd.mjs goto "/settings#bots"`, `vd.mjs click --role button --name "Delete" --exact`: the button reads `Click again to delete`, the warning shows and `/api/bots` still lists Milo. A second click on `Click again to delete` removes him. Adding another provider afterwards does not bring him back.
+- **Create bot.** Run `vd.mjs fill --selector "#bot-name" --value "Scout"`, `vd.mjs fill --selector "#bot-instructions" --value "You are Scout."`, `vd.mjs fill --selector "#bot-model" --value "fake/alpha"`, `vd.mjs click --role button --name "Create bot"`. `#bot-status` reads `Created Scout. Its workspace folder is <run dir>/data/workspaces/<id>.` and the list of bots shows `Scout · fake/alpha` after `Milo · z-ai/glm-5.3-flash`.
+- **First message.** Chat opens on Milo, the oldest bot. Run `vd.mjs goto /`, `vd.mjs click --selector "#bots button" --text "Scout"` to choose Scout, then `vd.mjs fill --role textbox --name "Message" --value "hello there"`, `vd.mjs click --role button --name "Send"`, `vd.mjs wait --text "Echo from fake/alpha"`. `#log` shows `hello there` and `Echo from fake/alpha: You are Scout. hello there`.
 - **Proof.** Run `vd.mjs snapshot --selector "#log" --path first-run-setup/01-chat-reply.aria.txt` and `vd.mjs screenshot --path first-run-setup/01-chat-reply.png`. Then `vd.mjs api GET /api/bots/<Scout id>/conversations` lists one chat with preview `hello there`, and `vd.mjs fake log` shows one request to `fake/alpha` whose last message starts `You are Scout.`
 
 ## Gotchas
 
 - `--label Name` matches several fields on `/settings` (provider, bot, schedule). Use the ids above.
-- The model list comes from the fake (`fake/alpha`, `fake/beta`, `fake/fallback`); `#model-hint` reads `3 models available. Pick one or type a name.`
+- The model list comes from the fake (`fake/alpha`, `fake/beta`, `fake/fallback`); `#model-hint` reads `4 models available. Pick one or type a name.` The fourth, `z-ai/glm-5.3-flash`, is the model Milo prefers on OpenRouter; without it in the list Milo is skipped.
 - A duplicate provider name or bot name is refused; start from a fresh run to repeat the journey.
 - Seeding first (`vd.mjs seed`) hides the welcome state. Run this feature before seeding, or relaunch.

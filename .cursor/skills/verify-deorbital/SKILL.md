@@ -52,7 +52,7 @@ The fake provider is scripted with `vd.mjs fake`:
 - `fake script '[{"text":"..."}, {"tool":[{"name":"http_request","arguments":{...}}]}, {"status":429}, {"hang":true}]'` queues replies, one per provider call, first come first served. With nothing queued it echoes the prompt.
 - `fake log` lists every provider call (model, stream, tools offered, messages). `fake queue` shows unused entries. `fake reset` clears both. `fake default '{"cost":0.02}'` sets the cost it reports per reply.
 - `vd.mjs wake <botId> <message> [--unsigned] [--replay]` sends a correctly signed wake webhook (the run's secret is in `state.env`).
-- `vd.mjs seed` adds provider `Fake OR` and bots `Alpha` (no tools) and `Tooly` (`http_request`, `ask_user`, `memory`) through the API. Skip it for the first-run feature, which needs an empty app.
+- `vd.mjs seed` adds provider `Fake OR` and bots `Alpha` (no tools) and `Tooly` (`http_request`, `ask_user`, `memory`) through the API; the provider also makes the starter bot `Milo`. Skip it for the first-run feature, which needs an empty app.
 - Provider keys the fake knows: `good-key` is accepted, `bad-key` gets 401, `down-key` gets 500. Models: `fake/alpha`, `fake/beta`, `fake/fallback`.
 
 The app sends the bot's instructions (after any About me text) as the start of the prompt, so the echo reads `Echo from fake/alpha: <instructions> <your message>`.

@@ -187,7 +187,7 @@ const HELP = `commands:
   api <METHOD> <path> [json]                  call the app's HTTP API with the run's session and print status and body
   fake script <json-array> | log | queue | reset | default <json>   script and inspect the fake OpenRouter
   wake <botId> <message> [--unsigned]         send a correctly signed wake webhook (the run launched with a wake secret)
-  seed                                        add provider "Fake OR" and bots Alpha (no tools) and Tooly (http_request, ask_user, memory) through the API
+  seed                                        add provider "Fake OR" and bots Alpha (no tools) and Tooly (http_request, ask_user, memory) through the API; the provider also makes the starter bot Milo
   env                                         print the run's state`;
 
 switch (cmd) {

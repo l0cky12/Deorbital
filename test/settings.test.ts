@@ -134,8 +134,8 @@ test("each kind of provider can be added, the key goes to the vault only, and no
   const base = await serve(LOCAL_OWNER);
   const or = await addOpenRouter(base);
   assert.equal(or.status, 201);
-  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "hasKey", "id", "kind", "name", "usedBy"]);
-  assert.deepEqual([or.json.name, or.json.kind, or.json.hasKey, or.json.usedBy], ["or", "openrouter", true, []]);
+  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "hasKey", "id", "kind", "name", "starterBot", "usedBy"]);
+  assert.deepEqual([or.json.name, or.json.kind, or.json.hasKey, or.json.usedBy, or.json.starterBot], ["or", "openrouter", true, [], null], "this stack has no starter bot");
 
   const claude = await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" });
   const codex = await api(base, "POST", "/api/providers", { name: "codex", kind: "codex_cli", apiKey: "" });

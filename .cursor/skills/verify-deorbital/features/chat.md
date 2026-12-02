@@ -26,7 +26,7 @@ A person picks a bot, sends a message, sees the reply stream in, and can start n
 
 Preconditions:
 
-- A seeded run (`vd.mjs seed`): bots `Alpha` and `Tooly`. `vd.mjs fake reset` has run so the queue is empty.
+- A seeded run (`vd.mjs seed`): bots `Alpha` and `Tooly`, plus `Milo`, the starter bot the provider makes. `vd.mjs fake reset` has run so the queue is empty.
 
 - **Send.** Run `vd.mjs goto /`, `vd.mjs click --role button --name "Alpha. "`, `vd.mjs fill --role textbox --name "Message" --value "first question"`, `vd.mjs click --role button --name "Send"`, `vd.mjs wait --text "Echo from fake/alpha"`. `vd.mjs text --selector "#log"` shows `first question` and `Echo from fake/alpha: You are Alpha. first question`.
 - **Regenerate.** Run `vd.mjs fake script '[{"text":"Regenerated answer."}]'`, `vd.mjs click --selector "#log .msg.assistant .body"` (the buttons appear after this click), `vd.mjs click --role button --name "Regenerate"`, `vd.mjs wait --text "Regenerated answer."`. The old reply is replaced, not appended.
