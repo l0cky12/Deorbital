@@ -163,10 +163,10 @@ function report() {
   const files = process.argv.slice(3).length ? process.argv.slice(3) : readdirSync(RES).filter((f) => f.endsWith(".json")).map((f) => join(RES, f));
   const rows = files.map((f) => JSON.parse(readFileSync(f, "utf8")) as Result);
   const usd = (n: number) => (n === 0 ? "$0" : `$${n.toFixed(5)}`);
-  console.log("| Model | Date | Hits | Hit rate | Median cost/step | Median time/step | 20-step cost | Verdict |\n|---|---|---|---|---|---|---|---|");
+  console.log("| Model | Date | Answered | Hits | Hit rate | Median cost/step | Median time/step | 20-step cost | Verdict |\n|---|---|---|---|---|---|---|---|---|");
   for (const r of rows) {
     const hits = r.steps.filter((s) => s.hit).length, rate = hits / r.steps.length, c = median(r.steps.map((s) => s.cost));
-    console.log(`| ${r.model} | ${r.date} | ${hits}/${r.steps.length} | ${(rate * 100).toFixed(0)}% | ${usd(c)} | ${(median(r.steps.map((s) => s.ms)) / 1000).toFixed(1)} s | ${r.free ? "free" : usd(c * 20)} | ${rate >= BAR ? "pass" : "fail"} |`);
+    console.log(`| ${r.model} | ${r.date} | ${r.steps.filter((s) => !s.reason.startsWith("http")).length}/${r.steps.length} | ${hits}/${r.steps.length} | ${(rate * 100).toFixed(0)}% | ${usd(c)} | ${(median(r.steps.map((s) => s.ms)) / 1000).toFixed(1)} s | ${r.free ? "free" : usd(c * 20)} | ${rate >= BAR ? "pass" : "fail"} |`);
   }
   console.log("\nMisses by reason:");
   for (const r of rows) {
