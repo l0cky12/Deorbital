@@ -2,8 +2,8 @@
 //   node run.ts capture                       rebuild fixtures/ (20 PNGs + tasks.json) on a fresh Xvfb display
 //   node run.ts run --model <id> [--max-spend <usd>]   ask one model for one action per screenshot
 //   node run.ts report [files...]             print the markdown table for results/*.json or the files given
-// Free models run with no flags. A paid model is refused unless --max-spend is given,
-// and the run stops before the first step that would start past that cap.
+// Free models run with no flags. A paid model, or one whose price is missing, is refused
+// unless --max-spend is given. The run stops before any call that could pass that cap.
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -16,6 +16,7 @@ const BASE = process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1";
 const W = 1280;
 const H = 800;
 const BAR = 0.8;
+const MAX_TOKENS = 4000;
 
 type Bbox = { x: number; y: number; w: number; h: number };
 type Task = { id: string; instruction: string; bbox: Bbox };
@@ -24,6 +25,8 @@ type Step = {
   x: number | null; y: number | null; ms: number; cost: number; promptTokens: number; completionTokens: number; retries: number;
 };
 type Result = { model: string; date: string; free: boolean; steps: Step[] };
+type Budget = { spent: number; cap: number; bound: number };
+class CapReached extends Error {}
 
 // The "computer" tool shape planned in #104.
 const COMPUTER_TOOL = {
@@ -52,7 +55,8 @@ const median = (a: number[]) => {
   const s = [...a].sort((p, q) => p - q);
   return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : 0;
 };
-const inside = (b: Bbox, x: number, y: number) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+// Right and bottom edges are exclusive: the box covers pixels x..x+w-1.
+const inside = (b: Bbox, x: number, y: number) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -72,9 +76,17 @@ async function capture() {
   const tasks: Task[] = [];
   try {
     for (let n = 1; n <= 20; n++) {
-      const sc = spawn(join(here, "scene"), [String(n)], { env: { ...process.env, DISPLAY: display, NO_AT_BRIDGE: "1" }, stdio: ["ignore", "pipe", "ignore"] });
-      const line = await new Promise<string>((res) => { let buf = ""; sc.stdout.on("data", (d) => { buf += d; if (buf.includes("\n")) res(buf); }); });
-      execFileSync("import", ["-window", "root", join(FIX, `${String(n).padStart(2, "0")}.png`)], { env: { ...process.env, DISPLAY: display } });
+      // Pin GTK and ImageMagick to the Xvfb display: never the owner's session, never Wayland.
+      const { WAYLAND_DISPLAY: _wayland, ...rest } = process.env;
+      const env = { ...rest, DISPLAY: display, GDK_BACKEND: "x11", NO_AT_BRIDGE: "1" };
+      const sc = spawn(join(here, "scene"), [String(n)], { env, stdio: ["ignore", "pipe", "ignore"] });
+      const line = await new Promise<string>((res, rej) => {
+        let buf = "";
+        sc.stdout.on("data", (d) => { buf += d; if (buf.includes("\n")) res(buf); });
+        sc.once("error", rej);
+        sc.once("exit", (code) => rej(new Error(`scene ${n} exited with ${code} before printing its target`)));
+      });
+      execFileSync("import", ["-window", "root", join(FIX, `${String(n).padStart(2, "0")}.png`)], { env });
       sc.kill();
       tasks.push(JSON.parse(line));
       console.log(line.trim());
@@ -89,14 +101,21 @@ async function pricing(model: string) {
   const list = (await (await fetch(`${BASE}/models`)).json()).data as { id: string; pricing: Record<string, string> }[];
   const m = list.find((x) => x.id === model);
   if (!m) throw new Error(`${model} is not on OpenRouter`);
-  const free = ["prompt", "completion", "image", "request"].every((k) => !Number(m.pricing[k] ?? 0));
-  return { free, pricing: m.pricing };
+  const p = m.pricing ?? {};
+  // Free only when prompt and completion are present and exactly zero, and any image or request charge is too.
+  // A missing or unparseable price counts as paid.
+  const zero = (v: unknown) => v !== undefined && v !== null && v !== "" && Number(v) === 0;
+  const free = zero(p.prompt) && zero(p.completion) && ["image", "request"].every((k) => p[k] === undefined || zero(p[k]));
+  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  // Worst-case cost of one call: 5000 input tokens and the full max_tokens of output.
+  const bound = 5000 * n(p.prompt) + MAX_TOKENS * n(p.completion) + n(p.request) + 2 * n(p.image);
+  return { free, bound };
 }
 
-async function callModel(model: string, task: Task, key: string) {
+async function callModel(model: string, task: Task, key: string, budget: Budget | null) {
   const png = readFileSync(join(FIX, `${task.id}.png`)).toString("base64");
   const body = {
-    model, temperature: 0, max_tokens: 4000, usage: { include: true }, tools: [COMPUTER_TOOL], tool_choice: "auto",
+    model, temperature: 0, max_tokens: MAX_TOKENS, usage: { include: true }, tools: [COMPUTER_TOOL], tool_choice: "auto",
     messages: [
       { role: "system", content: SYSTEM },
       { role: "user", content: [
@@ -106,11 +125,18 @@ async function callModel(model: string, task: Task, key: string) {
     ],
   };
   for (let retries = 0; ; retries++) {
+    // Checked before every billable attempt, the first and the retries included.
+    if (budget && budget.spent + budget.bound > budget.cap) throw new CapReached();
     const t0 = performance.now();
     const res = await fetch(`${BASE}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify(body) });
-    const ms = performance.now() - t0;
+    const text = await res.text();
+    const ms = performance.now() - t0; // request sent until the whole response body is read
+    let json: any = {};
+    try { json = JSON.parse(text); } catch { /* non-JSON body: scored as an http error */ }
+    const cost = Number(json?.usage?.cost ?? 0);
+    if (budget) { budget.spent += cost; budget.bound = Math.max(budget.bound, cost); }
     if ((res.status === 429 || res.status >= 500) && retries < 3) { await new Promise((r) => setTimeout(r, 15000)); continue; }
-    return { status: res.status, json: await res.json().catch(() => ({})), ms, retries };
+    return { status: res.status, json, ms, cost, retries };
   }
 }
 
@@ -121,12 +147,13 @@ function score(task: Task, json: any): Pick<Step, "hit" | "normalizedHit" | "rea
   if (call.name !== "computer") return miss(`wrong tool ${call.name}`);
   let a: any;
   try { a = JSON.parse(call.arguments); } catch { return miss("arguments not JSON"); }
-  const x = Number(a.x), y = Number(a.y);
-  if (a.action !== "click" && a.action !== "double_click") return miss(`action ${a.action}`, a.action ?? null);
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return miss("click without x,y", a.action);
+  if (a === null || typeof a !== "object" || Array.isArray(a)) return miss("arguments not an object");
+  if (a.action !== "click" && a.action !== "double_click") return miss(`action ${a.action}`, typeof a.action === "string" ? a.action : null);
+  if (!Number.isInteger(a.x) || !Number.isInteger(a.y)) return miss("click without integer x,y", a.action);
+  const { x, y } = a as { x: number; y: number };
   const hit = inside(task.bbox, x, y);
   // Diagnostic only: would the point hit if the model had answered on a 0-1000 grid?
-  const normalizedHit = !hit && inside(task.bbox, (x * W) / 1000, (y * H) / 1000);
+  const normalizedHit = !hit && inside(task.bbox, Math.floor((x * W) / 1000), Math.floor((y * H) / 1000));
   return { hit, normalizedHit, reason: hit ? "hit" : normalizedHit ? "miss (looks like 0-1000 grid)" : "miss", action: a.action, x, y };
 }
 
@@ -135,28 +162,30 @@ async function run() {
   if (!model) throw new Error("--model required");
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) throw new Error("set OPENROUTER_API_KEY");
-  const cap = arg("--max-spend") === undefined ? null : Number(arg("--max-spend"));
-  const { free } = await pricing(model);
-  if (!free && !(cap !== null && cap > 0)) throw new Error(`${model} is paid. Pass --max-spend <usd> once the owner has approved it.`);
+  const capArg = arg("--max-spend");
+  const cap = capArg === undefined ? null : Number(capArg);
+  if (cap !== null && !(Number.isFinite(cap) && cap > 0)) throw new Error("--max-spend must be a positive number of USD");
+  const { free, bound } = await pricing(model);
+  if (!free && cap === null) throw new Error(`${model} is paid, or its price is unknown. Pass --max-spend <usd> once the owner has approved it.`);
+  const budget: Budget | null = free ? null : { spent: 0, cap: cap!, bound };
   const tasks: Task[] = JSON.parse(readFileSync(join(FIX, "tasks.json"), "utf8"));
   const steps: Step[] = [];
-  let spent = 0;
-  let dearest = 0; // most expensive step so far; the next step must fit under the cap too
   for (const task of tasks) {
-    if (!free && spent + dearest > cap!) { console.log(`stopped: spent $${spent.toFixed(5)}, another step could pass the $${cap} cap`); break; }
-    const { status, json, ms, retries } = await callModel(model, task, key);
-    const cost = Number(json?.usage?.cost ?? 0);
-    spent += cost;
-    dearest = Math.max(dearest, cost);
+    let r;
+    try { r = await callModel(model, task, key, budget); } catch (e) {
+      if (e instanceof CapReached) { console.log(`stopped: spent $${budget!.spent.toFixed(5)}, another call could pass the $${cap} cap`); break; }
+      throw e;
+    }
+    const { status, json, ms, cost, retries } = r;
     const s = status === 200 ? score(task, json) : { hit: false, normalizedHit: false, reason: `http ${status}: ${String(json?.error?.message ?? "").slice(0, 80)}`, action: null, x: null, y: null };
     steps.push({ id: task.id, ...s, ms: Math.round(ms), cost, promptTokens: json?.usage?.prompt_tokens ?? 0, completionTokens: json?.usage?.completion_tokens ?? 0, retries });
     console.log(`${task.id} ${s.reason}${s.x === null ? "" : ` (${s.x},${s.y}) want ${JSON.stringify(task.bbox)}`} ${Math.round(ms)}ms $${cost.toFixed(6)}`);
-    if (free) await new Promise((r) => setTimeout(r, Number(process.env.PACE_MS ?? 3500))); // stay under the free-tier request rate
+    if (free) await new Promise((res) => setTimeout(res, Number(process.env.PACE_MS ?? 3500))); // stay under the free-tier request rate
   }
   mkdirSync(RES, { recursive: true });
   const out: Result = { model, date: new Date().toISOString().slice(0, 10), free, steps };
   writeFileSync(join(RES, `${model.replace(/[/:]/g, "_")}.json`), JSON.stringify(out, null, 2) + "\n");
-  console.log(`${steps.filter((s) => s.hit).length}/${steps.length} hits, spent $${spent.toFixed(5)}`);
+  console.log(`${steps.filter((s) => s.hit).length}/${steps.length} hits, spent $${(budget?.spent ?? 0).toFixed(5)}`);
 }
 
 function report() {
@@ -165,8 +194,10 @@ function report() {
   const usd = (n: number) => (n === 0 ? "$0" : `$${n.toFixed(5)}`);
   console.log("| Model | Date | Answered | Hits | Hit rate | Median cost/step | Median time/step | 20-step cost | Verdict |\n|---|---|---|---|---|---|---|---|---|");
   for (const r of rows) {
-    const hits = r.steps.filter((s) => s.hit).length, rate = hits / r.steps.length, c = median(r.steps.map((s) => s.cost));
-    console.log(`| ${r.model} | ${r.date} | ${r.steps.filter((s) => !s.reason.startsWith("http")).length}/${r.steps.length} | ${hits}/${r.steps.length} | ${(rate * 100).toFixed(0)}% | ${usd(c)} | ${(median(r.steps.map((s) => s.ms)) / 1000).toFixed(1)} s | ${r.free ? "free" : usd(c * 20)} | ${rate >= BAR ? "pass" : "fail"} |`);
+    const answered = r.steps.filter((s) => !s.reason.startsWith("http"));
+    const complete = r.steps.length === 20 && answered.length === 20;
+    const hits = r.steps.filter((s) => s.hit).length, rate = hits / r.steps.length, c = median(answered.map((s) => s.cost));
+    console.log(`| ${r.model} | ${r.date} | ${answered.length}/${r.steps.length} | ${hits}/${r.steps.length} | ${(rate * 100).toFixed(0)}% | ${usd(c)} | ${(median(answered.map((s) => s.ms)) / 1000).toFixed(1)} s | ${r.free ? "free" : usd(c * 20)} | ${!complete ? "incomplete" : rate >= BAR ? "pass" : "fail"} |`);
   }
   console.log("\nMisses by reason:");
   for (const r of rows) {
