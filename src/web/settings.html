@@ -38,7 +38,7 @@
   .help { margin: 0; max-width: 65ch; }
   .card-label { margin: 24px 0 8px; }
   .card { margin: 0; container-type: inline-size; }
-  .card > * + * { border-top: 1px solid var(--line); }
+  .card > * + *, .fields > * + * { border-top: 1px solid var(--line); }
   .card-note { margin: 8px 0 0; max-width: 65ch; }
   .sec > .status { margin: 8px 0 0; }
   .sec > .status:empty { margin: 0; }
@@ -47,11 +47,11 @@
   .set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 18rem); align-items: center; gap: 8px 24px; padding: 12px 16px; }
   .set.wide { grid-template-columns: minmax(0, 1fr); }
   .set-name { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-  .set > :is(input, select, textarea, .select) { width: 100%; }
-  .set > :is(button, .btn) { justify-self: end; }
+  .set > :is(input:not([type="checkbox"]), select, textarea, .select) { width: 100%; }
+  .set > :is(button, .btn, [role="switch"]) { justify-self: end; }
   .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
   .set textarea { min-height: 8lh; resize: vertical; }
-  #bot-instructions, #sched-prompt, #watch-prompt { min-height: 4lh; }
+  #bot-instructions, #sched-prompt, #watch-prompt, #trig-prompt { min-height: 4lh; }
   .set.wide .help { max-width: none; }
   .select { position: relative; display: block; min-width: 0; }
   .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; }
@@ -65,7 +65,7 @@
   .set:has(> .field-error) { align-items: start; } /* the field on its name's line, its error right under it */
   .set:has(> .field-error) > .set-name { grid-row: span 2; }
   @container (max-width: 519.98px) {
-    .set:not(summary), .set.status-row:not(summary) { grid-template-columns: minmax(0, 1fr); }
+    .set:not(summary, :has(> [role="switch"])), .set.status-row:not(summary, :has(> [role="switch"])) { grid-template-columns: minmax(0, 1fr); }
     .set > :is(button:not(.danger), .btn) { justify-self: stretch; }
     .unit { justify-self: start; }
     .set:has(> .field-error) > .set-name { grid-row: auto; }
@@ -105,7 +105,13 @@
   .rows .select { flex: none; width: 18rem; max-width: 100%; margin-left: auto; }
   :is(#bots, #providers) .row-main { flex-basis: 14rem; }
   .row-warn, .row-meta.row-warn { color: var(--error-text); }
-  :is(#sched-list, #watch-list) .row-main { flex-basis: 16rem; }
+  :is(#sched-list, #watch-list, #trig-list, #allsched-list) .row-main { flex-basis: 16rem; }
+  .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
+  .badge.error { background: var(--error-bg); color: var(--error-text); }
+  /* The one-time secret waits on the person, so it takes the waiting look, like the unsaved-edit bar. */
+  .card.reveal { margin-top: 24px; background: var(--accent-soft); border-color: var(--accent); }
+  .reveal .help { color: var(--text); }
+  .reveal code { overflow-wrap: anywhere; }
   .row-actions .danger { margin-left: 12px; }
   #import-notes:empty { display: none; }
   /* After the row rules above, so a narrow card stacks a rule's select under its name. */
@@ -120,8 +126,8 @@
     :is(#providers, #bots) > li > .row-main > :first-child { grid-column: 1; grid-row: 1; align-self: center; }
     :is(#providers, #bots) > li > .row-actions { grid-column: 2; grid-row: 1; align-self: center; }
     /* A schedule's switch starts its own line, with Run now and Delete across from it. */
-    :is(#sched-list, #watch-list) .row-actions { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
-    :is(#sched-list, #watch-list) .hit { justify-self: start; }
+    :is(#sched-list, #watch-list, #trig-list, #allsched-list) .row-actions { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; }
+    :is(#sched-list, #watch-list, #trig-list, #allsched-list) .hit { justify-self: start; }
   }
   .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
   .switches > label + label, .switches > label + p { border-top: 1px solid var(--line); }
@@ -238,6 +244,7 @@
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M7 3h10a1 1 0 0 1 1 1v17l-6-4-6 4V4a1 1 0 0 1 1-1z"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></symbol>
 </svg>
@@ -262,6 +269,7 @@
       <li><a class="nav-row" href="#/settings/bots" data-slug="bots"><svg class="i" aria-hidden="true"><use href="#i-bot"/></svg>Bots</a></li>
       <li><a class="nav-row" href="#/settings/schedules" data-slug="schedules"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Schedules</a></li>
       <li><a class="nav-row" href="#/settings/watches" data-slug="watches"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg>Watches</a></li>
+      <li><a class="nav-row" href="#/settings/triggers" data-slug="triggers"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg>Triggers</a></li>
     </ul></div>
     <div class="group"><p class="group-label" id="g-memory">Memory and tools</p><ul class="nav-list" aria-labelledby="g-memory">
       <li><a class="nav-row" href="#/settings/memories" data-slug="memories"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Memories</a></li>
@@ -421,7 +429,7 @@
         </div>
         <div class="set">
           <div class="set-name"><label for="bot-model">Model</label><p id="model-hint" class="help"></p></div>
-          <span class="select combo"><input id="bot-model" required list="models" maxlength="200" placeholder="Pick or type a model"><svg class="i" id="model-open" aria-hidden="true"><use href="#i-down"/></svg></span>
+          <span class="select combo"><input id="bot-model" required list="models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
         </div>
         <datalist id="models"></datalist>
         <details class="fold" id="tools-fold">
@@ -474,6 +482,20 @@
       </div>
       <div class="card-foot"><p id="sched-form-status" class="status" role="status"></p><button id="sched-add" class="primary" type="submit">Add schedule</button></div>
     </form>
+    <h2 class="card-label" id="allsched-label">All schedules</h2>
+    <div class="card">
+      <div class="set">
+        <div class="set-name"><label for="allsched-bot">Show</label></div>
+        <span class="select"><select id="allsched-bot" aria-label="Show schedules of"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+      </div>
+      <label class="set status-row" for="allsched-hide-paused">
+        <span class="set-name"><span>Hide schedules that are off</span></span>
+        <input id="allsched-hide-paused" type="checkbox" role="switch">
+      </label>
+      <ul id="allsched-list" class="rows" aria-labelledby="allsched-label"><li class="empty-note">Loading…</li></ul>
+    </div>
+    <p id="allsched-status" class="status" role="status"></p>
+    <p class="card-note">Every schedule on every bot, in one list, with how its last run ended. The list is read when this page opens and after you change a schedule. Times are in the server's time zone.</p>
   </section>
 
   <section class="sec" data-slug="watches" data-words="watch web page website api address url change changes interval minutes must contain check robots" aria-labelledby="watch-title" hidden>
@@ -511,6 +533,85 @@
       <div class="card-foot"><p id="watch-form-status" class="status" role="status"></p><button id="watch-add" class="primary" type="submit">Add watch</button></div>
     </form>
     <p class="card-note">The page as it is when you add the watch counts as already seen, so adding one runs nothing. You can have 10 watches.</p>
+  </section>
+
+  <section class="sec" data-slug="triggers" data-words="trigger triggers github webhook signed pull request push issues event events signature secret address filter runs per hour allowed hosts" aria-labelledby="trig-title" hidden>
+    <h1 id="trig-title" tabindex="-1">Triggers</h1>
+    <p class="intro">Start a bot when something happens, such as a GitHub pull request or a call from another service, instead of on a schedule. The bot runs only for an event that matches your filter.</p>
+    <h2 class="card-label">Bot</h2>
+    <div class="card">
+      <div class="set">
+        <div class="set-name"><label for="trig-bot">Show triggers for</label></div>
+        <span class="select"><select id="trig-bot"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+      </div>
+    </div>
+    <h2 class="card-label" id="trig-label">This bot's triggers</h2>
+    <div class="card"><ul id="trig-list" class="rows" aria-labelledby="trig-label"><li class="empty-note">Loading…</li></ul></div>
+    <p id="trig-status" class="status" role="status"></p>
+    <p class="card-note">The switch saves at once. Each trigger has its own address. Deorbital checks the call's signature and your filter first, so every other event costs no model tokens. A match starts a new chat named after the trigger, and every tool call in it waits for your approval, because the event's text is not yours.</p>
+    <div id="trig-secret" class="card reveal" hidden role="status">
+      <div class="set wide">
+        <div class="set-name"><span>Save this secret now</span><p class="help">It is shown only once. Paste the address and the secret into the sender. For GitHub, use the content type <code>application/json</code> and put the secret in the webhook's Secret field.</p></div>
+      </div>
+      <div class="set status-row">
+        <div class="set-name"><span>Address</span><code id="trig-new-url" class="help"></code></div>
+        <button id="trig-copy-url" type="button">Copy address</button>
+      </div>
+      <div class="set status-row">
+        <div class="set-name"><span>Secret</span><code id="trig-new-secret" class="help"></code></div>
+        <button id="trig-copy-secret" type="button">Copy secret</button>
+      </div>
+      <div class="card-foot"><button id="trig-secret-done" class="primary" type="button">I saved it</button></div>
+    </div>
+    <h2 class="card-label">New trigger<span id="trig-for"></span></h2>
+    <form id="trig-form" class="card" autocomplete="off" data-name="the new trigger">
+      <div class="set">
+        <div class="set-name"><label for="trig-name">Name</label><p class="help">The new chat for each match is named after it.</p></div>
+        <input id="trig-name" required maxlength="100" placeholder="Review pull requests" spellcheck="false">
+      </div>
+      <div class="set">
+        <div class="set-name"><label for="trig-source">Source</label></div>
+        <span class="select"><select id="trig-source">
+          <option value="github">GitHub webhook</option>
+          <option value="webhook">Signed webhook (another service)</option>
+        </select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+      </div>
+      <div id="trig-github" class="fields">
+        <div class="set">
+          <div class="set-name"><label for="trig-event">Event</label></div>
+          <span class="select combo"><input id="trig-event" class="mono" list="trig-events" maxlength="40" value="pull_request" placeholder="pull_request" spellcheck="false"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          <datalist id="trig-events"><option value="pull_request"></option><option value="push"></option><option value="issues"></option><option value="issue_comment"></option><option value="pull_request_review"></option><option value="release"></option></datalist>
+        </div>
+        <div class="set">
+          <div class="set-name"><label for="trig-actions">Actions</label><p class="help">Optional. Separate them with commas.</p></div>
+          <input id="trig-actions" class="mono" placeholder="opened, synchronize" spellcheck="false">
+        </div>
+        <div class="set">
+          <div class="set-name"><label for="trig-repo">Repository</label><p class="help">Optional.</p></div>
+          <input id="trig-repo" class="mono" maxlength="201" placeholder="owner/name" spellcheck="false">
+        </div>
+        <div class="set">
+          <div class="set-name"><label for="trig-pr">Pull request number</label><p class="help">Optional.</p></div>
+          <span class="unit"><input id="trig-pr" type="number" min="1" step="1"></span>
+        </div>
+      </div>
+      <div id="trig-hook" class="fields" hidden>
+        <div class="set">
+          <div class="set-name"><label for="trig-contains">Body must contain</label><p class="help">Optional. Sign each call like a wake: send <code>x-deorbital-timestamp</code> and <code>x-deorbital-signature</code>. The README has the details.</p></div>
+          <input id="trig-contains" maxlength="200" placeholder="FAILED" spellcheck="false">
+        </div>
+      </div>
+      <div class="set wide">
+        <div class="set-name"><label for="trig-prompt">Prompt</label></div>
+        <textarea id="trig-prompt" required maxlength="2000" placeholder="What the bot should do when the event matches."></textarea>
+      </div>
+      <div class="set">
+        <div class="set-name"><label for="trig-max">Most runs per hour</label><p class="help">Matches past this in an hour are dropped.</p></div>
+        <span class="unit"><input id="trig-max" type="number" required min="1" max="1000" step="1" value="20"></span>
+      </div>
+      <div class="card-foot"><p id="trig-form-status" class="status" role="status"></p><button id="trig-add" class="primary" type="submit">Add trigger</button></div>
+    </form>
+    <p class="card-note">The address must be reachable from the sender, and its host name must be listed in <code>DEORBITAL_ALLOWED_HOSTS</code>. Claude and Codex bots run their own tools outside the approval step, so give triggers to OpenRouter bots: an event's text can come from strangers, such as the title of a pull request on a public repository.</p>
   </section>
 
   <section class="sec" data-slug="memories" data-words="memory remember notes forget fix" aria-labelledby="mem-title" hidden>
@@ -782,6 +883,7 @@ const GUARDED = {
   "bot-form": { status: "bot-status", reset: () => state.editingId ? editBot(state.editingId).catch((err) => say($("bot-status"), err.message, "error")) : resetBotForm() },
   "sched-form": { status: "sched-form-status", reset: () => $("sched-form").reset() },
   "watch-form": { status: "watch-form-status", reset: () => $("watch-form").reset() },
+  "trig-form": { status: "trig-form-status", reset: () => { $("trig-form").reset(); showTriggerSource(); } },
   "mem-list": { status: "mem-status", reset: () => loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")) },
   "import-form": { status: "import-status", reset: () => $("import-form").reset() },
 };
@@ -840,6 +942,7 @@ const SUBMIT = {
   "bot-form": { button: "bot-submit", blocked: () => state.providers.length === 0 },
   "sched-form": { button: "sched-add", blocked: () => !$("sched-bot").value },
   "watch-form": { button: "watch-add", blocked: () => !$("watch-bot").value },
+  "trig-form": { button: "trig-add", blocked: () => !$("trig-bot").value },
 };
 /** Forms whose save is on its way to the server. */
 const busy = new Set();
@@ -1157,10 +1260,13 @@ function summarise() {
   }
 }
 $("bot-form").addEventListener("change", (e) => { if (e.target.type === "checkbox") summarise(); });
-$("model-open").addEventListener("click", () => {
-  $("bot-model").focus();
-  try { $("bot-model").showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
-});
+for (const icon of document.querySelectorAll(".combo > .i")) {
+  const input = icon.previousElementSibling;
+  icon.addEventListener("click", () => {
+    input.focus();
+    try { input.showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
+  });
+}
 const checkedTools = () => [...$("tools").querySelectorAll("input:checked")].map((i) => i.value);
 let allTools = [];
 
@@ -1194,7 +1300,9 @@ $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-sta
 async function loadBots() {
   const bots = await (await api("/api/bots")).json();
   fillScheduleBots(bots);
+  fillAllScheduleBots(bots);
   fillWatchBots(bots);
+  fillTriggerBots(bots);
   fillMemoryBots(bots);
   fillPermissionBots(bots);
   const list = $("bots");
@@ -1360,6 +1468,7 @@ async function loadSchedules(botId, poll = false) {
       }
       toggle.disabled = false;
       await loadSchedules(botId).catch(() => {}); // show what the server holds, including the new next run
+      refreshAllSchedules();
     });
     const run = el("button", { type: "button", className: "quiet", textContent: "Run now" });
     run.addEventListener("click", async () => {
@@ -1379,6 +1488,7 @@ async function loadSchedules(botId, poll = false) {
       try {
         await send("DELETE", "/api/schedules/" + s.id);
         say($("sched-status"), "Deleted the schedule. Runs already in the queue stay there.", "ok");
+        refreshAllSchedules();
         await loadSchedules(botId);
       } catch (err) {
         say($("sched-status"), err.message, "error");
@@ -1420,6 +1530,7 @@ $("sched-form").addEventListener("submit", async (e) => {
     $("sched-form").reset();
     clean("sched-form");
     say($("sched-form-status"), "Schedule added.", "ok");
+    refreshAllSchedules();
     await loadSchedules(botId);
   } catch (err) {
     fieldError(/field|cron|minute|hour|day|month|time/i.test(err.message) ? $("sched-cron") : null, $("sched-form-status"), err.message);
@@ -1428,6 +1539,277 @@ $("sched-form").addEventListener("submit", async (e) => {
     idle();
   }
 });
+// ---------- all schedules
+
+let allSchedules = { timeZone: "", schedules: [] };
+let allSchedulesRequest = 0;
+/** True while the card says its last refresh failed, so the next good read can take that message away. */
+let refreshWarning = false;
+/** The schedule whose switch was just used. A redraw gives its row's switch the focus back. */
+let focusScheduleId = null;
+const LAST_RUN_LABEL = { succeeded: "Last run succeeded", failed: "Last run failed", cancelled: "Last run cancelled" };
+const LAST_RUN_KIND = { succeeded: " ok", failed: " error", cancelled: "" };
+
+function fillAllScheduleBots(bots) {
+  const select = $("allsched-bot");
+  const before = select.value;
+  select.replaceChildren(new Option("All bots", ""), ...bots.map((b) => new Option(b.name, b.id)));
+  select.value = bots.some((b) => b.id === before) ? before : "";
+  loadAllSchedules().catch((err) => say($("allsched-status"), err.message, "error"));
+}
+
+/** Read every schedule from the server and draw the rows. A read that another one overtook is dropped. */
+async function loadAllSchedules() {
+  const mine = ++allSchedulesRequest;
+  let listed;
+  try {
+    listed = await (await api("/api/schedules")).json();
+  } catch (err) {
+    if (mine === allSchedulesRequest) throw err; // a read another one overtook has nothing to say
+    return;
+  }
+  if (mine !== allSchedulesRequest) return;
+  allSchedules = listed;
+  showAllSchedules();
+  if (refreshWarning) say($("allsched-status"), "");
+  refreshWarning = false;
+}
+
+/** Read the card again. When that fails the list may be out of date, and the card says so. */
+const refreshAllSchedules = () =>
+  loadAllSchedules().catch((err) => {
+    refreshWarning = true;
+    say($("allsched-status"), "Could not refresh the list: " + err.message, "error");
+  });
+
+/** After a change here, read this card again, then the per-bot card, so both show what the server holds. */
+async function reloadSchedulesAfterChange() {
+  await refreshAllSchedules();
+  if ($("sched-bot").value) await loadSchedules($("sched-bot").value).catch((err) => say($("sched-status"), "Could not refresh this card: " + err.message, "error"));
+}
+
+function showAllSchedules() {
+  const botId = $("allsched-bot").value;
+  const hidePaused = $("allsched-hide-paused").checked;
+  const { timeZone, schedules } = allSchedules;
+  const list = $("allsched-list");
+  if (schedules.length === 0) return list.replaceChildren(empty("No schedules yet. Add one above."));
+  const shown = schedules.filter((s) => (!botId || s.botId === botId) && (s.enabled || !hidePaused));
+  if (shown.length === 0) return list.replaceChildren(empty("No schedules match this filter."));
+  const at = (iso) => new Date(iso).toLocaleString(undefined, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  list.replaceChildren(...shown.map((s) => {
+    const toggle = el("input", { type: "checkbox", checked: s.enabled });
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", "Run \u201c" + s.prompt.slice(0, 40) + "\u201d on " + s.botName);
+    toggle.addEventListener("change", async () => {
+      focusScheduleId = s.id;
+      toggle.disabled = true;
+      try {
+        const updated = await (await send("PATCH", "/api/schedules/" + s.id, { enabled: toggle.checked })).json();
+        Object.assign(allSchedules.schedules.find((x) => x.id === s.id) ?? s, updated); // keep the cached row true even if the refresh below fails; a read that ran meanwhile replaced the row
+        showAllSchedules();
+        say($("allsched-status"), toggle.checked ? "Schedule is on." : "Schedule is off. It adds no new runs until you turn it on. A run already in line still goes ahead.", "ok");
+      } catch (err) {
+        toggle.checked = !toggle.checked; // it did not change on the server
+        say($("allsched-status"), err.message, "error");
+      }
+      toggle.disabled = false;
+      await reloadSchedulesAfterChange();
+      focusScheduleId = null;
+    });
+    const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(del, "Click again to delete", async () => {
+      try {
+        await send("DELETE", "/api/schedules/" + s.id);
+        allSchedules.schedules = allSchedules.schedules.filter((x) => x.id !== s.id);
+        showAllSchedules();
+        say($("allsched-status"), "Deleted the schedule. Runs already in the queue stay there.", "ok");
+      } catch (err) {
+        say($("allsched-status"), err.message, "error");
+      }
+      await reloadSchedulesAfterChange();
+    });
+    const prompt = s.prompt.trim().split("\n")[0];
+    const li = row(el("span", { textContent: prompt.length > 80 ? prompt.slice(0, 79) + "\u2026" : prompt }),
+      [el("span", { textContent: s.botName }), el("code", { textContent: s.cron }), s.enabled ? el("span", { textContent: "Next run " + at(s.nextRunAt) }) : ""],
+      el("label", { className: "hit" }, toggle, el("span", { textContent: s.enabled ? "On" : "Off" })), del);
+    const created = "Created " + new Date(s.createdAt).toLocaleDateString(undefined, { timeZone, dateStyle: "medium" }) + ".";
+    li.querySelector(".row-main").append(s.lastRun
+      ? el("span", { className: "row-meta" }, el("span", { className: "badge" + LAST_RUN_KIND[s.lastRun.status], textContent: LAST_RUN_LABEL[s.lastRun.status] }), el("span", { textContent: at(s.lastRun.finishedAt) + ". " + created }))
+      : el("span", { className: "row-meta", textContent: "No run yet. " + created }),
+      s.lastRun && s.lastRun.error ? el("span", { className: "row-meta row-warn", textContent: s.lastRun.error.length > 120 ? s.lastRun.error.slice(0, 119) + "\u2026" : s.lastRun.error }) : "");
+    li.dataset.id = s.id;
+    return li;
+  }));
+  if (focusScheduleId) list.querySelector('[data-id="' + focusScheduleId + '"] input')?.focus();
+}
+
+$("allsched-bot").addEventListener("change", showAllSchedules);
+$("allsched-hide-paused").addEventListener("change", showAllSchedules);
+
+// ---------- triggers
+
+function fillTriggerBots(bots) {
+  fillBotPicker($("trig-bot"), bots);
+  nameTriggerBot();
+  idle();
+  if (bots.length === 0) return $("trig-list").replaceChildren(empty("Create a bot to give it a trigger."));
+  showTriggersOf($("trig-bot").value);
+}
+
+let triggersRequest = 0;
+const TRIGGER_RESULT = {
+  run: "The event matched and the bot was started.",
+  filtered: "The event did not match the filter, so nothing ran.",
+  paused: "The trigger was off, so nothing ran.",
+  limited: "The event matched, but the trigger was over its limit of runs per hour, so it was dropped.",
+};
+const triggerUrl = (id) => location.origin + "/api/triggers/" + id + "/event";
+const triggerRule = (t) =>
+  t.source === "github"
+    ? "GitHub " + t.filter.event + (t.filter.actions.length ? " (" + t.filter.actions.join(", ") + ")" : "") + (t.filter.repository ? " in " + t.filter.repository : "") + (t.filter.pullRequest ? " #" + t.filter.pullRequest : "")
+    : "Signed webhook" + (t.filter.contains ? ", body contains \u201c" + t.filter.contains + "\u201d" : "");
+
+/** Show another bot's triggers. The old rows go at once, so no button acts on the bot that was shown before. */
+function showTriggersOf(botId) {
+  $("trig-list").replaceChildren(empty("Loading…"));
+  loadTriggers(botId).catch((err) => say($("trig-status"), err.message, "error"));
+}
+
+async function loadTriggers(botId) {
+  if (botId !== $("trig-bot").value) return; // a late call for a bot no longer shown
+  const mine = ++triggersRequest;
+  const { triggers } = await (await api("/api/bots/" + botId + "/triggers")).json();
+  if (mine !== triggersRequest || botId !== $("trig-bot").value) return;
+  if (triggers.length === 0) return $("trig-list").replaceChildren(empty("No triggers for this bot yet. Add one below."));
+  $("trig-list").replaceChildren(...triggers.map((t) => {
+    const toggle = el("input", { type: "checkbox", checked: t.enabled });
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-label", "Trigger " + t.name);
+    toggle.addEventListener("change", async () => {
+      toggle.disabled = true;
+      try {
+        await send("PATCH", "/api/triggers/" + t.id, { enabled: toggle.checked });
+        say($("trig-status"), toggle.checked ? "Trigger is on." : "Trigger is off. Events still get a reply, but nothing runs.", "ok");
+      } catch (err) {
+        toggle.checked = !toggle.checked; // it did not change on the server
+        say($("trig-status"), err.message, "error");
+      }
+      toggle.disabled = false;
+      await loadTriggers(botId).catch(() => {});
+    });
+    const copy = el("button", { type: "button", className: "quiet", textContent: "Copy address" });
+    copy.addEventListener("click", () => copyText(triggerUrl(t.id), $("trig-status"), "Address copied."));
+    const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(del, "Click again to delete", async () => {
+      try {
+        await send("DELETE", "/api/triggers/" + t.id);
+        say($("trig-status"), "Deleted the trigger. Its address no longer works, and runs it already started stay in the queue.", "ok");
+        await loadTriggers(botId);
+      } catch (err) {
+        say($("trig-status"), err.message, "error");
+      }
+    });
+    const li = row(el("span", { textContent: t.name }), el("code", { textContent: triggerUrl(t.id) }),
+      el("label", { className: "hit" }, toggle, el("span", { textContent: t.enabled ? "On" : "Off" })), copy, del);
+    li.querySelector(".row-main").append(el("span", { className: "row-meta", textContent: triggerRule(t) + ". Up to " + t.maxRunsPerHour + " runs an hour." }),
+      el("span", { className: "row-meta", textContent: t.lastEventAt ? "Last event " + when(t.lastEventAt) + ". " + TRIGGER_RESULT[t.lastResult] : "No event yet." }),
+      el("span", { className: "row-meta", textContent: t.prompt }));
+    return li;
+  }));
+}
+
+async function copyText(text, status, done) {
+  try {
+    await navigator.clipboard.writeText(text);
+    say(status, done, "ok");
+  } catch {
+    say(status, "Could not copy. Select the text and copy it yourself.", "error");
+  }
+}
+
+/** The secret is shown once, in a card that waits for the person, so it is brought into view with its copy button. */
+function showSecret(id, secret) {
+  $("trig-new-url").textContent = triggerUrl(id);
+  $("trig-new-secret").textContent = secret;
+  $("trig-secret").hidden = false;
+  $("trig-secret").scrollIntoView({ block: "nearest" });
+  $("trig-copy-secret").focus();
+}
+function hideSecret() {
+  $("trig-new-secret").textContent = "";
+  $("trig-new-url").textContent = "";
+  $("trig-secret").hidden = true;
+}
+$("trig-copy-url").addEventListener("click", () => copyText($("trig-new-url").textContent, $("trig-status"), "Address copied."));
+$("trig-copy-secret").addEventListener("click", () => copyText($("trig-new-secret").textContent, $("trig-status"), "Secret copied."));
+$("trig-secret-done").addEventListener("click", () => { hideSecret(); say($("trig-status"), ""); });
+
+/** GitHub triggers filter on the event; a signed webhook filters on its body. */
+function showTriggerSource() {
+  const github = $("trig-source").value === "github";
+  $("trig-github").hidden = !github;
+  $("trig-hook").hidden = github;
+}
+$("trig-source").addEventListener("change", showTriggerSource);
+
+/** The bot the new-trigger form is for; a draft with edits asks before it moves to another bot. */
+let trigBotShown = "";
+const nameTriggerBot = () => { trigBotShown = $("trig-bot").value; const o = $("trig-bot").selectedOptions[0]; $("trig-for").textContent = o ? " for " + o.textContent : ""; };
+$("trig-bot").addEventListener("change", () => {
+  const wanted = $("trig-bot").value;
+  $("trig-bot").value = trigBotShown;
+  guard(["trig-form"], () => {
+    $("trig-form").reset();
+    showTriggerSource();
+    clean("trig-form");
+    $("trig-bot").value = wanted;
+    say($("trig-status"), "");
+    hideSecret();
+    nameTriggerBot();
+    showTriggersOf(wanted);
+  });
+});
+
+$("trig-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const botId = $("trig-bot").value;
+  const github = $("trig-source").value === "github";
+  const filter = github
+    ? {
+        event: $("trig-event").value.trim(),
+        actions: $("trig-actions").value.split(",").map((a) => a.trim()).filter(Boolean),
+        repository: $("trig-repo").value.trim() || null,
+        pullRequest: $("trig-pr").value === "" ? null : Number($("trig-pr").value),
+      }
+    : { contains: $("trig-contains").value };
+  busy.add("trig-form");
+  idle();
+  say($("trig-form-status"), "Adding…");
+  try {
+    const res = await (await send("POST", "/api/bots/" + botId + "/triggers", {
+      name: $("trig-name").value,
+      source: $("trig-source").value,
+      prompt: $("trig-prompt").value,
+      maxRunsPerHour: Number($("trig-max").value),
+      filter,
+    })).json();
+    $("trig-form").reset();
+    showTriggerSource();
+    clean("trig-form");
+    say($("trig-form-status"), "Trigger added. Copy the secret before you leave this page.", "ok");
+    await loadTriggers(botId);
+    showSecret(res.trigger.id, res.secret);
+  } catch (err) {
+    const field = /name/i.test(err.message) ? $("trig-name") : /event/i.test(err.message) ? $("trig-event") : /repo/i.test(err.message) ? $("trig-repo")
+      : /pull request/i.test(err.message) ? $("trig-pr") : /per hour|runs/i.test(err.message) ? $("trig-max") : /prompt/i.test(err.message) ? $("trig-prompt") : null;
+    fieldError(field, $("trig-form-status"), err.message);
+  } finally {
+    busy.delete("trig-form");
+    idle();
+  }
+});
+
 // ---------- watches
 
 function fillWatchBots(bots) {
@@ -1733,7 +2115,7 @@ idle();
     await loadBots();
   } catch (err) {
     say($("bot-status"), "Could not load settings: " + err.message, "error");
-    for (const id of ["providers", "bots", "sched-list", "watch-list", "mem-list", "perm-rules"]) {
+    for (const id of ["providers", "bots", "sched-list", "allsched-list", "watch-list", "trig-list", "mem-list", "perm-rules"]) {
       if ($(id).textContent === "Loading…") $(id).replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load this: " + err.message + ". Reload the page to try again." }));
     }
   }

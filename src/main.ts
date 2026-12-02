@@ -21,6 +21,7 @@ import { createSkills } from "./skills/skills.ts";
 import { createSearch } from "./search/search.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { createToolbox } from "./tools/toolbox.ts";
+import { createTriggers } from "./triggers/triggers.ts";
 import { createTransfer } from "./transfer/transfer.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createCheck } from "./watches/check.ts";
@@ -35,6 +36,7 @@ import { createWebServer } from "./web/server.ts";
 import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUsageApi } from "./web/usage.ts";
+import { createTriggersApi } from "./web/triggers.ts";
 import { createWatchesApi } from "./web/watches.ts";
 
 // Configuration comes from the environment, read once here.
@@ -87,7 +89,8 @@ const queue = createQueue(db, {
 });
 queue.cancelDelegated(); // a handed-over task belongs to a run that waits for it, and no run survives a restart
 queue.recover(); // any other job left running was cut off, so it goes back to the front of its bot's line
-const vault = createVault(db, loadMasterKey(join(dataDir, "vault.key")));
+const vaultKey = loadMasterKey(join(dataDir, "vault.key"));
+const vault = createVault(db, vaultKey);
 const providers = createProviders(db, vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
   codexCommand: env.DEORBITAL_CODEX_COMMAND,
@@ -118,6 +121,7 @@ const toolbox = createToolbox(db, {
 });
 
 const scheduler = createScheduler(db, queue, bots);
+const triggers = createTriggers(db, { key: vaultKey, queue, bots });
 const watches = createWatches(db, { queue, bots, check: createCheck({ allowPrivateNetworks: privateNetworks }) });
 
 const chat = createChat(db, bots, providers, toolbox, {
@@ -139,6 +143,7 @@ const server = createWebServer({
   settings: createSettingsApi({ vault, bots, providers, skills }),
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
+  triggers: createTriggersApi({ triggers }),
   approvals: createApprovalsApi({ db, bots }),
   usage: createUsageApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),

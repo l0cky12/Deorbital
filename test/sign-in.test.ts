@@ -29,6 +29,8 @@ import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 import { createUsageApi } from "../src/web/usage.ts";
+import { createTriggers } from "../src/triggers/triggers.ts";
+import { createTriggersApi, githubSignature, GITHUB_SIGNATURE_HEADER } from "../src/web/triggers.ts";
 import { createWakeApi, signWake, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
 
 const PASSWORD = "correct horse battery";
@@ -47,6 +49,7 @@ let limiterMs: number;
 /** How many times a password was checked, which is the only place scrypt runs on sign-in. */
 let signInCalls: number;
 let auth: Auth;
+let triggers: ReturnType<typeof createTriggers>;
 
 async function serve(required: boolean, limiter: ReturnType<typeof createLimiter> = createLimiter({ now: () => limiterMs })): Promise<void> {
   const real = createAuth(db, { required, now: () => clock });
@@ -61,6 +64,7 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
   const providers = createProviders(db, vault);
   const chat = createChat(db, bots, { run: unused });
   const queue = createQueue(db);
+  triggers = createTriggers(db, { key: loadMasterKey(join(tmp, "vault.key")), queue, bots });
   server = createWebServer({
     owner: LOCAL_OWNER,
     auth: createAuthApi({ auth, owner: LOCAL_OWNER, setupCode: SETUP_CODE, limiter }),
@@ -75,6 +79,7 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
     aboutMe: createAboutMe(db),
     transfer: createTransfer({ db, vault, bots, providers }),
     wake: createWakeApi({ secret: SECRET, db, bots, chat, queue }),
+    triggers: createTriggersApi({ triggers }),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],
   });
@@ -139,7 +144,7 @@ function routesFromSource(): Route[] {
   return [...pages, ...routes];
 }
 
-const PUBLIC = new Set(["GET /login", "GET /app.css", "GET /api/auth/status", "POST /api/auth/login", "POST /api/auth/setup", `POST /api/bots/${UUID}/wake`]);
+const PUBLIC = new Set(["GET /login", "GET /app.css", "GET /api/auth/status", "POST /api/auth/login", "POST /api/auth/setup", `POST /api/bots/${UUID}/wake`, `POST /api/triggers/${UUID}/event`]);
 
 test("with no session every route except the public ones answers 401, and with one none does", async () => {
   await serve(true);
@@ -204,6 +209,25 @@ test("the wake route works with its signature and no session, and still refuses 
   const bad = await signed(signWake("x".repeat(32), timestamp, path, body));
   assert.equal(bad.status, 401);
   assert.deepEqual(await bad.json(), { error: "bad signature" });
+});
+
+test("a trigger's event route works with its own signature and no session, and its other routes still need one", async () => {
+  await serve(true);
+  await auth.setPassword(LOCAL_OWNER, PASSWORD);
+  const { trigger, secret } = triggers.create(LOCAL_OWNER, { botId: bot.id, name: "PRs", source: "github", prompt: "Look.", filter: { event: "push" } });
+  const body = JSON.stringify({ ref: "refs/heads/main" });
+  const event = (signature: string) =>
+    fetch(`${base}/api/triggers/${trigger.id}/event`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-GitHub-Event": "push", "X-GitHub-Delivery": "d1", [GITHUB_SIGNATURE_HEADER]: signature },
+      body,
+    });
+
+  assert.equal((await event(githubSignature(secret, body))).status, 202);
+  assert.equal((await event(githubSignature("x".repeat(64), body))).status, 401);
+  for (const [method, path] of [["GET", `/api/bots/${bot.id}/triggers`], ["POST", `/api/bots/${bot.id}/triggers`], ["PATCH", `/api/triggers/${trigger.id}`], ["DELETE", `/api/triggers/${trigger.id}`]] as const) {
+    assert.equal((await send(method, path, { body: method === "GET" || method === "DELETE" ? undefined : {} })).status, 401, `${method} ${path}`);
+  }
 });
 
 test("a wrong password is refused, then the address waits without any hashing, and success clears it", async () => {

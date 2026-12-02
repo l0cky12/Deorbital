@@ -31,7 +31,7 @@ import type { OwnerId } from "../db/owner.ts";
 export type JobStatus = "queued" | "running" | "awaiting_approval" | "succeeded" | "failed" | "cancelled";
 
 /** The sources a job can come from. A new one joins by adding its name here. */
-const JOB_SOURCES = ["schedule", "wake", "watch", "handoff"] as const satisfies readonly RunSource[];
+const JOB_SOURCES = ["schedule", "wake", "watch", "trigger", "handoff"] as const satisfies readonly RunSource[];
 export type JobSource = (typeof JOB_SOURCES)[number];
 
 export type NewJob = { ownerId: OwnerId; botId: string; prompt: string; title?: string; scheduleId?: string } & (
@@ -266,6 +266,21 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
         )
         .all(ownerId, botId) as Row[];
       return new Map(rows.map((r) => [r.schedule_id!, toJob(r)])); // newest first, so the oldest one per schedule is set last and wins
+    },
+
+    /**
+     * For each of an owner's schedules that has run, its newest job that started and then finished, keyed by schedule id.
+     * A job cancelled while it was still queued never ran, so it does not count.
+     */
+    lastFinishedBySchedule(ownerId: OwnerId): Map<string, Job> {
+      const rows = db
+        .prepare(
+          `SELECT * FROM jobs WHERE id IN (
+             SELECT max(id) FROM jobs WHERE owner_id = ? AND schedule_id IS NOT NULL AND started_at IS NOT NULL AND finished_at IS NOT NULL
+             GROUP BY schedule_id)`,
+        )
+        .all(ownerId) as Row[];
+      return new Map(rows.map((r) => [r.schedule_id!, toJob(r)]));
     },
 
     /** One bot's jobs, oldest first. */
