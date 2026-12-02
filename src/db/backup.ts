@@ -6,10 +6,10 @@ import { DatabaseSync, backup } from "node:sqlite";
 const BACKUP_NAME = /^app-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z\.db$/;
 const PARTIAL = ".partial";
 
-const stamp = (at: Date): string => at.toISOString().replace(/[-:.]/g, "");
+export const stamp = (at: Date): string => at.toISOString().replace(/[-:.]/g, "");
 
 /** When a backup file was taken, read from its name. */
-const takenAt = (name: string): number => {
+export const takenAt = (name: string): number => {
   const [, y, mo, d, h, mi, sec, ms] = BACKUP_NAME.exec(name)!;
   return Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${sec}.${ms}Z`);
 };
