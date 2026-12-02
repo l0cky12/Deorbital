@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { recordAction } from "../activity/log.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
@@ -50,19 +50,20 @@ export type NewTrigger = {
   maxRunsPerHour?: number;
 };
 
-/** A call whose signature the caller has already checked. A GitHub call carries its delivery id, which must be new. */
-export type SignedEvent = { source: "github"; deliveryId: string; event: GithubEvent } | { source: "webhook"; body: string };
+/**
+ * A call whose signature the caller has already checked. A GitHub call carries its delivery id and its raw body, and
+ * neither may have been seen before: GitHub signs the body alone, so the id is only as good as the header it came in.
+ */
+export type SignedEvent = { source: "github"; deliveryId: string; rawBody: Buffer; event: GithubEvent } | { source: "webhook"; body: string };
 
-/** What `receive` did with an event. `duplicate`: a delivery id seen before, so nothing happened. */
+/** What `receive` did with an event. `duplicate`: a delivery id or a body seen before, so nothing happened. */
 export type Receipt = TriggerResult | "duplicate";
 
-export const MAX_TRIGGERS = 20;
 export const DEFAULT_MAX_RUNS_PER_HOUR = 20;
 const MAX_NAME = 100;
 /** The owner's prompt. The run's message also carries the event summary, and a message is at most `MAX_MESSAGE_CHARS`. */
 const MAX_PROMPT = 2_000;
 const HOUR_MS = 3_600_000;
-const KEEP_EVENTS_MS = 7 * 24 * HOUR_MS;
 
 type Row = {
   id: string;
@@ -105,9 +106,10 @@ const bind = (owner: string, id: string) => `trigger:${owner}:${id}`;
  * (the web layer checks the call's signature), and `receive` decides what the event does. The model runs only for an
  * event that matches, so everything else costs nothing.
  *
- * - An event is one of: not new (a GitHub delivery id seen before), `paused`, `filtered`, `limited`, or `run`, in that order
- *   of checking. Each but `duplicate` is recorded, with the delivery id, so a repeated id is refused whatever the first
- *   one did, and a refused call changes nothing about the trigger.
+ * - An event is one of: not new (a GitHub delivery id or body seen before), `paused`, `filtered`, `limited`, or `run`, in that
+ *   order of checking. Each but `duplicate` is recorded, with its delivery id and body hash, so a repeat is refused
+ *   whatever the first one did, and a refused call changes nothing about the trigger. Nothing is forgotten while the
+ *   trigger exists: GitHub's signature has no timestamp, so an old signed body is as good as a new one.
  * - A run is a queued job with the source `trigger`, in a new chat named after the trigger, the way a schedule's run is.
  *   Every tool call in it waits for the owner, whatever the bot's rules say, because the event's text is somebody
  *   else's. A failed run shows in the bell as a failed job.
@@ -137,7 +139,7 @@ export function createTriggers(db: DatabaseSync, deps: { key: Buffer; queue: Pic
 
     /**
      * Throws InvalidTrigger for a blank or oversized name or prompt, a filter that does not fit the source, an hourly
-     * limit outside 1 to 1000, a bot the owner does not have, or too many triggers. Returns the new trigger and its
+     * limit outside 1 to 1000, or a bot the owner does not have. Returns the new trigger and its
      * secret. The secret is not available again.
      */
     create(owner: OwnerId, input: NewTrigger): { trigger: Trigger; secret: string } {
@@ -155,8 +157,6 @@ export function createTriggers(db: DatabaseSync, deps: { key: Buffer; queue: Pic
 
       return inTransaction(db, () => {
         if (!deps.bots.get(owner, input.botId)) throw new InvalidTrigger("no such bot");
-        const { n } = db.prepare("SELECT count(*) AS n FROM triggers WHERE owner_id = ?").get(owner) as { n: number };
-        if (n >= MAX_TRIGGERS) throw new InvalidTrigger(`you can have at most ${MAX_TRIGGERS} triggers: delete one first`);
         const id = randomUUID();
         const secret = randomBytes(32).toString("hex");
         const r = db
@@ -181,8 +181,9 @@ export function createTriggers(db: DatabaseSync, deps: { key: Buffer; queue: Pic
 
     /** What the signature check needs, for any owner: how the trigger's calls are signed and the secret. Undefined for an unknown id. */
     credentials(id: string): { source: TriggerSource; secret: string } | undefined {
-      const r = db.prepare("SELECT * FROM triggers WHERE id = ?").get(id) as Row | undefined;
-      return r && { source: toTrigger(r).source, secret: open(deps.key, bind(r.owner_id, r.id), r.secret) };
+      const r = db.prepare("SELECT id, owner_id, source, secret FROM triggers WHERE id = ?").get(id) as Pick<Row, "id" | "owner_id" | "source" | "secret"> | undefined;
+      const source = r && parseSource(r.source);
+      return r && source ? { source, secret: open(deps.key, bind(r.owner_id, r.id), r.secret) } : undefined;
     },
 
     /**
@@ -197,7 +198,8 @@ export function createTriggers(db: DatabaseSync, deps: { key: Buffer; queue: Pic
         if (t.source !== event.source) throw new Error(`trigger ${id} takes ${t.source} events, not ${event.source}`);
         const owner = r.owner_id as OwnerId;
         const deliveryId = event.source === "github" ? event.deliveryId : null;
-        if (deliveryId !== null && db.prepare("SELECT 1 FROM trigger_events WHERE trigger_id = ? AND delivery_id = ?").get(id, deliveryId)) return "duplicate";
+        const bodyHash = event.source === "github" ? createHash("sha256").update(event.rawBody).digest("hex") : null;
+        if (bodyHash !== null && db.prepare("SELECT 1 FROM trigger_events WHERE trigger_id = ? AND (delivery_id = ? OR body_hash = ?)").get(id, deliveryId, bodyHash)) return "duplicate";
 
         const result = ((): TriggerResult => {
           if (!t.enabled) return "paused";
@@ -208,8 +210,7 @@ export function createTriggers(db: DatabaseSync, deps: { key: Buffer; queue: Pic
         })();
 
         const at = iso();
-        db.prepare("DELETE FROM trigger_events WHERE trigger_id = ? AND at < ?").run(id, iso(-KEEP_EVENTS_MS));
-        db.prepare("INSERT INTO trigger_events (owner_id, trigger_id, delivery_id, result, at) VALUES (?, ?, ?, ?, ?)").run(owner, id, deliveryId, result, at);
+        db.prepare("INSERT INTO trigger_events (owner_id, trigger_id, delivery_id, body_hash, result, at) VALUES (?, ?, ?, ?, ?, ?)").run(owner, id, deliveryId, bodyHash, result, at);
         db.prepare("UPDATE triggers SET last_event_at = ?, last_result = ? WHERE id = ?").run(at, result, id);
 
         if (result === "run") {

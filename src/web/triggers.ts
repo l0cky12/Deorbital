@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type { BotId } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
+import { GITHUB_NAME } from "../triggers/filter.ts";
 import { InvalidTrigger, type Trigger, type TriggerId, type Triggers } from "../triggers/triggers.ts";
 import { HttpError, parseJson } from "./http.ts";
 import { createSignedCallCheck, signaturesMatch } from "./wake.ts";
@@ -82,15 +83,15 @@ export function createTriggersApi({ triggers, now = () => new Date() }: Triggers
         if (found.source === "webhook") return triggers.receive(id, { source: "webhook", body: req.body.toString("utf8") });
         const type = header(req.headers, GITHUB_EVENT_HEADER);
         const deliveryId = header(req.headers, GITHUB_DELIVERY_HEADER)?.trim();
-        if (type === undefined || !/^[a-z_]{1,40}$/.test(type)) throw new HttpError(400, "missing or unknown X-GitHub-Event");
+        if (type === undefined || !GITHUB_NAME.test(type)) throw new HttpError(400, "missing or malformed X-GitHub-Event");
         if (!deliveryId || deliveryId.length > 200) throw new HttpError(400, "missing X-GitHub-Delivery");
         const payload = parseJson(req.body);
         if (!isRecord(payload)) throw new HttpError(400, "the payload must be a JSON object");
-        return triggers.receive(id, { source: "github", deliveryId, event: { type, payload } });
+        return triggers.receive(id, { source: "github", deliveryId, rawBody: req.body, event: { type, payload } });
       })();
 
       if (receipt === undefined) throw new HttpError(404, "no such trigger");
-      if (receipt === "duplicate") throw new HttpError(409, "this delivery was already received");
+      if (receipt === "duplicate") throw new HttpError(409, "this delivery, or this exact body, was already received");
       if (receipt === "limited") throw new HttpError(429, "this trigger reached its limit of runs per hour: the event was dropped");
       return receipt;
     },

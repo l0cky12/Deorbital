@@ -180,7 +180,7 @@ A trigger starts a bot when something happens, instead of on a schedule. Setting
 Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorbital checks the call in this order, and nothing before the signature check says anything about whether a trigger exists:
 
 1. **The signature.** A call without a valid one gets `401`, as does a call to an address with no trigger.
-2. **A repeat.** A repeated GitHub delivery id gets `409`.
+2. **A repeat.** A GitHub delivery id, or an exact body, that the trigger has seen before gets `409`. GitHub signs only the body, and the delivery id travels unsigned, so both are remembered for as long as the trigger exists.
 3. **Paused or no match.** A paused trigger, or an event that does not match the filter, gets `204`. No run starts and no model is called.
 4. **The limit.** A trigger starts at most the number of runs per hour you set (20 by default). A matching event over it gets `429` and is dropped. The drop shows in the bot's activity log.
 5. **A run.** A match gets `202` and adds a job to the bot's queue.
@@ -194,9 +194,9 @@ Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorb
 
 - A run goes the way a schedule's does. It is a job in the bot's queue with the source `trigger`, in a new chat named "Trigger: " and the trigger's name, which shows in the chat list. It waits while the bot is busy and survives a restart. A run that fails shows in the bell as a failed job. The bot's daily spend cap still applies.
 - The message is your prompt, then a short summary of the event: for GitHub, the event, action, repository, sender and the pull request's number, title, author, branches and description, or the issue, comment, review or head commit. For a signed webhook, the start of the body. The summary is somebody else's text, so it reaches the model marked as untrusted content, as a web result does, and is cut to fit a message.
-- Every tool call in the run waits for your approval, even for a tool set to allow, because the event's text is not yours. A tool set to block is blocked. This covers the tools an MCP server offers, so a bot can read the pull request through a GitHub MCP server, one approved call at a time. The Claude and Codex drivers run their own tools under their own safety model, so the approval step does not reach a run on those bots, as with a wake.
+- Every tool call in the run waits for your approval, even for a tool set to allow, because the event's text is not yours. A tool set to block is blocked. This covers the tools an MCP server offers, so a bot can read the pull request through a GitHub MCP server, one approved call at a time. The Claude and Codex drivers run their own tools under their own safety model, so the approval step does not reach a run on those bots, as with a wake and a watch. An event's text can come from strangers, such as the title of a pull request on a public repository, so give triggers to OpenRouter bots. Regenerating a reply in a trigger's chat runs under your tool rules, as in a woken chat.
 - Deorbital must be reachable from the sender, and the host name the sender uses must be in `DEORBITAL_ALLOWED_HOSTS`. Serve it over HTTPS. A request over 256 KB is refused with `413` before its signature is read. GitHub payloads are usually far smaller.
-- You can have 20 triggers. Deleting one makes its address answer `401` and leaves runs it already started.
+- Deleting a trigger makes its address answer `401` and leaves runs it already started.
 
 `GET /api/bots/<bot id>/triggers` lists a bot's triggers. `POST` to it adds one (`name`, `source` as `github` or `webhook`, `prompt`, `filter`, and `maxRunsPerHour` if wanted) and answers with the trigger and its `secret`. `PATCH /api/triggers/<id>` with `{"enabled": true}` or `false` pauses and resumes one, and `DELETE /api/triggers/<id>` removes it.
 

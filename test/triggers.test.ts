@@ -19,7 +19,7 @@ import { startWorker } from "../src/queue/worker.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
-import { InvalidTrigger, MAX_TRIGGERS, createTriggers, type Trigger, type Triggers } from "../src/triggers/triggers.ts";
+import { createTriggers, type Trigger, type Triggers } from "../src/triggers/triggers.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
@@ -113,7 +113,10 @@ type JobRow = { source: string; status: string; title: string | null; prompt: st
 const jobs = (): JobRow[] => (db.prepare("SELECT source, status, title, prompt FROM jobs ORDER BY id").all() as JobRow[]).map((r) => ({ ...r }));
 
 const REPO = "acme/widgets";
+let sent = 0;
+/** Each call is a different body, as two real GitHub deliveries are: it carries a counter in `updated_at`. */
 const pullRequest = (over: { action?: string; number?: number; repo?: string; title?: string } = {}) => ({
+  updated_at: `2026-12-01T12:00:${String(++sent).padStart(2, "0")}Z`,
   action: over.action ?? "opened",
   number: over.number ?? 7,
   repository: { full_name: over.repo ?? REPO },
@@ -235,10 +238,13 @@ test("the filter reads the repository without regard to case, and one pull reque
   const t = makeGithub({ filter: { event: "pull_request", repository: "ACME/Widgets", pullRequest: 7 } });
   assert.equal((await github(t, "pull_request", pullRequest({ action: "labeled" }))).status, 202, "no actions listed accepts any action");
   assert.equal((await github(t, "pull_request", pullRequest({ number: 8 }))).status, 204);
-  const comment = { action: "created", repository: { full_name: REPO }, issue: { number: 7, title: "x" }, comment: { body: "hi" } };
-  const onIssues = makeGithub({ filter: { event: "issue_comment", pullRequest: 7 } });
-  assert.equal((await github(onIssues, "issue_comment", comment)).status, 202, "a comment's pull request is the issue's number");
-  assert.equal((await github(onIssues, "issue_comment", { ...comment, issue: { number: 9 } })).status, 204);
+  const comment = { action: "created", repository: { full_name: REPO }, issue: { number: 7, title: "x", pull_request: { url: "https://api.github.com/repos/acme/widgets/pulls/7" } }, comment: { body: "hi" } };
+  const onComments = makeGithub({ filter: { event: "issue_comment", pullRequest: 7 } });
+  assert.equal((await github(onComments, "issue_comment", comment)).status, 202, "a comment on a pull request counts by its issue's number");
+  assert.equal((await github(onComments, "issue_comment", { ...comment, issue: { ...comment.issue, number: 9 } })).status, 204);
+  const plain = { ...comment, issue: { number: 7, title: "an ordinary issue" } };
+  assert.equal((await github(onComments, "issue_comment", plain)).status, 204, "issue 7 is not pull request 7");
+  assert.equal((await github(onComments, "issue_comment", { action: "created", number: 7, repository: { full_name: REPO } })).status, 204, "a bare number is not a pull request");
 });
 
 test("a repeated delivery id is refused, whatever the first one did, and a bad signature does not use one up", async () => {
@@ -410,7 +416,55 @@ test("a bad request is answered with 400 and the reason", () => {
   assert.equal((db.prepare("SELECT count(*) AS n FROM triggers").get() as { n: number }).n, 1, "nothing was saved by a bad request");
 });
 
-test("an owner can have at most MAX_TRIGGERS", () => {
-  for (let i = 0; i < MAX_TRIGGERS; i++) makeGithub();
-  assert.throws(() => makeGithub(), (e) => e instanceof InvalidTrigger && /at most/.test(e.message));
+
+test("a body already seen is refused under a new delivery id, so the unsigned id cannot be used to replay it", async () => {
+  const t = makeGithub();
+  const first = await github(t, "pull_request", pullRequest(), { delivery: "one" });
+  assert.equal(first.status, 202);
+  const replay = await github(t, "pull_request", null, { body: first.raw, delivery: "two" });
+  assert.equal(replay.status, 409);
+  const retyped = await github(t, "push", null, { body: first.raw, delivery: "three" });
+  assert.equal(retyped.status, 409, "nor under another event type");
+  assert.equal(jobs().length, 1);
+});
+
+test("a delivery id is remembered for as long as the trigger exists", async () => {
+  const t = makeGithub();
+  assert.equal((await github(t, "pull_request", pullRequest(), { delivery: "old" })).status, 202);
+  clock = new Date(clock.getTime() + 400 * 24 * 3_600_000);
+  assert.equal((await github(t, "push", {}, { delivery: "other" })).status, 204);
+  assert.equal((await github(t, "pull_request", pullRequest({ title: "different body" }), { delivery: "old" })).status, 409);
+  assert.equal(jobs().length, 1);
+});
+
+test("event names with digits are valid, so a signed event that misses gets 204, not 400", async () => {
+  const t = makeGithub({ filter: { event: "projects_v2_item", actions: ["edited"] } });
+  assert.equal((await github(t, "projects_v2_item", { action: "created" })).status, 204);
+  assert.equal((await github(t, "projects_v2_item", { action: "edited" })).status, 202);
+  assert.equal((await github(t, "Projects V2", {})).status, 400, "a malformed type is refused, after the signature");
+});
+
+test("a GitHub event with huge text still reaches the model, cut and marked, not as the bare prompt", async () => {
+  const t = makeGithub({ prompt: "p".repeat(2_000) });
+  const evil = "\u0001".repeat(5_000); // each of these grows to six characters when it is escaped
+  const payload = pullRequest();
+  const hostile = {
+    ...payload,
+    comment: { body: evil },
+    review: { state: "approved", body: evil },
+    pull_request: { ...payload.pull_request, body: evil },
+  };
+  assert.equal((await github(t, "pull_request", hostile)).status, 202);
+  const prompt = jobs()[0]!.prompt;
+  assert.ok(prompt.length <= MAX_MESSAGE_CHARS);
+  assert.match(prompt, /"untrusted_content":true/);
+  assert.match(prompt, /"event":"pull_request"/);
+  assert.ok((prompt.match(/\\u0001/g) ?? []).length < 3_000, "the text was cut to fit");
+});
+
+test("the signature formats match the ones GitHub and the wake docs describe, from fixed vectors", () => {
+  // GitHub's documented example for X-Hub-Signature-256.
+  assert.equal(githubSignature("It's a Secret to Everybody", "Hello, World!"), "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17");
+  // HMAC-SHA256 of "1764590400./api/triggers/abc/event.{"a":1}" under "k", computed with python's hmac module, not this code.
+  assert.equal(signWake("k", "1764590400", "/api/triggers/abc/event", '{"a":1}'), "sha256=aa5e6d01ee6e77dd83ec32033a8d94184c6dc23cc81d9e935c41dd65d3853339");
 });

@@ -26,17 +26,20 @@ CREATE TABLE triggers (
 );
 CREATE INDEX triggers_by_bot ON triggers (owner_id, bot_id, created_at);
 
--- Every signed event a trigger received, kept for a week. It is the rate limit's count (`run` rows in the last hour)
--- and the memory of GitHub delivery ids: the unique index makes a repeated X-GitHub-Delivery id impossible to
--- record twice, whatever the first one did.
+-- Every signed event a trigger received, kept for the trigger's life. It is the rate limit's count (`run` rows in the
+-- last hour) and the memory of what a GitHub trigger has seen. GitHub's signature covers only the body, and the
+-- delivery id and event type travel unsigned, so a GitHub event is remembered twice: by its X-GitHub-Delivery id and by the
+-- SHA-256 of its raw body. The unique indexes make either one impossible to record twice, whatever the first one did.
 CREATE TABLE trigger_events (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_id    TEXT NOT NULL REFERENCES users(id),
   trigger_id  TEXT NOT NULL,
   delivery_id TEXT CHECK (delivery_id IS NULL OR length(delivery_id) BETWEEN 1 AND 200),
+  body_hash   TEXT CHECK (body_hash IS NULL OR length(body_hash) = 64),
   result      TEXT NOT NULL CHECK (result IN ('run', 'filtered', 'paused', 'limited')),
   at          TEXT NOT NULL,
   FOREIGN KEY (trigger_id, owner_id) REFERENCES triggers (id, owner_id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX trigger_events_delivery ON trigger_events (trigger_id, delivery_id) WHERE delivery_id IS NOT NULL;
+CREATE UNIQUE INDEX trigger_events_body ON trigger_events (trigger_id, body_hash) WHERE body_hash IS NOT NULL;
 CREATE INDEX trigger_events_recent ON trigger_events (trigger_id, result, at);

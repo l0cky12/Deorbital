@@ -13,7 +13,7 @@ export const WAKE_SECRET_MIN_CHARS = 32;
 export const TIMESTAMP_HEADER = "x-deorbital-timestamp";
 export const SIGNATURE_HEADER = "x-deorbital-signature";
 
-/** How far a request's timestamp may be from the server's clock, either way. Also how long a used signature is remembered. */
+/** How far a request's timestamp may be from the server's clock, either way. A used signature is remembered until its timestamp is this far in the past. */
 const TOLERANCE_MS = 5 * 60_000;
 
 /**
@@ -50,9 +50,9 @@ export function createSignedCallCheck(now: () => Date) {
     if (!(Math.abs(now().getTime() - at) <= TOLERANCE_MS)) throw new HttpError(401, "stale or malformed timestamp");
 
     const t = now().getTime();
-    for (const [sig, expires] of used) if (expires <= t) used.delete(sig);
+    for (const [sig, expires] of used) if (expires < t) used.delete(sig);
     if (used.has(signature)) throw new HttpError(401, "this signed request was already used");
-    used.set(signature, t + TOLERANCE_MS);
+    used.set(signature, at + TOLERANCE_MS); // as long as its timestamp can still pass the check above, so a future-dated one is remembered longer
   };
 }
 
