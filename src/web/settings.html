@@ -75,7 +75,7 @@
 
   <section class="card" aria-labelledby="fallback-title">
     <h2 id="fallback-title">Fallback model</h2>
-    <p class="hint">A bot answers from this model when its own provider has run out of retries.</p>
+    <p class="hint">A bot tries this model when its own provider has run out of retries.</p>
     <p class="hint">A task one bot hands to another only falls back to an OpenRouter model, because the Claude and Codex command-line tools do not keep to the helper bot's tools.</p>
     <p id="fallback-current" role="status">Loading…</p>
     <form id="fallback-form" autocomplete="off">
@@ -301,7 +301,9 @@ const providerLabel = (p) => p.name + " (" + (KIND_LABEL[p.kind] || p.kind) + ")
 
 /** Removing a provider clears a fallback that named it, so this runs whenever the providers change. */
 async function loadFallback() {
-  await showFallback((await (await api("/api/fallback")).json()).fallback);
+  const version = fallbackVersion;
+  const { fallback } = await (await api("/api/fallback")).json();
+  if (version === fallbackVersion) await showFallback(fallback); // a change landed meanwhile and drew itself
 }
 
 function showFallback(fallback) {
@@ -323,12 +325,15 @@ function showFallback(fallback) {
   const select = $("fallback-provider");
   const before = select.value;
   select.replaceChildren(...state.providers.map((p) => new Option(providerLabel(p), p.id)));
-  select.value = fallback ? fallback.providerId : state.providers.some((p) => p.id === before) ? before : state.providers[0].id;
+  select.value = state.providers.some((p) => p.id === before) ? before : fallback ? fallback.providerId : state.providers[0].id;
+  if (select.value === fallbackModelsFor && !$("fallback-model-label").hidden) return; // keep the list and the owner's pick
   return loadFallbackModels(select.value);
 }
 
 let fallbackModelsRequest = 0;
+let fallbackModelsFor = null;
 let fallbackChanging = false;
+let fallbackVersion = 0;
 async function loadFallbackModels(providerId) {
   const mine = ++fallbackModelsRequest;
   $("fallback-model-label").hidden = true;
@@ -341,6 +346,7 @@ async function loadFallbackModels(providerId) {
     $("fallback-model").replaceChildren(...models.map((m) => new Option(m.name, m.id)));
     const current = state.fallback && state.fallback.providerId === providerId ? state.fallback.model : "";
     $("fallback-model").value = models.some((m) => m.id === current) ? current : models[0].id;
+    fallbackModelsFor = providerId;
     $("fallback-model-label").hidden = false;
     $("fallback-save").disabled = fallbackChanging;
     say($("fallback-status"), "");
@@ -355,6 +361,7 @@ $("fallback-provider").addEventListener("change", () => loadFallbackModels($("fa
 async function changeFallback(request, pending, done) {
   if (fallbackChanging) return;
   fallbackChanging = true;
+  fallbackVersion++;
   const status = $("fallback-status");
   $("fallback-save").disabled = $("fallback-off").disabled = true;
   say(status, pending);
@@ -365,6 +372,7 @@ async function changeFallback(request, pending, done) {
   } catch (err) {
     say(status, err.message, "error");
   } finally {
+    fallbackVersion++;
     fallbackChanging = false;
     $("fallback-off").disabled = false;
     $("fallback-save").disabled = $("fallback-model-label").hidden;
