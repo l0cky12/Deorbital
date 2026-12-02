@@ -1,10 +1,65 @@
 # Deorbital
 
-Deorbital is a self-hosted, open-source, web-first personal agent app. You run it on your own machine and open it in a browser. There you create bots that chat with you and keep working while you are away.
+Deorbital is a self-hosted, open-source, web-first personal agent app. You run it on your own machine and open it in a browser. There you create bots that chat with you and, once scheduled runs are connected, keep working while you are away.
 
 ## Status
 
-Deorbital has no code yet. The plan for version 1 is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2). This README describes what v1 will do, not what exists today.
+Deorbital runs. You can start it, add a provider, create bots, chat, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
+
+Some features are written and tested but not yet connected to the running app: scheduled runs, coding jobs with isolation, and the activity log page. [Not connected yet](#not-connected-yet) says what that means. The original plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), and open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
+
+## Self-host quickstart
+
+You need [Node.js](https://nodejs.org) 22.18 or newer. Deorbital has no runtime dependencies, so there is nothing to install.
+
+1. Get the code and start the app:
+
+   ```
+   git clone https://github.com/l0cky12/Deorbital.git
+   cd Deorbital
+   npm start
+   ```
+
+2. Open <http://127.0.0.1:3000>. With no bots yet, the page shows two steps.
+3. **Add a provider** in Settings. Pick one:
+   - **OpenRouter**: paste an API key. Deorbital checks it with OpenRouter, then stores it encrypted. It is never shown again.
+   - **Claude CLI** or **Codex CLI**: install the tool and sign in to it first. Deorbital runs `claude` or `codex` from your `PATH` and uses that login. Set `DEORBITAL_CLAUDE_COMMAND` or `DEORBITAL_CODEX_COMMAND` to use another command.
+4. **Create a bot** in Settings: a name, instructions, a provider and model, and the tools it may use. A new bot has no tools and no skills on.
+5. Go back to the chat page and send a message.
+
+Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits on the chat page, and the bell there shows what needs you.
+
+**Where your data lives.** In `./data`, or the folder in `DEORBITAL_DATA_DIR`:
+
+| Path | What it is |
+| --- | --- |
+| `app.db` | Bots, chats, settings, memories, schedules, usage. |
+| `vault.key` | The key that encrypts provider API keys. Not part of any backup or export. |
+| `backups/` | Snapshots of `app.db`. |
+| `workspaces/` | One folder per bot, for its files. |
+| `skills/` | Your [skills](#skills-v3). |
+| `mcp.json` | Your [MCP servers](#mcp-servers-v31). Create it yourself. |
+
+**Settings from the environment.** All are optional.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PORT` | `3000` | Port to listen on. |
+| `HOST` | `127.0.0.1` | Address to listen on. |
+| `DEORBITAL_DATA_DIR` | `data` | Where the data lives. |
+| `DEORBITAL_ALLOWED_HOSTS` | none | Extra host names the server accepts, for a proxy or another name. |
+| `DEORBITAL_WAKE_SECRET` | off | Turns on [wake on webhook](#wake-on-webhook-v3). At least 32 characters. |
+| `DEORBITAL_BACKUP_HOURS` | `24` | Hours between database snapshots. `0` turns them off. |
+| `DEORBITAL_BACKUP_KEEP` | `7` | How many snapshots to keep. |
+| `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB`, `DEORBITAL_ATTACHMENT_TYPES` | `5`, `5`, a built-in list | Limits on [chat attachments](#chat-attachments-v3). |
+| `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools reach loopback and private addresses. |
+| `DEORBITAL_SEARCH_URL` | built in | The endpoint the web search tool uses. |
+| `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. |
+| `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
+
+**There is no sign-in.** Deorbital is for one person. Anyone who can open the page can chat with your bots, spend your provider credits, and approve what they ask to do. Keep `HOST` on `127.0.0.1`. If you must reach it from elsewhere, put it behind a proxy that adds its own authentication and add the host name to `DEORBITAL_ALLOWED_HOSTS`.
+
+**Working on Deorbital.** Run `npm install` once, then `npm test` and `npm run typecheck`.
 
 ## How a bot works
 
@@ -17,7 +72,7 @@ A bot is a persistent agent. Each bot has:
 - Its own workspace folder.
 - A task queue.
 
-You chat with a bot, and you can give it tasks. Tasks wait in its queue while it is busy or while the machine is off. A bot with the "Hand tasks to other bots" tool can give a small task to another of your bots (see Handoffs below).
+You chat with a bot. The design also has a task queue per bot, for work that waits while the bot is busy or the machine is off. Today only handoffs and schedules put jobs in it, and only handoffs run (see [Not connected yet](#not-connected-yet)). A bot with the "Hand tasks to other bots" tool can give a small task to another of your bots (see Handoffs below).
 
 The vault holds your provider credentials and injects them for the bot, so a secret never appears in a prompt. You can switch a bot to a different model.
 
@@ -37,17 +92,39 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Handoffs.** Give a bot the "Hand tasks to other bots" tool and it can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on and cannot create schedules. A busy helper finishes its current job first. Every tool call the helper makes waits for your approval, and its cost counts against its own daily cap. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
 
-**Activity log.** Each bot has a log in the web app of every action it took and every approval decision.
-
-**Coding jobs.** When a bot runs through the Claude or Codex driver, each job gets its own branch, and the bot can push only to that branch. One button opens a pull request. Every job ends with a report that has fixed sections, including one for what the bot could not check.
-
 **Reliability.** Jobs and approvals are saved to disk and survive restarts. Failures send an alert.
 
 **Users.** Every record has an owner, so the design supports several users. v1 ships for one.
 
 **Stack.** TypeScript end to end, in one repository, with a web app, an API server, and a SQLite database.
 
-v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did.
+v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did. Chatting, approving and handoffs work today. Giving a bot a task to run later and seeing its activity log are the gaps: see [Not connected yet](#not-connected-yet).
+
+## Schedules (v2)
+
+**Scheduled runs do not execute yet.** You can create schedules, and each one adds a job to the bot's queue when it comes due, but nothing in the running app takes jobs off that queue. See [Not connected yet](#not-connected-yet). What follows is how schedules are defined.
+
+Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`minute hour day-of-month month day-of-week`) and a prompt. Each time the schedule comes due, the prompt goes into that bot's queue as a job.
+
+- `0 9 * * 1-5` is 9:00 every weekday. `*/15 * * * *` is every 15 minutes.
+- Fields take `*`, numbers, ranges (`1-5`), steps (`*/5`, `10-30/5`) and comma lists. Day names such as `mon` are not supported. Sunday is `0` or `7`.
+- Times are read in the computer's time zone, and the card shows which one.
+- A schedule that came due while Deorbital was off adds one job when it starts, not one per missed time.
+- You can turn a schedule off or delete it. Deleting it leaves runs already in the queue.
+
+## Not connected yet
+
+Some code for these is in the repository and has tests, but `src/main.ts` does not start it and the web app has no page for it. Do not expect it to work from a browser today.
+
+**The job queue worker.** Schedules add jobs to a bot's queue (and handoffs use the same queue). Handoff jobs are started by the handoff code. No code in `src/main.ts` starts a job from a schedule, runs it through the bot, and records how it ended, so scheduled prompts wait in the queue and never run. Jobs left `running` by a crash are also not recovered at start. The queue functions `claimNext` and `recover` exist and are tested.
+
+**Activity log.** Tool calls and approval decisions are recorded in the database, and `listActivity` in `src/activity/log.ts` reads them back. No web page or API route shows them yet, so for now the only view is the database itself.
+
+**Coding jobs.** The Claude and Codex drivers can run chats today. What is not connected is the job layer in `src/coding/`, meant to give each coding job its own branch, let the bot push only to that branch, open a pull request from one button, and end with a fixed-section report that says what the bot could not check. Nothing creates these jobs yet.
+
+**Isolation.** `src/isolation/` can run a coding job's commands in a disposable sandbox instead of on the host. It is only used by the coding job layer above, so it is not reachable either.
+
+The design for isolation, for when it is connected:
 
 ## Isolation and backups (v2)
 
@@ -150,16 +227,11 @@ Each bot can have a daily cap, set on that page. Once today's reported cost reac
 
 Use the **+** button in the chat to attach files to a message. Each file is saved in the bot's workspace under `attachments/<id>/`, without the execute bit, and is never run. The message tells the bot the path, so its file tools can read it, and the transcript lists the files. Defaults: up to 5 files of 5 MB each, limited to common document, data, image and source extensions (no shell scripts or programs). Set `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB` and `DEORBITAL_ATTACHMENT_TYPES` (comma-separated extensions, replacing the default list) to change them. Files stay on disk when a message or chat is deleted.
 
-## What is not in v1
+## What Deorbital does not do
 
 - Shell access.
 - Computer use.
 - Screen control.
-- Cron. Scheduled runs are planned for v2.
-- Messages between bots.
+- Accounts and sign-in. It is built for one person on their own machine, and anyone who can reach the port can use it. See the quickstart warning.
 
-A hosted version of Deorbital is possible later. v1 is self-hosted only.
-
-## Self-host quickstart
-
-Coming with the first code release.
+A hosted version of Deorbital is possible later. For now it is self-hosted only.
