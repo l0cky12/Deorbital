@@ -79,6 +79,7 @@ function fromModel(raw: unknown, system: CoordinateSystem, latest: Latest | unde
   if (!isRecord(raw)) throw new InvalidAction("expected an object with action");
   const { action: type, x, y, button, text, key, direction, amount, ms } = raw;
   const wire: Record<string, unknown> = { type };
+  if (!ACTION_TYPES.includes(type as Action["type"])) throw new InvalidAction(`action must be one of ${ACTION_TYPES.join(", ")}`);
   if (type !== "screenshot" && type !== "wait" && !latest) throw new InvalidAction("take a screenshot first, so your owner sees the screen you act on");
   if (latest && (type === "click" || type === "double_click" || type === "move" || type === "scroll")) {
     if (!Number.isInteger(x) || !Number.isInteger(y) || (x as number) < 0 || (y as number) < 0) throw new InvalidAction("x and y must be whole numbers, 0 or more");

@@ -89,7 +89,7 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
         return await runOn(owner, selection, req);
       } catch (err) {
         // A computer run's coordinate system, limits and laptop session belong to the bot's own model, so it never falls back.
-      let fallback = err instanceof Exhausted && !req.tools?.screen ? fallbacks.get(owner) : undefined;
+        let fallback = err instanceof Exhausted && !req.tools?.screen ? fallbacks.get(owner) : undefined;
         const kind = (id: ModelSelection["providerId"]) => vault.get(owner, id)?.kind;
         if (fallback && at.openRouterOnly && kind(selection.providerId) === "openrouter" && kind(fallback.providerId) !== "openrouter") fallback = undefined;
         if (!fallback || (fallback.providerId === selection.providerId && fallback.model === selection.model)) {

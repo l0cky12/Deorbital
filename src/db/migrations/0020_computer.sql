@@ -8,7 +8,7 @@ CREATE TABLE bot_computer (
   device_id     TEXT REFERENCES devices(id),
   max_steps     INTEGER NOT NULL CHECK (max_steps BETWEEN 1 AND 200),
   max_minutes   INTEGER NOT NULL CHECK (max_minutes BETWEEN 1 AND 240),
-  max_spend_usd REAL NOT NULL CHECK (max_spend_usd > 0 AND max_spend_usd <= 100),
+  max_spend_usd REAL NOT NULL CHECK (max_spend_usd >= 0.01 AND max_spend_usd <= 100),
   PRIMARY KEY (bot_id),
   FOREIGN KEY (bot_id, owner_id) REFERENCES bots (id, owner_id) ON DELETE CASCADE
 );
