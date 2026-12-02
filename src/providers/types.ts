@@ -13,6 +13,26 @@ export type ToolDefinition = { name: string; description: string; parameters: Re
 export type ToolSet = {
   definitions: ToolDefinition[];
   call(name: string, args: unknown): Promise<string>;
+  /** Present when the set holds the computer tool, whose run has its own limits and sends screenshots. */
+  screen?: ScreenLoop;
+};
+
+/** An image for the model, as base64. */
+export type Image = { mime: string; data: string };
+
+/**
+ * How a run with the computer tool differs from other tool runs. The OpenRouter loop asks `stopReason` before each
+ * round, sends the screenshot `takeScreenshot` hands it as the next user message, and calls `end` when the run ends.
+ */
+export type ScreenLoop = {
+  /** Rounds in which the model may call tools, in place of the usual limit. */
+  maxRounds: number;
+  /** Why the run must end before the next round, in words for the owner, or undefined to go on. `spent` is the run's usage so far. */
+  stopReason(spent: Usage | undefined): string | undefined;
+  /** The newest screenshot the calls since the last take produced, once. */
+  takeScreenshot(): Image | undefined;
+  /** The run is over: let go of the laptop. */
+  end(): void;
 };
 
 export type RunRequest = {

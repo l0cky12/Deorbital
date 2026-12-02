@@ -49,6 +49,8 @@ export type LinkSession = {
   act(action: unknown, opts?: { signal?: AbortSignal }): Promise<unknown>;
   /** Call off this session's actions. Every later `act` is refused as `stopped`. */
   end(): void;
+  /** True once `end` or the kill switch ended this session, or the laptop was revoked. */
+  readonly ended: boolean;
 };
 
 /**
@@ -202,6 +204,9 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
           session.ended = true;
           channel.sessions.delete(session);
           callOff(id, channel, (w) => w.session === session, "stopped");
+        },
+        get ended() {
+          return session.ended;
         },
       };
     },

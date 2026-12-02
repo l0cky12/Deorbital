@@ -115,7 +115,10 @@ const handoffs = createHandoffs(db, {
   providers,
   toolsFor: (owner, helper, signal) => toolbox.forBot(owner, helper, signal, { source: "handoff" }),
 });
+const devices = createDevices(db, { key: vaultKey });
+const link = createLink(db, { devices });
 const toolbox = createToolbox(db, {
+  computer: { link, devices },
   mcp,
   memories,
   skills,
@@ -126,8 +129,6 @@ const toolbox = createToolbox(db, {
 
 const scheduler = createScheduler(db, queue, bots);
 const triggers = createTriggers(db, { key: vaultKey, queue, bots });
-const devices = createDevices(db, { key: vaultKey });
-const link = createLink(db, { devices });
 const watches = createWatches(db, { queue, bots, check: createCheck({ allowPrivateNetworks: privateNetworks }) });
 
 const chat = createChat(db, bots, providers, toolbox, {

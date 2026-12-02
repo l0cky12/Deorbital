@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
-import { createBots, type Bot } from "../src/bots/bots.ts";
+import { createBots, type Bot, type BotId } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.ts";
 import { openDb } from "../src/db/open.ts";
@@ -476,10 +476,11 @@ test("upgrading links each scheduled job still in line to its schedule, and leav
   db.exec("PRAGMA foreign_keys = ON;");
   migrate(db, before);
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
-  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
   const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
-  const bot = bots.create(LOCAL_OWNER, { name: "Helper", instructions: "", selection: { providerId: provider.id, model: "sonnet" }, tools: [] });
-  const scheduler = createScheduler(db, createQueue(db), bots, { now });
+  // The bots module reads tables this old schema lacks, so the bot is written as the schema stood.
+  const bot = { id: "helper-bot" as BotId };
+  db.prepare("INSERT INTO bots (id, owner_id, name, instructions, provider_id, model, workspace_path) VALUES (?, ?, 'Helper', '', ?, 'sonnet', ?)").run(bot.id, LOCAL_OWNER, provider.id, join(tmp, "workspaces", bot.id));
+  const scheduler = createScheduler(db, createQueue(db), { get: (_owner, id) => (id === bot.id ? ({ id } as Bot) : undefined) }, { now });
   const brief = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "brief" });
   scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "twice" });
   scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 17 * * *", prompt: "twice" });
