@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { ConversationId } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 
 /**
@@ -14,8 +15,8 @@ import type { OwnerId } from "../db/owner.ts";
  * - Jobs for one bot run oldest first. Different bots do not wait for each other.
  * - A machine that is off runs nothing, and its queued jobs stay queued. Call `recover` once at startup.
  * - A job another bot handed over (`delegatedBy`) is claimed by its id with `claim`, because the bot that
- *   handed it over waits for that one job. The run that waits does not survive a restart, so call
- *   `cancelDelegated` once at startup too.
+ *   handed it over waits for that one job, and `claimNext` never starts a job while one of those is first in
+ *   line. The run that waits does not survive a restart, so call `cancelDelegated` once at startup too.
  *
  * Hooks run after the new state is saved, never inside the transaction. If a hook throws, the job has
  * still moved and the error reaches the caller. The report (#14) and alert (#16) modules plug in here:
@@ -43,6 +44,10 @@ export type Job = {
   delegatedBy: string | null;
   /** The short result a helper returned. Set only on a delegated job that succeeded. */
   summary: string | null;
+  /** The chat the job runs in, once it has started. Null for handed-over jobs, which run without one. */
+  conversationId: ConversationId | null;
+  /** The name its chat gets. Null to leave the chat unnamed. */
+  title: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -76,6 +81,8 @@ type Row = {
   error: string | null;
   delegated_by: string | null;
   summary: string | null;
+  conversation_id: string | null;
+  title: string | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -89,13 +96,14 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
 
   return {
     /** Add a job to the back of a bot's line. Throws if `prompt` is blank. */
-    enqueue(j: { ownerId: OwnerId; botId: string; prompt: string; delegatedBy?: string }): Job {
+    enqueue(j: { ownerId: OwnerId; botId: string; prompt: string; delegatedBy?: string; title?: string }): Job {
       return one(
-        "INSERT INTO jobs (owner_id, bot_id, prompt, delegated_by) VALUES (?, ?, ?, ?) RETURNING *",
+        "INSERT INTO jobs (owner_id, bot_id, prompt, delegated_by, title) VALUES (?, ?, ?, ?, ?) RETURNING *",
         j.ownerId,
         j.botId,
         j.prompt,
         j.delegatedBy ?? null,
+        j.title ?? null,
       )!;
     },
 
@@ -117,11 +125,15 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
       return job;
     },
 
-    /** Start the bot's oldest queued job. Null when nothing is queued or the bot is still busy. Handed-over jobs are left to `claim`. */
+    /**
+     * Start the bot's oldest queued job. Null when nothing is queued, the bot is still busy, or the oldest is a
+     * handed-over job: those are left to `claim`, and nothing jumps ahead of them.
+     */
     claimNext(q: { ownerId: OwnerId; botId: string }): Job | null {
       const job = one(
         `UPDATE jobs SET status = 'running', started_at = ${NOW}
-         WHERE id = (SELECT id FROM jobs WHERE owner_id = ? AND bot_id = ? AND status = 'queued' AND delegated_by IS NULL ORDER BY id LIMIT 1)
+         WHERE id = (SELECT id FROM jobs WHERE owner_id = ? AND bot_id = ? AND status = 'queued' ORDER BY id LIMIT 1)
+           AND delegated_by IS NULL
            AND NOT EXISTS (SELECT 1 FROM jobs WHERE owner_id = ? AND bot_id = ? AND status IN ('running', 'awaiting_approval'))
          RETURNING *`,
         q.ownerId,
@@ -131,6 +143,23 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
       );
       if (job) hooks.onStart?.(job);
       return job;
+    },
+
+    /** Every bot with a queued job that `claimNext` may start, once the bot is free. */
+    waiting(): { ownerId: OwnerId; botId: string }[] {
+      const rows = db
+        .prepare("SELECT DISTINCT owner_id, bot_id FROM jobs WHERE status = 'queued' AND delegated_by IS NULL")
+        .all() as { owner_id: string; bot_id: string }[];
+      return rows.map((r) => ({ ownerId: r.owner_id as OwnerId, botId: r.bot_id }));
+    },
+
+    /** Record the chat a running job's run goes in. Returns false if the job is not running or already has one. */
+    setConversation(q: { ownerId: OwnerId; id: number; conversationId: ConversationId }): boolean {
+      return (
+        db
+          .prepare("UPDATE jobs SET conversation_id = ? WHERE owner_id = ? AND id = ? AND status = 'running' AND conversation_id IS NULL")
+          .run(q.conversationId, q.ownerId, q.id).changes === 1
+      );
     },
 
     /** Park a running job on an approval request. The bot stays busy. Returns false if the job is not running. */
@@ -224,6 +253,8 @@ function toJob(r: Row): Job {
     error: r.error,
     delegatedBy: r.delegated_by,
     summary: r.summary,
+    conversationId: r.conversation_id as ConversationId | null,
+    title: r.title,
     createdAt: r.created_at,
     startedAt: r.started_at,
     finishedAt: r.finished_at,
