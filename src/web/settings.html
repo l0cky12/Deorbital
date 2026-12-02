@@ -56,6 +56,9 @@
   .select { position: relative; display: block; min-width: 0; }
   .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; }
   .select > .i { position: absolute; top: 50%; right: 12px; translate: 0 -50%; pointer-events: none; }
+  .combo > input { width: 100%; padding-right: 36px; }
+  .combo > input::-webkit-calendar-picker-indicator { display: none !important; }
+  .combo > .i { pointer-events: auto; cursor: pointer; } /* the field takes typing; the chevron lists the models */
   @container (max-width: 519.98px) {
     .set:not(.status-row) { grid-template-columns: minmax(0, 1fr); }
   }
@@ -78,7 +81,7 @@
   /* Lists inside cards: one row per item, quiet actions on the right. */
   .rows { list-style: none; margin: 0; padding: 0; }
   .rows > li.rule, .rows > li.empty-note { align-items: center; }
-  .rows > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 56px; padding: 12px 16px; }
+  .rows > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 48px; padding: 12px 16px; }
   .rows > li + li { border-top: 1px solid var(--line); }
   .row-main { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
   .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -91,7 +94,7 @@
   .rows > li.editing { flex-direction: column; align-items: stretch; }
   .rows > li.editing textarea { width: 100%; min-height: 4lh; resize: vertical; }
   .rows > li.editing .row-actions { justify-content: flex-end; }
-  .rows .select { flex: none; width: 14rem; max-width: 100%; margin-left: auto; }
+  .rows .select { flex: none; width: 18rem; max-width: 100%; margin-left: auto; }
   :is(#bots, #providers) .row-main { flex-basis: 14rem; }
   .row-warn { color: var(--error-text); }
   #sched-list .row-main { flex-basis: 16rem; }
@@ -102,6 +105,16 @@
     .rows > li.rule { flex-direction: column; align-items: stretch; gap: 8px; }
     .rows > li.rule > .row-main { flex-basis: auto; }
     .rows > li.rule .select { width: 100%; margin-left: 0; }
+    /* A provider or bot keeps its name and actions on one line, its details under both. */
+    :is(#providers, #bots) > li:has(> .row-actions) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
+    :is(#providers, #bots) > li > .row-main { display: contents; }
+    :is(#providers, #bots) > li > .row-main > * { grid-column: 1 / -1; overflow-wrap: anywhere; }
+    :is(#providers, #bots) > li > .row-main > :first-child { grid-column: 1; grid-row: 1; align-self: center; }
+    :is(#providers, #bots) > li > .row-actions { grid-column: 2; grid-row: 1; align-self: center; }
+    /* A schedule's switch starts its own line, with Run now and Delete across from it. */
+    #sched-list .row-actions { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+    #sched-list .hit { justify-self: start; }
+    .set.status-row:has(#fallback-current) { grid-template-columns: minmax(0, 1fr); }
   }
   .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
   .switches > label + label, .switches > label + p { border-top: 1px solid var(--line); }
@@ -162,6 +175,7 @@
   .quiet { color: var(--text); }
   :is(.quiet, .danger, .nav-row, .back, .usage, .icon-btn):hover:not(:disabled):not([aria-current="page"]) { background: var(--hover); }
   :is(.quiet, .danger, .nav-row, .back, .usage, .icon-btn):active:not(:disabled) { background: var(--tint); }
+  body:has(#leave:not([hidden])) .nav-row:not([aria-current="page"]) { background: transparent; } /* the bar names where the click goes */
   .icon-btn { display: inline-grid; place-items: center; flex: none; width: 40px; min-height: 40px; padding: 0; color: var(--text); }
   .badge { display: inline-block; padding: 0 8px; border-radius: 4px; white-space: nowrap; }
   .status.error { padding: 4px 8px; border-radius: 8px; }
@@ -175,7 +189,7 @@
   .file-pick .btn:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   #import-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .switches > label:hover, .hit:hover { background: var(--hover); }
-  .hit { display: inline-flex; align-items: center; min-height: 24px; min-width: 44px; margin: -4px 0 -4px -8px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
+  .hit { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; min-width: 44px; margin: -4px 8px -4px -8px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
 
   /* Under 720px the section list is the chat page's drawer, opened from a bar that names the page. */
   @media (max-width: 719.98px) {
@@ -189,9 +203,10 @@
     .leave { top: 64px; }
     .sec h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .sec .intro { margin-top: 0; }
-    .nav-row { min-height: 44px; }
+    .nav-row, .back, .usage { min-height: 44px; }
     button, .btn, input:not([type="checkbox"]), .select > select, .hit { min-height: 44px; }
     .hit { margin-block: -12px; } /* a 44px target that does not make its line taller */
+    :is(#providers, #bots) > li > .row-actions { margin-block: -12px; } /* 44px buttons that do not make the name's line taller */
   }
   @media (min-width: 720px) { #scrim { display: none; } }
   @media (prefers-reduced-motion: reduce) { #side, input[type="checkbox"]::before, .fold > summary .i { transition: none; } }
@@ -375,7 +390,7 @@
         </div>
         <div class="set">
           <div class="set-name"><label for="bot-model">Model</label><p id="model-hint" class="help"></p></div>
-          <input id="bot-model" required list="models" maxlength="200" placeholder="Pick or type a model">
+          <span class="select combo"><input id="bot-model" required list="models" maxlength="200" placeholder="Pick or type a model"><svg class="i" id="model-open" aria-hidden="true"><use href="#i-down"/></svg></span>
         </div>
         <datalist id="models"></datalist>
         <details class="fold" id="tools-fold">
@@ -387,7 +402,7 @@
           <div id="skills" class="switches" role="group" aria-labelledby="skills-label"></div>
           <p id="skills-hint"></p>
         </details>
-        <div class="set" id="skills-none" hidden>
+        <div class="set wide" id="skills-none" hidden>
           <div class="set-name"><span>Skills it may use</span><p id="skills-none-text" class="help"></p></div>
         </div>
         <div class="card-foot">
@@ -401,7 +416,7 @@
 
   <section class="sec" data-slug="schedules" data-words="cron timetable run now every weekday time zone queue" aria-labelledby="sched-title" hidden>
     <h1 id="sched-title" tabindex="-1">Schedules</h1>
-    <p class="intro">Give a bot a prompt to run on a timetable. Each run is added to the bot's queue, and its result goes in a new chat named after the schedule. Scheduled runs use the bot's tool rules, the same as a chat you start.</p>
+    <p class="intro">Give a bot a prompt to run on a timetable. Each result goes in a new chat named after the schedule.</p>
     <h2 class="card-label">Bot</h2>
     <div class="card">
       <div class="set">
@@ -443,7 +458,7 @@
     <h2 class="card-label" id="mem-label">What it remembers</h2>
     <div class="card"><ul id="mem-list" class="rows" aria-labelledby="mem-label" data-name="a memory"><li class="empty-note">Loading…</li></ul></div>
     <p id="mem-status" class="status" role="status"></p>
-    <p class="card-note">A bot's memory has a size limit, so it has to forget before it saves more.</p>
+    <p class="card-note">A bot's memory has a size limit. When it is full, the bot has to forget something before it saves more.</p>
   </section>
 
   <section class="sec" data-slug="permissions" data-words="allow ask me first approval block default rules tools" aria-labelledby="perm-title" hidden>
@@ -687,11 +702,20 @@ const GUARDED = {
   "import-form": { status: "import-status", reset: () => $("import-form").reset() },
 };
 const dirty = new Set();
+/** What a form's fields hold, to tell an edit from an edit that was typed and then taken back. */
+const values = (id) => JSON.stringify([...$(id).querySelectorAll("input, select, textarea")]
+  .map((f) => f.type === "checkbox" ? f.checked : f.type === "file" ? f.files.length : f.value));
+/** Each clean form's values from just before the person touched it. */
+const before = {};
 for (const [id, { status }] of Object.entries(GUARDED)) {
+  const keep = () => { if (!dirty.has(id)) before[id] = values(id); };
+  $(id).addEventListener("focusin", keep);
+  $(id).addEventListener("pointerdown", keep);
   /** The first edit after a save makes "Saved." untrue, so that line goes; a field marked wrong is unmarked as it is fixed. */
   const mark = (e) => {
-    if (!dirty.has(id) && $(status).classList.contains("ok")) say($(status), "");
     if (e.target.getAttribute("aria-invalid")) e.target.removeAttribute("aria-invalid");
+    if (values(id) === before[id]) return clean(id);
+    if (!dirty.has(id) && $(status).classList.contains("ok")) say($(status), "");
     dirty.add(id);
     idle();
   };
@@ -704,7 +728,7 @@ function markField(field) {
   field.setAttribute("aria-invalid", "true");
   field.focus();
 }
-const clean = (id) => { dirty.delete(id); idle(); };
+const clean = (id) => { dirty.delete(id); before[id] = values(id); idle(); };
 /** A filled button with nothing to do turns the quiet fill, so a clean page shows the accent only where there is work. */
 function idle() {
   $("about-save").disabled = !dirty.has("about-form");
@@ -1010,12 +1034,15 @@ function summarise() {
   for (const [kind, names] of [["tools", (v) => TOOL_LABEL[v] || v], ["skills", (v) => v]]) {
     const boxes = [...$(kind).querySelectorAll("input")];
     const on = boxes.filter((b) => b.checked).map((b) => names(b.value));
-    $(kind + "-names").textContent = on.join(", ");
-    $(kind + "-names").hidden = on.length === 0;
+    $(kind + "-names").textContent = on.length ? on.join(", ") : "None on. Open to choose.";
     $(kind + "-count").textContent = on.length + " of " + boxes.length;
   }
 }
 $("bot-form").addEventListener("change", (e) => { if (e.target.type === "checkbox") summarise(); });
+$("model-open").addEventListener("click", () => {
+  $("bot-model").focus();
+  try { $("bot-model").showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
+});
 const checkedTools = () => [...$("tools").querySelectorAll("input:checked")].map((i) => i.value);
 let allTools = [];
 
@@ -1242,7 +1269,7 @@ async function loadSchedules(botId, poll = false) {
     showRun(shown, s.inLine);
     const next = s.enabled ? "Next run " + new Date(s.nextRunAt).toLocaleString(undefined, { timeZone, dateStyle: "medium", timeStyle: "short" }) : "Paused";
     toggle.title = s.enabled ? "On: runs on its timetable" : "Off: paused";
-    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], el("label", { className: "hit" }, toggle), run, del);
+    return row(el("span", { textContent: s.prompt }), [el("code", { textContent: s.cron }), el("span", { textContent: next }), badge], el("label", { className: "hit" }, toggle, el("span", { textContent: s.enabled ? "On" : "Paused" })), run, del);
   }));
 }
 
