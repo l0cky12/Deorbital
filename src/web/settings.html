@@ -134,6 +134,24 @@
     </form>
   </section>
 
+  <section class="card" aria-labelledby="watch-title">
+    <h2 id="watch-title">Watches</h2>
+    <p class="hint">Have a bot keep an eye on a web page or an API that has no trigger of its own. Deorbital reads the page on an interval with one plain request, which costs no model tokens, and the bot runs its prompt only when the page's text changed. The page as it is when you add the watch counts as already seen, so adding one runs nothing. Each change starts a new chat named after the page, and every tool call in it waits for your approval, because the page's text is not yours. A page the site asks bots not to read is refused. After 3 failed checks in a row the watch turns itself off and the bell says so. You can have 10 watches.</p>
+    <label for="watch-bot" class="muted">Bot</label>
+    <select id="watch-bot"></select>
+    <ul id="watch-list" class="rows"></ul>
+    <form id="watch-form" autocomplete="off">
+      <h3>New watch</h3>
+      <label>Page or API address <input id="watch-url" type="url" required maxlength="2048" placeholder="https://example.com/product" spellcheck="false"></label>
+      <label>Check every (minutes, at least 5) <input id="watch-interval" type="number" required min="5" max="10080" step="1" value="60"></label>
+      <label>Must contain (optional) <input id="watch-contains" maxlength="200" placeholder="In stock" spellcheck="false"></label>
+      <p class="hint" style="margin-top:4px">With this set, a change runs the bot only if the page has this text, in any letter case.</p>
+      <label>Prompt <textarea id="watch-prompt" required maxlength="2000" placeholder="What the bot should do when the page changes."></textarea></label>
+      <div class="actions"><button id="watch-add" class="primary" type="submit">Add watch</button></div>
+      <p id="watch-status" class="status" role="status"></p>
+    </form>
+  </section>
+
   <section class="card" aria-labelledby="mem-title">
     <h2 id="mem-title">Memories</h2>
     <p class="hint">Short notes a bot saves for itself when it has the Memory tool. They are not added to every chat: the bot looks them up when it needs them. You can fix a note or forget it. A bot's memory has a size limit, so it has to forget before it saves more.</p>
@@ -470,6 +488,7 @@ $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-sta
 async function loadBots() {
   const bots = await (await api("/api/bots")).json();
   fillScheduleBots(bots);
+  fillWatchBots(bots);
   fillMemoryBots(bots);
   fillPermissionBots(bots);
   const list = $("bots");
@@ -671,6 +690,100 @@ $("sched-form").addEventListener("submit", async (e) => {
     say($("sched-status"), err.message, "error");
   } finally {
     $("sched-add").disabled = false;
+  }
+});
+// ---------- watches
+
+function fillWatchBots(bots) {
+  const select = $("watch-bot");
+  const before = select.value;
+  select.replaceChildren(...bots.map((b) => new Option(b.name, b.id)));
+  if (bots.some((b) => b.id === before)) select.value = before;
+  const none = bots.length === 0;
+  select.disabled = none;
+  $("watch-add").disabled = none;
+  if (none) return $("watch-list").replaceChildren(el("li", { className: "empty-note", textContent: "Create a bot to give it a watch." }));
+  showWatchesOf(select.value);
+}
+
+let watchesRequest = 0;
+const WATCH_RESULT = {
+  baseline: "Saved the page as it was when you added the watch.",
+  unchanged: "No change.",
+  changed: "The page changed and the bot was started.",
+  filtered: "The page changed, but it does not have the text it must contain.",
+  failed: "The check failed",
+};
+const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** Show another bot's watches. The old rows go at once, so no button acts on the bot that was shown before. */
+function showWatchesOf(botId) {
+  $("watch-list").replaceChildren(el("li", { className: "empty-note", textContent: "Loading…" }));
+  loadWatches(botId).catch((err) => say($("watch-status"), err.message, "error"));
+}
+
+async function loadWatches(botId) {
+  if (botId !== $("watch-bot").value) return; // a late call for a bot no longer shown
+  const mine = ++watchesRequest;
+  const { watches } = await (await api("/api/bots/" + botId + "/watches")).json();
+  if (mine !== watchesRequest || botId !== $("watch-bot").value) return; // another read started, or another bot is shown now
+  if (watches.length === 0) return $("watch-list").replaceChildren(el("li", { className: "empty-note", textContent: "No watches for this bot." }));
+  $("watch-list").replaceChildren(...watches.map((w) => {
+    const toggle = el("input", { type: "checkbox", checked: w.enabled, "aria-label": "Watch " + w.url });
+    toggle.addEventListener("change", async () => {
+      toggle.disabled = true;
+      try {
+        await send("PATCH", "/api/watches/" + w.id, { enabled: toggle.checked });
+        say($("watch-status"), toggle.checked ? "Watch is on." : "Watch is paused. It will not check the page until you turn it on.", "ok");
+      } catch (err) {
+        toggle.checked = !toggle.checked; // it did not change on the server
+        say($("watch-status"), err.message, "error");
+      }
+      toggle.disabled = false;
+      await loadWatches(botId).catch(() => {}); // show what the server holds
+    });
+    const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(del, "Click again to delete", async () => {
+      try {
+        await send("DELETE", "/api/watches/" + w.id);
+        say($("watch-status"), "Deleted the watch. Runs it already started stay in the queue.", "ok");
+        await loadWatches(botId);
+      } catch (err) {
+        say($("watch-status"), err.message, "error");
+      }
+    });
+    const result = WATCH_RESULT[w.lastResult] + (w.lastResult === "failed" ? ": " + w.lastMessage : "");
+    const next = w.enabled ? "next check " + when(w.nextCheckAt) : "paused";
+    const rule = "every " + w.intervalMinutes + " minutes" + (w.mustContain ? ", must contain \u201c" + w.mustContain + "\u201d" : "");
+    return el("li", { className: "row" },
+      el("label", { className: "muted" }, toggle, " On"),
+      el("span", { className: "grow" }, el("code", { textContent: w.url }), el("span", { className: "muted", textContent: " \u00b7 " + rule + " \u00b7 " + next }), el("br"),
+        el("span", { className: "muted", textContent: "Last checked " + when(w.lastCheckedAt) + ". " + result }), el("br"), w.prompt),
+      el("span", { className: "row-actions" }, del));
+  }));
+}
+
+$("watch-bot").addEventListener("change", () => { say($("watch-status"), ""); showWatchesOf($("watch-bot").value); });
+
+$("watch-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const botId = $("watch-bot").value;
+  $("watch-add").disabled = true;
+  say($("watch-status"), "Reading the page…");
+  try {
+    await send("POST", "/api/bots/" + botId + "/watches", {
+      url: $("watch-url").value,
+      intervalMinutes: Number($("watch-interval").value),
+      mustContain: $("watch-contains").value,
+      prompt: $("watch-prompt").value,
+    });
+    $("watch-form").reset();
+    say($("watch-status"), "Watch added. The page as it is now counts as seen.", "ok");
+    await loadWatches(botId);
+  } catch (err) {
+    say($("watch-status"), err.message, "error");
+  } finally {
+    $("watch-add").disabled = false;
   }
 });
 // ---------- memories

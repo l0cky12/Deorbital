@@ -6,6 +6,7 @@ import type { OwnerId } from "../db/owner.ts";
 import { MAX_ABOUT_ME, type AboutMe } from "../profile/about-me.ts";
 import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
+import type { WatchId } from "../watches/watches.ts";
 import { exportToMarkdown, ImportRejected, type Transfer } from "../transfer/transfer.ts";
 import type { Search } from "../search/search.ts";
 import type { ProviderId } from "../vault/vault.ts";
@@ -16,6 +17,7 @@ import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
 import type { UsageApi } from "./usage.ts";
 import type { WakeApi } from "./wake.ts";
+import type { WatchesApi } from "./watches.ts";
 
 export type WebDeps = {
   /** Deorbital ships single-user: every request acts as this owner. */
@@ -32,6 +34,8 @@ export type WebDeps = {
   aboutMe: AboutMe;
   /** Starts a run from a signed outside call. Without it POST /api/bots/:id/wake is not served. */
   wake?: WakeApi;
+  /** Pages the bots watch. Without it the /api/watches routes are not served. */
+  watches?: WatchesApi;
   /** Pages and files served as they are, by path. */
   assets: Record<string, { type: string; body: string }>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
@@ -76,6 +80,10 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 
 export function createWebServer(deps: WebDeps): Server {
   const { owner, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
+  const watchesApi = (): WatchesApi => {
+    if (!deps.watches) throw new HttpError(404, "not found");
+    return deps.watches;
+  };
 
   /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
   async function streamTurn(
@@ -197,6 +205,14 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, run.added ? 202 : 200, run);
     } else if ((m = at("DELETE", `/api/schedules/${ID}`))) {
       json(res, 200, schedules.remove(owner, m[1] as ScheduleId));
+    } else if ((m = at("GET", `/api/bots/${ID}/watches`))) {
+      json(res, 200, watchesApi().list(owner, m[1] as BotId));
+    } else if ((m = at("POST", `/api/bots/${ID}/watches`))) {
+      json(res, 201, await watchesApi().create(owner, m[1] as BotId, await readJson(req)));
+    } else if ((m = at("PATCH", `/api/watches/${ID}`))) {
+      json(res, 200, watchesApi().setEnabled(owner, m[1] as WatchId, await readJson(req)));
+    } else if ((m = at("DELETE", `/api/watches/${ID}`))) {
+      json(res, 200, watchesApi().remove(owner, m[1] as WatchId));
     } else if ((m = at("GET", `/api/bots/${ID}/approvals`))) {
       json(res, 200, approvals.pending(owner, m[1] as BotId));
     } else if ((m = at("POST", "/api/approvals/([0-9]+)"))) {
