@@ -5,12 +5,16 @@ import type { OwnerId } from "../db/owner.ts";
 
 /**
  * What the owner may want to look at, read straight from the records that already hold the truth, so it
- * cannot drift from them: approvals and questions still waiting, and the latest finished jobs.
+ * cannot drift from them: approvals and questions still waiting, the latest finished jobs, and the latest
+ * provider errors and reached caps.
  *
  * `needs_approval` and `question` are waiting on the owner: they leave the list the moment they are
- * answered or expire. `job_done` and `job_failed` stay as history, and the page decides which it has seen.
+ * answered or expire. The rest stay as history, and the page decides which it has seen.
+ *
+ * Each failure shows once. A failed job shows from the jobs table, with its reason, so an alert raised inside a
+ * job that failed is left out, and so is every `job_failed` alert.
  */
-export type NotificationKind = "needs_approval" | "question" | "job_done" | "job_failed";
+export type NotificationKind = "needs_approval" | "question" | "job_done" | "job_failed" | "provider_error" | "cap_reached";
 
 export type Notification = {
   /** Unique across kinds, stable between reads. */
@@ -26,6 +30,7 @@ export type Notification = {
 };
 
 const RECENT_JOBS = 20;
+const RECENT_ALERTS = 20;
 
 type JobRow = {
   id: number;
@@ -37,6 +42,17 @@ type JobRow = {
   conversation_id: string | null;
 };
 
+type AlertRow = { id: number; kind: "provider_error" | "cap_reached"; bot_id: string; message: string; detail: string | null; created_at: string };
+
+/** The reason as the owner reads it. A provider error names the model, and says when the fallback answered instead. */
+function alertText(a: AlertRow): string {
+  if (a.kind === "cap_reached") return a.message;
+  const detail = a.detail === null ? {} : (JSON.parse(a.detail) as { model?: string; answeredBy?: { model: string } });
+  const model = detail.model ? `${detail.model}: ` : "";
+  const saved = detail.answeredBy ? ` The fallback model (${detail.answeredBy.model}) answered instead.` : "";
+  return `${model}${a.message}${saved}`;
+}
+
 export function listNotifications(db: DatabaseSync, q: { ownerId: OwnerId; now?: Date }): Notification[] {
   const jobs = db
     .prepare(
@@ -45,6 +61,14 @@ export function listNotifications(db: DatabaseSync, q: { ownerId: OwnerId; now?:
        WHERE j.owner_id = ? AND j.status IN ('succeeded', 'failed') ORDER BY j.finished_at DESC, j.id DESC LIMIT ?`,
     )
     .all(q.ownerId, RECENT_JOBS) as JobRow[];
+  const alerts = db
+    .prepare(
+      `SELECT a.id, a.kind, a.bot_id, a.message, a.detail, a.created_at FROM alerts a
+       WHERE a.owner_id = ? AND a.kind IN ('provider_error', 'cap_reached') AND a.bot_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.owner_id = a.owner_id AND j.id = a.job_id AND j.status = 'failed')
+       ORDER BY a.id DESC LIMIT ?`,
+    )
+    .all(q.ownerId, RECENT_ALERTS) as AlertRow[];
   const all: Notification[] = [
     ...listPending(db, q).map((a): Notification => ({ key: `approval:${a.id}`, kind: "needs_approval", botId: a.botId, text: a.summary, at: a.createdAt })),
     ...listPendingQuestions(db, q).map((x): Notification => ({ key: `question:${x.id}`, kind: "question", botId: x.botId, text: x.question, at: x.createdAt })),
@@ -58,6 +82,7 @@ export function listNotifications(db: DatabaseSync, q: { ownerId: OwnerId; now?:
         ...(j.conversation_id === null ? {} : { conversationId: j.conversation_id }),
       }),
     ),
+    ...alerts.map((a): Notification => ({ key: `alert:${a.id}`, kind: a.kind, botId: a.bot_id, text: alertText(a), at: a.created_at })),
   ];
   return all.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }

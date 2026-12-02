@@ -237,7 +237,7 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   .avatar .eye { fill: var(--bot-eye); }
   a { color: var(--accent); }
   .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
-  .danger, #manage-note, #activity-note, #notes b.job_failed { color: var(--error-text); }
+  .danger, #manage-note, #activity-note, #notes b.job_failed, #notes b.provider_error, #notes b.cap_reached { color: var(--error-text); }
   #activity-about, .act-head time { color: var(--muted); }
   .act-result { font-weight: 600; }
   #notes b.needs_approval, #notes b.question { color: var(--accent); }
@@ -851,16 +851,26 @@ async function answerWaiting(cardKey, path, body) {
 }
 
 /**
- * The bell and the tab title. Approvals and questions count while they wait on you. Finished jobs count until
- * you open the list. The server keeps no read state for them, so this browser remembers the last time you looked.
+ * The bell and the tab title. Approvals and questions count while they wait on you. Finished jobs and failures
+ * count until you open the list. The server keeps no read state for them, so this browser remembers the last
+ * time you looked.
  */
-const KIND_LABEL = { needs_approval: "Needs your approval", question: "Has a question", job_done: "Job done", job_failed: "Job failed" };
+const KIND_LABEL = {
+  needs_approval: "Needs your approval",
+  question: "Has a question",
+  job_done: "Job done",
+  job_failed: "Job failed",
+  provider_error: "Model call failed",
+  cap_reached: "Daily cap reached",
+};
+/** Everything but what still waits on you is history, which counts until seen. */
+const isHistory = (n) => n.kind !== "needs_approval" && n.kind !== "question";
 let notes = [];
 function seenAt() {
   try { return localStorage.getItem("deorbital.notificationsSeenAt") || ""; } catch { return ""; }
 }
 function markSeen() {
-  const newest = notes.filter((n) => n.kind.startsWith("job_")).map((n) => n.at).sort().pop();
+  const newest = notes.filter(isHistory).map((n) => n.at).sort().pop();
   if (!newest) return;
   try { localStorage.setItem("deorbital.notificationsSeenAt", newest); } catch {}
 }
@@ -869,14 +879,14 @@ function botSeen() {
   try { return JSON.parse(localStorage.getItem("deorbital.botSeenAt") || "{}"); } catch { return {}; }
 }
 function markBotSeen(id) {
-  const newest = notes.filter((n) => n.botId === id && n.kind.startsWith("job_")).map((n) => n.at).sort().pop();
+  const newest = notes.filter((n) => n.botId === id && isHistory(n)).map((n) => n.at).sort().pop();
   const seen = botSeen();
   if (!newest || (seen[id] ?? "") >= newest) return false;
   seen[id] = newest;
   try { localStorage.setItem("deorbital.botSeenAt", JSON.stringify(seen)); } catch {}
   return true;
 }
-const isUnseen = (n) => (n.kind.startsWith("job_") ? n.at > seenAt() && n.at > (botSeen()[n.botId] ?? "") : true);
+const isUnseen = (n) => (isHistory(n) ? n.at > seenAt() && n.at > (botSeen()[n.botId] ?? "") : true);
 
 let shownNotes = null;
 function renderNotifications() {
@@ -893,7 +903,7 @@ function renderNotifications() {
   if (key === null || key === shownNotes) return (shownNotes = key); // unchanged: keep rows steady under the pointer
   shownNotes = key;
   if (notes.length === 0) {
-    return $("notes").replaceChildren(el("li", { className: "none", textContent: "Nothing yet. Approvals, questions and finished jobs show up here." }));
+    return $("notes").replaceChildren(el("li", { className: "none", textContent: "Nothing yet. Approvals, questions, finished jobs and failures show up here." }));
   }
   $("notes").replaceChildren(...notes.map((n) => {
     const kind = el("b", { className: n.kind, textContent: KIND_LABEL[n.kind] });

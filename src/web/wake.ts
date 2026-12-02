@@ -4,7 +4,9 @@ import { recordAction } from "../activity/log.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import { MAX_MESSAGE_CHARS, type Chat } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { inTransaction } from "../db/transaction.ts";
 import { isRecord } from "../providers/types.ts";
+import type { Queue } from "../queue/queue.ts";
 import { HttpError, parseJson } from "./http.ts";
 
 export const WAKE_SECRET_MIN_CHARS = 32;
@@ -28,20 +30,20 @@ export type WakeDeps = {
   secret: string | undefined;
   db: DatabaseSync;
   bots: Pick<Bots, "get">;
-  chat: Pick<Chat, "start" | "send">;
-  /** A run that fails after the call was answered has nobody to tell but the log. */
-  onRunError?: (err: unknown) => void;
+  chat: Pick<Chat, "start">;
+  queue: Pick<Queue, "enqueue">;
   now?: () => Date;
 };
 
 /**
- * Wake a bot from outside. A signed call starts a new conversation with the message and runs the bot on it
- * in the background, answering at once with the conversation's id. The message comes from outside, so every
- * tool call in the run waits for a person's approval, whatever the bot's rules say. A rule of `block` still blocks.
+ * Wake a bot from outside. A signed call starts a new conversation and queues the message as a job in it, with
+ * `wake` as its source, answering at once with the conversation's id. The queue's worker runs it when the bot
+ * is free, so a woken run waits behind the bot's running job, survives a restart, and a failure shows in the
+ * bell as a failed job. The message comes from outside, so every tool call in the run waits for a person's
+ * approval, whatever the bot's rules say. A rule of `block` still blocks.
  */
 export function createWakeApi(deps: WakeDeps) {
   const now = deps.now ?? (() => new Date());
-  const onRunError = deps.onRunError ?? ((err) => console.error("woken run failed:", err));
   const used = new Map<string, number>();
 
   /** Throws unless the call carries a fresh, correct, never-before-used signature. */
@@ -78,10 +80,12 @@ export function createWakeApi(deps: WakeDeps) {
       if (message.length > MAX_MESSAGE_CHARS) throw new HttpError(400, `a message is at most ${MAX_MESSAGE_CHARS} characters`);
       if (!deps.bots.get(owner, botId)) throw new HttpError(404, "no such bot");
 
-      const conversation = deps.chat.start(owner, botId);
-      recordAction(deps.db, { ownerId: owner, botId, action: "wake", detail: { conversationId: conversation.id } });
-      deps.chat.send(owner, conversation.id, message, { source: "wake" }).catch(onRunError);
-      return { conversationId: conversation.id };
+      return inTransaction(deps.db, () => {
+        const conversation = deps.chat.start(owner, botId);
+        const job = deps.queue.enqueue({ ownerId: owner, botId, prompt: message, source: "wake", conversationId: conversation.id });
+        recordAction(deps.db, { ownerId: owner, botId, action: "wake", detail: { conversationId: conversation.id, jobId: job.id } });
+        return { conversationId: conversation.id };
+      });
     },
   };
 }

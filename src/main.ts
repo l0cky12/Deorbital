@@ -74,7 +74,7 @@ cancelAllPending(db); // a question belongs to a run, and no run survives a rest
 expireAllPending(db); // so does an approval request
 const queue = createQueue(db, {
   onFinish: (job) => {
-    if (job.status === "failed") recordJobFailure(db, { ownerId: job.ownerId, subjectId: String(job.id), message: job.error! });
+    if (job.status === "failed") recordJobFailure(db, { ownerId: job.ownerId, botId: job.botId, jobId: job.id, subjectId: String(job.id), message: job.error! });
   },
 });
 queue.cancelDelegated(); // a handed-over task belongs to a run that waits for it, and no run survives a restart
@@ -129,7 +129,7 @@ const server = createWebServer({
   memories: createMemoriesApi({ memories, bots }),
   aboutMe: createAboutMe(db),
   transfer: createTransfer({ db, vault, bots, providers }),
-  wake: createWakeApi({ secret: wakeSecret, db, bots, chat }),
+  wake: createWakeApi({ secret: wakeSecret, db, bots, chat, queue }),
   assets: loadAssets(),
   allowedHosts: ["localhost", "127.0.0.1", "[::1]", ...(env.DEORBITAL_ALLOWED_HOSTS?.split(",").map((h) => h.trim()).filter(Boolean) ?? [])],
 });

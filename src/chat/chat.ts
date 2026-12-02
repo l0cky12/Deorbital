@@ -167,7 +167,7 @@ export function createChat(
     if (running.has(id)) throw new ChatError("busy", "the bot is still answering the last message");
 
     try {
-      enforceCap(db, owner, bot);
+      enforceCap(db, owner, bot, { jobId: opts.jobId });
     } catch (err) {
       throw err instanceof CapReached ? new ChatError("capped", err.message) : err;
     }
@@ -189,7 +189,7 @@ export function createChat(
             opts.onText?.(chunk);
           },
           tools: toolbox?.forBot(owner, bot, signal, { memory, source: opts.source ?? "chat" }),
-        });
+        }, { botId, jobId: opts.jobId });
         recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         text = reply.text;
       } catch (err) {

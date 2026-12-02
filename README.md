@@ -90,11 +90,11 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Activity log.** To see what a bot did, open its "…" menu in the sidebar, or the chat title menu, and pick **What Scout did** (for a bot named Scout). The list shows every call to Deorbital's tools, newest first: when it happened, which tool, how it ended (ran, failed, blocked by your rule, denied, or nobody answered), and what the bot asked to do, in the same words as an approval request. Approval requests are in the list too, with your answer or a note that nobody answered in time, and **Approvals** shows only those. A webhook wake also has an entry. Claude and Codex bots run their own tools, so their calls are not in the list. The log keeps only that summary and never a tool's result. For the web, HTTP and file tools the summary leaves out header values, request bodies and file contents. An MCP tool's summary includes its arguments, up to 400 characters. If a summary is longer than 280 characters, the page cuts it and shows a **Shortened here** button that opens the rest. Some tools shorten what they record, such as a long memory note or MCP arguments. These entries end with the full length in characters. Older entries load 50 at a time. `GET /api/bots/<bot id>/activity` returns the same list as JSON. It accepts `limit` (1 to 100, default 50), `before` (the `before` value from the last page, which is `null` when there are no more entries), and `kind` (`action` or `approval`).
 
-**Questions and notifications.** Give a bot the "Ask me questions" tool and it can stop mid-run, ask you a question with a few options, and continue with the one you pick. Answer from the chat page. A question only takes an answer while the bot is still waiting. The bell on the chat page lists what needs you (approvals, questions) and recently finished jobs, and the browser tab title shows the count, like "(2) Deorbital". Question asking works with OpenRouter bots. The CLI providers run their own tools.
+**Questions and notifications.** Give a bot the "Ask me questions" tool and it can stop mid-run, ask you a question with a few options, and continue with the one you pick. Answer from the chat page. A question only takes an answer while the bot is still waiting. The bell on the chat page lists what needs you (approvals, questions), recently finished jobs and recent failures, and the browser tab title shows the count, like "(2) Deorbital". Question asking works with OpenRouter bots. The CLI providers run their own tools.
 
 **Handoffs.** Give a bot the "Hand tasks to other bots" tool and it can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on and cannot create schedules. A busy helper finishes its current job first. Every tool call the helper makes waits for your approval, and its cost counts against its own daily cap. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
 
-**Reliability.** Jobs and approvals are saved to disk and survive restarts. Failures send an alert. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot tries that model instead.
+**Reliability.** Jobs and approvals are saved to disk and survive restarts. Failures show in the bell on the chat page, each with its bot and the reason: a failed job (scheduled, woken or handed over), a model call that failed, and a bot that reached its daily cap. A failure inside a job shows once, as the failed job. A model call the fallback model saved still shows, and says so. API keys are hidden from the reason. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot tries that model instead.
 
 **Users.** Every record has an owner, so the design supports several users. v1 ships for one.
 
@@ -153,7 +153,7 @@ x-deorbital-signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<request path>.<r
 {"message": "what the bot should do"}
 ```
 
-The server answers `202` with `{"conversationId": "..."}` and runs the bot in the background. Read the result from the conversation.
+The server answers `202` with `{"conversationId": "..."}` at once and adds the message to the bot's queue as a job in that conversation. The bot runs it when it is free, so a woken run waits while its bot is busy with another job, and a run cut off by a restart runs again. Read the result from the conversation. A run that fails shows in the bell on the chat page as a failed job, with the reason.
 
 - Every call must be signed. An unsigned, wrongly signed or misdirected call gets `401` and starts nothing. A timestamp more than five minutes off, or a signature seen before, also gets `401`.
 - The path is part of what is signed, so a call signed for one bot cannot be replayed against another.
@@ -223,7 +223,7 @@ The search box in the chat header (press Ctrl+K or Cmd+K) searches the text of e
 
 Every answered message records the tokens and cost its provider reported. OpenRouter and the Claude CLI report both. The Codex CLI reports neither, so its runs show as runs with no cost. The **Usage** page (`/usage`) lists each bot's spend today and over the last 7 days, in US dollars. Days start at midnight in the computer's time zone.
 
-Each bot can have a daily cap, set on that page. Once today's reported cost reaches the cap, the bot stops answering (the chat returns HTTP 402) and leaves one alert for the day. It runs again tomorrow, or when you raise or remove the cap. A run that starts under the cap can finish over it, because its cost is only known afterwards.
+Each bot can have a daily cap, set on that page. Once today's reported cost reaches the cap, the bot stops answering (the chat returns HTTP 402) and leaves one alert for the day in the bell on the chat page. It runs again tomorrow, or when you raise or remove the cap. A run that starts under the cap can finish over it, because its cost is only known afterwards.
 
 ## Chat attachments (v3)
 

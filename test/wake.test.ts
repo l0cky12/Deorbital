@@ -5,13 +5,14 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { setRule } from "../src/approvals/approvals.ts";
+import { listPending, resolveApproval, setRule } from "../src/approvals/approvals.ts";
 import { listActivity } from "../src/activity/log.ts";
 import { createBots, type Bot } from "../src/bots/bots.ts";
 import { createChat, type ConversationId } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createMemories } from "../src/memory/memory.ts";
+import type { Notification } from "../src/notifications/notifications.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import type { Providers } from "../src/providers/providers.ts";
 import { createSearch } from "../src/search/search.ts";
@@ -26,6 +27,7 @@ import { createSettingsApi } from "../src/web/settings.ts";
 import { createUsageApi } from "../src/web/usage.ts";
 import { createWakeApi, signWake, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
 import { createQueue } from "../src/queue/queue.ts";
+import { startWorker } from "../src/queue/worker.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 
 const SECRET = "s".repeat(32);
@@ -38,7 +40,7 @@ let server: Server;
 let base: string;
 let clock: Date;
 let runs: { prompt: string; toolResult?: unknown }[];
-let runErrors: unknown[];
+let stopWorker: () => void;
 
 beforeEach(async () => {
   tmp = mkdtempSync(join(tmpdir(), "deorbital-wake-"));
@@ -49,18 +51,20 @@ beforeEach(async () => {
   bot = bots.create(LOCAL_OWNER, { name: "Helper", instructions: "Be brief.", selection: { providerId: provider.id, model: "m" }, tools: ["workspace_files"] });
 
   runs = [];
-  runErrors = [];
   clock = new Date("2026-12-01T12:00:00Z");
   // A model that, whatever it is told, tries one tool call and reports what it got back.
   const providers: Pick<Providers, "run"> = {
     async run(_owner, _selection, req) {
       const run: (typeof runs)[number] = { prompt: req.prompt };
       runs.push(run);
+      if (req.prompt.endsWith("explode")) throw new Error("the provider is down");
       run.toolResult = JSON.parse(await req.tools!.call("workspace_files", { op: "list" }));
       return { text: "done" };
     },
   };
   const chat = createChat(db, bots, providers, createToolbox(db, { approvalPollMs: 5 }));
+  const queue = createQueue(db);
+  stopWorker = startWorker({ db, queue, chat }, 5);
   const unused = (): never => {
     throw new Error("not used by these tests");
   };
@@ -69,13 +73,13 @@ beforeEach(async () => {
     bots,
     chat,
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
-    schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
+    schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
     approvals: createApprovalsApi({ db, bots }),
     search: createSearch(db),
     usage: createUsageApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
     aboutMe: createAboutMe(db),
-    wake: createWakeApi({ secret: SECRET, db, bots, chat, onRunError: (e) => runErrors.push(e), now: () => clock }),
+    wake: createWakeApi({ secret: SECRET, db, bots, chat, queue, now: () => clock }),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });
@@ -83,6 +87,10 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterEach(async () => {
+  stopWorker();
+  // Let a run still in progress finish, refusing any tool call it waits on, before the database closes.
+  for (const a of listPending(db, { ownerId: LOCAL_OWNER })) resolveApproval(db, { ownerId: LOCAL_OWNER, id: a.id, decision: "denied" });
+  for (let i = 0; i < 200 && db.prepare("SELECT 1 FROM jobs WHERE status = 'running'").get(); i++) await new Promise((r) => setTimeout(r, 5));
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
   db.close();
@@ -110,6 +118,8 @@ async function wake(
 }
 
 const toolResult = (): unknown => runs[0]!.toolResult;
+type JobRow = { source: string; status: string; conversation_id: string };
+const jobs = (): JobRow[] => (db.prepare("SELECT source, status, conversation_id FROM jobs ORDER BY id").all() as JobRow[]).map((r) => ({ ...r }));
 const conversations = () => (db.prepare("SELECT id FROM conversations").all() as { id: string }[]).map((r) => r.id);
 const eventually = async <T>(fn: () => T | undefined): Promise<T> => {
   for (let i = 0; i < 400; i++) {
@@ -177,7 +187,7 @@ test("with no secret configured every call is refused", async () => {
     usage: undefined as never,
     memories: undefined as never,
     aboutMe: undefined as never,
-    wake: createWakeApi({ secret: undefined, db, bots: { get: () => undefined }, chat: undefined as never }),
+    wake: createWakeApi({ secret: undefined, db, bots: { get: () => undefined }, chat: undefined as never, queue: undefined as never }),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });
@@ -215,7 +225,35 @@ test("a signed call starts a conversation run, and the tool call inside it waits
 
   const log = listActivity(db, { ownerId: LOCAL_OWNER, botId: bot.id });
   assert.deepEqual(log.map((e) => (e.kind === "approval" ? `approval:${e.decision}` : (e.detail as { outcome?: string })?.outcome ?? e.action)).reverse(), ["wake", "approval:approved", "ran"]);
-  assert.deepEqual(runErrors, []);
+  await eventually(() => (jobs()[0]?.status === "succeeded" ? true : undefined));
+  assert.deepEqual(jobs(), [{ source: "wake", status: "succeeded", conversation_id: id }], "the run went through the queue, in the chat the call answered with");
+});
+
+test("a woken run waits while its bot is busy, then runs in its own chat", async () => {
+  const first = await wake({ message: "first" });
+  const held = await pendingApproval(); // the first run is held at its tool call, so the bot is busy
+  const second = await wake({ message: "second" });
+  assert.equal(second.status, 202, "the call is still answered at once");
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(runs.length, 1, "one run at a time per bot");
+  assert.deepEqual(jobs().map((j) => j.status), ["running", "queued"]);
+
+  await answer(held.id, "approved");
+  await answer((await pendingApproval()).id, "approved");
+  await eventually(() => (jobs().every((j) => j.status === "succeeded") ? true : undefined));
+  assert.deepEqual(runs.map((r) => r.prompt.split("\n").at(-1)), ["first", "second"]);
+  assert.deepEqual(jobs().map((j) => j.conversation_id), [first.json.conversationId, second.json.conversationId]);
+});
+
+test("a woken run that fails shows in the bell as a failed job, with its bot and the reason", async () => {
+  const res = await wake({ message: "please explode" });
+  assert.equal(res.status, 202);
+  await eventually(() => (jobs()[0]?.status === "failed" ? true : undefined));
+
+  const bell = (await (await fetch(`${base}/api/notifications`)).json()) as Notification[];
+  assert.deepEqual(bell, [
+    { key: bell[0]!.key, kind: "job_failed", botId: bot.id, text: "please explode: the provider is down", at: bell[0]!.at, conversationId: res.json.conversationId },
+  ]);
 });
 
 test("a denied tool call in a woken run is refused to the bot, and the run still finishes", async () => {

@@ -33,7 +33,11 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
     switch (provider.kind) {
       case "openrouter":
         return vault.useSecret(owner, providerId, (apiKey) =>
-          use(openRouterDriver({ ...opts.openRouter, apiKey, fetch: retryingFetch(opts.openRouter?.fetch ?? fetch, opts.retry) })),
+          use(openRouterDriver({ ...opts.openRouter, apiKey, fetch: retryingFetch(opts.openRouter?.fetch ?? fetch, opts.retry) })).catch(
+            (err: unknown) => {
+              throw withoutSecret(err, apiKey);
+            },
+          ),
         );
       case "claude_cli":
         return use(rateLimitAware(claudeDriver(opts.claudeCommand)));
@@ -50,10 +54,12 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
     withDriver(owner, providerId, (d) => d.run({ ...req, model }));
 
   /** One alert per failed call. A call the caller cancelled did not fail. */
-  function alert(owner: OwnerId, on: ModelSelection, err: unknown, req: Pick<RunRequest, "signal">, detail: object = {}): void {
+  function alert(owner: OwnerId, at: RunFor, on: ModelSelection, err: unknown, req: Pick<RunRequest, "signal">, detail: object = {}): void {
     if (req.signal?.aborted) return;
     recordProviderError(db, {
       ownerId: owner,
+      botId: at.botId,
+      jobId: at.jobId,
       subjectId: on.providerId,
       message: err instanceof Error ? err.message : String(err),
       detail: { model: on.model, ...detail },
@@ -72,27 +78,28 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
     setFallback: fallbacks.set,
 
     /**
+     * `at` names the bot the call runs for, and its job if one is running, so a failure's alert can say which.
      * `openRouterOnly` is for a run whose tool limits only OpenRouter obeys: the owner's fallback is skipped
      * when it names a CLI provider, because those drivers ignore the tool set.
      */
-    async run(owner: OwnerId, selection: ModelSelection, req: Omit<RunRequest, "model">, opts: { openRouterOnly?: boolean } = {}): Promise<RunResult> {
+    async run(owner: OwnerId, selection: ModelSelection, req: Omit<RunRequest, "model">, at: RunFor & { openRouterOnly?: boolean }): Promise<RunResult> {
       if (selection.model.trim() === "") throw new Error("a model is required");
       try {
         return await runOn(owner, selection, req);
       } catch (err) {
         let fallback = err instanceof Exhausted ? fallbacks.get(owner) : undefined;
-        if (fallback && opts.openRouterOnly && vault.get(owner, fallback.providerId)?.kind !== "openrouter") fallback = undefined;
+        if (fallback && at.openRouterOnly && vault.get(owner, fallback.providerId)?.kind !== "openrouter") fallback = undefined;
         if (!fallback || (fallback.providerId === selection.providerId && fallback.model === selection.model)) {
-          alert(owner, selection, err, req);
+          alert(owner, at, selection, err, req);
           throw err;
         }
         try {
           const result = await runOn(owner, fallback, req);
-          alert(owner, selection, err, req, { answeredBy: fallback });
+          alert(owner, at, selection, err, req, { answeredBy: fallback });
           return result;
         } catch (fallbackErr) {
-          alert(owner, selection, err, req, { fallback, fallbackFailed: true });
-          alert(owner, fallback, fallbackErr, req);
+          alert(owner, at, selection, err, req, { fallback, fallbackFailed: true });
+          alert(owner, at, fallback, fallbackErr, req);
           throw fallbackErr;
         }
       }
@@ -100,3 +107,23 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
   };
 }
 export type Providers = ReturnType<typeof createProviders>;
+
+/** Who a provider call runs for: the bot, and the queued job when one is running. */
+export type RunFor = { botId: string; jobId?: number };
+
+/**
+ * The error with every copy of the key replaced, in place so its class survives (the fallback looks for
+ * `Exhausted`). A provider may echo the key back in its error text, and that text reaches the chat, the job's
+ * reason and the bell.
+ */
+function withoutSecret(err: unknown, secret: string): unknown {
+  if (!(err instanceof Error) || secret === "" || !`${err.message}\n${err.stack}`.includes(secret)) return err;
+  const hide = (text: string): string => text.replaceAll(secret, "[key hidden]");
+  try {
+    err.message = hide(err.message);
+    if (err.stack) err.stack = hide(err.stack);
+    return err;
+  } catch {
+    return new Error(hide(err.message)); // a DOMException's message cannot be set
+  }
+}
