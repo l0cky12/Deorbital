@@ -556,8 +556,15 @@ let schedulesRequest = 0;
 const RUN_LABEL = { queued: "Queued", running: "Running", awaiting_approval: "Waiting for your approval" };
 /** While a run is in line the card is read again every few seconds, so Queued turns into Running and then clears. */
 let schedulesPoll;
-/** The rows on screen, so a re-read that changed only where runs stand updates them in place, keeping focus and a half-clicked Delete. */
+/** The rows on screen, so a poll that changed only where runs stand updates them in place, keeping focus and a half-clicked Delete. */
 let schedulesShown = { key: "", runs: new Map() };
+
+/** Read the card again in a moment. A failed read tries again, so a row does not stay Queued after its run ends. */
+function pollSchedules(botId) {
+  clearTimeout(schedulesPoll);
+  if (botId !== $("sched-bot").value) return;
+  schedulesPoll = setTimeout(() => loadSchedules(botId, true).catch(() => pollSchedules(botId)), 2000);
+}
 
 function showRun(row, inLine) {
   row.badge.hidden = !inLine;
@@ -565,14 +572,15 @@ function showRun(row, inLine) {
   row.run.disabled = Boolean(inLine);
 }
 
-async function loadSchedules(botId) {
+/** `poll` updates rows in place when only their runs changed. Any other read redraws them from what the server holds. */
+async function loadSchedules(botId, poll = false) {
   const mine = ++schedulesRequest;
   clearTimeout(schedulesPoll);
   const { timeZone, schedules } = await (await api("/api/bots/" + botId + "/schedules")).json();
-  if (mine !== schedulesRequest) return;
-  if (schedules.some((s) => s.inLine)) schedulesPoll = setTimeout(() => loadSchedules(botId).catch(() => {}), 2000);
+  if (mine !== schedulesRequest || botId !== $("sched-bot").value) return; // another read started, or another bot is shown now
+  if (schedules.some((s) => s.inLine)) pollSchedules(botId);
   const key = JSON.stringify([botId, timeZone, schedules.map((s) => [s.id, s.enabled, s.nextRunAt])]);
-  if (key === schedulesShown.key) return schedules.forEach((s) => showRun(schedulesShown.runs.get(s.id), s.inLine));
+  if (poll && key === schedulesShown.key) return schedules.forEach((s) => showRun(schedulesShown.runs.get(s.id), s.inLine));
   schedulesShown = { key, runs: new Map() };
   $("sched-zone").textContent = timeZone;
   if (schedules.length === 0) return $("sched-list").replaceChildren(el("li", { className: "empty-note", textContent: "No schedules for this bot." }));
@@ -597,7 +605,7 @@ async function loadSchedules(botId) {
       } catch (err) {
         say($("sched-status"), err.message, "error");
       }
-      await loadSchedules(botId).catch(() => {});
+      await loadSchedules(botId).catch(() => pollSchedules(botId));
     });
     const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
     confirmClick(del, "Click again to delete", async () => {

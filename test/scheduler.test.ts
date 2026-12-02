@@ -375,21 +375,26 @@ test("run now while the schedule's run is still in line returns that run instead
   const { scheduler, queue, bot } = boot();
   const s = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "brief" });
   const other = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 9 * * *", prompt: "other" });
-  assert.deepEqual(scheduler.list(LOCAL_OWNER, bot.id).map((x) => x.inLine), [null, null]);
+  /** Where each schedule's run stands, as [this one, the other one]. Read by id: two schedules made in one millisecond have no set order. */
+  const inLine = () => {
+    const rows = new Map(scheduler.list(LOCAL_OWNER, bot.id).map((x) => [x.id, x.inLine]));
+    return [rows.get(s.id), rows.get(other.id)];
+  };
+  assert.deepEqual(inLine(), [null, null]);
 
   const first = scheduler.runNow(LOCAL_OWNER, s.id)!;
-  assert.deepEqual(scheduler.list(LOCAL_OWNER, bot.id).map((x) => x.inLine), ["queued", null], "only that schedule's row says queued");
+  assert.deepEqual(inLine(), ["queued", null], "only that schedule's row says queued");
   const again = scheduler.runNow(LOCAL_OWNER, s.id)!;
   assert.deepEqual([again.added, again.job.id], [false, first.job.id]);
 
   queue.claimNext({ ownerId: LOCAL_OWNER, botId: bot.id });
-  assert.deepEqual(scheduler.list(LOCAL_OWNER, bot.id).map((x) => x.inLine), ["running", null]);
+  assert.deepEqual(inLine(), ["running", null]);
   assert.equal(scheduler.runNow(LOCAL_OWNER, s.id)!.added, false);
   assert.equal(scheduler.runNow(LOCAL_OWNER, other.id)!.added, true, "another schedule of the same bot waits its turn behind it");
-  assert.deepEqual(scheduler.list(LOCAL_OWNER, bot.id).map((x) => x.inLine), ["running", "queued"]);
+  assert.deepEqual(inLine(), ["running", "queued"]);
 
   queue.finish({ ownerId: LOCAL_OWNER, id: first.job.id, outcome: { status: "succeeded" } });
-  assert.deepEqual(scheduler.list(LOCAL_OWNER, bot.id).map((x) => x.inLine), [null, "queued"]);
+  assert.deepEqual(inLine(), [null, "queued"]);
   assert.equal(scheduler.runNow(LOCAL_OWNER, s.id)!.added, true, "once it finished, a press runs it again");
 });
 

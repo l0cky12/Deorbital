@@ -216,8 +216,9 @@ test("run now on a schedule that is off waits behind the bot's running job, then
   assert.equal(job.status, "queued");
   type Listed = Schedule & { inLine: string | null };
   const listed = async () => (await get<{ schedules: Listed[] }>(base, `/api/bots/${bot.id}/schedules`)).schedules;
-  await new Promise((r) => setTimeout(r, 300)); // a few worker ticks: the bot is busy, so it must not start
-  assert.deepEqual((await listed()).map((s) => [s.prompt, s.inLine]), [[PROMPT, "running"], [WEEKLY, "queued"]]);
+  await new Promise((r) => setTimeout(r, 1_200)); // past the worker's next tick (every second): the bot is busy, so it must not start
+  const byPrompt = (rows: Listed[]) => Object.fromEntries(rows.map((s) => [s.prompt, s.inLine]));
+  assert.deepEqual(byPrompt(await listed()), { [PROMPT]: "running", [WEEKLY]: "queued" });
   assert.equal(held.length, 1, "the provider has not been asked for the run now job");
 
   hold = false;
