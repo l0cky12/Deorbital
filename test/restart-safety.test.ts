@@ -255,7 +255,7 @@ for (const [point, c] of Object.entries(CASES) as [KillPoint, Case][]) {
     assert.deepEqual(read("SELECT id FROM jobs WHERE bot_id = ? AND status IN ('running', 'awaiting_approval')", bot.id), []);
     const db = new DatabaseSync(join(tmp, "app.db"));
     db.exec("PRAGMA busy_timeout = 5000");
-    const second = createQueue(db).enqueue({ ownerId: LOCAL_OWNER, botId: bot.id, prompt: "Check the release notes." });
+    const second = createQueue(db).enqueue({ ownerId: LOCAL_OWNER, botId: bot.id, prompt: "Check the release notes.", source: "schedule" });
     db.close();
     assert.equal(await finished(second.id), "succeeded");
     assert.deepEqual(read("SELECT id FROM jobs WHERE bot_id = ? AND status IN ('running', 'awaiting_approval')", bot.id), []);

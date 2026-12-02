@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, basename } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { createBots, type Bot } from "../src/bots/bots.ts";
@@ -468,7 +468,7 @@ test("POST /api/schedules/:id/run queues one run, answers a repeat with the same
 test("upgrading links each scheduled job still in line to its schedule, and leaves a prompt two schedules share unlinked", () => {
   // The database as it stood before jobs knew their schedule.
   const before = mkdtempSync(join(tmp, "migrations-"));
-  cpSync(MIGRATIONS_DIR, before, { recursive: true, filter: (src) => !src.endsWith("0012_job_schedules.sql") });
+  cpSync(MIGRATIONS_DIR, before, { recursive: true, filter: (src) => !(src.endsWith(".sql") && basename(src) >= "0012") });
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA foreign_keys = ON;");
   migrate(db, before);

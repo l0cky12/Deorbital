@@ -58,7 +58,7 @@ function chatTitle(s: Pick<Schedule, "cron" | "prompt">): string {
 }
 
 /** The job a schedule adds, whether it came due or the owner pressed Run now. The one place a schedule becomes a job. */
-const jobFor = (s: Schedule & { ownerId: OwnerId }) => ({ ownerId: s.ownerId, botId: s.botId, prompt: s.prompt, title: chatTitle(s), scheduleId: s.id });
+const jobFor = (s: Schedule & { ownerId: OwnerId }) => ({ ownerId: s.ownerId, botId: s.botId, prompt: s.prompt, title: chatTitle(s), scheduleId: s.id, source: "schedule" as const });
 
 /**
  * Time-based triggers. A schedule is a cron expression and a prompt for one bot. When it comes due, the

@@ -214,7 +214,7 @@ const activity = async (base: string, botId: string, query = "") => call(base, "
 
 /** Runs real tool calls for `bot` through the toolbox: one that runs, one blocked, and one the person denies. */
 async function useTools(bot: Bot): Promise<void> {
-  const tools = createToolbox(stack.db, { approvalPollMs: 5 }).forBot(LOCAL_OWNER, bot)!;
+  const tools = createToolbox(stack.db, { approvalPollMs: 5 }).forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
   await tools.call("workspace_files", { op: "write", path: "plan.txt", content: "the plan" });
   setRule(stack.db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "workspace_files", rule: "block" });
   await tools.call("workspace_files", { op: "list" });

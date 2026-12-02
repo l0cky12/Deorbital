@@ -78,7 +78,7 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
       if (!canHelp(owner, named)) throw new HandoffError("not_found", `${named.name} cannot take handed-over tasks`);
       checkCap(owner, named);
 
-      const job = opts.queue.enqueue({ ownerId: owner, botId: named.id, prompt: task, delegatedBy: from.id });
+      const job = opts.queue.enqueue({ ownerId: owner, botId: named.id, prompt: task, source: "handoff", delegatedBy: from.id });
       const cancelled = (): HandoffError => new HandoffError("cancelled", "the handoff was cancelled before the helper finished");
       let finished = false;
       const end = (outcome: Parameters<Queue["finish"]>[0]["outcome"]): void => {

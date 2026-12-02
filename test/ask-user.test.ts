@@ -106,7 +106,7 @@ async function call(base: string, method: string, path: string, body?: unknown) 
 /** The bot asks, as its model would. Returns the pending call, and waits until the question is on file. */
 async function botAsks(question = "Deploy where?", options: unknown = OPTIONS, opts: { signal?: AbortSignal; ttl?: number; bot?: Bot } = {}) {
   const toolbox = createToolbox(stack.db, { approvalPollMs: 5, questionTtlMs: opts.ttl });
-  const call = toolbox.forBot(LOCAL_OWNER, opts.bot ?? bot, opts.signal)!.call("ask_user", { question, options });
+  const call = toolbox.forBot(LOCAL_OWNER, opts.bot ?? bot, opts.signal, { source: "chat" })!.call("ask_user", { question, options });
   while (listPendingQuestions(stack.db, { ownerId: LOCAL_OWNER }).length === 0) await tick();
   return { call, id: listPendingQuestions(stack.db, { ownerId: LOCAL_OWNER })[0]!.id };
 }
@@ -181,7 +181,7 @@ test("a restart cancels questions left pending, because no run survives it", asy
 
 test("a malformed question never reaches the person", async () => {
   const toolbox = createToolbox(stack.db, { approvalPollMs: 5 });
-  const set = toolbox.forBot(LOCAL_OWNER, bot)!;
+  const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
   for (const args of [
     {},
     { question: "", options: OPTIONS },

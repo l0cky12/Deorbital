@@ -120,6 +120,7 @@
   <section class="card" aria-labelledby="sched-title">
     <h2 id="sched-title">Schedules</h2>
     <p class="hint">Give a bot a prompt to run on a timetable. Each run is added to the bot's queue. A run missed while Deorbital was off is added once when it starts again. Run now adds one run at once, even when the schedule is off, and does not change its next run. Each run's result goes in a new chat named after the schedule. Times are in the server's time zone: <span id="sched-zone">loading…</span>.</p>
+    <p class="hint">Scheduled runs use the bot's tool rules, the same as a chat you start.</p>
     <label for="sched-bot" class="muted">Bot</label>
     <select id="sched-bot"></select>
     <ul id="sched-list" class="rows"></ul>

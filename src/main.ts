@@ -93,13 +93,12 @@ const mcp = await startMcp(loadMcpConfig(join(dataDir, "mcp.json")), {
   onError: (server, message) => console.error(`Deorbital: MCP server "${server}": ${message}`),
 });
 const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });
-// A helper's tool calls wait for a person, like any run nobody started in person.
 const handoffs = createHandoffs(db, {
   queue,
   bots,
   vault,
   providers,
-  toolsFor: (owner, helper, signal) => toolbox.forBot(owner, helper, signal, { helper: true, approveEveryTool: true }),
+  toolsFor: (owner, helper, signal) => toolbox.forBot(owner, helper, signal, { source: "handoff" }),
 });
 const toolbox = createToolbox(db, {
   mcp,

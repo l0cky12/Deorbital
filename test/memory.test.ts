@@ -132,7 +132,7 @@ test("the memory tool: remember, search, forget, and a bot can only reach its ow
   const { toolbox, mk, memories } = setup();
   const a = mk("A");
   const b = mk("B");
-  const setA = toolbox.forBot(LOCAL_OWNER, a)!;
+  const setA = toolbox.forBot(LOCAL_OWNER, a, undefined, { source: "chat" })!;
   assert.deepEqual(setA.definitions.map((d) => d.name), ["memory"]);
 
   const saved = parse(await setA.call("memory", { op: "remember", content: "  Prefers metric units " }));
@@ -160,7 +160,7 @@ test("the memory tool: remember, search, forget, and a bot can only reach its ow
 test("the activity log shows a short memory whole, and says when a long one was shortened", async () => {
   const { db, toolbox, mk } = setup();
   const a = mk("A");
-  const set = toolbox.forBot(LOCAL_OWNER, a)!;
+  const set = toolbox.forBot(LOCAL_OWNER, a, undefined, { source: "chat" })!;
   const long = "Lives in Lisbon and prefers meetings after ten in the morning, never on Fridays, and always in Portuguese";
   await set.call("memory", { op: "remember", content: "Prefers metric units" });
   await set.call("memory", { op: "remember", content: long });

@@ -106,7 +106,7 @@ test("a bot is offered only the skills it enabled: names and descriptions in the
   const { toolbox, make, db } = setup();
   const bot = make("Scout", ["release-notes"]);
 
-  const set = toolbox.forBot(LOCAL_OWNER, bot)!;
+  const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
   assert.deepEqual(set.definitions.map((d) => d.name), ["use_skill"]);
   const def = set.definitions[0]!;
   assert.match(def.description, /release-notes: Write release notes\./);
@@ -122,18 +122,18 @@ test("a bot with no enabled skill gets no tool; a skill deleted from disk is no 
   writeSkill("gone", skill("gone", "Soon deleted.", "x"));
   const { toolbox, make } = setup();
   const bot = make("Scout", ["gone"]);
-  const set = toolbox.forBot(LOCAL_OWNER, bot)!;
+  const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
   rmSync(join(skillsDir, "gone"), { recursive: true });
 
   assert.equal(JSON.parse(await set.call("use_skill", { name: "gone" })).reason, "not_found");
-  assert.equal(toolbox.forBot(LOCAL_OWNER, bot), undefined);
-  assert.equal(toolbox.forBot(LOCAL_OWNER, make("Other", [])), undefined);
+  assert.equal(toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" }), undefined);
+  assert.equal(toolbox.forBot(LOCAL_OWNER, make("Other", []), undefined, { source: "chat" }), undefined);
 });
 
 test("skills sit next to the bot's other tools", () => {
   writeSkill("a", skill("a", "A.", "x"));
   const { toolbox, make } = setup();
-  const set = toolbox.forBot(LOCAL_OWNER, make("Both", ["a"], ["workspace_files"]))!;
+  const set = toolbox.forBot(LOCAL_OWNER, make("Both", ["a"], ["workspace_files"]), undefined, { source: "chat" })!;
   assert.deepEqual(set.definitions.map((d) => d.name), ["workspace_files", "use_skill"]);
 });
 
