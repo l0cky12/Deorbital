@@ -39,3 +39,4 @@ Each feature file starts with an H1 and one paragraph on the user-visible behavi
 - [Usage and spend caps](usage-caps.md) covers per-bot spend, setting and clearing a daily cap, and the stopped bot.
 - [Settings controls](settings-controls.md) covers About me, the fallback model, tool rules, memories, and export and import.
 - [Wake on webhook](wake-webhook.md) covers the signed HTTP call that starts a bot, and its refusals.
+- [Computer use](computer.md) covers a stand-in laptop on the signed link, the computer tool's bot settings and CLI refusal, the approval card with the marked screenshot, Stop everything, and the activity links.

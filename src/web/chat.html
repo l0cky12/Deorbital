@@ -115,6 +115,10 @@ try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.
   .approval .what { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
   .approval .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   #approval-note { margin: 0; padding: 8px 12px; }
+  /* The screen a laptop action was aimed at. The frame shrinks to the image, so the mark's percentages land on it. */
+  .shot { position: relative; display: inline-block; align-self: flex-start; max-width: 100%; margin-top: 4px; line-height: 0; }
+  .shot img { display: block; max-width: 100%; max-height: 32vh; width: auto; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .shot .mark { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border: 2px solid var(--accent); border-radius: 999px; box-shadow: 0 0 0 2px var(--surface); pointer-events: none; }
   #composer { display: flex; flex-direction: column; padding: 8px; }
   #input { display: block; width: 100%; resize: none; max-height: 40vh; padding: 4px 8px; }
   .composer-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
@@ -807,6 +811,29 @@ async function refreshWaiting() {
     b.addEventListener("click", onClick);
     return b;
   };
+  /** A laptop action's card shows the screen it was proposed on, with the point it aims at marked. */
+  const screen = (detail) => {
+    if (!detail || detail.screenshotId === null || !detail.screen) return [];
+    const img = el("img", { src: "/api/screenshots/" + detail.screenshotId, alt: "The laptop's screen when the bot asked" });
+    const frame = el("a", { className: "shot", href: img.src, target: "_blank", rel: "noopener", title: "Open the screenshot full size" }, img);
+    const at = detail.action;
+    if (typeof at.x === "number") {
+      const mark = el("span", { className: "mark" });
+      mark.style.left = (100 * at.x) / detail.screen.width + "%";
+      mark.style.top = (100 * at.y) / detail.screen.height + "%";
+      frame.append(mark);
+    }
+    return [frame];
+  };
+  const stopAll = async () => {
+    try {
+      await postJson("/api/devices/stop", {});
+      shownWaiting = null;
+      await refreshWaiting();
+    } catch (err) {
+      toast("Could not stop: " + err.message);
+    }
+  };
   const card = (cardKey, label, tool, text, buttons, ...notes) => {
     const from = el("small", { textContent: label });
     if (tool) from.append(" ", el("code", { textContent: tool }));
@@ -829,7 +856,10 @@ async function refreshWaiting() {
           button("Approve", "primary allow", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "approved" })),
           ...(a.alwaysAllow === "offered" ? [button("Always allow", "", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "always_allow" }))] : []),
           button("Deny", "", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "denied" })),
-        ], ...(a.alwaysAllow === "shared_rule" ? [el("span", { textContent: "All MCP tools share one rule. Change it in Settings." })] : [])),
+          ...(a.tool === "computer" ? [button("Stop everything", "danger", stopAll)] : []),
+        ],
+        ...(a.alwaysAllow === "shared_rule" ? [el("span", { textContent: "All MCP tools share one rule. Change it in Settings." })] : []),
+        ...(a.tool === "computer" ? [...screen(a.detail), el("span", { textContent: "Clicks and key presses cannot be undone. Stop everything ends this run and denies its waiting requests." })] : [])),
       ),
     );
   });
@@ -1606,6 +1636,7 @@ function activityItem(e) {
     });
     kids.push(more);
   }
+  if (e.screenshotId) kids.push(el("a", { href: "/api/screenshots/" + e.screenshotId, target: "_blank", rel: "noopener", textContent: "The screen after it" }));
   return el("li", {}, ...kids);
 }
 function activityEmpty(kind, name) {

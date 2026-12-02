@@ -4,6 +4,8 @@ import { answerQuestion, listPendingQuestions, type Question } from "../approval
 import type { BotId, Bots } from "../bots/bots.ts";
 import { TOOLS } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { COMPUTER_TOOL } from "../devices/link.ts";
+import { getScreenshot, type StoredScreenshot } from "../devices/screenshots.ts";
 import { inTransaction } from "../db/transaction.ts";
 import { listNotifications, type Notification } from "../notifications/notifications.ts";
 import { isRecord } from "../providers/types.ts";
@@ -16,9 +18,10 @@ export type RuleView = { tool: string; rule: Rule | null };
 /**
  * One line of a bot's activity, as the page shows it. `asked` is the summary the person was shown for the call,
  * or null when the entry has none (a wake). An approval that nobody answered in time is recorded as denied.
+ * `screenshotId` is the screen a computer action left behind, or null.
  */
 export type ActivityView = { id: number; at: string; tool: string; asked: string | null } & (
-  | { kind: "action"; outcome: Outcome | null }
+  | { kind: "action"; outcome: Outcome | null; screenshotId: number | null }
   | { kind: "approval"; decision: Decision; timedOut: boolean }
 );
 
@@ -44,11 +47,13 @@ function activityQuery(params: URLSearchParams): { before?: number; limit: numbe
 /**
  * Whether an approval card may offer Always allow. `shared_rule`: every MCP tool shares the one rule `mcp`, so
  * allowing one would allow them all. `every_tool_run`: the run asks before every tool, so a saved rule would not
- * have spared this request. The chat page only switches on this value.
+ * have spared this request. `every_action`: the computer tool asks before every action, whatever its rule.
+ * The chat page only switches on this value.
  */
-export type AlwaysAllow = "offered" | "shared_rule" | "every_tool_run";
+export type AlwaysAllow = "offered" | "shared_rule" | "every_tool_run" | "every_action";
 
 function alwaysAllow(a: Approval): AlwaysAllow {
+  if (a.tool === COMPUTER_TOOL) return "every_action";
   if (a.tool === "mcp") return "shared_rule";
   if (!a.followsRules) return "every_tool_run";
   return "offered";
@@ -57,6 +62,7 @@ function alwaysAllow(a: Approval): AlwaysAllow {
 const NOT_OFFERED: Record<Exclude<AlwaysAllow, "offered">, string> = {
   shared_rule: "All MCP tools share one rule. Change it in Settings.",
   every_tool_run: "This run asks before every tool, so a saved rule would not change that. Approve or deny this request instead.",
+  every_action: "Every action on a laptop asks you first, whatever the rule says. Approve or deny this request instead.",
 };
 
 export type ApprovalsDeps = { db: DatabaseSync; bots: Pick<Bots, "get"> };
@@ -156,9 +162,17 @@ export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
         const detail = isRecord(e.detail) ? e.detail : {};
         const base = { id: e.id, at: e.createdAt, tool: e.action, asked: typeof detail.summary === "string" ? detail.summary : null };
         if (e.kind === "approval") return { ...base, kind: "approval", decision: e.decision, timedOut: detail.status === "timed_out" };
-        return { ...base, kind: "action", outcome: OUTCOMES.find((o) => o === detail.outcome) ?? null };
+        const screenshotId = typeof detail.screenshotId === "number" ? detail.screenshotId : null;
+        return { ...base, kind: "action", outcome: OUTCOMES.find((o) => o === detail.outcome) ?? null, screenshotId };
       });
       return { entries, before: found.length > q.limit ? entries.at(-1)!.id : null };
+    },
+
+    /** A screenshot a laptop sent after one of the owner's bots acted on it, for the approval card and the activity log. */
+    screenshot(owner: OwnerId, id: number): StoredScreenshot {
+      const shot = getScreenshot(db, owner, id);
+      if (!shot) throw new HttpError(404, "no such screenshot");
+      return shot;
     },
 
     /** Every tool the bot could be given, with the person's rule for it or null for the default. */

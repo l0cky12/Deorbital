@@ -406,7 +406,7 @@
     </form>
   </section>
 
-  <section class="sec" data-slug="bots" data-words="create edit delete name instructions model tools skills workspace folder" aria-labelledby="bots-title" hidden>
+  <section class="sec" data-slug="bots" data-words="create edit delete name instructions model tools skills workspace folder computer laptop screen steps minutes spend" aria-labelledby="bots-title" hidden>
     <h1 id="bots-title" tabindex="-1">Bots</h1>
     <p class="intro">A bot has a name, instructions, a model from one of your providers, and the tools it may use.</p>
     <h2 class="card-label" id="bots-label">Your bots</h2>
@@ -439,6 +439,24 @@
           <summary class="set status-row"><span class="set-name"><span id="tools-label">Tools it may use</span><span id="tools-names" class="help"></span></span><span class="fold-count help"><span id="tools-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
           <div id="tools" class="switches" role="group" aria-labelledby="tools-label"></div>
         </details>
+        <div id="computer-fields" class="fields" hidden>
+          <div class="set">
+            <div class="set-name"><label for="computer-device">Laptop it uses</label><p id="computer-device-help" class="help">Every action on it waits for your approval. Clicks and key presses cannot be undone.</p></div>
+            <span class="select"><select id="computer-device"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          </div>
+          <div class="set">
+            <div class="set-name"><label for="computer-steps">Steps in one run</label><p class="help">Each step is one call to the model.</p></div>
+            <span class="unit"><input id="computer-steps" type="number" required min="1" max="200" step="1"><span aria-hidden="true">steps</span></span>
+          </div>
+          <div class="set">
+            <div class="set-name"><label for="computer-minutes">Time for one run</label></div>
+            <span class="unit"><input id="computer-minutes" type="number" required min="1" max="240" step="1"><span aria-hidden="true">minutes</span></span>
+          </div>
+          <div class="set">
+            <div class="set-name"><label for="computer-spend">Spend on one run</label><p class="help">Checked before every step, together with the bot's daily cap.</p></div>
+            <span class="unit"><input id="computer-spend" type="number" required min="0.01" max="100" step="0.01"><span aria-hidden="true">US dollars</span></span>
+          </div>
+        </div>
         <details class="fold" id="skills-fold">
           <summary class="set status-row"><span class="set-name"><span id="skills-label">Skills it may use</span><span id="skills-names" class="help"></span></span><span class="fold-count help"><span id="skills-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
           <div id="skills" class="switches" role="group" aria-labelledby="skills-label"></div>
@@ -672,7 +690,7 @@
     <h2 class="card-label" id="perm-label">Rules</h2>
     <div class="card"><ul id="perm-rules" class="rows" aria-labelledby="perm-label"><li class="empty-note">Loading…</li></ul></div>
     <p id="perm-status" class="status" role="status"></p>
-    <p class="card-note">“Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” is the tool’s built-in rule, shown in brackets: tools that stay in the bot’s workspace are allowed, and tools that reach the internet or an MCP server ask you first.</p>
+    <p class="card-note">“Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” is the tool’s built-in rule, shown in brackets: tools that stay in the bot’s workspace are allowed, and tools that reach the internet or an MCP server ask you first. A laptop’s screen asks you before every action, even under “Allow”.</p>
   </section>
 
   <section class="sec" data-slug="data" data-words="export import download backup json markdown file" aria-labelledby="data-title" hidden>
@@ -714,14 +732,14 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
-const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools" };
+const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools", computer: "Use a laptop's screen" };
 const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
 /**
  * What "Default" does for each tool: the rule that follows from the risk each tool declares in src/tools
  * (local: allow; internet and irreversible: ask first). Change it here when a tool's risk changes there.
  */
-const TOOL_DEFAULT = { web_search: "Ask me first", web_browse: "Ask me first", http_request: "Ask me first", workspace_files: "Allow", ask_user: "Allow", memory: "Allow", delegate: "Allow", mcp: "Ask me first" };
-const state = { providers: [], editingId: null, fallback: null, aboutMe: "", skillsDir: "" };
+const TOOL_DEFAULT = { web_search: "Ask me first", web_browse: "Ask me first", http_request: "Ask me first", workspace_files: "Allow", ask_user: "Allow", memory: "Allow", delegate: "Allow", mcp: "Ask me first", computer: "Ask me first" };
+const state = { providers: [], devices: [], editingId: null, fallback: null, aboutMe: "", skillsDir: "" };
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -1266,7 +1284,11 @@ async function loadModels(providerId) {
     $("model-hint").textContent = "Could not load the model list (" + err.message + "). You can still type a model name.";
   }
 }
-$("bot-provider").addEventListener("change", () => loadModels($("bot-provider").value));
+$("bot-provider").addEventListener("change", () => {
+  loadModels($("bot-provider").value);
+  syncComputer();
+  summarise();
+});
 
 /** An on/off setting: its name (and any help) on the left, the switch on the right. */
 function switchRow(value, checked, name, help) {
@@ -1274,10 +1296,45 @@ function switchRow(value, checked, name, help) {
   box.setAttribute("role", "switch");
   return el("label", {}, el("span", { className: "set-name" }, el("span", { textContent: name }), help ? el("span", { className: "help", textContent: help }) : ""), box);
 }
+const TOOL_HELP = { computer: "OpenRouter models only. The Claude and Codex command-line tools run their own tools, so Deorbital could not ask you before each action." };
 function renderTools(tools, checked) {
-  $("tools").replaceChildren(...tools.map((t) => switchRow(t, checked.includes(t), TOOL_LABEL[t] || t)));
+  $("tools").replaceChildren(...tools.map((t) => switchRow(t, checked.includes(t), TOOL_LABEL[t] || t, TOOL_HELP[t])));
+  syncComputer();
   summarise();
 }
+/** The computer tool needs an OpenRouter model, and shows its laptop and limits only while it is on. */
+function syncComputer() {
+  const box = $("tools").querySelector('input[value="computer"]');
+  if (!box) return;
+  const kind = state.providers.find((p) => p.id === $("bot-provider").value)?.kind;
+  box.disabled = kind !== undefined && kind !== "openrouter";
+  if (box.disabled) box.checked = false;
+  $("computer-fields").hidden = !box.checked;
+}
+/** Active laptops only. A laptop revoked since it was picked shows as no laptop, so saving does not pick it again. */
+function fillLaptops(deviceId) {
+  const active = state.devices.filter((d) => d.status === "active");
+  $("computer-device").replaceChildren(new Option(active.length ? "Pick a laptop" : "No laptop paired yet", ""), ...active.map((d) => new Option(d.name, d.id)));
+  $("computer-device").value = deviceId && active.some((d) => d.id === deviceId) ? deviceId : "";
+  $("computer-device-help").replaceChildren(
+    ...(active.length ? [] : ["Pair one in ", el("a", { href: "#/settings/devices", textContent: "Devices" }), ". "]),
+    "Every action on it waits for your approval. Clicks and key presses cannot be undone.",
+  );
+}
+function fillComputer(c) {
+  state.laptopShown = c.deviceId; // the laptop list may still be loading
+  fillLaptops(c.deviceId);
+  $("computer-steps").value = c.maxSteps;
+  $("computer-minutes").value = c.maxMinutes;
+  $("computer-spend").value = c.maxSpendUsd;
+}
+const DEFAULT_COMPUTER = { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25 };
+const computerSettings = () => ({
+  deviceId: $("computer-device").value || null,
+  maxSteps: Number($("computer-steps").value),
+  maxMinutes: Number($("computer-minutes").value),
+  maxSpendUsd: Number($("computer-spend").value),
+});
 /** A folded row says what is on inside it, so the form stays short without hiding the bot's setup. */
 function summarise() {
   for (const [kind, names] of [["tools", (v) => TOOL_LABEL[v] || v], ["skills", (v) => v]]) {
@@ -1288,7 +1345,11 @@ function summarise() {
     $(kind + "-count").textContent = on.length + " of " + boxes.length;
   }
 }
-$("bot-form").addEventListener("change", (e) => { if (e.target.type === "checkbox") summarise(); });
+$("bot-form").addEventListener("change", (e) => {
+  if (e.target.type !== "checkbox") return;
+  syncComputer();
+  summarise();
+});
 for (const icon of document.querySelectorAll(".combo > .i")) {
   const input = icon.previousElementSibling;
   icon.addEventListener("click", () => {
@@ -1320,9 +1381,10 @@ function resetBotForm() {
   $("bot-submit").textContent = "Create bot";
   $("bot-cancel").hidden = true;
   $("workspace-note").replaceChildren("A workspace folder is created for the bot automatically.");
+  fillProviderSelect("");
+  fillComputer(DEFAULT_COMPUTER);
   renderTools(allTools, []);
   renderSkills(allSkills, []);
-  fillProviderSelect("");
 }
 $("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-status"), ""); });
 
@@ -1367,6 +1429,7 @@ async function editBot(id) {
   $("bot-instructions").value = bot.instructions;
   fillProviderSelect(bot.providerId);
   $("bot-model").value = bot.model;
+  fillComputer(bot.computer);
   renderTools(allTools, bot.tools);
   renderSkills(allSkills, bot.skills);
   $("workspace-note").replaceChildren("Workspace folder: ", el("code", { textContent: bot.workspacePath }));
@@ -1385,6 +1448,7 @@ $("bot-form").addEventListener("submit", async (e) => {
     model: $("bot-model").value,
     tools: checkedTools(),
     skills: checkedSkills(),
+    ...(checkedTools().includes("computer") ? { computer: computerSettings() } : {}),
   };
   const editing = state.editingId;
   const status = $("bot-status");
@@ -2075,6 +2139,8 @@ let stops = 0;
 
 async function loadDevices() {
   const devices = await listDevices();
+  state.devices = devices;
+  fillLaptops($("computer-device").value || state.laptopShown);
   if (devices.length === 0) return $("dev-list").replaceChildren(empty("No laptop is paired yet. Press Pair a laptop to pair one."));
   $("dev-list").replaceChildren(...devices.map((d) => {
     const active = d.status === "active";
