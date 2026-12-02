@@ -8,10 +8,12 @@
 <script>
 // Before the first paint: a browser that last saw the first-run screen gets that screen's loading state, not the chat one.
 try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentElement.setAttribute("data-first-run", ""); } catch {}
+// The same for a pinned bot: its tile's loading shape is drawn only when there will be a tile.
+try { if (localStorage.getItem("deorbital.pinnedBot")) document.documentElement.setAttribute("data-pinned", ""); } catch {}
 </script>
 <style>
   /* 1. Structure: where things sit and how far apart. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
-  :root { color-scheme: light dark; --col: 44rem; --side: 264px; }
+  :root { color-scheme: light dark; --col: 44rem; --side: 320px; }
   html, body { height: 100%; }
   body { overflow: hidden; }
   [hidden] { display: none !important; }
@@ -24,20 +26,55 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   body[data-view="welcome"] #app, html[data-first-run] body[data-view="loading"] #app { display: none; }
   body[data-view="welcome"] #welcome, html[data-first-run] body[data-view="loading"] #welcome { display: flex; }
 
-  #sidebar { flex: none; width: var(--side); min-height: 0; display: flex; flex-direction: column; padding: 12px; }
-  .side-top { display: flex; align-items: center; gap: 4px; }
-  #bot-switch { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding: 4px 8px; text-align: left; }
-  .bot-top { display: flex; align-items: center; gap: 4px; max-width: 100%; }
-  #bot-name, #bot-model { display: block; min-width: 0; max-width: 100%; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #new { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px; padding: 6px 12px; }
-  #chats { flex: 1; min-height: 0; overflow-y: auto; margin: 8px -12px 0; padding: 0 12px 8px; }
-  #chats h2 { margin: 16px 0 4px; padding: 0 8px; }
-  #chats ul { list-style: none; margin: 0; padding: 0; }
-  #chats .none { margin: 16px 0 0; padding: 0 8px; }
-  .chat-row { display: flex; align-items: center; }
-  .chat-open { flex: 1; min-width: 0; padding: 4px 8px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .side-foot { display: flex; flex-direction: column; padding-top: 8px; }
-  .side-link { display: block; padding: 4px 8px; text-align: left; }
+  /* The sidebar is the list of bots: search and New chat on top, All / Unread, a pinned bot's tile, then one row per bot. */
+  #sidebar { flex: none; width: var(--side); min-height: 0; display: flex; flex-direction: column; padding: 12px 12px 8px; }
+  .side-top { display: flex; align-items: center; gap: 8px; }
+  #open-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 12px; text-align: left; }
+  #open-search .label { flex: 1; min-width: 0; }
+  #new { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; }
+  #new .i { width: 20px; height: 20px; }
+  .tabs { flex: none; display: flex; gap: 16px; margin: 12px -12px 0; padding: 0 16px; }
+  .tab { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
+  .tab .count { min-width: 20px; padding: 0 4px; text-align: center; }
+  #bots { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -12px; padding: 12px 12px 8px; }
+  #pinned { display: flex; justify-content: center; padding-bottom: 8px; }
+  .tile { position: relative; width: 112px; }
+  .bot-open.tile-open { flex-direction: column; gap: 4px; min-height: 0; padding: 12px 8px; text-align: center; }
+  .tile .avatar { width: 56px; height: 56px; }
+  .tile .name { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .chip { max-width: 100%; }
+  #bot-list { list-style: none; margin: 0; padding: 0; }
+  .bot-row { position: relative; }
+  .bot-open { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; text-align: left; }
+  .avatar-wrap { position: relative; flex: none; display: grid; }
+  .avatar { display: block; width: 40px; height: 40px; }
+  .badge { position: absolute; right: -4px; bottom: -4px; min-width: 20px; height: 20px; padding: 0 4px; text-align: center; }
+  .bot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .line1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  /* The name never shrinks a little (any shrink at all shows an ellipsis); it is capped instead, leaving room for a chip and the time. */
+  .bot-text .name { flex: none; max-width: calc(100% - 112px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .line1:not(:has(.chip)) .name { max-width: calc(100% - 72px); }
+  .chip { flex: 0 1 auto; min-width: 28px; max-width: 60%; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .line1 time { flex: none; margin-left: auto; }
+  .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The "…" sits where the time is and the time steps aside, so hovering a row never moves its name or chip. */
+  .icon-btn.bot-more { position: absolute; top: 10px; right: 8px; width: 28px; min-height: 28px; }
+  .tile .icon-btn.bot-more { top: 4px; right: 4px; translate: none; }
+  #bots .none { margin: 16px 0 0; padding: 0 12px; }
+  .side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+  .side-foot .brand { flex: 1; min-width: 0; padding: 0 4px; }
+  .side-foot .round { width: 36px; min-height: 36px; }
+
+  /* The open chat's title is the way to the bot's other chats. */
+  .head-avatar { flex: none; display: grid; }
+  .head-avatar .avatar { width: 32px; height: 32px; }
+  #chat-switch { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 24px; margin-left: -4px; padding: 0 4px; text-align: left; }
+  #chat-switch:has(.sk) > .i { visibility: hidden; }
+  #chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #chats-menu { width: min(360px, calc(100vw - 16px)); }
+  #chats-menu h3 { margin: 8px 0 0; padding: 4px 8px; }
+  #chats-menu .chat-item { justify-content: space-between; }
+  #chats-menu .chat-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   #thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px 16px 8px 24px; border-bottom: 1px solid transparent; }
@@ -146,11 +183,15 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* 2. Type: 13 / 16 / 18 / 24 on a 4px line grid, regular and semibold only. Machine text (model ids, times, keys) is mono. */
   h1, h2 { font-weight: 600; }
   small, time, kbd, code, .meta { font-size: 13px; line-height: 20px; }
-  code, kbd, time, #bot-model, .bot-line small { font-family: var(--mono); }
+  code, kbd, time, #chat-meta code { font-family: var(--mono); }
   #sidebar { font-size: 13px; line-height: 20px; }
-  #bot-name { font-size: 16px; line-height: 24px; font-weight: 600; }
-  #new, .primary { font-weight: 600; }
-  #chats h2 { font-size: 13px; line-height: 20px; font-weight: 400; }
+  .bot-text .name, .tile .name, #open-search .label { font-size: 16px; line-height: 24px; }
+  .tab { font-weight: 600; }
+  /* A row's time can read "Yesterday" or "Mon", which is not machine text: it stays in the UI face, with even digits. */
+  .line1 time { font-family: inherit; font-variant-numeric: tabular-nums; }
+  .badge { font-size: 13px; line-height: 16px; font-weight: 600; }
+  .primary { font-weight: 600; }
+  #chats-menu h3 { font-size: 13px; line-height: 20px; font-weight: 400; }
   #chat-title { font-size: 16px; line-height: 24px; }
   #chat-meta, .msg .note, #memory-toggle, #approval-note, #toast, #manage-note, #palette-hint, #results small, #notes small, #notes .none, #notes-panel h2 { font-size: 13px; line-height: 20px; }
   #notes-panel h2 { font-weight: 400; }
@@ -169,8 +210,20 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
      primary action, a request waiting on the person, and focus. Muted text never sits on a fill. */
   #sidebar, #welcome { background: var(--bg); }
   #thread { background: var(--surface); }
-  small, time, #chats h2, #chats .none, #chat-meta, #bot-model, .side-link, .msg .note, #memory-toggle, #palette-hint, #results .none, #notes .none,
-  #notes-panel h2, .start p, #setup-progress, .fine, .sample h2, .step-status, .quiet-link, .palette-field > .i, .bot-top > .i, .tool { color: var(--muted); }
+  small, time, #chats-menu h3, #bots .none, #chat-meta, .msg .note, #memory-toggle, #palette-hint, #results .none, #notes .none,
+  #notes-panel h2, .start p, #setup-progress, .fine, .sample h2, .step-status, .quiet-link, .palette-field > .i, .tool,
+  .preview, .tab, #open-search, #chat-switch > .i { color: var(--muted); }
+  /* Sidebar. Muted text never sits on a fill, so a chip's words are the text colour on the lightest fill. */
+  .chip { background: var(--hover); color: var(--text); }
+  .tabs { border-bottom: 1px solid var(--line); }
+  .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+  .tab .count { background: var(--tint); color: var(--text); }
+  #open-search { background: var(--surface); border: 1px solid var(--line); }
+  .badge { background: var(--accent); color: var(--accent-text); border: 2px solid var(--ring, var(--bg)); }
+  .bot-open.tile-open { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+  .round { background: var(--hover); }
+  .avatar .body { fill: var(--c); stroke: var(--c); }
+  .avatar .eye { fill: var(--bot-eye); }
   a { color: var(--accent); }
   .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
   .danger, #manage-note, #notes b.job_failed { color: var(--error-text); }
@@ -205,28 +258,44 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* A control that is disabled for a moment while something loads does not flash. It dims only if the wait is real. */
   #app :is(button, input, textarea):disabled { transition: opacity .15s .4s, background-color .15s .4s, color .15s .4s; }
 
-  .icon-btn, .side-link, #bot-switch, .menu > button, .menu > a, .note.go, .seg button, .quiet-link {
+  .icon-btn, .menu > button, .menu > a, .note.go, .seg button, .quiet-link, .bot-open, .tab, .chat-switch {
     border: 0; border-radius: 8px; background: transparent; color: inherit; text-decoration: none; cursor: pointer;
   }
-  :is(.icon-btn, .side-link, #bot-switch, .menu > button, .menu > a, .note.go, .seg button, .quiet-link):hover:not(:disabled) { background: var(--hover); }
-  :is(.icon-btn, .side-link, #bot-switch, .menu > button, .menu > a, .note.go, .seg button, .quiet-link):active:not(:disabled) { background: var(--tint); }
-  .side-link, .quiet-link, .tool { color: var(--muted); }
-  :is(.side-link, .quiet-link, .tool):hover:not(:disabled), #bot-switch:hover:not(:disabled) #bot-model, .menu > button:hover small, .note.go:hover small,
+  :is(.icon-btn, .menu > button, .menu > a, .note.go, .seg button, .quiet-link, .bot-open, .chat-switch):hover:not(:disabled) { background: var(--hover); }
+  :is(.icon-btn, .menu > button, .menu > a, .note.go, .seg button, .quiet-link, .bot-open, .chat-switch):active:not(:disabled) { background: var(--tint); }
+  .quiet-link, .tool { color: var(--muted); }
+  :is(.quiet-link, .tool, .tab):hover:not(:disabled), .chat-switch:hover:not(:disabled) > .i, .menu > button:hover small, .note.go:hover small,
   #results li[aria-selected="true"] small, #manage-list label:hover time { color: var(--text); }
   .icon-btn { display: inline-grid; place-items: center; flex: none; width: 32px; min-height: 32px; padding: 0; }
-  .side-link { min-height: 28px; font: inherit; }
 
-  #bot-switch { min-height: 48px; }
-  #new { min-height: 32px; padding: 3px 12px; }
-  .chat-row { position: relative; border-radius: 8px; }
-  .chat-row:hover { background: var(--hover); }
-  .chat-row.current, .chat-row:active { background: var(--tint); }
-  .chat-open { min-height: 28px; border: 0; border-radius: 8px; background: none; }
-  .chat-open:active:not(:disabled) { background: none; }
-  .chat-more { position: absolute; top: 2px; right: 2px; width: 24px; min-height: 24px; opacity: 0; }
-  .chat-row:is(:hover, :focus-within, .current) .chat-more, .chat-more[aria-expanded="true"] { opacity: 1; }
-  .chat-row:is(:hover, :focus-within, .current) .chat-open { padding-right: 32px; }
-  #chats, #log, #dock, #results, #manage-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  #new { min-height: 40px; border-radius: 999px; }
+  #open-search { min-height: 40px; border-radius: 12px; font: inherit; cursor: pointer; }
+  #open-search:hover:not(:disabled) { border-color: var(--muted); }
+  #open-search:active:not(:disabled) { background: var(--bg); }
+  #open-search kbd { margin: 0; }
+  @media (hover: none), (pointer: coarse) { #open-search kbd { display: none; } }
+  .tab { min-height: 36px; border-bottom: 2px solid transparent; border-radius: 0; font: inherit; font-weight: 600; }
+  .tab .count { border-radius: 999px; }
+  /* Rows and the tile: a pressed or open bot gets the tint, a hovered one the lighter fill. The badge's ring takes the row's colour. */
+  .bot-open { min-height: 64px; border-radius: 12px; font: inherit; --ring: var(--bg); }
+  .bot-open:hover:not(:disabled) { --ring: color-mix(in srgb, var(--text) 6%, var(--bg)); }
+  .bot-row.current .bot-open, .bot-open:active:not(:disabled) { background: var(--tint); --ring: color-mix(in srgb, var(--text) 9%, var(--bg)); }
+  .chip { border-radius: 4px; }
+  .badge { border-radius: 999px; }
+  .bot-open.tile-open { --ring: var(--surface); }
+  .tile.current .tile-open { background: var(--tint); box-shadow: none; --ring: color-mix(in srgb, var(--text) 9%, var(--bg)); }
+  .bot-more { opacity: 0; }
+  :is(.bot-row, .tile):is(:hover, :focus-within) .bot-more, .bot-more[aria-expanded="true"] { opacity: 1; }
+  .bot-row:is(:hover, :focus-within) .line1 time, .bot-row:has(.bot-more[aria-expanded="true"]) .line1 time { visibility: hidden; }
+  @media (hover: none) {
+    .bot-row.current .bot-more, .tile.current .bot-more { opacity: 1; }
+    .bot-row.current .line1 time { visibility: hidden; }
+  }
+  .round { border-radius: 999px; color: var(--text); }
+  .round:hover:not(:disabled) { background: var(--tint); }
+  .chat-switch { font: inherit; font-weight: 600; }
+  #chats-menu .chat-item[aria-checked="true"] { background: var(--tint); }
+  #bots, #log, #dock, #results, #manage-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 
   #thread.scrolled .bar { border-bottom-color: var(--line); }
   #bell { grid-auto-flow: column; gap: 4px; width: auto; min-width: 32px; padding: 0 8px; }
@@ -302,22 +371,27 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 
   /* Loading shapes: the same boxes the real content fills, so nothing moves when it arrives. */
   .sk { display: block; height: 12px; }
-  .sk-label { width: 48px; margin: 20px 8px 8px; }
-  .sk-row { display: flex; align-items: center; height: 28px; padding: 0 8px; }
-  .sk-row:nth-child(2) .sk { width: 82%; } .sk-row:nth-child(3) .sk { width: 64%; } .sk-row:nth-child(5) .sk { width: 56%; }
-  .sk-row:nth-child(6) .sk { width: 76%; } .sk-row:nth-child(8) .sk { width: 70%; } .sk-row:nth-child(9) .sk { width: 48%; } .sk-row:nth-child(10) .sk { width: 60%; }
   .sk-msg { display: flex; flex-direction: column; gap: 12px; padding: 6px 0 38px; }
   .sk-msg .sk { width: min(65ch, 100%); }
   .sk-msg .sk:last-child { width: min(40ch, 70%); }
   .sk-msg.me { align-items: flex-end; padding: 0 0 32px; }
   .sk-msg.me .sk { width: min(36ch, 70%); height: 40px; }
-  #bot-name .sk { width: 72px; margin: 6px 0; }
-  #bot-model .sk { width: 120px; height: 8px; margin: 6px 0; }
-  #chat-title .sk { width: min(260px, 60%); margin: 6px 0; }
+  .sk-tile { display: none; flex-direction: column; align-items: center; gap: 8px; width: 112px; margin: 0 auto 8px; padding: 12px 8px; }
+  html[data-pinned] .sk-tile { display: flex; }
+  .sk-tile .sk:last-child { width: 64px; margin: 4px 0; }
+  .sk.sk-av { width: 40px; height: 40px; border-radius: 12px; }
+  .sk-tile .sk.sk-av { width: 56px; height: 56px; border-radius: 16px; }
+  .sk-bot { display: flex; align-items: center; gap: 12px; height: 64px; padding: 0 12px; }
+  .sk-lines { flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .sk-lines .sk:first-child { width: 48%; } .sk-lines .sk:last-child { width: 84%; height: 8px; }
+  .sk-bot:nth-child(3) .sk-lines .sk:first-child { width: 36%; } .sk-bot:nth-child(4) .sk-lines .sk:first-child { width: 60%; }
+  .sk-bot:nth-child(5) .sk-lines .sk:last-child { width: 64%; }
+  .head-avatar .sk.sk-av { width: 32px; height: 32px; border-radius: 10px; }
+  #chat-name .sk { width: min(260px, 40vw); margin: 6px 0; }
   #chat-meta .sk { width: 140px; height: 8px; margin: 6px 0; }
 
   @media (max-width: 719.98px) {
-    #sidebar { position: fixed; z-index: 20; inset: 0 auto 0 0; width: min(304px, 86vw); visibility: hidden; transform: translateX(-100%); }
+    #sidebar { position: fixed; z-index: 20; inset: 0 auto 0 0; width: min(var(--side), 88vw); visibility: hidden; transform: translateX(-100%); }
     body.nav-open #sidebar { visibility: visible; transform: none; }
     #scrim { position: fixed; z-index: 19; inset: 0; }
     #open-nav { display: inline-flex; }
@@ -334,9 +408,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 
   @media (max-width: 719.98px) {
     #sidebar { box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
-    .chat-open, .side-link { padding-block: 8px; }
-    .chat-more { top: 6px; }
     .bar .icon-btn { width: 40px; min-height: 40px; }
+    .head-avatar { display: none; }
     #palette-hint span + span { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -359,45 +432,44 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M9 16v-5M14 16V7M19 16v-3"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M20 7h-9M14 17H4"/><circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/></symbol>
   <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-2.8-2.2-5-5-5"/><circle cx="12" cy="12" r="1.5"/></symbol>
 </svg>
 
 <div id="app">
-  <aside id="sidebar" aria-label="Chats">
+  <aside id="sidebar" aria-label="Bots">
     <div class="side-top">
-      <button id="bot-switch" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="bot-menu" aria-label="Switch bot" disabled>
-        <span class="bot-top"><span id="bot-name"><span class="sk"></span></span><svg class="i" aria-hidden="true"><use href="#i-switch"/></svg></span>
-        <span id="bot-model"><span class="sk"></span></span>
-      </button>
-      <button id="open-search" class="icon-btn" type="button" aria-label="Search chats" title="Search chats (Ctrl+K)" disabled><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
+      <button id="open-search" type="button" title="Search every chat (Ctrl+K)" disabled><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span class="label">Search</span><kbd>Ctrl K</kbd></button>
+      <button id="new" class="primary" type="button" aria-label="New chat" title="New chat" disabled><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
     </div>
-    <button id="new" class="primary" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>New chat</button>
-    <nav id="chats" aria-label="Chats with this bot">
-      <div class="sk-list" aria-hidden="true">
-        <span class="sk sk-label"></span>
-        <span class="sk-row"><span class="sk"></span></span>
-        <span class="sk-row"><span class="sk"></span></span>
-        <span class="sk sk-label"></span>
-        <span class="sk-row"><span class="sk"></span></span>
-        <span class="sk-row"><span class="sk"></span></span>
-        <span class="sk sk-label"></span>
-        <span class="sk-row"><span class="sk"></span></span>
-        <span class="sk-row"><span class="sk"></span></span>
-        <span class="sk-row"><span class="sk"></span></span>
+    <div class="tabs" role="tablist" aria-label="Which bots to show">
+      <button id="tab-all" class="tab" type="button" role="tab" aria-selected="true" aria-controls="bots">All</button>
+      <button id="tab-unread" class="tab" type="button" role="tab" aria-selected="false" aria-controls="bots">Unread<span class="count" hidden></span></button>
+    </div>
+    <nav id="bots" aria-label="Bots">
+      <div class="sk-bots" aria-hidden="true">
+        <div class="sk-tile"><span class="sk sk-av"></span><span class="sk"></span></div>
+        <div class="sk-bot"><span class="sk sk-av"></span><span class="sk-lines"><span class="sk"></span><span class="sk"></span></span></div>
+        <div class="sk-bot"><span class="sk sk-av"></span><span class="sk-lines"><span class="sk"></span><span class="sk"></span></span></div>
+        <div class="sk-bot"><span class="sk sk-av"></span><span class="sk-lines"><span class="sk"></span><span class="sk"></span></span></div>
+        <div class="sk-bot"><span class="sk sk-av"></span><span class="sk-lines"><span class="sk"></span><span class="sk"></span></span></div>
       </div>
     </nav>
     <div class="side-foot">
-      <button id="open-manage" class="side-link" type="button" disabled>Manage chats</button>
-      <a class="side-link" href="/usage">Usage</a>
-      <a class="side-link" href="/settings">Settings</a>
+      <span class="brand"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>Deorbital</span>
+      <a class="icon-btn round" href="/usage" aria-label="Usage" title="Usage"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg></a>
+      <a class="icon-btn round" href="/settings" aria-label="Settings" title="Settings"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></a>
     </div>
   </aside>
   <div id="scrim" hidden></div>
   <main id="thread">
     <div class="bar">
       <button id="open-nav" class="icon-btn" type="button" aria-label="Open the chat list" aria-controls="sidebar" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-panel"/></svg></button>
+      <span id="head-avatar" class="head-avatar" aria-hidden="true"><span class="sk sk-av"></span></span>
       <div class="title-block">
-        <h1 id="chat-title"><span class="sk"></span></h1>
+        <h1 id="chat-title"><button id="chat-switch" class="chat-switch" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="chats-menu" disabled><span id="chat-name"><span class="sk"></span></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></h1>
         <p id="chat-meta"><span class="sk"></span></p>
       </div>
       <button id="chat-more" class="icon-btn" type="button" aria-label="Actions for this chat" title="Actions for this chat" aria-haspopup="menu" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><use href="#i-dots"/></svg></button>
@@ -469,7 +541,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   </div>
 </div>
 
-<div id="bot-menu" class="pop menu" role="menu" aria-label="Bots" hidden></div>
+<div id="bot-menu" class="pop menu" role="menu" aria-label="Bot actions" hidden></div>
+<div id="chats-menu" class="pop menu" role="menu" aria-label="Chats with this bot" hidden></div>
 <div id="chat-menu" class="pop menu" role="menu" aria-label="Chat actions" hidden></div>
 <div id="notes-panel" class="pop" role="region" aria-label="Notifications" hidden>
   <h2>Notifications</h2>
@@ -547,7 +620,7 @@ function iconButton(name, label, className) {
   return b;
 }
 
-const state = { bots: [], botId: null, chats: [], conversationId: null, sending: false, turn: false, memory: {}, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
+const state = { bots: [], filter: "all", botId: null, chats: [], conversationId: null, sending: false, turn: false, memory: {}, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
 const botOf = (id) => state.bots.find((b) => b.id === id);
 const botName = (id) => botOf(id)?.name ?? "A bot";
 const chatTitle = (c) => c.title || c.preview || "Empty chat";
@@ -743,12 +816,25 @@ function markSeen() {
   if (!newest) return;
   try { localStorage.setItem("deorbital.notificationsSeenAt", newest); } catch {}
 }
-const isUnseen = (n) => (n.kind.startsWith("job_") ? n.at > seenAt() : true);
+/** Opening a bot counts as seeing its finished jobs, so its row stops counting them. Remembered per bot. */
+function botSeen() {
+  try { return JSON.parse(localStorage.getItem("deorbital.botSeenAt") || "{}"); } catch { return {}; }
+}
+function markBotSeen(id) {
+  const newest = notes.filter((n) => n.botId === id && n.kind.startsWith("job_")).map((n) => n.at).sort().pop();
+  const seen = botSeen();
+  if (!newest || (seen[id] ?? "") >= newest) return false;
+  seen[id] = newest;
+  try { localStorage.setItem("deorbital.botSeenAt", JSON.stringify(seen)); } catch {}
+  return true;
+}
+const isUnseen = (n) => (n.kind.startsWith("job_") ? n.at > seenAt() && n.at > (botSeen()[n.botId] ?? "") : true);
 
 let shownNotes = null;
 function renderNotifications() {
   const open = !$("notes-panel").hidden;
   if (open) markSeen(); // a list you are looking at has been seen
+  if (state.botId && markBotSeen(state.botId)) renderBots(); // the open bot's finished jobs just stopped counting
   const unseen = notes.filter(isUnseen).length;
   const count = $("bell").querySelector(".count");
   count.hidden = unseen === 0;
@@ -776,13 +862,23 @@ function renderNotifications() {
   }));
 }
 
+let notesKey = null;
 async function refreshNotifications() {
+  let fresh;
   try {
-    notes = await (await api("/api/notifications")).json();
+    fresh = await (await api("/api/notifications")).json();
   } catch {
     return; // the next poll tries again
   }
+  notes = fresh;
   renderNotifications();
+  const key = JSON.stringify(fresh);
+  if (key === notesKey) return;
+  // Something was asked, answered or finished: the rows' badges change, and a finished job may have written to a chat.
+  const first = notesKey === null;
+  notesKey = key;
+  renderBots();
+  if (!first && !state.turn) refreshSummaries();
 }
 
 $("bell").addEventListener("click", () => {
@@ -801,12 +897,10 @@ function setBusy(busy) {
   syncSend();
   $("attach").disabled = !ready || state.limits.maxFiles === 0;
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
-  for (const b of document.querySelectorAll("#log button, #chats button, #chat-more")) b.disabled = busy;
+  for (const b of document.querySelectorAll("#log button, #bots button, #chat-more, #chat-switch")) b.disabled = busy;
   $("new").disabled = !ready;
-  $("bot-switch").disabled = busy || state.bots.length === 0;
   $("memory").disabled = !ready;
   $("open-search").disabled = !ready;
-  $("open-manage").disabled = !ready;
 }
 
 /** A chat with nothing in it yet offers the first message. The offers only fill the message box. */
@@ -963,59 +1057,218 @@ function stickToBottom() {
   if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
 }
 
-/** The chat list, newest first as the server sends it, under the day each chat started. */
+/** A bot's chats, newest first as the server sends it, under the day each chat started. */
 function dayGroup(iso) {
   const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(new Date()) - day(new Date(iso))) / 86400000);
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : "Earlier";
 }
-function chatRow(c) {
-  const title = chatTitle(c);
-  const current = c.id === state.conversationId;
-  const open = el("button", { type: "button", className: "chat-open", textContent: title, title });
-  if (current) open.setAttribute("aria-current", "true");
-  open.addEventListener("click", () => openChat(c.id));
-  const more = iconButton("dots", "Actions for " + title, "chat-more");
+/** A row's time: the clock today, then Yesterday, a weekday this week, and a date after that. */
+function rowTime(iso) {
+  const d = new Date(iso);
+  const group = dayGroup(iso);
+  if (group === "Today") return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (group === "Yesterday") return "Yesterday";
+  return Date.now() - d.getTime() < 6 * 86400000 ? d.toLocaleDateString([], { weekday: "short" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+/**
+ * Each bot has a face: a body shape and a colour, with nothing to upload. Faces are dealt in the order the bots were
+ * made (the order the server lists them), stepping colour by 3 of 8 and shape by 2 of 7, so neighbours always differ
+ * and no two of the first 56 bots look alike. A new bot takes the next face; nobody else's changes. A hash of the id
+ * would repeat a face among eight bots about four times in ten. Shapes are drawn on a 48-unit grid with their eyes.
+ */
+const SHAPES = [
+  { eyes: [22, 21], draw: [["circle", { cx: 24, cy: 25, r: 19 }]] },
+  { eyes: [22, 21], draw: [["rect", { x: 6, y: 7, width: 36, height: 36, rx: 12 }]] },
+  { eyes: [22, 21], draw: [["polygon", { points: "24,8 38.7,16.5 38.7,33.5 24,42 9.3,33.5 9.3,16.5", "stroke-width": 6, "stroke-linejoin": "round" }]] },
+  { eyes: [22, 22], draw: [["polygon", { points: "24,9 40.2,20.8 34,39.8 14,39.8 7.8,20.8", "stroke-width": 6, "stroke-linejoin": "round" }]] },
+  { eyes: [24, 19], draw: [["path", { d: "M27 5C37 7 43 17 42 28c-1 9-8 15-18 15S6 37 6 27C6 15 15 3 27 5z" }]] },
+  { eyes: [22, 22], draw: [["circle", { cx: 24, cy: 14, r: 10 }], ["circle", { cx: 34, cy: 25, r: 10 }], ["circle", { cx: 24, cy: 35, r: 10 }], ["circle", { cx: 14, cy: 25, r: 10 }], ["circle", { cx: 24, cy: 25, r: 10 }]] },
+  { eyes: [24, 22], draw: [["rect", { x: 4, y: 11, width: 40, height: 28, rx: 14 }]] },
+];
+function hashOf(text) {
+  let h = 2166136261;
+  for (const ch of text) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+  return h >>> 0;
+}
+function avatar(botId) {
+  const ns = "http://www.w3.org/2000/svg";
+  const make = (tag, attrs) => {
+    const node = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    return node;
+  };
+  const i = state.bots.findIndex((b) => b.id === botId);
+  const n = i >= 0 ? i : hashOf(botId);
+  const shape = SHAPES[(n * 2) % SHAPES.length];
+  const svg = make("svg", { class: "avatar", viewBox: "0 0 48 48", "aria-hidden": "true" });
+  svg.style.setProperty("--c", "var(--bot-" + (1 + ((n * 3) % 8)) + ")");
+  for (const [tag, attrs] of shape.draw) svg.append(make(tag, { class: "body", "stroke-width": 0, ...attrs }));
+  const [x, y] = shape.eyes;
+  for (const dx of [-1, 8]) svg.append(make("ellipse", { class: "eye", cx: x + dx, cy: y, rx: 2.6, ry: 4.4, transform: "rotate(-12 " + (x + dx) + " " + y + ")" }));
+  return svg;
+}
+function avatarWith(botId, unread) {
+  const wrap = el("span", { className: "avatar-wrap" }, avatar(botId));
+  if (unread > 0) wrap.append(el("span", { className: "badge", textContent: unread > 9 ? "9+" : String(unread) }));
+  return wrap;
+}
+
+/** Two things this browser remembers for you: the bot pinned above the list, and the bot you had open last. */
+const remembered = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+function remember(key, value) {
+  try { value ? localStorage.setItem(key, value) : localStorage.removeItem(key); } catch {}
+}
+const pinnedId = () => (botOf(remembered("deorbital.pinnedBot")) ? remembered("deorbital.pinnedBot") : null);
+function setPinned(id) {
+  remember("deorbital.pinnedBot", id);
+  document.documentElement.toggleAttribute("data-pinned", id !== null);
+  renderBots();
+}
+
+/**
+ * What a bot's row shows: its newest chat (the chip) and that chat's last message (the preview and the time).
+ * The server lists chats and messages, so each bot costs two reads; the page asks again when something changes.
+ */
+const summaries = new Map();
+async function summarize(botId, chats) {
+  chats ??= await (await api("/api/bots/" + botId + "/conversations")).json();
+  const chat = chats[0] ?? null;
+  const messages = chat ? await (await api("/api/conversations/" + chat.id + "/messages")).json() : [];
+  summaries.set(botId, { chat, last: messages.at(-1) ?? null });
+}
+async function refreshSummaries(ids = state.bots.map((b) => b.id), chats) {
+  await Promise.all(ids.map((id) => summarize(id, ids.length === 1 ? chats : undefined).catch(() => {})));
+  renderBots();
+}
+const lastAt = (id) => summaries.get(id)?.last?.createdAt ?? summaries.get(id)?.chat?.createdAt ?? "";
+const unreadOf = (id) => notes.filter((n) => n.botId === id && isUnseen(n)).length;
+
+function botMenuButton(b) {
+  const more = iconButton("dots", "Actions for " + b.name, "bot-more");
   more.setAttribute("aria-haspopup", "menu");
   more.setAttribute("aria-expanded", "false");
-  more.addEventListener("click", () => showChatMenu(more, c));
-  open.disabled = more.disabled = state.sending;
-  return el("li", { className: "chat-row" + (current ? " current" : "") }, open, more);
+  more.addEventListener("click", () => {
+    const pinned = pinnedId() === b.id;
+    $("bot-menu").replaceChildren(
+      menuItem([pinned ? "Unpin" : "Pin to top"], () => setPinned(pinned ? null : b.id)),
+      menuItem(["New chat with " + b.name], () => (b.id === state.botId ? openChat(null) : selectBot(b.id, null).catch((err) => showProblem(err.message)))),
+      el("hr", {}),
+      el("a", { href: "/settings#bots-title", textContent: "Edit bots in Settings" }),
+    );
+    showPop($("bot-menu"), more, "right");
+  });
+  more.disabled = state.sending;
+  return more;
 }
-function renderChats() {
-  if (state.chats.length === 0) return $("chats").replaceChildren(el("p", { className: "none", textContent: "No chats with " + botName(state.botId) + " yet." }));
+function openBot(id) {
+  if (id === state.botId) return setNav(false);
+  selectBot(id).catch((err) => showProblem(err.message));
+}
+/** What a row says under the name: the last message, yours marked as yours, or that the bot is writing now. */
+function previewOf(b) {
+  if (state.turn && b.id === state.botId) return "Writing a reply…";
+  const s = summaries.get(b.id);
+  if (!s?.chat) return "No chats yet";
+  if (!s.last) return "No messages yet";
+  return (s.last.role === "user" ? "You: " : "") + s.last.content.replace(/\s+/g, " ").trim();
+}
+function botRow(b) {
+  const s = summaries.get(b.id);
+  const current = b.id === state.botId;
+  const line1 = el("span", { className: "line1" }, el("span", { className: "name", textContent: b.name }));
+  if (s?.chat) line1.append(el("span", { className: "chip", textContent: chatTitle(s.chat), title: chatTitle(s.chat) }));
+  if (lastAt(b.id)) line1.append(el("time", { dateTime: lastAt(b.id), textContent: rowTime(lastAt(b.id)) }));
+  const unread = unreadOf(b.id);
+  const open = el("button", { type: "button", className: "bot-open" },
+    avatarWith(b.id, unread), el("span", { className: "bot-text" }, line1, el("span", { className: "preview", textContent: previewOf(b) })));
+  open.setAttribute("aria-label", b.name + (unread > 0 ? ", " + unread + " unread" : "") + ". " + previewOf(b));
+  if (current) open.setAttribute("aria-current", "true");
+  open.dataset.bot = b.id;
+  open.addEventListener("click", () => openBot(b.id));
+  open.disabled = state.sending;
+  return el("li", { className: "bot-row" + (current ? " current" : "") }, open, botMenuButton(b));
+}
+function pinnedTile(b) {
+  const s = summaries.get(b.id);
+  const current = b.id === state.botId;
+  const unread = unreadOf(b.id);
+  const tile = el("div", { className: "tile" + (current ? " current" : "") });
+  const open = el("button", { type: "button", className: "bot-open tile-open" }, avatarWith(b.id, unread), el("span", { className: "name", textContent: b.name }));
+  if (s?.chat) open.append(el("span", { className: "chip", textContent: chatTitle(s.chat) }));
+  open.setAttribute("aria-label", b.name + ", pinned" + (unread > 0 ? ", " + unread + " unread" : ""));
+  if (current) open.setAttribute("aria-current", "true");
+  open.dataset.bot = b.id;
+  open.addEventListener("click", () => openBot(b.id));
+  open.disabled = state.sending;
+  tile.append(open, botMenuButton(b));
+  return tile;
+}
+
+/** The sidebar: the pinned bot as a tile, then every other bot, the most recently active first. Unread narrows both. */
+function renderBots() {
+  if (state.bots.length === 0) return;
+  const unreadBots = state.bots.filter((b) => unreadOf(b.id) > 0);
+  const count = $("tab-unread").querySelector(".count");
+  count.hidden = unreadBots.length === 0;
+  count.textContent = String(unreadBots.length);
+  for (const tab of [$("tab-all"), $("tab-unread")]) tab.setAttribute("aria-selected", String(tab.id === "tab-" + state.filter));
+  const shown = state.filter === "unread" ? unreadBots : state.bots;
+  const pin = shown.find((b) => b.id === pinnedId());
+  const rows = shown.filter((b) => b !== pin).sort((x, y) => lastAt(y.id).localeCompare(lastAt(x.id)));
+  const focused = $("bots").contains(document.activeElement) ? document.activeElement.dataset.bot : undefined; // a redraw keeps focus on the same bot
+  const parts = [];
+  if (pin) parts.push(el("div", { id: "pinned" }, pinnedTile(pin)));
+  if (rows.length > 0) parts.push(el("ul", { id: "bot-list" }, ...rows.map(botRow)));
+  if (shown.length === 0) parts.push(el("p", { className: "none", textContent: "Nothing unread. A bot shows up here when it asks you something or finishes a job." }));
+  $("bots").replaceChildren(...parts);
+  if (focused) $("bots").querySelector('.bot-open[data-bot="' + focused + '"]')?.focus();
+}
+for (const name of ["all", "unread"]) {
+  $("tab-" + name).addEventListener("click", () => {
+    state.filter = name;
+    renderBots();
+  });
+}
+
+/** The open chat's title opens the list of this bot's chats, grouped by day, with New chat and Manage chats. */
+function showChatsMenu() {
+  const items = [menuItem([icon("plus"), "New chat"], () => openChat(null))];
   const groups = new Map();
   for (const c of state.chats) groups.set(dayGroup(c.createdAt), [...(groups.get(dayGroup(c.createdAt)) ?? []), c]);
-  $("chats").replaceChildren(...[...groups].flatMap(([name, chats]) => [el("h2", { textContent: name }), el("ul", {}, ...chats.map(chatRow))]));
+  for (const [name, chats] of groups) {
+    items.push(el("h3", { textContent: name }));
+    for (const c of chats) {
+      const when = name === "Earlier" ? rowTime(c.createdAt) : new Date(c.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      const item = menuItem([el("span", { textContent: chatTitle(c) }), el("small", { textContent: when })], () => openChat(c.id), "menuitemradio");
+      item.className = "chat-item";
+      item.title = chatTitle(c);
+      item.setAttribute("aria-checked", String(c.id === state.conversationId));
+      items.push(item);
+    }
+  }
+  if (state.chats.length > 0) items.push(el("hr", {}), menuItem(["Manage chats…"], openManage));
+  $("chats-menu").replaceChildren(...items);
+  showPop($("chats-menu"), $("chat-switch"), "left");
+  $("chats-menu").querySelector('[aria-checked="true"]')?.focus();
+}
+$("chat-switch").addEventListener("click", showChatsMenu);
+
+function renderChats() {
+  renderBots();
+  if (pop?.panel === $("chats-menu")) closePop();
 }
 function renderHead() {
   const b = botOf(state.botId);
   const c = state.chats.find((x) => x.id === state.conversationId);
-  $("bot-name").textContent = b?.name ?? "";
-  $("bot-model").textContent = b?.model ?? "";
-  $("bot-switch").setAttribute("aria-label", b ? "Switch bot. Now: " + b.name : "Switch bot");
-  $("chat-title").textContent = c ? chatTitle(c) : state.conversationId ? "Chat" : "New chat";
-  $("chat-meta").textContent = b ? b.name + (c ? " · " + stamp(c.createdAt) : "") : "";
+  $("head-avatar").replaceChildren(...(b ? [avatar(b.id)] : []));
+  $("chat-name").textContent = c ? chatTitle(c) : state.conversationId ? "Chat" : "New chat";
+  $("chat-switch").setAttribute("aria-label", ($("chat-name").textContent) + ". Show " + (b?.name ?? "this bot") + "'s chats");
+  $("chat-meta").replaceChildren(...(b ? [b.name + " · ", el("code", { textContent: b.model })] : []));
   $("chat-more").hidden = !c;
   $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files" : "Message " + (b?.name ?? "the bot");
 }
-
-function showBotMenu() {
-  $("bot-menu").replaceChildren(
-    ...state.bots.map((b) => {
-      const line = el("span", { className: "bot-line" }, el("span", { textContent: b.name }), el("small", { textContent: b.model }));
-      const item = menuItem(b.id === state.botId ? [line, icon("check")] : [line], () => {
-        if (b.id !== state.botId) selectBot(b.id).catch((err) => showProblem(err.message));
-      }, "menuitemradio");
-      item.setAttribute("aria-checked", String(b.id === state.botId));
-      return item;
-    }),
-    el("hr", {}),
-    el("a", { href: "/settings#bots-title", textContent: "Add or edit bots" }),
-  );
-  showPop($("bot-menu"), $("bot-switch"), "left");
-}
-$("bot-switch").addEventListener("click", showBotMenu);
 
 /** Rename, archive and delete live on the chat they apply to: its row in the list, and the header of the open chat. */
 function showChatMenu(anchor, c) {
@@ -1086,6 +1339,7 @@ function fillConversations(list, selectedId) {
   if (state.conversationId) $("memory").checked = state.memory[state.conversationId] !== false;
   renderChats();
   renderHead();
+  refreshSummaries([state.botId], list);
 }
 
 async function loadMessages(focusMessageId) {
@@ -1103,15 +1357,17 @@ async function loadMessages(focusMessageId) {
 
 /** Controls stay disabled while a bot's chats load, so a message can never go to the previous bot. */
 async function selectBot(botId, conversationId, focusMessageId) {
+  setNav(false);
   setBusy(true);
   try {
     state.botId = botId;
+    remember("deorbital.lastBot", botId);
     $("memory").checked = true;
     shownWaiting = null;
     $("approvals").hidden = true;
     renderHead();
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
-    fillConversations(list, conversationId ?? list[0]?.id ?? null);
+    fillConversations(list, conversationId === undefined ? list[0]?.id ?? null : conversationId);
     await Promise.all([loadMessages(focusMessageId), refreshWaiting()]);
   } finally {
     setBusy(false);
@@ -1194,12 +1450,12 @@ const showManage = (archived) => {
   manageNote(null);
   return loadManage().catch((err) => manageNote(err.message));
 };
-$("open-manage").addEventListener("click", async () => {
+async function openManage() {
   setNav(false);
   $("manage-title").textContent = "Manage chats with " + botName(state.botId);
   await showManage(false);
   $("manage").showModal();
-});
+}
 $("show-active").addEventListener("click", () => showManage(false));
 $("show-archived").addEventListener("click", () => showManage(true));
 $("manage-all").addEventListener("click", () => {
@@ -1223,6 +1479,7 @@ $("manage-close").addEventListener("click", () => $("manage").close());
 async function run(path, body, prepare) {
   setBusy(true);
   state.turn = true;
+  renderBots(); // the bot's row says it is writing
   prepare();
   const reply = addMessage("assistant", "", "pending");
   const cancel = new AbortController();
@@ -1266,6 +1523,7 @@ async function run(path, body, prepare) {
   } finally {
     state.cancel = null;
     state.turn = false;
+    renderBots();
     $("send").hidden = false;
     $("stop").hidden = true;
     const partial = reply.body.textContent;
@@ -1536,7 +1794,9 @@ async function start() {
     $("picker").accept = limits.extensions.join(",");
     state.bots = bots;
     if (bots.length === 0) return await showWelcome();
-    await Promise.all([selectBot(botOf(state.botId) ? state.botId : bots[0].id, state.conversationId ?? undefined), refreshNotifications()]);
+    // Open the bot you were with, or failing that the pinned one, or the first. Every row's summary loads alongside.
+    const open = [state.botId, remembered("deorbital.lastBot"), pinnedId(), bots[0].id].find((id) => botOf(id));
+    await Promise.all([selectBot(open, state.conversationId ?? undefined), refreshNotifications(), refreshSummaries()]);
     setView("chat");
     polling ??= setInterval(() => {
       refreshWaiting();
@@ -1544,7 +1804,7 @@ async function start() {
     }, 1500);
   } catch (err) {
     showProblem("Could not load: " + err.message);
-    $("chats").replaceChildren();
+    $("bots").replaceChildren();
     renderHead();
     setView("chat");
   }

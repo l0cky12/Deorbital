@@ -9,6 +9,9 @@
   --shadow: 0 8px 24px rgb(20 20 21 / .14); --scrim: rgb(20 20 21 / .4);
   /* Machine text: model ids, times, keys. */
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  /* Bot identity: each bot's avatar takes one body colour from its id. Bright enough to read on either scheme, so one set serves both. */
+  --bot-1: #e5484d; --bot-2: #f76b15; --bot-3: #f2c200; --bot-4: #30a46c;
+  --bot-5: #12a594; --bot-6: #3e8ce0; --bot-7: #8e4ec6; --bot-8: #e93d82; --bot-eye: #1d1d1b;
 }
 @media (prefers-color-scheme: dark) {
   :root {

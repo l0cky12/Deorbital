@@ -11,6 +11,7 @@ A workshop bench and a flight log: tools laid out where the hand reaches, and a 
 - accent: `#2f5bea` (the primary action, a request that is waiting on the person, focus; nothing else)
 - quiet fills: `--hover` and `--tint` are the text colour at 6% and 9%, so they sit on any surface in both schemes. Hover is `--hover`; the selected chat and the person's own message are `--tint`. `--accent-soft` (`#e9eefd`) is the fill of a waiting question or approval and of a search match.
 - status: error `#8a1f17` on `#fdecea`, ok `#1d5e2f` on `#e7f4ea`
+- bot identity: `--bot-1` to `--bot-8` (red `#e5484d`, orange `#f76b15`, yellow `#f2c200`, green `#30a46c`, teal `#12a594`, blue `#3e8ce0`, violet `#8e4ec6`, pink `#e93d82`) fill the avatar bodies, with `--bot-eye` (`#1d1d1b`) eyes. They are bright enough for both schemes, so one set serves both. They mark which bot, never state or action: nothing else on the page uses them, and the accent stays the only colour for actions and badges.
 - line: `#deded9` for 1px borders where a surface edge is needed
 - The dark scheme keeps the same roles with its existing values; every new element must style from the variables, never hard-code a hex.
 - Muted text sits only on `bg` or `surface` (4.9:1 and 5.4:1 light, 6.5:1 and 5.9:1 dark). On a `--hover` or `--tint` fill it can drop under 4.5:1 (4.4:1 on a hovered row in light), so text on a fill is `text`.
@@ -20,7 +21,7 @@ Changed with the chat rebuild: the person's own messages are no longer filled wi
 ## Type (one family)
 - body and display: system UI stack (`system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`), 16px, line height 1.5, max 65ch for reading text
 - meta and status lines: the same stack at 13px, or `--mono` only where the thing shown is machine text (paths, ids, commands, model names, times, keys)
-- the chat sidebar is set at 13px throughout (the open bot's name is 16px semibold), so the list stays quieter than the thread
+- the sidebar's meta (chips, previews, times, tabs) is 13px; bot names and the search label are 16px regular, so a name reads first without bolding a whole list. A row's time is in the UI face with tabular digits, since it can say "Yesterday" or "Sat"
 - weights: regular and semibold only
 
 ## Type scale
@@ -30,14 +31,16 @@ Changed with the chat rebuild: the person's own messages are no longer filled wi
 4 / 8 / 12 / 16 / 24 / 32. Related controls sit 8px apart; unrelated groups sit 24px or more apart; page gutters are 16px.
 
 ## Radius
-8px controls, inputs and list rows, 12px panels and menus, 14px message bubbles, 4px small marks (key caps, search matches, loading bars), 999px only for true pills (the bell count, file chips, the switch).
+8px controls, inputs and list rows, 12px panels, menus, the search field, bot rows and the pinned tile, 14px message bubbles, 4px small marks (key caps, search matches, loading bars), 999px only for true pills (the bell count, file chips, the switch, unread badges, the round New chat and footer buttons).
 
 ## Depth
 Flat, with 1px `line` borders where an edge is needed. The one shadow (`--shadow`) is for things that float over the page: menus, the search palette, the drawer, dialogs. Behind a dialog or the drawer the page dims with `--scrim`.
 
 ## Components
 - buttons: one filled accent button per region (the primary action): New chat in the sidebar, Send in the thread, Approve on an approval, the current step on first run. A filled button that cannot be pressed turns `--tint`, so an idle page shows the accent once. Other buttons are bordered surface buttons whose border takes the accent on hover; controls that sit in a list or a toolbar (rows, icon buttons, menu items) have no border and fill with `--hover`; destructive actions are text in the error colour, never filled. Changed from "one per view": a sidebar and a thread are on screen together and each has its own primary action.
-- sidebar: bot switcher, then New chat, then chats under Today / Yesterday / Earlier, then Manage chats, Usage and Settings at the bottom. No section labels beyond the day groups, no search field (search is the icon and Ctrl+K), no borders between rows.
+- sidebar: a roster of bots, like a messenger's contacts. Top: a search field that opens the Ctrl+K palette, beside a round filled New chat (+). Then All / Unread tabs over a 1px line, Unread counting bots with something waiting on you. Then the pinned bot as a 112px tile (pinned from a row's menu, remembered in this browser), then one 64px row per bot, most recent first: avatar with an unread badge, name, a chip with its newest chat's title, the time, and its last message (yours prefixed "You:"). The name keeps its width and the chip gives way first. Row actions (pin, new chat, edit) sit behind a "…" that shows on hover or focus. At the bottom, the Deorbital mark and round Usage and Settings buttons. Changed from a chat list with a bot switcher on request: the person wanted the bots themselves to be the list.
+- avatars: a flat blob body with two dark eyes, one of seven shapes and eight colours, dealt in the order bots were made (colour steps by 3, shape by 2), so neighbours differ and the first 56 bots never repeat. No uploads, no gradients, no outlines.
+- chat title: the open chat's title in the thread header is a button that lists the bot's chats under Today / Yesterday / Earlier, with New chat at the top and Manage chats at the bottom.
 - thread: 65ch of text in a 44rem column that the message box and waiting cards share. Copy, edit and regenerate show on hover, on keyboard focus, and after a tap on a touch screen; the space they take is always there, so nothing moves.
 - waiting question or approval: above the message box, `--accent-soft` with an accent border, always in view
 - forms: every select shows the currently chosen value as its text; a select with nothing to choose is hidden, not shown empty
@@ -55,7 +58,7 @@ Flat, with 1px `line` borders where an edge is needed. The one shadow (`--shadow
 - never put a destructive action at the same visual level as navigation; instead bury it in the item's menu, in error colour
 - never animate anything that is not a state change; instead use presence, colour and weight
 - never leave message actions visible at rest; instead show them on hover, focus or tap
-- never give the sidebar a labelled list of bots or a search field; instead use the switcher and the Ctrl+K palette
+- never list a bot's chats in the sidebar; instead the sidebar lists bots and the chat title lists that bot's chats
 
 ## Learned from edits
 (empty; rules land here after the user hand-edits a shipped screen)
