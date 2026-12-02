@@ -31,6 +31,7 @@
   .status { min-height: 1.5em; margin: 10px 0 0; color: var(--muted); font-size: .95rem; overflow-wrap: anywhere; }
   .status.error { background: var(--error-bg); color: var(--error-text); padding: 6px 10px; border-radius: 8px; }
   .status.ok { background: var(--ok-bg); color: var(--ok-text); padding: 6px 10px; border-radius: 8px; }
+  #fallback-models:empty { display: none; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -81,6 +82,7 @@
     <form id="fallback-form" autocomplete="off">
       <label id="fallback-provider-label" hidden>Provider <select id="fallback-provider"></select></label>
       <label id="fallback-model-label" hidden>Model <select id="fallback-model"></select></label>
+      <p id="fallback-models" class="status" role="status"></p>
       <div class="actions">
         <button id="fallback-save" class="primary" type="submit" hidden>Save fallback</button>
         <button id="fallback-off" type="button" hidden>Turn off</button>
@@ -303,7 +305,10 @@ const providerLabel = (p) => p.name + " (" + (KIND_LABEL[p.kind] || p.kind) + ")
 async function loadFallback() {
   const version = fallbackVersion;
   const { fallback } = await (await api("/api/fallback")).json();
-  if (version === fallbackVersion) await showFallback(fallback); // a change landed meanwhile and drew itself
+  if (version === fallbackVersion) {
+    say($("fallback-status"), ""); // what an earlier Save or Turn off said may no longer be true
+    await showFallback(fallback);
+  } else fallbackMissed = true; // a change was running, so read again once it settles
 }
 
 function showFallback(fallback) {
@@ -318,15 +323,16 @@ function showFallback(fallback) {
   $("fallback-save").hidden = none;
   if (none) {
     fallbackModelsRequest++; // a model list still on its way is for a provider that is gone
+    fallbackModelsFor = null;
     $("fallback-model-label").hidden = true;
-    return say($("fallback-status"), "Add a provider first, then you can pick one of its models here.");
+    return say($("fallback-models"), "Add a provider first, then you can pick one of its models here.");
   }
-  if (/^Add a provider first/.test($("fallback-status").textContent)) say($("fallback-status"), "");
+  if (/^Add a provider first/.test($("fallback-models").textContent)) say($("fallback-models"), "");
   const select = $("fallback-provider");
   const before = select.value;
   select.replaceChildren(...state.providers.map((p) => new Option(providerLabel(p), p.id)));
   select.value = state.providers.some((p) => p.id === before) ? before : fallback ? fallback.providerId : state.providers[0].id;
-  if (select.value === fallbackModelsFor && !$("fallback-model-label").hidden) return; // keep the list and the owner's pick
+  if (select.value === fallbackModelsFor) return; // that list is loaded or on its way: keep it and the owner's pick
   return loadFallbackModels(select.value);
 }
 
@@ -334,25 +340,30 @@ let fallbackModelsRequest = 0;
 let fallbackModelsFor = null;
 let fallbackChanging = false;
 let fallbackVersion = 0;
+let fallbackMissed = false;
 async function loadFallbackModels(providerId) {
   const mine = ++fallbackModelsRequest;
+  fallbackModelsFor = providerId;
   $("fallback-model-label").hidden = true;
   $("fallback-save").disabled = true;
-  say($("fallback-status"), "Loading models…");
+  say($("fallback-models"), "Loading models…");
   try {
     const models = await (await api("/api/providers/" + providerId + "/models")).json();
     if (mine !== fallbackModelsRequest) return;
-    if (models.length === 0) return say($("fallback-status"), "This provider lists no models. Pick another provider.", "error");
+    if (models.length === 0) {
+      fallbackModelsFor = null;
+      return say($("fallback-models"), "This provider lists no models. Pick another provider.", "error");
+    }
     $("fallback-model").replaceChildren(...models.map((m) => new Option(m.name, m.id)));
     const current = state.fallback && state.fallback.providerId === providerId ? state.fallback.model : "";
     $("fallback-model").value = models.some((m) => m.id === current) ? current : models[0].id;
-    fallbackModelsFor = providerId;
     $("fallback-model-label").hidden = false;
     $("fallback-save").disabled = fallbackChanging;
-    say($("fallback-status"), "");
+    say($("fallback-models"), "");
   } catch (err) {
     if (mine !== fallbackModelsRequest) return;
-    say($("fallback-status"), "Could not load the model list (" + err.message + "). Pick another provider or try again later.", "error");
+    fallbackModelsFor = null;
+    say($("fallback-models"), "Could not load the model list (" + err.message + "). Pick another provider or try again later.", "error");
   }
 }
 $("fallback-provider").addEventListener("change", () => loadFallbackModels($("fallback-provider").value));
@@ -377,15 +388,19 @@ async function changeFallback(request, pending, done) {
     $("fallback-off").disabled = false;
     $("fallback-save").disabled = $("fallback-model-label").hidden;
   }
+  if (fallbackMissed) {
+    fallbackMissed = false;
+    loadFallback().catch((err) => say(status, "Could not load the fallback: " + err.message, "error"));
+  }
 }
 
 $("fallback-form").addEventListener("submit", (e) => {
   e.preventDefault();
   changeFallback(() => send("PUT", "/api/fallback", { providerId: $("fallback-provider").value, model: $("fallback-model").value }),
-    "Saving…", "Saved. Bots use this model when their own provider runs out of retries.");
+    "Saving…", "Fallback saved.");
 });
 $("fallback-off").addEventListener("click", () =>
-  changeFallback(() => send("DELETE", "/api/fallback"), "Turning off…", "Turned off. Bots no longer answer from another model."));
+  changeFallback(() => send("DELETE", "/api/fallback"), "Turning off…", "Turned off. Bots no longer try another model."));
 
 // ---------- bots
 
