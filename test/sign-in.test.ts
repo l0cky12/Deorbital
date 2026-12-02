@@ -236,6 +236,17 @@ test("a wrong password is refused, then the address waits without any hashing, a
   assert.equal((await send("POST", "/api/auth/login", { body: { password: "wrong again" } })).status, 401, "success started the count over: one second was enough");
 });
 
+test("a burst of parallel wrong passwords is held back after the first, so guesses cannot outrun the wait", async () => {
+  await serve(true);
+  await auth.setPassword(LOCAL_OWNER, PASSWORD);
+  const burst = await Promise.all(Array.from({ length: 20 }, (_, i) => send("POST", "/api/auth/login", { body: { password: `guess number ${i}` } })));
+  const statuses = burst.map((r) => r.status).sort();
+  assert.deepEqual(statuses, [401, ...Array(19).fill(429)], "one guess was checked, the rest waited");
+  assert.equal(signInCalls, 1);
+  const setupBurst = await Promise.all(Array.from({ length: 20 }, () => send("POST", "/api/auth/setup", { body: { code: "ZZZZZ-ZZZZZ", password: PASSWORD } })));
+  assert.ok(setupBurst.every((r) => r.status === 409), "setup is closed once a password exists");
+});
+
 test("the session cookie is HttpOnly, SameSite=Strict, for the whole site, lasts 30 days, and is Secure over HTTPS", async () => {
   await serve(true);
   await auth.setPassword(LOCAL_OWNER, PASSWORD);
