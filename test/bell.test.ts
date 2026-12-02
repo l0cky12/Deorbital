@@ -280,4 +280,6 @@ test("upgrading keeps cap alerts with their bot, leaves out bot-less provider al
     [["cap_reached", "b2"], ["job_failed", "b1"]],
     "the failed job shows from the jobs table, and the provider alert that names no bot is left out",
   );
+  db.exec(`INSERT INTO alerts (owner_id, kind, subject_id, message, bot_id) VALUES ('${owner}', 'watch_off', 'w1', 'turned off', 'b1')`); // the rebuilt table takes the new kind
+  assert.equal(db.prepare("SELECT count(*) AS n FROM alerts").get()!.n, 4, "no alert was lost in the rebuild");
 });
