@@ -10,8 +10,6 @@ export type WorkerDeps = {
   db: DatabaseSync;
   queue: Pick<Queue, "waiting" | "claimNext" | "setConversation" | "finish">;
   chat: Pick<Chat, "start" | "update" | "messages" | "send" | "regenerate">;
-  /** A bug in the worker itself. A job that fails is not one: it is finished as `failed`. */
-  onError?: (err: unknown) => void;
 };
 
 /**
@@ -29,7 +27,8 @@ export type WorkerDeps = {
  * keeps going; one cut off by the process ending is requeued by the next `recover`.
  */
 export function startWorker(deps: WorkerDeps, tickMs: number = DEFAULT_TICK_MS): () => void {
-  const onError = deps.onError ?? ((err) => console.error("job worker:", err));
+  /** A bug in the worker itself. A job that fails is not one: it is finished as `failed`. */
+  const onError = (err: unknown): void => console.error("job worker:", err);
 
   /** The chat the job runs in: the one it already has, or a new one, named and linked in the same transaction. */
   function chatFor(job: Job): ConversationId {
