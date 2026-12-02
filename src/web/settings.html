@@ -1268,6 +1268,10 @@ for (const [id, path] of [["sign-out", "/api/auth/logout"], ["sign-out-all", "/a
     await loadProviders();
     resetBotForm();
     await loadBots();
+    // The chat page's sidebar links here: ?edit=<bot id> opens that bot in the form, ?new=1 starts an empty one.
+    const asked = new URLSearchParams(location.search);
+    if (asked.get("edit")) await editBot(asked.get("edit")).catch((err) => say($("bot-status"), err.message, "error"));
+    else if (asked.get("new")) { $("bot-form").scrollIntoView({ block: "start" }); $("bot-name").focus(); }
   } catch (err) {
     say($("bot-status"), "Could not load settings: " + err.message, "error");
   }
