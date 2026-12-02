@@ -50,8 +50,8 @@ const toSchedule = (r: Row): Schedule => ({
 
 /** Each run gets a chat of its own, named after the schedule: its timetable and the start of its prompt. */
 function chatTitle(s: Pick<Schedule, "cron" | "prompt">): string {
-  const line = s.prompt.trim().split("\n")[0]!;
-  return `Scheduled (${s.cron}): ${line.length > 80 ? `${line.slice(0, 79)}…` : line}`;
+  const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+  return clip(`Scheduled (${s.cron}): ${clip(s.prompt.trim().split("\n")[0]!, 80)}`, 200); // a chat name is at most 200 characters
 }
 
 /**

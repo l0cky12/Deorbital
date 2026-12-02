@@ -117,6 +117,19 @@ function boot() {
   return { db, vault, bots, queue, scheduler, bot, provider };
 }
 
+test("each job a schedule adds names its chat after the schedule, within a chat name's limit", () => {
+  const { db, bots, scheduler, bot } = boot();
+  const chat = createChat(db, bots, { run: async () => ({ text: "" }) });
+  const cron = `${"1,".repeat(100)}0 * * * *`;
+  scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "*/5 * * * *", prompt: "Summarize the news\nThen file it." });
+  scheduler.create(LOCAL_OWNER, { botId: bot.id, cron, prompt: "x".repeat(500) });
+  clock = at(6, 2);
+  const titles = scheduler.tick().map((j) => j.title!).sort();
+  assert.equal(titles[0], "Scheduled (*/5 * * * *): Summarize the news");
+  assert.equal(titles[1]!.length, 200, "a long timetable is cut short");
+  for (const title of titles) chat.update(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, { title }); // a name the chat accepts
+});
+
 test("a schedule fires when it comes due, once, and the job goes through the queue", () => {
   const { scheduler, queue, bot } = boot();
   const s = scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "*/5 * * * *", prompt: "Summarize the news" });
