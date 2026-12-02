@@ -35,6 +35,9 @@ function spentSince(db: DatabaseSync, ownerId: OwnerId, botId: BotId, since: str
   return row.cost;
 }
 
+/** What the bot's runs cost today, as providers reported it. */
+export const spentToday = (db: DatabaseSync, ownerId: OwnerId, botId: BotId, now: Date = new Date()): number => spentSince(db, ownerId, botId, dayStart(now, 0));
+
 export function getCap(db: DatabaseSync, ownerId: OwnerId, botId: BotId): number | null {
   const row = db.prepare("SELECT daily_cap_usd AS cap FROM bot_caps WHERE owner_id = ? AND bot_id = ?").get(ownerId, botId) as { cap: number } | undefined;
   return row?.cap ?? null;

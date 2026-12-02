@@ -1,10 +1,11 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { recordAction } from "../activity/log.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import { MAX_MESSAGE_CHARS, type Chat } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
+import { freshTimestampMs, signaturesMatch, TIMESTAMP_TOLERANCE_MS } from "../devices/link-signature.ts";
 import { isRecord } from "../providers/types.ts";
 import type { Queue } from "../queue/queue.ts";
 import { HttpError, parseJson } from "./http.ts";
@@ -13,9 +14,6 @@ export const WAKE_SECRET_MIN_CHARS = 32;
 export const TIMESTAMP_HEADER = "x-deorbital-timestamp";
 export const SIGNATURE_HEADER = "x-deorbital-signature";
 
-/** How far a request's timestamp may be from the server's clock, either way. A used signature is remembered until its timestamp is this far in the past. */
-const TOLERANCE_MS = 5 * 60_000;
-
 /**
  * The signature a caller sends: `sha256=` and the hex HMAC-SHA256, under the shared secret, of
  * `<timestamp>.<path>.<body>`. The timestamp is whole seconds since 1970. The path is the request path, so
@@ -23,12 +21,6 @@ const TOLERANCE_MS = 5 * 60_000;
  */
 export function signWake(secret: string, timestamp: string, path: string, body: Buffer | string): string {
   return "sha256=" + createHmac("sha256", secret).update(`${timestamp}.${path}.`).update(body).digest("hex");
-}
-
-/** True when two signature strings are equal. The comparison takes the same time wherever they differ. */
-export function signaturesMatch(given: string, expected: string): boolean {
-  const [a, b] = [Buffer.from(given), Buffer.from(expected)];
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 type Headers = Record<string, string | string[] | undefined>;
@@ -45,14 +37,14 @@ export function createSignedCallCheck(now: () => Date) {
     const signature = headers[SIGNATURE_HEADER];
     if (typeof timestamp !== "string" || typeof signature !== "string") throw new HttpError(401, "unsigned request");
 
-    const at = /^[0-9]{1,15}$/.test(timestamp) ? Number(timestamp) * 1000 : NaN;
     if (!signaturesMatch(signature, signWake(secret, timestamp, path, body))) throw new HttpError(401, "bad signature");
-    if (!(Math.abs(now().getTime() - at) <= TOLERANCE_MS)) throw new HttpError(401, "stale or malformed timestamp");
+    const at = freshTimestampMs(timestamp, now());
+    if (at === undefined) throw new HttpError(401, "stale or malformed timestamp");
 
     const t = now().getTime();
     for (const [sig, expires] of used) if (expires < t) used.delete(sig);
     if (used.has(signature)) throw new HttpError(401, "this signed request was already used");
-    used.set(signature, at + TOLERANCE_MS); // as long as its timestamp can still pass the check above, so a future-dated one is remembered longer
+    used.set(signature, at + TIMESTAMP_TOLERANCE_MS); // as long as its timestamp can still pass the check above, so a future-dated one is remembered longer
   };
 }
 

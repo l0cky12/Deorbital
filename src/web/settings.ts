@@ -1,6 +1,7 @@
-import { InvalidBot, type Bot, type BotId, type BotPatch, type Bots, type NewBot } from "../bots/bots.ts";
+import { InvalidBot, type Bot, type BotId, type BotPatch, type Bots, type ComputerSettings, type NewBot } from "../bots/bots.ts";
 import { TOOLS, type ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
+import type { DeviceId } from "../devices/devices.ts";
 import { KeyRejected } from "../providers/openrouter.ts";
 import type { Providers } from "../providers/providers.ts";
 import { isRecord, type ModelInfo, type ModelSelection } from "../providers/types.ts";
@@ -19,6 +20,8 @@ export type BotView = {
   tools: ToolName[];
   skills: string[];
   workspacePath: string;
+  /** The laptop it drives with the computer tool, and the limits on one run. */
+  computer: ComputerSettings;
   createdAt: string;
 };
 /** The owner's fallback, or null when it is off. */
@@ -65,6 +68,17 @@ function parseSkillNames(value: unknown, known: readonly SkillSummary[]): string
   return value;
 }
 
+/** `{"deviceId", "maxSteps", "maxMinutes", "maxSpendUsd"}`, every field given. The bots module checks the ranges and the laptop. */
+function parseComputer(value: unknown): ComputerSettings {
+  if (!isRecord(value)) throw new HttpError(400, "computer must be an object");
+  const { deviceId, maxSteps, maxMinutes, maxSpendUsd } = value;
+  if (deviceId !== null && typeof deviceId !== "string") throw new HttpError(400, "computer.deviceId must be a laptop's id or null");
+  for (const [name, v] of Object.entries({ maxSteps, maxMinutes, maxSpendUsd })) {
+    if (typeof v !== "number") throw new HttpError(400, `computer.${name} must be a number`);
+  }
+  return { deviceId: deviceId as DeviceId | null, maxSteps: maxSteps as number, maxMinutes: maxMinutes as number, maxSpendUsd: maxSpendUsd as number };
+}
+
 function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
   if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
   return {
@@ -73,6 +87,7 @@ function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
     selection: { providerId: text(body.providerId, "providerId", 100) as ProviderId, model: text(body.model, "model", 200) },
     tools: parseTools(body.tools ?? []),
     skills: parseSkillNames(body.skills ?? [], known),
+    ...(body.computer === undefined ? {} : { computer: parseComputer(body.computer) }),
   };
 }
 
@@ -85,6 +100,7 @@ const toBotView = (b: Bot): BotView => ({
   tools: b.tools,
   skills: b.skills,
   workspacePath: b.workspacePath,
+  computer: b.computer,
   createdAt: b.createdAt,
 });
 
@@ -198,6 +214,7 @@ export function createSettingsApi({ vault, bots, providers, skills }: SettingsDe
       if (body.instructions !== undefined) patch.instructions = text(body.instructions, "instructions", 20_000);
       if (body.tools !== undefined) patch.tools = parseTools(body.tools);
       if (body.skills !== undefined) patch.skills = parseSkillNames(body.skills, knownSkills());
+      if (body.computer !== undefined) patch.computer = parseComputer(body.computer);
       if (body.providerId !== undefined || body.model !== undefined) {
         patch.selection = {
           providerId: body.providerId === undefined ? current.selection.providerId : (text(body.providerId, "providerId", 100) as ProviderId),

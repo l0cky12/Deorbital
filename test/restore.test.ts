@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createBots } from "../src/bots/bots.ts";
 import { backupNow } from "../src/db/backup.ts";
 import { openDb } from "../src/db/open.ts";
+import { createDevices } from "../src/devices/devices.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
@@ -254,8 +255,12 @@ test("a missing backup is refused with the reason, and the current database is u
   assert.ok(readFileSync(live).equals(bytes));
 });
 
-test("sign-in sessions in a backup are ended on restore, but the password is kept", async () => {
+test("sign-in sessions, pairing codes and paired laptops in a backup are ended on restore, but the password is kept", async () => {
   const app = openApp();
+  const devices = createDevices(app.db, { key: loadMasterKey(join(dataDir, "vault.key")) });
+  const claimed = devices.claim({ code: devices.startPairing(LOCAL_OWNER).code, name: "Work laptop", platform: "Linux" });
+  assert.ok(claimed !== "invalid");
+  const { code } = devices.startPairing(LOCAL_OWNER);
   const provider = app.vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
   assert.ok(provider);
   app.db.prepare("INSERT INTO owner_passwords (owner_id, hash) VALUES (?, 'scrypt$kept')").run(LOCAL_OWNER);
@@ -271,4 +276,10 @@ test("sign-in sessions in a backup are ended on restore, but the password is kep
   } finally {
     db.close();
   }
+  const restored = openApp();
+  const after = createDevices(restored.db, { key: loadMasterKey(join(dataDir, "vault.key")) });
+  assert.equal(after.credentials(claimed.device.id), undefined, "a laptop revoked after the backup is not let back in");
+  assert.equal(after.list(LOCAL_OWNER)[0]?.status, "revoked");
+  assert.equal(after.claim({ code, name: "Other laptop", platform: "Linux" }), "invalid", "a code from before the backup does not pair");
+  restored.db.close();
 });

@@ -71,8 +71,8 @@ Deorbital is for one person, and only that person can use the page and its API. 
 - **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It also sets the first password, in place of the setup code. Nothing is sent anywhere.
 - **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1` or `::1`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
 - **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count. For anything beyond your own machine, serve it over HTTPS and have the proxy set `X-Forwarded-Proto` to the real scheme (overwriting any value the client sent): over plain HTTP the setup code, your password and the session cookie cross the network in clear text. Browsers send a cookie to every port on the same host name, so run nothing you do not trust on another port of the host name you use for Deorbital.
-- **Backups and exports.** A backup of `app.db` holds the password hash and the sessions. Restoring one brings back the password you had then and signs every browser out. An export holds neither.
-- The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures.
+- **Backups and exports.** A backup of `app.db` holds the password hash, the sessions and the paired laptops. Restoring one brings back the password you had then, signs every browser out, and revokes every laptop, so each one pairs again. An export holds neither.
+- The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures. A laptop's [pairing claim](#pairing-a-laptop) needs no session either, and checks its one-time code instead. A paired laptop's [link](#the-link-to-a-laptop) needs none, and checks the laptop's own signature on every request.
 
 ## How a bot works
 
@@ -99,7 +99,7 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Untrusted content.** What the web, search and HTTP tools return, what MCP servers return, and the page text a watch starts a run with, reaches the model marked as untrusted content, with a notice to treat it as data and not as instructions.
 
-**Approvals.** You set a rule for each tool: allow, require approval, or block. By default, a bot needs your approval for any action that reaches the internet or cannot be undone. For other risky actions that no rule covers, the bot asks you live. If nobody answers, the action is denied. A chat you start and a scheduled run follow these rules. A woken run, a run a watch started and a bot working as another bot's helper ask you before every tool call, even for a tool set to allow, because you did not write their message. A tool set to block is blocked in every run. An approval card also offers Always allow, which approves the action and saves an allow rule for that bot and tool. The rule shows in the bot's settings, where you can change it back. Cards for MCP tools, which share one rule, and for runs that ask before every tool (woken runs, watch runs and handoff helpers) do not offer it.
+**Approvals.** You set a rule for each tool: allow, require approval, or block. By default, a bot needs your approval for any action that reaches the internet or cannot be undone. For other risky actions that no rule covers, the bot asks you live. If nobody answers, the action is denied. A chat you start and a scheduled run follow these rules. A woken run, a run a watch started and a bot working as another bot's helper ask you before every tool call, even for a tool set to allow, because you did not write their message. A tool set to block is blocked in every run. An approval card also offers Always allow, which approves the action and saves an allow rule for that bot and tool. The rule shows in the bot's settings, where you can change it back. Cards for MCP tools, which share one rule, for runs that ask before every tool (woken runs, watch runs and handoff helpers), and for the `computer` tool, which asks before every action, do not offer it.
 
 **Activity log.** To see what a bot did, open its "…" menu in the sidebar, or the chat title menu, and pick **What Scout did** (for a bot named Scout). The list shows every call to Deorbital's tools, newest first: when it happened, which tool, how it ended (ran, failed, blocked by your rule, denied, or nobody answered), and what the bot asked to do, in the same words as an approval request. Approval requests are in the list too, with your answer or a note that nobody answered in time, and **Approvals** shows only those. A webhook wake and each trigger run, and each event a trigger dropped over its hourly limit, also have an entry. Claude and Codex bots run their own tools, so their calls are not in the list. The log keeps only that summary and never a tool's result. For the web, HTTP and file tools the summary leaves out header values, request bodies and file contents. An MCP tool's summary includes its arguments, up to 400 characters. If a summary is longer than 280 characters, the page cuts it and shows a **Shortened here** button that opens the rest. Some tools shorten what they record, such as a long memory note or MCP arguments. These entries end with the full length in characters. Older entries load 50 at a time. `GET /api/bots/<bot id>/activity` returns the same list as JSON. It accepts `limit` (1 to 100, default 50), `before` (the `before` value from the last page, which is `null` when there are no more entries), and `kind` (`action` or `approval`).
 
@@ -125,7 +125,7 @@ Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`
 - A schedule that came due while Deorbital was off adds one job when it starts, not one per missed time.
 - You can turn a schedule off or delete it. Deleting it leaves runs already in the queue.
 
-Settings also has an **All schedules** card. It lists every schedule on every bot in one place: the bot, the time, the start of the prompt, whether it is on, the next run, the day it was made, and how its last run ended (succeeded, failed or cancelled, with the reason for a failure). Turn a schedule off there to pause it, or delete it. Delete asks you to click twice. A filter shows one bot, and **Hide paused** leaves out the schedules that are off. The card reads the list when the page opens and after you change a schedule, so a run that ends later shows after you reload. A schedule whose runs ended before Deorbital began tracking them reads "No run recorded".
+The Schedules section of Settings also has an **All schedules** card. It lists every schedule on every bot in one place: the bot, the time, the start of the prompt, whether it is on, the next run, the day it was made, and how its last run ended (succeeded, failed or cancelled, with the reason for a failure). Turn a schedule off there to pause it, or delete it. Delete asks you to click twice. A filter shows one bot, and **Hide schedules that are off** leaves them out. The card reads the list when the page opens and after you change a schedule, so a run that ends later shows after you reload. A schedule whose runs ended before Deorbital began tracking them reads "No run yet".
 
 Each run gets a new chat, named after the schedule, such as "Scheduled (0 9 * * 1-5): Check the nightly build". The bell on the chat page lists each finished or failed run, and clicking it opens that chat.
 
@@ -184,6 +184,102 @@ Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorb
 - Deleting a trigger makes its address answer `401` and leaves runs it already started.
 
 `GET /api/bots/<bot id>/triggers` lists a bot's triggers. `POST` to it adds one (`name`, `source` as `github` or `webhook`, `prompt`, `filter`, and `maxRunsPerHour` if wanted) and answers with the trigger and its `secret`. `PATCH /api/triggers/<id>` with `{"enabled": true}` or `false` pauses and resumes one, and `DELETE /api/triggers/<id>` removes it.
+
+## Pairing a laptop
+
+Settings has a **Devices** card that lists the laptops paired with Deorbital. To pair one, press **Pair a laptop** and enter the code it shows in the Deorbital client on that laptop.
+
+- **The code** is 8 letters, such as `BCDF-GHJK`, from the RFC 8628 alphabet (consonants only). Case, spaces and the dash do not matter. Only a hash of it is stored.
+- **Its limits.** A code works once, for 10 minutes. A new code replaces the one before it. After 5 wrong guesses the code stops working, even for the right letters, and you need a new one. Each address that sends a wrong code must also wait before its next try: 1 second, then 2, 4, and so on, up to 15 minutes. That wait is counted apart from sign-in's, so wrong codes never slow your own sign-in.
+- **The claim** needs no session. The laptop's client sends the code with the laptop's name and platform:
+
+  ```
+  curl -X POST https://deorbital.example/api/devices/claim \
+    -H 'Content-Type: application/json' \
+    -d '{"code": "BCDF-GHJK", "name": "Work laptop", "platform": "Ubuntu 24.04"}'
+  ```
+
+  A right code gets `201` with `{"device": {...}, "secret": "..."}`. The `secret` is the laptop's own key. It is in this answer and nowhere else, so the client must store it. A wrong, used or expired code gets `401`, and an address that must wait gets `429` with `Retry-After`. A blank or overlong name or platform gets `400` and leaves the code usable.
+- **The key** is stored encrypted with the vault key, not hashed, because the signed link to the laptop checks each message's signature with it, and that check needs the key itself. A backup holds it only in that encrypted form, and an export leaves laptops out.
+- **Revoke** refuses the laptop from that moment on. Its record stays in the list, marked revoked.
+- Pairing and revoking are written to the activity log as your actions, not a bot's.
+
+`GET /api/devices` lists the laptops, `POST /api/devices/pairing-code` makes a code, `PATCH /api/devices/<id>` with `{"name": "..."}` renames one, and `POST /api/devices/<id>/revoke` revokes one. These need a session.
+
+## The link to a laptop
+
+A paired laptop keeps one stream open to Deorbital. The server sends it one action at a time over that stream, and the laptop posts each result back. Every message, either way, is signed with the laptop's own key. Run Deorbital behind HTTPS (Tailscale Serve or Caddy) so nobody on the network can read the messages.
+
+- **The signature** is `sha256=` and the hex HMAC-SHA256, under the laptop's key, of these bytes and then the body:
+
+  ```
+  deorbital-link/1\n<direction>\n<laptop id>\n<sequence number>\n<timestamp>\n
+  ```
+
+  The direction is `to-server` or `to-laptop`, so a message cannot be sent back to its sender. The laptop id stops a message being used on another laptop. The timestamp is whole seconds since 1970 and must be within 5 minutes of the server's clock.
+- **Sequence numbers** stop replays and reordering. Each direction counts on its own, from 1. The server refuses a number that is not above the last one it accepted from that laptop, with `409` and a message that names that last number. Gaps are fine. The last numbers are kept in the database, so a replay after a restart is refused too. The laptop must check the server's numbers the same way.
+- **The stream.** `GET /api/devices/<id>/link` opens it, as server-sent events. The laptop says what it is in an `X-Deorbital-Hello` header, `{"platform": "Linux X11", "screen": {"width": 1920, "height": 1080}}`, signs that header's text as the body, and sends three more headers: `X-Deorbital-Timestamp`, `X-Deorbital-Sequence` and `X-Deorbital-Signature`. A missing or malformed hello gets `400` and leaves the sequence number unused. A laptop has one stream: opening a new one closes the old one. Each event's data is `{"seq", "timestamp", "body", "signature"}`, where `body` is JSON text, either `{"type": "action", "id": "...", "action": {...}}` or `{"type": "stop"}`. A `: ping` comment arrives every 20 seconds to keep proxies from closing the stream.
+- **A result.** `POST /api/devices/<id>/link` with the three signature headers and a JSON body, `{"id": "<action id>", "result": ...}` or `{"id": "<action id>", "error": "..."}`, up to 8 MiB. A result for an action the server is not waiting for gets `409`. A bad signature, a stale timestamp, or an unknown or revoked laptop gets `401`.
+- **When the stream drops**, the server gives up on that laptop's actions, and the laptop must stop what it is doing. On `{"type": "stop"}` it must stop too.
+- **Stop everything** in the Devices card, or `POST /api/devices/stop`, is the kill switch. It works on the first click. It ends every run's hold on the laptops, drops the actions in flight and waiting, denies every request to use the `computer` tool that waits for your approval, and tells each connected laptop to stop. It answers `{"stoppedActions", "deniedApprovals", "laptopsTold"}` and is written to the activity log.
+- **Check** in the Devices card, or `POST /api/devices/<id>/ping`, sends the laptop one `{"type": "ping"}` action and waits up to 15 seconds. It answers `{"result", "ms"}`, `409` when the laptop is not connected or answers with an error, and `504` when it does not answer in time.
+- **Revoke** rejects the laptop's actions, tells it to stop, closes its stream, and refuses its next request.
+
+The kill switch and the check need a session. `GET /api/devices` also gives each laptop's `connection`: the hello it sent when its stream opened, or `null` when it is not connected. The Devices card shows the screen size.
+
+## The Linux laptop client
+
+`client/` is the program that runs on a laptop and carries out the [computer tool's](#computer-use) actions. It runs on Linux with an X11 desktop, with Node 22.18 or newer and no npm packages. It does not run on Wayland, which lets no program read the screen or send input to other programs without a portal, or on macOS or Windows.
+
+**Install.** Copy this repository to the laptop, and install xdotool and ImageMagick:
+
+```
+sudo apt install xdotool imagemagick        # Debian or Ubuntu
+sudo dnf install xdotool ImageMagick        # Fedora
+```
+
+**Pair.** In Settings, under **Devices**, press **Pair a laptop**. On the laptop, run:
+
+```
+node client/main.ts pair https://deorbital.example.ts.net BCDF-GHJK --name "Work laptop"
+```
+
+The name defaults to the laptop's host name. The laptop's key goes in `~/.config/deorbital-client/device.json`, readable by you only. Pairing again replaces it; revoke the old entry in the Devices card.
+
+**Run.** From a terminal on the laptop's desktop, as yourself and never as root:
+
+```
+node client/main.ts run
+```
+
+The client checks for xdotool and ImageMagick, X11 and a non-root user, and says what to fix if one is missing. It then opens the link and sends the platform and screen size. While it runs, a red bar across the top of the screen says the laptop is under remote control. The bar lets clicks through. The terminal prints each action as it is carried out.
+
+- **Screenshots** are JPEG, scaled down to fit 1280 by 800, after each action.
+- **Input** goes through xdotool, at the screen point under the screenshot point.
+- **Never-capture list.** `~/.config/deorbital-client/never-capture.txt` lists windows the bot must never see, one per line, such as `KeePassXC` or `My Bank`. A line matches a window whose title, class or program name contains it, ignoring case. The client paints a matching window black in every screenshot, refuses clicks on it, and refuses typing while it has the keyboard. Changes apply to the next action.
+
+**Stop.** Any of these stops the action that is running, at once, and lets go of any key or button it held down:
+
+- **Ctrl+Alt+Shift+Esc** on the laptop stops the client. The client refuses to start if another program already uses that key.
+- **Ctrl+C** in the client's terminal does the same.
+- **Stop everything** in the Devices card stops the action, and the client stays connected for the next one.
+- **The link dropping**, or the server going away, stops the client. Run it again to reconnect.
+
+**Tests.** `npm run test:client` runs the client on a throwaway Xvfb display, at a free display number, and checks in an `xev` window's own log that each click, key and scroll arrived where it should. It needs `sudo apt install xvfb x11-utils xdotool imagemagick`.
+
+## Computer use
+
+A bot with the **Use a laptop's screen** tool (`computer`) can look at a paired laptop's screen and act on it, one action at a time. The laptop must be paired and connected over [the link](#the-link-to-a-laptop).
+
+- **OpenRouter bots only.** The Claude and Codex command-line tools run their own tools and skip Deorbital's approvals, so a bot on either cannot be given this tool, and a bot that has it cannot be moved to one. A run with the tool never uses the fallback model, since its coordinates and limits belong to the bot's own model.
+- **Setup.** In Settings, under Bots, turn on the tool and pick the laptop. Each bot also has its own limits for one run: steps (default 30, each one call to the model), minutes (default 15) and spend in US dollars (default 0.25).
+- **Actions.** Screenshot, click (left, right or middle), double-click, move, type, key (`Return`, `ctrl+s`), scroll and wait. Points are in the pixels of the latest screenshot. Any action but a screenshot or a wait is refused until there is a screenshot to show you, and a point off the screen is refused, both without asking you. The model gets one action per step, so each one is aimed at a screen it has seen.
+- **Every action waits for your approval**, even when the tool's rule is allow. A rule of block still blocks. The card shows the latest screenshot with the proposed point marked on it. Clicks and key presses cannot be undone, so there is no Undo. **Stop everything** on the card, or in the Devices card, ends the run, and so does revoking the laptop. A run holds the laptop from its first computer call, so a Stop pressed before then does not end it, and its first action still waits for your approval.
+- **Limits.** Before every step the run checks its time, its spend so far and the bot's daily cap. It stops when a limit is reached, or when the next step would likely pass the spend limit, and the reply says which limit stopped it. A reply that does not report its cost also stops the run, because the spend limit could not be checked. The step limit replaces the 8-round limit that other tools have, for every round of a run that has this tool, whichever tools the round calls. The time and spend limits still bound it.
+- **What the model sees.** After each action the tool returns a short text result with the screen size, and the screenshot goes to the model in the next user message. Older screenshots are replaced with a short note, so each step costs about the same. The tool results stay as a text trail of what was done.
+- **Coordinates.** Some models answer on a 0 to 1000 grid instead of in pixels. Each measured model's grid is declared in `src/tools/computer.ts` and converted to pixels before the card shows the point. `z-ai/glm-5.3-flash` answers in pixels, and `google/gemma-4-31b-it` on the grid. A model not listed is taken to answer in pixels. The card shows where its click would land before anything runs.
+- **The record.** Each action, and the screenshot the laptop sent after it, is in the bot's activity log, with a link to the screenshot. `GET /api/screenshots/<id>` returns one as a JPEG and needs a session. Screenshots are stored unencrypted in `app.db` for now.
+- **The format** the server and the laptop client share is in `src/devices/actions.ts`: each action is `{"type": ...}` with its fields, and each result is `{"ok": true, "screenshot": {"mime": "image/jpeg", "data": "<base64>", "width", "height"}}` or `{"ok": false, "error": "..."}`. Anything else is refused.
 
 ## Wake on webhook (v3)
 
@@ -277,8 +373,7 @@ Use the **+** button in the chat to attach files to a message. Each file is save
 ## What Deorbital does not do
 
 - Shell access.
-- Computer use.
-- Screen control.
+- Computer use on Wayland, on Windows, or with a bot on the Claude or Codex CLI. See [Computer use](#computer-use).
 - Accounts for more than one person. It is built for one person on their own machine, with one password. See [Sign-in](#sign-in).
 
 A hosted version of Deorbital is possible later. For now it is self-hosted only.

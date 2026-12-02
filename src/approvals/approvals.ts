@@ -54,6 +54,8 @@ export type Approval = Subject & {
   decidedAt: string | null;
   /** The run that asked follows the bot's tool rules, so an `allow` rule would stop the next ask. False for runs that ask before every tool, and for requests saved before this was recorded. */
   followsRules: boolean;
+  /** What the card shows besides the summary, as the tool gave it, or null. */
+  detail: unknown;
 };
 
 type Row = {
@@ -67,6 +69,7 @@ type Row = {
   expires_at: string;
   decided_at: string | null;
   follows_rules: number;
+  detail: string | null;
 };
 
 /** Set a bot's rule for one tool, replacing any earlier rule. */
@@ -103,7 +106,7 @@ export function listRules(db: DatabaseSync, q: { ownerId: OwnerId; botId: string
  */
 export function checkTool(
   db: DatabaseSync,
-  req: Subject & { risk?: Risk; summary: string; ttlMs?: number; now?: Date; requireApproval?: boolean },
+  req: Subject & { risk?: Risk; summary: string; detail?: unknown; ttlMs?: number; now?: Date; requireApproval?: boolean },
 ): Verdict {
   const configured = explicitRule(db, req) ?? (req.risk ? DEFAULT_RULE[req.risk] : "approval");
   const rule = configured === "allow" && req.requireApproval ? "approval" : configured;
@@ -115,9 +118,9 @@ export function checkTool(
   const expiresAt = new Date(now.getTime() + ttl).toISOString();
   const result = db
     .prepare(
-      "INSERT INTO approvals (owner_id, bot_id, tool, summary, created_at, expires_at, follows_rules) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO approvals (owner_id, bot_id, tool, summary, created_at, expires_at, follows_rules, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .run(req.ownerId, req.botId, req.tool, req.summary, now.toISOString(), expiresAt, req.requireApproval ? 0 : 1);
+    .run(req.ownerId, req.botId, req.tool, req.summary, now.toISOString(), expiresAt, req.requireApproval ? 0 : 1, req.detail === undefined ? null : JSON.stringify(req.detail));
   return { outcome: "pending", approvalId: Number(result.lastInsertRowid), expiresAt };
 }
 
@@ -160,6 +163,17 @@ export function expireAllPending(db: DatabaseSync, now: Date = new Date()): numb
   return Number(result.changes);
 }
 
+/**
+ * Deny every request of the owner's still waiting on `tool`, for a kill switch. A request past its deadline stays
+ * timed out. Returns how many were denied.
+ */
+export function denyPending(db: DatabaseSync, q: { ownerId: OwnerId; tool: string; now?: Date }): number {
+  const now = (q.now ?? new Date()).toISOString();
+  expireDue(db, q.ownerId, now);
+  const result = db.prepare("UPDATE approvals SET status = 'denied', decided_at = ? WHERE owner_id = ? AND tool = ? AND status = 'pending'").run(now, q.ownerId, q.tool);
+  return Number(result.changes);
+}
+
 /** Requests still waiting for an answer, oldest first. The queue shows these to the person. */
 export function listPending(db: DatabaseSync, q: { ownerId: OwnerId; now?: Date }): Approval[] {
   expireDue(db, q.ownerId, (q.now ?? new Date()).toISOString());
@@ -196,5 +210,6 @@ function toApproval(r: Row): Approval {
     expiresAt: r.expires_at,
     decidedAt: r.decided_at,
     followsRules: r.follows_rules === 1,
+    detail: r.detail === null ? null : JSON.parse(r.detail),
   };
 }

@@ -4,12 +4,21 @@ import { isAbsolute, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { inTransaction } from "../db/transaction.ts";
 import type { OwnerId } from "../db/owner.ts";
+import type { DeviceId } from "../devices/devices.ts";
 import type { ModelSelection } from "../providers/types.ts";
 import type { ProviderId, Vault } from "../vault/vault.ts";
 import { SKILL_NAME } from "../skills/skills.ts";
 import { TOOLS, type ToolName } from "./tools.ts";
 
 export type BotId = string & { readonly __brand: "BotId" };
+
+/** The laptop a bot with the computer tool drives, and the limits on one run of it. */
+export type ComputerSettings = { deviceId: DeviceId | null; maxSteps: number; maxMinutes: number; maxSpendUsd: number };
+
+export const DEFAULT_COMPUTER: ComputerSettings = { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25 };
+
+/** The lowest and highest value of each limit. The migration checks the same bounds. */
+export const COMPUTER_BOUNDS = { maxSteps: [1, 200], maxMinutes: [1, 240], maxSpendUsd: [0.01, 100] } as const;
 
 export type Bot = {
   id: BotId;
@@ -22,10 +31,17 @@ export type Bot = {
   skills: string[];
   /** A plain directory the server created for this bot. It never changes. */
   workspacePath: string;
+  /** Used only while `tools` has `computer`. */
+  computer: ComputerSettings;
   createdAt: string;
 };
 
-export type NewBot = Pick<Bot, "name" | "instructions" | "selection"> & { tools: readonly ToolName[]; skills?: readonly string[] };
+export type NewBot = Pick<Bot, "name" | "instructions" | "selection"> & {
+  tools: readonly ToolName[];
+  skills?: readonly string[];
+  /** Left out, a new bot gets `DEFAULT_COMPUTER` and an update keeps what the bot had. */
+  computer?: ComputerSettings;
+};
 export type BotPatch = Partial<NewBot>;
 
 /** The caller sent something wrong. Callers can show the message; anything else thrown is a bug. */
@@ -55,11 +71,36 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     if (!vault.get(owner, bot.selection.providerId)) throw new InvalidBot("that provider is not in your vault");
     const unknown = bot.tools.filter((t) => !TOOLS.includes(t));
     if (unknown.length > 0) throw new InvalidBot(`unknown tool: ${unknown.join(", ")}`);
+    if (bot.tools.includes("computer") && vault.get(owner, bot.selection.providerId)?.kind !== "openrouter") {
+      throw new InvalidBot("only a bot on an OpenRouter model can use a laptop's screen: the Claude and Codex command-line tools run their own tools and skip Deorbital's approvals");
+    }
+    if (bot.computer) validComputer(owner, bot.computer);
     const badSkill = (bot.skills ?? []).find((s) => !SKILL_NAME.test(s));
     if (badSkill !== undefined) throw new InvalidBot(`not a skill name: ${badSkill}`);
     const taken = db.prepare("SELECT id FROM bots WHERE owner_id = ? AND name = ?").get(owner, name) as { id: string } | undefined;
     if (taken && taken.id !== ownId) throw new InvalidBot(`you already have a bot named "${name}"`);
     return { name, tools: TOOLS.filter((t) => bot.tools.includes(t)), skills: [...new Set(bot.skills ?? [])].sort() };
+  }
+
+  function validComputer(owner: OwnerId, c: ComputerSettings): void {
+    for (const key of ["maxSteps", "maxMinutes", "maxSpendUsd"] as const) {
+      const [min, max] = COMPUTER_BOUNDS[key];
+      const v = c[key];
+      if (!Number.isFinite(v) || v < min || v > max || (key !== "maxSpendUsd" && !Number.isInteger(v))) {
+        throw new InvalidBot(`${key} must be ${key === "maxSpendUsd" ? "a number" : "a whole number"} from ${min} to ${max}`);
+      }
+    }
+    if (c.deviceId !== null && !db.prepare("SELECT 1 FROM devices WHERE id = ? AND owner_id = ? AND status = 'active'").get(c.deviceId, owner)) {
+      throw new InvalidBot("that laptop is not one of your paired laptops");
+    }
+  }
+
+  function setComputer(owner: OwnerId, id: BotId, c: ComputerSettings): void {
+    db.prepare(
+      `INSERT INTO bot_computer (owner_id, bot_id, device_id, max_steps, max_minutes, max_spend_usd) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (bot_id) DO UPDATE SET device_id = excluded.device_id, max_steps = excluded.max_steps,
+         max_minutes = excluded.max_minutes, max_spend_usd = excluded.max_spend_usd`,
+    ).run(owner, id, c.deviceId, c.maxSteps, c.maxMinutes, c.maxSpendUsd);
   }
 
   function setTools(owner: OwnerId, id: BotId, tools: ToolName[]): void {
@@ -77,8 +118,12 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
   function toBots(owner: OwnerId, rows: BotRow[]): Bot[] {
     const toolRows = db.prepare("SELECT bot_id, tool FROM bot_tools WHERE owner_id = ?").all(owner) as { bot_id: string; tool: string }[];
     const skillRows = db.prepare("SELECT bot_id, skill FROM bot_skills WHERE owner_id = ? ORDER BY skill").all(owner) as { bot_id: string; skill: string }[];
+    const computerRows = db
+      .prepare("SELECT bot_id, device_id, max_steps, max_minutes, max_spend_usd FROM bot_computer WHERE owner_id = ?")
+      .all(owner) as { bot_id: string; device_id: string | null; max_steps: number; max_minutes: number; max_spend_usd: number }[];
     return rows.map((r) => {
       const granted = toolRows.filter((t) => t.bot_id === r.id).map((t) => t.tool);
+      const c = computerRows.find((k) => k.bot_id === r.id);
       return {
         id: r.id as BotId,
         name: r.name,
@@ -87,6 +132,9 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         tools: TOOLS.filter((t) => granted.includes(t)),
         skills: skillRows.filter((k) => k.bot_id === r.id).map((k) => k.skill),
         workspacePath: r.workspace_path,
+        computer: c
+          ? { deviceId: c.device_id as DeviceId | null, maxSteps: c.max_steps, maxMinutes: c.max_minutes, maxSpendUsd: c.max_spend_usd }
+          : DEFAULT_COMPUTER,
         createdAt: r.created_at,
       };
     });
@@ -117,20 +165,21 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         ).run(id, owner, name, input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath);
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
+        if (input.computer) setComputer(owner, id, input.computer);
         mkdirSync(workspacePath, { recursive: true });
         return get(owner, id)!;
       });
     },
 
     /**
-     * Change any of name, instructions, provider and model, tools, or skills. Switching the model is an update of
+     * Change any of name, instructions, provider and model, tools, skills, or computer settings. Switching the model is an update of
      * `selection`. The workspace cannot change. Returns undefined if `owner` has no such bot.
      */
     update(owner: OwnerId, id: BotId, patch: BotPatch): Bot | undefined {
       return inTransaction(db, () => {
         const current = get(owner, id);
         if (!current) return undefined;
-        const next: NewBot = { ...current, ...patch };
+        const next: NewBot = { ...current, ...patch, computer: patch.computer }; // a laptop revoked since is no reason to refuse an edit that leaves it alone
         const { name, tools, skills } = validate(owner, next, id);
         db.prepare("UPDATE bots SET name = ?, instructions = ?, provider_id = ?, model = ? WHERE owner_id = ? AND id = ?").run(
           name,
@@ -142,6 +191,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         );
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
+        if (patch.computer) setComputer(owner, id, patch.computer);
         return get(owner, id);
       });
     },
