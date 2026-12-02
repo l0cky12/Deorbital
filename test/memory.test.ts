@@ -241,7 +241,7 @@ test("end to end over HTTP: the bot remembers in one chat, the owner edits and f
       chat: s.chat,
       settings,
       schedules: createSchedulesApi({ scheduler: createScheduler(s.db, createQueue(s.db), s.bots) }),
-      approvals: createApprovalsApi({ db: s.db, bots: s.bots }),
+      approvals: createApprovalsApi({ db: s.db, bots: s.bots, key: Buffer.alloc(32) }),
       memories: createMemoriesApi({ memories: s.memories, bots: s.bots }),
       usage: createUsageApi({ db: s.db, bots: s.bots }),
       search: createSearch(s.db),

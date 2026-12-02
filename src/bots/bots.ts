@@ -4,6 +4,7 @@ import { isAbsolute, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { inTransaction } from "../db/transaction.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { InvalidAction, parseAppRules, type AppRule } from "../devices/actions.ts";
 import type { DeviceId } from "../devices/devices.ts";
 import type { ModelSelection } from "../providers/types.ts";
 import type { ProviderId, Vault } from "../vault/vault.ts";
@@ -12,10 +13,13 @@ import { TOOLS, type ToolName } from "./tools.ts";
 
 export type BotId = string & { readonly __brand: "BotId" };
 
-/** The laptop a bot with the computer tool drives, and the limits on one run of it. */
-export type ComputerSettings = { deviceId: DeviceId | null; maxSteps: number; maxMinutes: number; maxSpendUsd: number };
+/**
+ * The laptop a bot with the computer tool drives, the limits on one run of it, and the apps it may act in. With no
+ * allowed apps it can look at the screen but not click or type.
+ */
+export type ComputerSettings = { deviceId: DeviceId | null; maxSteps: number; maxMinutes: number; maxSpendUsd: number; allowedApps: AppRule[] };
 
-export const DEFAULT_COMPUTER: ComputerSettings = { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25 };
+export const DEFAULT_COMPUTER: ComputerSettings = { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25, allowedApps: [] };
 
 /** The lowest and highest value of each limit. The migration checks the same bounds. */
 export const COMPUTER_BOUNDS = { maxSteps: [1, 200], maxMinutes: [1, 240], maxSpendUsd: [0.01, 100] } as const;
@@ -90,6 +94,12 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         throw new InvalidBot(`${key} must be ${key === "maxSpendUsd" ? "a number" : "a whole number"} from ${min} to ${max}`);
       }
     }
+    try {
+      parseAppRules(c.allowedApps);
+    } catch (err) {
+      if (err instanceof InvalidAction) throw new InvalidBot(err.message);
+      throw err;
+    }
     if (c.deviceId !== null && !db.prepare("SELECT 1 FROM devices WHERE id = ? AND owner_id = ? AND status = 'active'").get(c.deviceId, owner)) {
       throw new InvalidBot("that laptop is not one of your paired laptops");
     }
@@ -97,10 +107,10 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
 
   function setComputer(owner: OwnerId, id: BotId, c: ComputerSettings): void {
     db.prepare(
-      `INSERT INTO bot_computer (owner_id, bot_id, device_id, max_steps, max_minutes, max_spend_usd) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO bot_computer (owner_id, bot_id, device_id, max_steps, max_minutes, max_spend_usd, allowed_apps) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (bot_id) DO UPDATE SET device_id = excluded.device_id, max_steps = excluded.max_steps,
-         max_minutes = excluded.max_minutes, max_spend_usd = excluded.max_spend_usd`,
-    ).run(owner, id, c.deviceId, c.maxSteps, c.maxMinutes, c.maxSpendUsd);
+         max_minutes = excluded.max_minutes, max_spend_usd = excluded.max_spend_usd, allowed_apps = excluded.allowed_apps`,
+    ).run(owner, id, c.deviceId, c.maxSteps, c.maxMinutes, c.maxSpendUsd, JSON.stringify(parseAppRules(c.allowedApps)));
   }
 
   function setTools(owner: OwnerId, id: BotId, tools: ToolName[]): void {
@@ -119,8 +129,8 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     const toolRows = db.prepare("SELECT bot_id, tool FROM bot_tools WHERE owner_id = ?").all(owner) as { bot_id: string; tool: string }[];
     const skillRows = db.prepare("SELECT bot_id, skill FROM bot_skills WHERE owner_id = ? ORDER BY skill").all(owner) as { bot_id: string; skill: string }[];
     const computerRows = db
-      .prepare("SELECT bot_id, device_id, max_steps, max_minutes, max_spend_usd FROM bot_computer WHERE owner_id = ?")
-      .all(owner) as { bot_id: string; device_id: string | null; max_steps: number; max_minutes: number; max_spend_usd: number }[];
+      .prepare("SELECT bot_id, device_id, max_steps, max_minutes, max_spend_usd, allowed_apps FROM bot_computer WHERE owner_id = ?")
+      .all(owner) as { bot_id: string; device_id: string | null; max_steps: number; max_minutes: number; max_spend_usd: number; allowed_apps: string }[];
     return rows.map((r) => {
       const granted = toolRows.filter((t) => t.bot_id === r.id).map((t) => t.tool);
       const c = computerRows.find((k) => k.bot_id === r.id);
@@ -133,7 +143,13 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         skills: skillRows.filter((k) => k.bot_id === r.id).map((k) => k.skill),
         workspacePath: r.workspace_path,
         computer: c
-          ? { deviceId: c.device_id as DeviceId | null, maxSteps: c.max_steps, maxMinutes: c.max_minutes, maxSpendUsd: c.max_spend_usd }
+          ? {
+              deviceId: c.device_id as DeviceId | null,
+              maxSteps: c.max_steps,
+              maxMinutes: c.max_minutes,
+              maxSpendUsd: c.max_spend_usd,
+              allowedApps: parseAppRules(JSON.parse(c.allowed_apps)),
+            }
           : DEFAULT_COMPUTER,
         createdAt: r.created_at,
       };

@@ -101,6 +101,14 @@ createServer(async (req, res) => {
       ],
     });
   }
+  if (url.pathname === "/api/v1/endpoints/zdr") {
+    return json(res, 200, {
+      data: [
+        { model_id: "fake/alpha", provider_name: "Fake ZDR", safety_retention: false, supported_parameters: ["tools"] },
+        { model_id: "fake/beta", provider_name: "Fake Safety", safety_retention: true, supported_parameters: ["tools"] },
+      ],
+    });
+  }
   if (url.pathname === "/api/v1/chat/completions" && req.method === "POST") {
     const body = JSON.parse(raw);
     const entry = takeEntry(body.model);
@@ -110,6 +118,7 @@ createServer(async (req, res) => {
       stream: !!body.stream,
       tools: (body.tools ?? []).map((t) => t.function.name),
       tool_choice: body.tool_choice,
+      provider: body.provider,
       messages: body.messages,
       entry: entry ?? "default",
     };

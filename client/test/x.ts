@@ -65,8 +65,11 @@ export type XEvent = { type: string; root?: { x: number; y: number }; button?: n
 /** An xev window and the events it logged, read from xev's own output. */
 export type Xev = { events(type?: string): XEvent[]; stop(): Promise<void> };
 
-/** Opens an xev window at `geometry` (such as `400x300+10+20`) titled `title`, once it is on screen. */
-export async function startXev(env: NodeJS.ProcessEnv, geometry: string, title: string): Promise<Xev> {
+/**
+ * Opens an xev window at `geometry` (such as `400x300+10+20`) titled `title`, once it is on screen. xev sets no window
+ * class, so this gives it `windowClass` (default "Xev"), as an application's toolkit would.
+ */
+export async function startXev(env: NodeJS.ProcessEnv, geometry: string, title: string, windowClass = "Xev", instance = windowClass.toLowerCase()): Promise<Xev> {
   // xev does not flush its output, so without stdbuf the last events wait in its buffer and seem to arrive late
   const xev: ChildProcess = spawn("stdbuf", ["-oL", "xev", "-geometry", geometry, "-name", title], { env, stdio: ["ignore", "pipe", "ignore"] });
   let log = "";
@@ -88,6 +91,8 @@ export async function startXev(env: NodeJS.ProcessEnv, geometry: string, title: 
         return e;
       });
   await until(() => parse().some((e) => e.type === "MapNotify" || e.type === "Expose"), "the xev window is on screen");
+  const id = (await xdotool(env, "search", "--name", `^${title}$`)).trim().split("\n")[0]!;
+  await xdotool(env, "set_window", "--class", windowClass, "--classname", instance, id);
   return {
     events: (type) => parse().filter((e) => !type || e.type === type),
     async stop() {

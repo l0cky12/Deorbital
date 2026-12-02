@@ -4,11 +4,12 @@
 import { accessSync, constants, mkdirSync } from "node:fs";
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
-import { InvalidAction, parseAction, type ActionResult } from "../src/devices/actions.ts";
+import { InvalidAction, parseStep, type ActionResult, type LocateResult } from "../src/devices/actions.ts";
 import { clientHome, ensureNeverCapture, neverCaptureFile, readPairing, writePairing, type Pairing } from "./config.ts";
 import { createDesktop } from "./desktop.ts";
 import { createLinkClient, LinkClientError, type ServerMessage } from "./link.ts";
 import { preflight } from "./preflight.ts";
+import { createSteps, stepInWords } from "./steps.ts";
 import { connectX11, STOP_KEY_NAME } from "./x11.ts";
 
 const PLATFORM = "Linux X11";
@@ -102,6 +103,7 @@ async function run(): Promise<number> {
   void x.lost.then(() => end("The X display closed, so the client stopped.", 1));
   const banner = await x.showBanner(`Deorbital is controlling this laptop. Press ${STOP_KEY_NAME} to stop.`).catch((err: Error) => fail(err.message));
   const desktop = createDesktop(x, { home, env: process.env, banner: banner.window });
+  const steps = createSteps(desktop, home);
   const link = createLinkClient(home, pairing);
 
   /** How many stops the server sent. An action that arrived before the latest one is called off before it starts. */
@@ -112,7 +114,7 @@ async function run(): Promise<number> {
     const control = new AbortController();
     current = control;
     const raw = message.action as { type?: unknown } | null;
-    let result: ActionResult | { pong: true };
+    let result: ActionResult | LocateResult | { pong: true };
     try {
       const resized = await desktop.resized();
       if (resized) {
@@ -120,9 +122,9 @@ async function run(): Promise<number> {
         result = { ok: false, error: "the laptop's screen changed size, so the client stopped" };
       } else if (raw?.type === "ping") result = { pong: true };
       else {
-        const action = parseAction(raw);
-        say(`Doing ${JSON.stringify(action)}`);
-        result = await desktop.act(action, control.signal);
+        const step = parseStep(raw);
+        say(stepInWords(step));
+        result = await steps.handle(step, control.signal);
       }
     } catch (err) {
       if (control.signal.aborted) return say("Called off.");
