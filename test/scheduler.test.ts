@@ -414,7 +414,7 @@ test("POST /api/schedules/:id/run queues one run, answers a repeat with the same
   const bobProvider = vault.add(BOB, { name: "claude", kind: "claude_cli" });
   const bobBot = bots.create(BOB, { name: "Bob's", instructions: "", selection: { providerId: bobProvider.id, model: "sonnet" }, tools: [] });
   const bobs = scheduler.create(BOB, { botId: bobBot.id, cron: "* * * * *", prompt: "Bob's prompt" });
-  const unused = async () => {
+  const unused = (): never => {
     throw new Error("not used by these tests");
   };
   const server: Server = createWebServer({
@@ -422,7 +422,7 @@ test("POST /api/schedules/:id/run queues one run, answers a repeat with the same
     bots,
     chat: createChat(db, bots, { run: unused }),
     search: createSearch(db),
-    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused } }),
+    settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db, bots }),
     usage: createUsageApi({ db, bots }),
