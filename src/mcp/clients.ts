@@ -11,6 +11,19 @@ export type McpClientId = { clientId: string; source: "registered" | "typed"; re
 type Row = { issuer: string; redirect_uri: string; client_id: string; source: "registered" | "typed" };
 
 /**
+ * The client id kept for an owner's server, and the authorization server it was made with. A refresh needs only these: it
+ * does not use the callback address, so it does not depend on which address the browser reached Deorbital at.
+ */
+export function findMcpClient(db: DatabaseSync, owner: OwnerId, resource: string): { issuer: string; clientId: string } | undefined {
+  const row = db.prepare("SELECT issuer, client_id FROM mcp_clients WHERE owner_id = ? AND server_url = ?").get(owner, resource) as { issuer: string; client_id: string } | undefined;
+  return row && { issuer: row.issuer, clientId: row.client_id };
+}
+
+/** Forget the client id for a server, for example when the owner disconnects it. False if there was none. */
+export const forgetMcpClient = (db: DatabaseSync, owner: OwnerId, resource: string): boolean =>
+  db.prepare("DELETE FROM mcp_clients WHERE owner_id = ? AND server_url = ?").run(owner, resource).changes > 0;
+
+/**
  * The client ids an owner signs in to remote MCP servers with, one per owner and server URL (#270). A client id is not a
  * secret; there is no client secret anywhere here.
  */
@@ -48,7 +61,7 @@ export function createMcpClients(db: DatabaseSync, opts: RegistrationOptions) {
     },
 
     /** Forget the client id for a server, for example when the owner disconnects it. False if there was none. */
-    forget: (owner: OwnerId, resource: string): boolean => db.prepare("DELETE FROM mcp_clients WHERE owner_id = ? AND server_url = ?").run(owner, resource).changes > 0,
+    forget: (owner: OwnerId, resource: string): boolean => forgetMcpClient(db, owner, resource),
   };
 }
 

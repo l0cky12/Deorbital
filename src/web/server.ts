@@ -301,6 +301,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, mcpServersApi().list(owner));
     } else if (at("POST", "/api/mcp-servers")) {
       json(res, 201, await mcpServersApi().add(owner, await readJson(req)));
+    } else if ((m = at("POST", `/api/mcp-servers/${ID}/disconnect`))) {
+      json(res, 200, await mcpServersApi().disconnect(owner, m[1]!));
     } else if ((m = at("DELETE", `/api/mcp-servers/${ID}`))) {
       await mcpServersApi().remove(owner, m[1]!);
       json(res, 200, { removed: m[1] });
