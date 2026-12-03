@@ -165,11 +165,11 @@ function describe(a: Action, laptop: string): string {
 /**
  * What an approval card for this tool shows: the action, the screenshot it was proposed on if one was taken, and the
  * window the laptop said it reaches (null for none, and for an action that reaches no window). On a click into a
- * window, `withoutCard` is how many typing and key actions in that window approving it lets run without a card.
+ * window, `withoutCard` is how many key presses in that window approving it lets run without a card.
  */
 export type ComputerApproval = { action: Action; screenshotId: number | null; screen: Size | null; target: Target; withoutCard?: number };
 
-/** How many typing and key actions a run may make without a card, in windows the owner approved a click into. */
+/** How many key presses a run may make without a card, in windows the owner approved a click into. */
 const WITHOUT_CARD_PER_RUN = 20;
 
 /**
@@ -212,8 +212,8 @@ export function createComputerTool(
     owner: OwnerId;
     bot: Pick<Bot, "id" | "name" | "selection" | "computer">;
     signal?: AbortSignal;
-    /** Typing in a window the owner approved a click into may run without a card. False for a run someone else started. */
-    typingPass: boolean;
+    /** A key press in a window the owner approved a click into may run without a card. False for a run someone else started. */
+    keyPass: boolean;
   },
 ) {
   const { db, link, key, secrets } = deps;
@@ -233,7 +233,7 @@ export function createComputerTool(
   /** One action per round: a second one would aim at a screen the model has not seen. */
   let actedThisRound = false;
   /**
-   * The window the owner last approved a click into, on the laptop's stream of then. Typing and keys there run without
+   * The window the owner last approved a click into, on the laptop's stream of then. Key presses there run without
    * a card, `WITHOUT_CARD_PER_RUN` times a run. Any card in the run that is denied, blocked or not answered ends it.
    */
   let pass: { window: WindowInfo; connection: number } | undefined;
@@ -341,7 +341,7 @@ export function createComputerTool(
   return {
     definition: computerDefinition(system, laptopName, { allowed, secrets: secrets.names(owner) }),
     loop,
-    /** A call in this run was denied, blocked or not answered: from now on typing asks again, until another click. */
+    /** A call in this run was denied, blocked or not answered: from now on key presses ask again, until another click. */
     endPass() {
       pass = undefined;
     },
@@ -384,8 +384,8 @@ export function createComputerTool(
           }
         }
         const covered =
-          who.typingPass &&
-          (action.type === "type" || (action.type === "key" && staysInWindow(action.keys))) &&
+          who.keyPass &&
+          action.type === "key" && staysInWindow(action.keys) && // typed text keeps its card: it may open a window that takes the rest
           withoutCard < WITHOUT_CARD_PER_RUN &&
           pass !== undefined &&
           pass.connection === s.connection &&
@@ -395,7 +395,7 @@ export function createComputerTool(
           target.program === pass.window.program;
         let why: string | undefined;
         /** A left click or a double-click. Another button can open a menu that takes the keyboard, as Openbox's title bar does. */
-        const clicks = who.typingPass && (action.type === "double_click" || (action.type === "click" && (action.button ?? "left") === "left"));
+        const clicks = who.keyPass && (action.type === "double_click" || (action.type === "click" && (action.button ?? "left") === "left"));
         const locatedOn = s.connection;
         const approval: ComputerApproval = {
           action,

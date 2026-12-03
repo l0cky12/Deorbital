@@ -720,7 +720,7 @@ test("a computer run on a model with no zero-retention endpoint is sent without 
   assert.ok(s.seen.every((w) => w.provider === undefined));
 });
 
-// ---- typing in a window the owner approved a click into ---------------------------------------------------------
+// ---- key presses in a window the owner approved a click into ------------------------------------------
 
 const click = computerCall({ action: "click", x: 100, y: 200 });
 const typing = (text: string) => computerCall({ action: "type", text });
@@ -729,7 +729,7 @@ const asked = (person: ReturnType<typeof owner>): string[] => person.asked.map((
 /** The editor with the keyboard after typing in it: the same window, whose title now marks unsaved changes. */
 const EDITED: WindowInfo = { ...EDITOR, title: "*Notes" };
 
-test("after the owner approves a click into a window, typing and editing keys in that window run without a card, and the log says why", async () => {
+test("after the owner approves a click into a window, editing keys in that window run without a card, typed text still asks, and the log says why", async () => {
   const s = await setup(script(computerCall({ action: "screenshot" }), click, typing("hello\n"), press("ctrl+s"), press("Return"), press("shift+Tab")), {
     laptop: { window: (aim) => (aim === "keyboard" ? EDITED : EDITOR) },
   });
@@ -737,7 +737,7 @@ test("after the owner approves a click into a window, typing and editing keys in
   assert.equal(await ask(s), "Done.");
   person.stop();
 
-  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)"], "the title changed as it was typed in, but the window did not");
+  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", 'Type "hello\\n"'], "the title changed as it was typed in, but the window did not");
   assert.equal(s.laptop.actions.length, 6, "every action ran");
   assert.deepEqual((s.laptop.steps.at(-1) as Extract<Step, { type: "act" }>).approved, EDITED, "the laptop still checks each action's window");
   const log = listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, kind: "action" }).reverse();
@@ -746,16 +746,17 @@ test("after the owner approves a click into a window, typing and editing keys in
     [
       ["ran", undefined],
       ["ran", undefined],
-      ...[1, 2, 3, 4].map((n) => ["ran", `No card: you approved a click into this window earlier in this run (${n} of 20 without a card)`]),
+      ["ran", undefined],
+      ...[1, 2, 3].map((n) => ["ran", `No card: you approved a click into this window earlier in this run (${n} of 20 without a card)`]),
     ],
   );
-  assert.equal(listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, kind: "approval" }).length, 2, "only the cards shown count as approvals");
+  assert.equal(listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, kind: "approval" }).length, 3, "only the cards shown count as approvals");
 });
 
-test("typing asks when no click was approved first, or when the keyboard is on another window of the same app", async () => {
+test("a key asks when no click was approved first, or when the keyboard is on another window of the same app", async () => {
   const dialog: WindowInfo = { ...EDITOR, id: "52428900", title: "Save As" };
-  let keyboardLookups = 0; // the third is after "second", which opened the dialog
-  const s = await setup(script(computerCall({ action: "screenshot" }), typing("first"), click, typing("second"), typing("report.txt")), {
+  let keyboardLookups = 0; // the third is after ctrl+s, which opened the dialog
+  const s = await setup(script(computerCall({ action: "screenshot" }), press("Return"), click, press("ctrl+s"), press("Return")), {
     laptop: {
       located: (aim) => void (aim === "keyboard" && keyboardLookups++),
       window: (aim) => (aim === "keyboard" && keyboardLookups >= 3 ? dialog : EDITOR),
@@ -764,7 +765,7 @@ test("typing asks when no click was approved first, or when the keyboard is on a
   const person = owner(s.db);
   await ask(s);
   person.stop();
-  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', 'Type "first"', "Click at (100, 200)", 'Type "report.txt"']);
+  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Press Return", "Click at (100, 200)", "Press Return"]);
   assert.deepEqual((person.asked[3].detail as ComputerApproval).target, dialog, "the card names the window the keys would reach");
 });
 
@@ -803,25 +804,25 @@ test("every click, scroll and type_secret still asks, and keys that can act outs
 
 test("a denied card takes away the window's pass until the owner approves another click", async () => {
   const scroll = computerCall({ action: "scroll", x: 10, y: 10, direction: "down", amount: 1 });
-  const s = await setup(script(computerCall({ action: "screenshot" }), click, typing("a"), scroll, typing("b"), click, typing("c")));
+  const s = await setup(script(computerCall({ action: "screenshot" }), click, press("Return"), scroll, press("BackSpace"), click, press("Delete")));
   const person = owner(s.db, (a) => (a.summary.startsWith("Scroll") ? "denied" : "approved"));
   await ask(s);
   person.stop();
-  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", "Scroll down 1 step at (10, 10)", 'Type "b"', "Click at (100, 200)"]);
-  assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "click", "type", "type", "click", "type"]);
+  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", "Scroll down 1 step at (10, 10)", "Press BackSpace", "Click at (100, 200)"]);
+  assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "click", "key", "key", "click", "key"]);
 });
 
 test("a pass covers 20 actions a run; after that each one asks again", async () => {
-  const s = await setup(script(computerCall({ action: "screenshot" }), click, ...Array.from({ length: 22 }, (_, i) => typing(`line ${i + 1}`))), { computer: { maxSteps: 40 } });
+  const s = await setup(script(computerCall({ action: "screenshot" }), click, ...Array.from({ length: 22 }, () => press("Return"))), { computer: { maxSteps: 40 } });
   const person = owner(s.db);
   await ask(s);
   person.stop();
-  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", 'Type "line 21"', 'Type "line 22"']);
+  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", "Press Return", "Press Return"]);
   assert.equal(s.laptop.actions.length, 24);
 });
 
 test("a block rule set while a click's card waits blocks the click, though the owner then approves it, and grants no pass", async () => {
-  const s = await setup(script(computerCall({ action: "screenshot" }), click, typing("a")));
+  const s = await setup(script(computerCall({ action: "screenshot" }), click, press("a")));
   const person = owner(s.db, (a) => {
     if (a.summary.startsWith("Click")) setRule(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, tool: "computer", rule: "block" });
     return "approved";
@@ -833,7 +834,7 @@ test("a block rule set while a click's card waits blocks the click, though the o
 });
 
 test("a pass never outlasts a block rule: typing is blocked, and lifting the rule does not bring the pass back", async () => {
-  const steps = script(computerCall({ action: "screenshot" }), click, typing("a"), typing("b"));
+  const steps = script(computerCall({ action: "screenshot" }), click, press("a"), press("b"));
   let s: Awaited<ReturnType<typeof setup>>;
   s = await setup((w, n) => {
     if (n === 3) setRule(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, tool: "computer", rule: "block" }); // after the click ran
@@ -844,8 +845,8 @@ test("a pass never outlasts a block rule: typing is blocked, and lifting the rul
   await ask(s);
   person.stop();
   assert.equal(toolResults(s.seen[3]).at(-1)!.reason, "blocked");
-  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", 'Type "b"']);
-  assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "click", "type"]);
+  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", "Press b"]);
+  assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "click", "key"]);
 });
 
 test("a right-click grants no pass, since it can open a menu that takes the keyboard", async () => {
@@ -858,39 +859,39 @@ test("a right-click grants no pass, since it can open a menu that takes the keyb
 });
 
 test("a run someone else started gets no pass: a woken run asks for every action", async () => {
-  const s = await setup(script(computerCall({ action: "screenshot" }), click, typing("a")));
+  const s = await setup(script(computerCall({ action: "screenshot" }), click, press("a")));
   const person = owner(s.db);
   const conv = s.chat.start(LOCAL_OWNER, s.bot.id);
   await s.chat.send(LOCAL_OWNER, conv.id, "Type a.", { source: "wake" });
   person.stop();
-  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", 'Type "a"']);
+  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", "Press a"]);
   assert.equal((person.asked[1].detail as ComputerApproval).withoutCard, undefined);
 });
 
 test("a click whose card was answered after the laptop reconnected grants no pass", async () => {
   let s: Awaited<ReturnType<typeof setup>>;
-  s = await setup(script(computerCall({ action: "screenshot" }), click, typing("a")));
+  s = await setup(script(computerCall({ action: "screenshot" }), click, press("a")));
   const person = owner(s.db, (a) => {
     if (a.summary.startsWith("Click")) s.laptop.reconnect();
     return "approved";
   });
   await ask(s);
   person.stop();
-  assert.deepEqual(asked(person).at(-1), 'Type "a"');
+  assert.deepEqual(asked(person).at(-1), "Press a");
 });
 
 test("a denied card for another tool in the run ends the pass too", async () => {
   const fetch = { role: "assistant", content: null, tool_calls: [{ id: "call_http", type: "function", function: { name: "http_request", arguments: JSON.stringify({ method: "GET", url: "https://example.com/" }) } }] };
-  const s = await setup(script(computerCall({ action: "screenshot" }), click, fetch, typing("a")), { tools: ["computer", "http_request"] });
+  const s = await setup(script(computerCall({ action: "screenshot" }), click, fetch, press("a")), { tools: ["computer", "http_request"] });
   const person = owner(s.db, (a) => (a.tool === "http_request" ? "denied" : "approved"));
   await ask(s);
   person.stop();
   assert.equal(toolResults(s.seen[3]).at(-1)!.reason, "denied");
-  assert.deepEqual(asked(person).at(-1), 'Type "a"');
+  assert.deepEqual(asked(person).at(-1), "Press a");
 });
 
 test("the laptop reconnecting ends the pass, since a window id means nothing on another stream", async () => {
-  const steps = script(computerCall({ action: "screenshot" }), click, typing("a"));
+  const steps = script(computerCall({ action: "screenshot" }), click, press("a"));
   let s: Awaited<ReturnType<typeof setup>>;
   s = await setup((w, n) => {
     if (n === 3) s.laptop.reconnect(); // after the click ran
@@ -899,6 +900,6 @@ test("the laptop reconnecting ends the pass, since a window id means nothing on 
   const person = owner(s.db);
   await ask(s);
   person.stop();
-  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", 'Type "a"']);
+  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", "Press a"]);
   assert.equal(s.laptop.actions.length, 3);
 });

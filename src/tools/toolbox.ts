@@ -279,7 +279,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
       const computer =
         opts.computer && bot.tools.includes(COMPUTER_TOOL) && (!helper || HELPER_ALLOWED.computer)
-          ? createComputerTool({ db, ...opts.computer }, { owner, bot, signal, typingPass: !asksForEveryTool(turn.source) })
+          ? createComputerTool({ db, ...opts.computer }, { owner, bot, signal, keyPass: !asksForEveryTool(turn.source) })
           : undefined;
       const tools = bot.tools.filter(
         (name): name is BuiltinTool =>
