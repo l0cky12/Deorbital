@@ -289,8 +289,10 @@ test("the usage page's empty state: with no bots it shows where to start, not an
     createElement: (tag: string) => new StubElement(tag),
     getElementById: (id: string) => (id === "rows" ? rows : id === "status" ? status : null),
   };
-  runInNewContext(script, { document, fetch: (path: string) => fetch(base + path) });
-  await new Promise((r) => setTimeout(r, 25));
+  // A slow answer, like a busy machine gives: the test must wait for the page, not for a fixed time.
+  const slowFetch = async (path: string) => (await new Promise((r) => setTimeout(r, 100)), fetch(base + path));
+  runInNewContext(script, { document, fetch: slowFetch });
+  await until(() => rows.children.length > 0 || status.textContent !== "", "the page to draw its rows or an error");
 
   assert.equal(status.textContent, "", "the page must not surface an error on first paint");
   assert.equal(rows.children.length, 1);
@@ -300,6 +302,14 @@ test("the usage page's empty state: with no bots it shows where to start, not an
   assert.equal(td.textContent, "No bots yet. Create one in Settings.");
   assert.equal(td.colSpan, 7);
 });
+
+async function until(check: () => boolean, what: string, ms = 5000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
 
 function setupWithoutBots() {
   const db = openDb(join(tmp, "app.db"));
