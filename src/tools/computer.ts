@@ -325,6 +325,10 @@ export function createComputerTool(
   /** The run's hold on the laptop, from its first action or `claim`. The kill switch and a revoke end it. */
   const hold = (): LinkSession => (session ??= link.session(owner, laptop.id));
 
+  /** Why the run is past its time limit, or undefined. Checked before each round and again as an approved action is sent. */
+  const overTime = (): string | undefined =>
+    now().getTime() - started >= settings.maxMinutes * 60_000 ? `Stopped: this run reached its limit of ${settings.maxMinutes} minutes.` : undefined;
+
   const loop: ScreenLoop = {
     claim() {
       hold();
@@ -333,7 +337,8 @@ export function createComputerTool(
       actedThisRound = false;
       if (session?.ended) return "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.";
       if (rounds >= settings.maxSteps) return `Stopped: this run reached its limit of ${settings.maxSteps} steps.`;
-      if (now().getTime() - started >= settings.maxMinutes * 60_000) return `Stopped: this run reached its limit of ${settings.maxMinutes} minutes.`;
+      const late = overTime();
+      if (late) return late;
       if (last !== undefined && (last === null || last.costUsd === null)) return "Stopped: OpenRouter did not say what the last step cost, so the spend limit could not be checked.";
       const cost = spent?.costUsd ?? 0;
       const next = last?.costUsd ?? 0;
@@ -436,6 +441,11 @@ export function createComputerTool(
           approval,
           covered,
           async run() {
+            const late = overTime(); // an approval can come after the deadline
+            if (late) {
+              outcome = "refused";
+              return refuse("time_limit", late);
+            }
             if (covered) why = `No card: you approved a click into this window earlier in this run (${++withoutCard} of ${WITHOUT_CARD_PER_RUN} without a card)`;
             if (clicks) pass = target && s.connection === locatedOn ? { window: target, connection: locatedOn } : undefined;
             const sent = withSecretRevealed(action);

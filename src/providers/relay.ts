@@ -34,7 +34,8 @@ export type Relay = {
   close(): Promise<void>;
 };
 
-type RpcRequest = { id?: string | number | null; method: string; params?: unknown };
+type RpcId = string | number;
+type RpcRequest = { id?: RpcId | null; method: string; params?: unknown };
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
 const text = (t: string): Content => ({ type: "text", text: t });
@@ -55,6 +56,8 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
   const token = randomBytes(32).toString("base64url");
   let steps = 0;
   let busy = false;
+  /** Requests still waiting for their answer, by id, so a cancel notice can end one. */
+  const open = new Map<RpcId, AbortController>();
 
   const definitions = [
     { name: computer.name, description: computer.description, inputSchema: computer.parameters },
@@ -83,7 +86,7 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
     ];
   }
 
-  async function useComputer(args: unknown): Promise<{ content: Content[]; isError?: boolean }> {
+  async function useComputer(args: unknown, gone: AbortSignal): Promise<{ content: Content[]; isError?: boolean }> {
     if (opts.signal.aborted) return { content: [text("this run has ended")], isError: true };
     if (busy) return { content: [text("one action at a time: wait for the last result, look at its screenshot, then call again")], isError: true };
     const limit = tools.screen.stopReason({ rounds: steps, spent: undefined, last: undefined });
@@ -92,17 +95,21 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
       return { content: [text(limit)], isError: true };
     }
     busy = true;
+    const cancel = AbortSignal.any([opts.signal, gone]);
     try {
-      const result = await tools.call(COMPUTER_TOOL, args);
+      const result = await tools.call(COMPUTER_TOOL, args, cancel);
       const shot = tools.screen.takeScreenshot();
       return { content: [text(result), ...(shot ? [text(SCREENSHOT_NOTE), { type: "image" as const, data: shot.data, mimeType: shot.mime }] : [])] };
+    } catch (err) {
+      if (cancel.aborted) return { content: [text("this call was cancelled before it ran")], isError: true };
+      throw err;
     } finally {
       busy = false;
       steps += 1; // once done, as a round counts on OpenRouter, so the last allowed step is not cut off while it waits
     }
   }
 
-  async function answer(req: RpcRequest): Promise<unknown> {
+  async function answer(req: RpcRequest, gone: AbortSignal): Promise<unknown> {
     switch (req.method) {
       case "initialize": {
         const asked = isRecord(req.params) && typeof req.params.protocolVersion === "string" ? req.params.protocolVersion : "2025-06-18";
@@ -115,7 +122,7 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
       case "tools/call": {
         const params = isRecord(req.params) ? req.params : {};
         const args = isRecord(params.arguments) ? params.arguments : {};
-        if (params.name === COMPUTER_TOOL) return useComputer(args);
+        if (params.name === COMPUTER_TOOL) return useComputer(args, gone);
         if (params.name === PERMISSION_TOOL && opts.permissionTool) return { content: permission(args) };
         return { content: [text(`no tool named ${String(params.name)}`)], isError: true };
       }
@@ -124,9 +131,9 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
     }
   }
 
-  async function reply(req: RpcRequest): Promise<unknown> {
+  async function reply(req: RpcRequest, gone: AbortSignal): Promise<unknown> {
     try {
-      return { jsonrpc: "2.0", id: req.id, result: await answer(req) };
+      return { jsonrpc: "2.0", id: req.id, result: await answer(req, gone) };
     } catch (err) {
       const code = isRecord(err) && typeof err.rpcCode === "number" ? err.rpcCode : -32603;
       if (code === -32603) console.error("screen relay call failed:", err);
@@ -152,8 +159,21 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
       return void res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }));
     }
     if (!isRecord(body) || typeof body.method !== "string") return void res.writeHead(400).end();
-    if (body.id === undefined || body.id === null) return void res.writeHead(202).end(); // a notification
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(await reply(body as RpcRequest)));
+    if (body.id === undefined || body.id === null) {
+      if (body.method === "notifications/cancelled" && isRecord(body.params)) open.get(body.params.requestId as RpcId)?.abort();
+      return void res.writeHead(202).end(); // a notification
+    }
+    // The CLI gave up on this request, by notice or by closing its connection: a call waiting for approval then ends.
+    const id = body.id as RpcId;
+    const gone = new AbortController();
+    res.once("close", () => gone.abort());
+    open.set(id, gone);
+    try {
+      const answered = JSON.stringify(await reply(body as RpcRequest, gone.signal));
+      if (!res.destroyed) res.writeHead(200, { "Content-Type": "application/json" }).end(answered);
+    } finally {
+      open.delete(id);
+    }
   }
 
   const server = createServer((req, res) => {

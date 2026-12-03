@@ -12,8 +12,8 @@ import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createDevices } from "../src/devices/devices.ts";
 import { createLink } from "../src/devices/link.ts";
 import { createComputerSecrets } from "../src/devices/secrets.ts";
-import { CLAUDE_TESTED } from "../src/providers/claude.ts";
-import { CODEX_LOCKED, CODEX_TESTED } from "../src/providers/codex.ts";
+import { CLAUDE_TESTED, claudeDriver } from "../src/providers/claude.ts";
+import { CODEX_LOCKED, CODEX_TESTED, codexDriver } from "../src/providers/codex.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { startRelay } from "../src/providers/relay.ts";
 import { CLI_RUN } from "../src/tools/computer.ts";
@@ -43,7 +43,7 @@ afterEach(() => {
 const screenshot: Call = { args: { action: "screenshot" } };
 const click = (x = 100, y = 200): Call => ({ args: { action: "click", x, y } });
 
-async function setup(kind: Kind, plan: Plan, o: { computer?: Partial<ComputerSettings>; laptop?: Parameters<typeof fakeLaptop>[2]; secrets?: Record<string, string> } = {}) {
+async function setup(kind: Kind, plan: Plan, o: { name?: string; computer?: Partial<ComputerSettings>; laptop?: Parameters<typeof fakeLaptop>[2]; secrets?: Record<string, string> } = {}) {
   const db = openDb(join(tmp, "app.db"));
   const key = loadMasterKey(join(tmp, "vault.key"));
   const vault = createVault(db, key);
@@ -64,17 +64,24 @@ async function setup(kind: Kind, plan: Plan, o: { computer?: Partial<ComputerSet
 
   const provider = vault.add(LOCAL_OWNER, { name: kind, kind });
   const bot: Bot = bots.create(LOCAL_OWNER, {
-    name: "Driver",
+    name: o.name ?? "Driver",
     instructions: "",
     selection: { providerId: provider.id, model: "sonnet" },
     tools: ["computer"],
     computer: { ...DEFAULT_COMPUTER, deviceId: laptop.id, allowedApps: [{ app: "gnome-text-editor" }], ...o.computer },
   });
   const toolbox = createToolbox(db, { approvalPollMs: 2, computer: { link, devices, key, secrets, now: () => clock.now } });
-  const chat = createChat(db, bots, createProviders(db, vault, { claudeCommand: command, codexCommand: command, retry: { maxRetries: 0 } }), toolbox);
+  const openRouterCalls: string[] = [];
+  const openRouterFetch: typeof fetch = async (input) => {
+    openRouterCalls.push(String(input));
+    return new Response("{}", { status: 500 });
+  };
+  const providers = createProviders(db, vault, { claudeCommand: command, codexCommand: command, retry: { maxRetries: 0 }, openRouter: { fetch: openRouterFetch } });
+  const chat = createChat(db, bots, providers, toolbox);
   const cli = (): LogEntry[] => (existsSync(cliLog) ? readFileSync(cliLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as LogEntry) : []);
   const ask = async (text = "Open the editor and click Save."): Promise<string> => (await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, text)).assistant.content;
-  return { db, link, devices, laptop, clock, bot, cli, cliLog, ask };
+  const stopAll = () => createLinkApi({ db, devices, link }).stop(LOCAL_OWNER);
+  return { db, vault, providers, openRouterCalls, link, devices, laptop, clock, bot, cli, cliLog, ask, toolbox, command, stopAll };
 }
 
 const results = (log: LogEntry[]) => log.filter((e) => e.kind === "result");
@@ -150,7 +157,7 @@ for (const kind of KINDS) {
   });
 
   test(`${kind}: an action on an app outside the allowed list is refused before anyone is asked`, async () => {
-    const s = await setup(kind, { calls: [screenshot, click()] }, { laptop: { window: () => ({ title: "Terminal", class: "XTerm", program: "xterm" }) } });
+    const s = await setup(kind, { calls: [screenshot, click()] }, { laptop: { window: () => ({ id: "62914567", title: "Terminal", class: "XTerm", program: "xterm" }) } });
     const person = owner(s.db);
     await s.ask();
     person.stop();
@@ -190,7 +197,7 @@ for (const kind of KINDS) {
     const person = owner(s.db);
     const reply = s.ask();
     await until(() => s.laptop.actions.some((a) => a.type === "type"), "the laptop to start typing");
-    createLinkApi({ db: s.db, devices: s.devices, link: s.link }).stop(LOCAL_OWNER);
+    s.stopAll();
 
     assert.equal(await reply, "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.");
     person.stop();
@@ -203,7 +210,7 @@ for (const kind of KINDS) {
     const s = await setup(kind, { calls: [], hang: true });
     const reply = s.ask();
     await until(() => s.cli().some((e) => e.kind === "tools"), "the CLI to list its tools");
-    createLinkApi({ db: s.db, devices: s.devices, link: s.link }).stop(LOCAL_OWNER);
+    s.stopAll();
 
     assert.equal(await reply, "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.");
     assert.equal(alive(s.cli()[0].pid!), false);
@@ -221,11 +228,40 @@ for (const kind of KINDS) {
     await until(() => waiting !== undefined, "the click's card");
     s.clock.now = new Date(s.clock.now.getTime() + 5 * 60_000);
     await new Promise((r) => setTimeout(r, 400)); // the run has seen its limit; the CLI takes a second to exit
-    resolveApproval(s.db, { ownerId: LOCAL_OWNER, id: waiting!.id, decision: "approved" });
+    assert.equal(resolveApproval(s.db, { ownerId: LOCAL_OWNER, id: waiting!.id, decision: "approved" }), false, "the card closed when the run ended");
 
     assert.equal(await reply, "Stopped: this run reached its limit of 5 minutes.");
     person.stop();
     assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot"]);
+  });
+
+  test(`${kind}: an action approved after the time limit, before the run notices, never reaches the laptop`, async () => {
+    const s = await setup(kind, { calls: [screenshot, click()], hang: true }, { computer: { maxMinutes: 5 } });
+    let waiting: Approval | undefined;
+    const person = owner(s.db, (a) => {
+      if (!a.summary.startsWith("Click")) return "approved";
+      waiting = a;
+      return "wait";
+    });
+    const reply = s.ask();
+    await until(() => waiting !== undefined, "the click's card");
+    s.clock.now = new Date(s.clock.now.getTime() + 5 * 60_000);
+    assert.ok(resolveApproval(s.db, { ownerId: LOCAL_OWNER, id: waiting!.id, decision: "approved" }));
+
+    assert.equal(await reply, "Stopped: this run reached its limit of 5 minutes.");
+    person.stop();
+    assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot"]);
+  });
+
+  test(`${kind}: the kill switch pressed the moment the run starts ends it before the CLI acts`, async () => {
+    const s = await setup(kind, { calls: [screenshot], hang: true });
+    const tools = s.toolbox.forBot(LOCAL_OWNER, s.bot, undefined, { source: "chat" });
+    const driver = kind === "claude_cli" ? claudeDriver(s.command) : codexDriver(s.command);
+    const run = driver.run({ model: "sonnet", prompt: "Take a screenshot.", tools });
+    s.stopAll();
+
+    assert.equal((await run).text, "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.");
+    assert.deepEqual(s.laptop.actions, []);
   });
 
   test(`${kind}: a bot whose laptop was revoked does not fall back to the CLI's own tools`, async () => {
@@ -233,6 +269,15 @@ for (const kind of KINDS) {
     s.devices.revoke(LOCAL_OWNER, s.laptop.id);
     await assert.rejects(s.ask(), /Driver may use a laptop's screen, but its laptop is not picked or no longer paired/);
     assert.deepEqual(s.cli(), [], "the CLI never ran");
+  });
+
+  test(`${kind}: a bot whose laptop was revoked does not fall back to another provider, whatever its name says`, async () => {
+    const s = await setup(kind, { calls: [screenshot] }, { name: "Rate Limit Checker" });
+    const other = s.vault.add(LOCAL_OWNER, { name: "OpenRouter", kind: "openrouter", apiKey: "sk-or-test" });
+    s.providers.setFallback(LOCAL_OWNER, { providerId: other.id, model: "some/model" });
+    s.devices.revoke(LOCAL_OWNER, s.laptop.id);
+    await assert.rejects(s.ask(), /its laptop is not picked or no longer paired/);
+    assert.deepEqual(s.openRouterCalls, [], "the prompt never went to the fallback");
   });
 
   test(`${kind}: the step limit ends the run, and the CLI with it`, async () => {
@@ -244,6 +289,15 @@ for (const kind of KINDS) {
     assert.equal(reply, "Stopped: this run reached its limit of 2 steps.");
     assert.equal(s.laptop.actions.length, 2);
     assert.equal(alive(s.cli()[0].pid!), false);
+  });
+
+  test(`${kind}: the last step the limit allows still runs when its approval is slow`, async () => {
+    const s = await setup(kind, { calls: [screenshot] }, { computer: { maxSteps: 1 } });
+    const asked = Date.now();
+    const person = owner(s.db, () => (Date.now() - asked > 600 ? "approved" : "wait"));
+    await s.ask();
+    person.stop();
+    assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot"]);
   });
 
   test(`${kind}: the time limit ends the run while the CLI thinks between calls`, async () => {
@@ -338,6 +392,45 @@ test("the relay answers only a request with its token", async () => {
     assert.equal(calls, 0, "nothing reached the computer tool");
     assert.equal((await call(`Bearer ${relay.token}`)).status, 200);
     assert.equal(calls, 1);
+  } finally {
+    await relay.close();
+  }
+});
+
+test("the relay ends a call's wait when the CLI cancels it, by notice or by hanging up", async () => {
+  const cancelled: unknown[] = [];
+  const relay = await startRelay(
+    {
+      definitions: [{ name: "computer", description: "", parameters: {} }],
+      call: (_name, _args, cancel) =>
+        new Promise((_, reject) =>
+          cancel!.addEventListener("abort", () => {
+            cancelled.push(cancel!.reason);
+            reject(cancel!.reason);
+          }),
+        ),
+      screen: { claim() {}, stopReason: () => undefined, takeScreenshot: () => undefined, end() {} },
+    },
+    { permissionTool: false, signal: new AbortController().signal, stop() {} },
+  );
+  const post = (body: unknown, signal?: AbortSignal) =>
+    fetch(relay.url, { method: "POST", signal, headers: { "Content-Type": "application/json", Authorization: `Bearer ${relay.token}` }, body: JSON.stringify(body) });
+  const callComputer = (id: number, signal?: AbortSignal) => post({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "computer", arguments: { action: "screenshot" } } }, signal);
+  try {
+    const hangUp = new AbortController();
+    const first = callComputer(1, hangUp.signal);
+    await new Promise((r) => setTimeout(r, 50));
+    hangUp.abort();
+    await assert.rejects(first);
+    await until(() => cancelled.length === 1, "the hung-up call to end");
+
+    const second = callComputer(2);
+    await new Promise((r) => setTimeout(r, 50));
+    await post({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 2 } });
+    const answer = (await (await second).json()) as { result: { isError: boolean; content: { text: string }[] } };
+    assert.equal(cancelled.length, 2);
+    assert.ok(answer.result.isError);
+    assert.match(answer.result.content[0].text, /cancelled/);
   } finally {
     await relay.close();
   }

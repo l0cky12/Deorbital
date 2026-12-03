@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { asksForEveryTool, checkTool, getApproval, listRules, type Risk, type RunSource } from "../approvals/approvals.ts";
+import { asksForEveryTool, checkTool, getApproval, listRules, resolveApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
 import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
 import type { ToolName } from "../bots/tools.ts";
@@ -302,7 +302,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       for (const t of mcpTools) granted.set(t.name, mcpTool(t, signal));
       if (computer) granted.set(COMPUTER_TOOL, computer.gated);
 
-      async function call(name: string, args: unknown): Promise<string> {
+      async function call(name: string, args: unknown, cancel?: AbortSignal): Promise<string> {
         const tool = granted.get(name);
         if (!tool) return refused("unknown_tool", `you have no tool named ${name}`);
         const pending = tool.prepare(args);
@@ -328,10 +328,17 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         }
         if (verdict.outcome === "pending") {
           const answer = (): string | undefined => getApproval(db, { ownerId: owner, id: verdict.approvalId })?.status;
+          const wait = signal && cancel ? AbortSignal.any([signal, cancel]) : (signal ?? cancel);
           let status = answer();
-          while (status === "pending") {
-            await sleep(approvalPollMs, signal);
-            status = answer();
+          try {
+            while (status === "pending") {
+              await sleep(approvalPollMs, wait);
+              status = answer();
+            }
+          } catch (err) {
+            // Nobody waits for this call any more: close its card, so a late approval cannot send it.
+            resolveApproval(db, { ownerId: owner, id: verdict.approvalId, decision: "denied" });
+            throw err;
           }
           const decision = status === "approved" ? "approved" : "denied";
           recordApproval(db, { ...subject, action: name, decision, detail: { summary: prepared.summary, status } });

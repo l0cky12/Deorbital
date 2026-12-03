@@ -92,32 +92,30 @@ export function codexDriver(command = "codex"): Driver {
       return parseModels(JSON.parse(stdout));
     },
     async run({ model, prompt, cwd, signal, onText, tools }) {
-      const dir = await mkdtemp(join(tmpdir(), "deorbital-codex-"));
-      try {
+      const screen = screenTools(tools);
+      const exec = async (dir: string, args: string[], opts: { signal?: AbortSignal; env?: NodeJS.ProcessEnv }): Promise<RunResult> => {
         const answerFile = join(dir, "answer.txt");
-        const base = ["exec", "-m", model, "-o", answerFile];
-        const read = async () => {
-          const text = await readFile(answerFile, "utf8").catch(() => "");
-          if (text === "") throw new Error("codex finished without a final message");
-          return { text };
-        };
-        const screen = screenTools(tools);
-        let result: RunResult;
-        if (screen) {
-          result = await runOnScreen(cli, screen, { signal, permissionTool: false }, async (relay, configDir, stop) => {
-            const env = { ...process.env, [TOKEN_VARIABLE]: relay.token };
-            await runProcess(command, [...base, ...(await screenArgs(relay, configDir))], { stdin: prompt, cwd, signal: stop, env });
-            return read();
-          });
-        } else {
-          await runProcess(command, base, { stdin: prompt, cwd, signal });
-          result = await read();
+        await runProcess(command, ["exec", "-m", model, "-o", answerFile, ...args], { stdin: prompt, cwd, ...opts });
+        const text = await readFile(answerFile, "utf8").catch(() => "");
+        if (text === "") throw new Error("codex finished without a final message");
+        return { text };
+      };
+      let result: RunResult;
+      if (screen) {
+        // No await before this: the run holds the laptop from its first moment, so the kill switch cannot miss it.
+        result = await runOnScreen(cli, screen, { signal, permissionTool: false }, async (relay, dir, stop) =>
+          exec(dir, await screenArgs(relay, dir), { signal: stop, env: { ...process.env, [TOKEN_VARIABLE]: relay.token } }),
+        );
+      } else {
+        const dir = await mkdtemp(join(tmpdir(), "deorbital-codex-"));
+        try {
+          result = await exec(dir, [], { signal });
+        } finally {
+          await rm(dir, { recursive: true, force: true });
         }
-        onText?.(result.text);
-        return result;
-      } finally {
-        await rm(dir, { recursive: true, force: true });
       }
+      onText?.(result.text);
+      return result;
     },
   };
 }

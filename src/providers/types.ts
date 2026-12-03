@@ -12,7 +12,8 @@ export type ToolDefinition = { name: string; description: string; parameters: Re
  */
 export type ToolSet = {
   definitions: ToolDefinition[];
-  call(name: string, args: unknown): Promise<string>;
+  /** `cancel` ends this call's wait for the owner's approval and closes its card, as the turn's own signal does. */
+  call(name: string, args: unknown, cancel?: AbortSignal): Promise<string>;
   /** Present when the set holds the computer tool, whose run has its own limits and sends screenshots. */
   screen?: ScreenLoop;
   /**
