@@ -1,0 +1,56 @@
+{
+  "allowed": [
+    "quickshell",
+    "hyprland-desktop-notifications"
+  ],
+  "up": [
+    {
+      "monitor": "DP-4",
+      "level": 2,
+      "namespace": "quickshell",
+      "size": {
+        "width": 1024,
+        "height": 50
+      }
+    },
+    {
+      "monitor": "DP-4",
+      "level": 3,
+      "namespace": "hyprland-desktop-notifications",
+      "size": {
+        "width": 1024,
+        "height": 1280
+      }
+    },
+    {
+      "monitor": "HDMI-A-3",
+      "level": 2,
+      "namespace": "quickshell",
+      "size": {
+        "width": 2048,
+        "height": 50
+      }
+    },
+    {
+      "monitor": "HDMI-A-3",
+      "level": 3,
+      "namespace": "hyprland-desktop-notifications",
+      "size": {
+        "width": 2048,
+        "height": 864
+      }
+    },
+    {
+      "monitor": "HDMI-A-3",
+      "level": 3,
+      "namespace": "quickshell-timer",
+      "size": {
+        "width": 2048,
+        "height": 864
+      }
+    }
+  ],
+  "notAllowed": [
+    "quickshell-timer"
+  ]
+}

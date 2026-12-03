@@ -1,20 +1,32 @@
-# Hyprland client, phase 1: findings (#155, epic #138)
+# Hyprland client: findings (phase 1 #155, phase 2 #156, epic #138)
 
 Run on the Arch Linux Hyprland PC, as the signed-in user, with no root, no network and no model. Hyprland 0.57.2
 (Lua config), grim 1.5.0, slurp 1.5.0, wtype 0.4, wlrctl 0.2.2, wl-clipboard 2.3.0, jq 1.8.2, wev 1.1.0. All of them were
-already installed, so nothing was installed and no sudo was used. The monitors were DP-4, 1280x1024 turned a quarter
-(`transform 1`), and HDMI-A-3, 2560x1080 at x=1024. Both are at scale 1.
+already installed, so nothing was installed and no sudo was used. This PC is one test machine, not a target: it has two
+monitors (one turned a quarter, `transform 1`, and one wide one), both at scale 1, the Quickshell shell and a Lua config.
+Nothing about it is built into the client. The monitor, the sandbox workspace and the panels that never take the keyboard
+are the owner's settings.
 
 ## Verdict
 
-**Phase 2 (#156) is buildable on this evidence.** Screenshots, an exact pointer move, click, scroll, typing (including
-newline as Return), window reads and the clipboard all work as the signed-in user, on both monitors, and each result was
-read from what a real window received (`wev`), not from what the tool said it sent. The sandbox refusals work on the real
-desktop. A compositor-run `systemctl --user stop` stops a hung service.
+**Phase 1 (#155): screenshots, an exact pointer move, click, scroll, typing (including newline as Return), window reads
+and the clipboard all work as the signed-in user, and each result was read from what a real window received (`wev`), not
+from what the tool said it sent.** A compositor-run `systemctl --user stop` stops a hung service.
 
-Three things are **not** proven and phase 2 must not assume them (full list at the end): a fractional scale (this PC has
-none), the kill bind fired by a physical key press (software cannot press it, see finding 4), and the real
-`deorbital-client.service` (a dummy unit stood in).
+**Phase 2 (#156): the Hyprland `Backend` is built and the runbook ran against it on the real desktop, on every monitor
+this PC has and at a fractional scale: 82 of 82 checks each time.** That covers each laptop action through the shared
+steps and desktop code (screenshot, click, double click, move, scroll, type, type_secret, key, wait), the key blocklist
+and allowlist, a key refused because it is one of the owner's own binds, never-capture blanking and refusal, a stopped
+key press letting go of its modifier, the sandbox refusals, and finding 11 live.
+
+Not proven, and phase 2 does not claim it (full list at the end): rounding at a non-whole fractional size, monitors at
+negative positions, flipped and 180 or 270 degree transforms, the older `hyprland.conf` style and the old `movecursor`
+dispatcher, a desktop with no bar or another shell, a scratchpad over the sandbox on the real desktop, the physical kill
+key, and the real `deorbital-client.service` (phase 3).
+
+**About finding 11.** Phase 1's own write-up and code for finding 11 were in two commits that were lost before they were
+pushed. The text below and the code that implements it were rebuilt in phase 2 from the owner's description of them, and
+the live case was run again for real (runbook section 11). The first run's evidence is gone.
 
 ## Evidence
 
@@ -33,6 +45,18 @@ Run again with `docs/hyprland-proof/runbook.sh <monitor>` and `docs/hyprland-pro
 | CLI or module with mocked-subprocess tests, every command also run for real | `client/hyprland.ts`, `client/hyprland-probe.ts`, 23 unit tests | `client/test/hyprland.test.ts` |
 | Timing | below | `evidence/*/timing.json` |
 | No `ydotool`, `/dev/uinput` or `run_command` | a test asserts that only hyprctl, grim, wlrctl, wtype, wl-copy and wl-paste are ever run | `client/test/hyprland.test.ts` |
+
+Phase 2 results, from `docs/hyprland-proof/runbook.sh` (82 checks each, 82 passed, 0 failed, no check skipped):
+
+| Run | Layout size | Evidence |
+|---|---|---|
+| DP-4, scale 1, turned a quarter | 1024x1280 | `evidence/DP-4/results.txt` |
+| HDMI-A-3, scale 1 | 2560x1080 | `evidence/HDMI-A-3/results.txt` |
+| HDMI-A-3, scale 1.25 (set with `hyprctl eval 'hl.monitor(...)'`, put back afterwards) | 2048x864 | `evidence/HDMI-A-3-scale-1.25/results.txt` |
+
+Each run's `layers.json` lists the top and overlay layers that were up, and `layers-with-exclusive-open.json` lists them
+with a keyboard-taking panel open. The workspaces, focus, pointer, clipboard and monitor settings were checked after the
+runs and were as before.
 
 ## The conversion, from image pixel to pointer
 
@@ -95,7 +119,7 @@ and reading the surface-local point it got, which was the pointer position minus
    (crop to the windows of the sandbox workspace from `hyprctl -j clients`, and refuse when an overlay-level surface
    overlaps the crop). A notification pop-up over the sandbox could otherwise carry private text to the model.
    `hyprctl -j monitors` also has a `specialWorkspace` field for the scratchpad, which draws over the workspace and has to
-   count as "not the sandbox" when it is non-empty. That is not tested here.
+   count as "not the sandbox" when it is non-empty. Phase 2 does that, and decides about layer surfaces in finding 15.
 7. **Only one workspace shows per monitor.** The sandbox is a named workspace (`name:deorbital-sandbox`, created on first
    use and gone again when empty and not showing). To use a monitor it has to be the one showing there, which hides what the
    owner had on that monitor. That is the cost of "sandbox workspace" on a monitor the owner also uses.
@@ -107,6 +131,68 @@ and reading the surface-local point it got, which was the pointer position minus
 10. **A headless monitor was not used to fake a fractional scale.** The owner's `hypr-monitor-watch.py` runs a monitor
     profile whenever a monitor is added, and the effect of an extra output on the real two was not known. Doing it needs
     the owner's say-so.
+
+11. **A layer-shell surface that takes the keyboard exclusively freezes Hyprland's focus on every monitor, and Hyprland
+    does not say so.** A launcher, a menu or a panel from any shell can do it. While it is up, keys and clicks go to the
+    layer, `hyprctl -j activewindow` keeps naming the window that had the focus before, and `hyprctl -j layers` does not say which layers take
+    the keyboard, so a client that reads the focus first would type into the wrong place and believe it was the sandbox.
+    The client therefore refuses every input (move, click, scroll, type, key) and every read of the keyboard target while
+    any top-level or overlay-level layer is up that is not on the owner's allowed list, on any monitor. Background and
+    bottom layers cannot take the keyboard and are not counted. The list is the owner's and differs on every desktop, so it
+    is client configuration (`hyprland.json` in the client's home, or `DEORBITAL_ALLOWED_LAYERS`), never a built-in
+    default, and with no list at all every input is refused. An empty list is a choice: no panel takes the keyboard. The
+    list says "never takes the keyboard" and nothing about privacy (finding 15). Proven live: with the sandbox window
+    focused, the owner's own panel `quickshell-timer` was opened, all five input commands and the click, type and key actions were
+    refused with a sentence naming the layer, the keyboard target was refused too, `wev` received nothing, and after the
+    panel was closed input worked again (runbook section 11, on every run). This also covers a layer opening between two
+    chunks of typed text: the keyboard is checked again before each chunk.
+12. **`wtype -` reads the text from standard input**, one character at a time, as it does for text given as an argument,
+    so a typed secret is never on a command line that any program can list. The runbook puts a stand-in `wtype` first on
+    the `PATH` that records its arguments and then runs the real one: across a whole run, the only arguments were `-` and
+    key and modifier flags, with no part of any typed text. A newline in text from standard input is Return, and 130
+    characters sent in chunks of 40 all arrived. Failures of a command that was given text on its input report only the
+    exit code, never its stderr. `wl-copy` takes its text the same way.
+13. **`wtype -M ctrl -k s -m ctrl` sends a modifier state, not a Control key press.** `wev` shows the modifiers event
+    `00000004`, the key `s`, then `00000000`, and no `Control_L` key. **A `wtype` that is killed while a modifier is down
+    leaves it down**: after `kill -9` of `wtype -M ctrl -s 6000 -m ctrl`, `wev` still reported `00000004`. Running
+    `wtype -m shift -m ctrl -m alt -m logo -m altgr` from a new process let go of it (`00000000`). That is what
+    `releaseHeld` does. `wlrctl` only sends whole clicks, so no button can be left down.
+14. **A named workspace has no numeric id in `hyprctl -j monitors` or `hyprctl -j clients`.** The sandbox is one, and the
+    first real run found no windows on it because they were matched by id. Windows and monitors are matched by workspace
+    name. The fake desktop in the unit tests now leaves the id out for a named workspace, like the real one.
+15. **A layer's rectangle is not its input region, and a layer the owner allowed is still in the screenshot.** The
+    notification overlay on this desktop is as big as each monitor and always up. A top or overlay surface as big as the
+    monitor is treated as a transparent canvas, and a smaller one (a bar) takes a click for itself, so a click or scroll on
+    it is refused and `windowAt` says so. Layers that are not on the allowed list are painted black in screenshots, so on
+    a desktop where a full-size canvas is not on the list every screenshot is black (and every input is refused anyway).
+    The layers that are on the list are not painted: a notification pop-up on an allowed layer would be in a screenshot,
+    which is the open risk from finding 6. Pause notifications while the bot is in control, or leave that layer off the list.
+16. **At a fractional scale.** The runbook passed 82 of 82 at scale 1.25 (layout 2048x864), including the pixel to pointer
+    conversion at the corners and four clicks inside the test window. Asking for 1.5 on a 2560x1080 mode made Hyprland
+    choose 1.6 (1600x675), so the non-whole size 1706.67 did not come up on this version, and `grim -s 1` gave exactly the
+    computed 1600x675. Plain `grim` without `-s 1` gave the physical 2560x1080, so `-s 1` is needed at any scale other
+    than 1. The size check stays: a screenshot more than a pixel off the computed layout size is refused. On the Lua
+    Hyprland `hyprctl keyword monitor` answers "unknown request"; `hyprctl eval 'hl.monitor({ ... })'` sets a monitor and
+    put the old mode, position and scale back exactly.
+17. **One scroll step is one wheel notch, which is 15 `wlrctl` units.** `scroll down 3, up 2, right 1` reached `wev` as
+    `vertical:360 vertical:-240 horizontal:120` (value120), and a `scroll` action of 2 steps as `vertical:240`. Scrolls of
+    more than 10 steps go in batches with the pointer and the desktop checked between them.
+18. **Combinations.** `ctrl+s` and `ctrl+Left` reach `wev` with Control held (finding 13). Each of `super+Return`, `alt+F4`,
+    `ctrl+alt+Delete`, `ctrl+w`, `XF86PowerOff`, `ctrl+alt+t` and `super+l` was refused with a reason and `wev` received
+    nothing. A key that is one of the owner's own binds is refused (an `F9` bind was added for the session only, refused,
+    removed, and then pressed). The binds are read from `hyprctl -j binds` before every key press, in the submap Hyprland is
+    in now. Binds written as `code:N` show up with `key: ""` and a `keycode`, and the client cannot tell which key that is
+    without the keymap, so a key combination is refused whenever any such bind has the same modifiers. That can refuse
+    more than needed. It never refuses less.
+19. **Never-capture.** With `wev` on the owner's list the test window was black in the screenshot (mean brightness 0.004
+    against 0.67 without the rule), `locate` refused it, a click and typing aimed at it were refused, and `wev` got
+    nothing. A window is matched by title, class, original title, original class and program name, and a pinned window
+    from another workspace that shows over the sandbox counts. If the window list or the layer list cannot be read, no
+    screenshot is made.
+20. **The old dispatcher form is sent as one argument** (`movecursor X Y`) so that a negative coordinate is not read as a
+    flag by `hyprctl`. It is covered by unit tests only, because this Hyprland answers it with a syntax error.
+21. **The client never moves the focus itself.** A click focuses the window under it, and a window other than the one the
+    owner approved is refused. There is no `focus` dispatcher to keep in step with Lua and the old form.
 
 ## The kill switch
 
@@ -147,22 +233,46 @@ afterwards.
 
 Measured inside one process with `client/hyprland-probe.ts bench <monitor> 20`: milliseconds, min / median / max.
 
-| | DP-4 (1024x1280) | HDMI-A-3 (2560x1080) |
-|---|---|---|
-| Screenshot (JPEG q80, including the guard's `hyprctl` read) | 18 / 19 / 25 | 32 / 34 / 48 |
-| Pointer move (dispatch, then read back) | 12 / 13 / 14 | 12 / 14 / 16 |
-| Click (guard read, then `wlrctl`) | 9 / 10 / 11 | 9 / 11 / 14 |
+| | DP-4 (1024x1280) | HDMI-A-3 (2560x1080) | HDMI-A-3 at 1.25 (2048x864) |
+|---|---|---|---|
+| Screenshot, JPEG q80, including the guard's `hyprctl` read | 18 / 19 / 27 | 30 / 32 / 48 | 32 / 39 / 66 |
+| Pointer move, click: guard reads, dispatch, read back, guard reads, `wlrctl` | 23 / 24 / 26 | 21 / 23 / 25 | 22 / 25 / 31 |
 
-All of these are far below a model's own latency. Typing is `wtype` at its own pace, not measured here.
+The Backend's screenshot adds the in-process work, measured on a real 2560x1080 image from `grim`: paint, scale and encode
+take about 57 ms (53 to 70), and `grim` writes the raw image instead of a JPEG. A click costs about three `hyprctl`
+reads more than phase 1's, which is what the checks cost. All of it is far below a model's own latency. Typing is
+`wtype` at its own pace, 40 characters per call with the keyboard checked between calls, and was not timed.
 
 ## Not proven, so not claimed
 
-- **Fractional scale.** This PC has none. The maths is in unit tests (1.25, 1.5, 2, rotated), and the screenshot size check
-  fails closed. It needs one run on a Hyprland machine with a fractional scale.
-- **The physical kill key.** See above. One press by the owner.
+Proven on this PC only, with no other desktop to check against: two monitors, one turned a quarter, scale 1 and 1.25,
+Hyprland 0.57.2 with a Lua config, and Quickshell's panels.
+
+Covered by unit tests only, with a fake desktop that answers like the real tools (`client/test/hyprland*.test.ts`, which
+go through a single monitor, monitors stacked vertically, a monitor left of and above 0,0, all eight transforms, scales
+1, 1.25, 1.5, 5/3 and 2 mixed on one desktop, and a monitor unplugged, moved, turned or rescaled mid-session):
+
+- **Rounding at a non-whole fractional size.** Hyprland chose a scale that gives a whole size here (finding 16). Another
+  version might not, and then the screenshot is refused if it is more than a pixel off.
+- **Negative monitor positions, flipped transforms (4 to 7), and 180 and 270 degrees.** This PC has one monitor turned
+  a quarter (transform 1), at the origin and to its left.
+- **A monitor unplugged, moved, turned or rescaled mid-session.** `resized()`, `lost` and every input path refuse; none of
+  it was done to the real desktop beyond setting a scale between runs.
+- **The older `hyprland.conf` style and the old `movecursor X Y` dispatcher.** The runbook adds its test bind with Lua.
+- **A desktop with no bar, and other shells** (Waybar, eww, AGS and the like): an empty allowed list works in the tests.
+- **A scratchpad over the sandbox.** The real `specialWorkspace` field was read (empty when none is open), and every input
+  and screenshot is refused while it is not, but no scratchpad was opened on the real desktop.
+- **Monitors that mirror another or are switched off.** They are never chosen and the client refuses them.
+
+Not done:
+
+- **The physical kill key.** See above. One press by the owner, in phase 3.
 - **The real `deorbital-client.service`.** Phase 3 writes it. A dummy unit stood in.
-- **Special workspaces, overlay layers and notification pop-ups** over the sandbox (finding 6).
-- **Key combinations, double click, drag and held keys.** They are phase 2's.
-- **Hyprland versions other than 0.57.2,** and the old `movecursor X Y` form, which is only unit tested.
+- **The lock screen.** Nothing in `hyprctl` says the session is locked, so the client cannot tell. A bot typing then would
+  be typing into the lock screen.
+- **A notification pop-up on an allowed overlay layer** is in screenshots (finding 15).
+- **Hyprland versions other than 0.57.2.** Repeat the runbook after an update: `wtype` did not fire the owner's binds here
+  (finding 4), and that was on one version.
 - **Other compositors** (Sway and the rest of the wlroots family may work the same way, but nothing here ran on them).
-- **The X11 path.** Unchanged. `npm run test:client` passes, which is the only check of it here.
+- **Drag.** There is no drag action and no `ydotool`.
+- **The X11 path.** Unchanged. `npm run test:client` passes with its Xvfb suites, which is the only check of it here.
