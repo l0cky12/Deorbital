@@ -75,9 +75,6 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     if (!vault.get(owner, bot.selection.providerId)) throw new InvalidBot("that provider is not in your vault");
     const unknown = bot.tools.filter((t) => !TOOLS.includes(t));
     if (unknown.length > 0) throw new InvalidBot(`unknown tool: ${unknown.join(", ")}`);
-    if (bot.tools.includes("computer") && vault.get(owner, bot.selection.providerId)?.kind !== "openrouter") {
-      throw new InvalidBot("only a bot on an OpenRouter model can use a laptop's screen: the Claude and Codex command-line tools run their own tools and skip Deorbital's approvals");
-    }
     if (bot.computer) validComputer(owner, bot.computer);
     const badSkill = (bot.skills ?? []).find((s) => !SKILL_NAME.test(s));
     if (badSkill !== undefined) throw new InvalidBot(`not a skill name: ${badSkill}`);

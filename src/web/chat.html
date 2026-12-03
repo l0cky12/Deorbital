@@ -1700,7 +1700,7 @@ const ACTIVITY_CLIP = 280;
 /** A log can span years, so its times always carry the year. */
 const activityWhen = (iso) => new Date(iso).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const OUTCOME_WORDS = { ran: "Ran", failed: "Tool error", blocked: "Blocked by your settings", denied: "Not run: you denied it", timed_out: "Not run: nobody answered in time", refused: "Refused" };
-const RUN_START_WORDS = { wake: "Woken from outside", trigger: "Started by a trigger", trigger_limited: "Dropped: over the hourly limit" };
+const RUN_START_WORDS = { wake: "Woken from outside", trigger: "Started by a trigger", trigger_limited: "Dropped: over the hourly limit", computer_run: "Screen run ended" };
 function activityResult(e) {
   if (e.kind === "approval") return e.timedOut ? "Nobody answered in time" : e.decision === "approved" ? "You approved" : "You denied";
   return OUTCOME_WORDS[e.outcome] ?? RUN_START_WORDS[e.tool] ?? "";

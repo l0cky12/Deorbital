@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { Driver } from "./types.ts";
+import { ScreenUnavailable, type Driver } from "./types.ts";
 
 /**
  * A provider gave out: it is rate limited or down, and waiting here will not fix it soon. `run` swaps to the
@@ -119,7 +119,7 @@ export function rateLimitAware(driver: Driver): Driver {
     ...driver,
     run: (req) =>
       driver.run(req).catch((err: unknown) => {
-        throw err instanceof Error && !(err instanceof Exhausted) && LIMIT_MESSAGE.test(err.message) ? new Exhausted(err.message) : err;
+        throw err instanceof Error && !(err instanceof Exhausted) && !(err instanceof ScreenUnavailable) && LIMIT_MESSAGE.test(err.message) ? new Exhausted(err.message) : err;
       }),
   };
 }

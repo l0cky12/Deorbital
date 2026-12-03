@@ -7,12 +7,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { listActivity } from "../src/activity/log.ts";
-import { listPending, resolveApproval, setRule, type Approval } from "../src/approvals/approvals.ts";
-import { createBots, DEFAULT_COMPUTER, InvalidBot, type Bot, type Bots, type ComputerSettings } from "../src/bots/bots.ts";
+import { listPending, setRule, type Approval } from "../src/approvals/approvals.ts";
+import { createBots, DEFAULT_COMPUTER, type Bot, type Bots, type ComputerSettings } from "../src/bots/bots.ts";
 import { createChat, type Chat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
-import { aimOf, allows, type Aim, type LaptopAction, type Step, type Target, type WindowInfo } from "../src/devices/actions.ts";
+import { allows, type LaptopAction, type Step, type Target, type WindowInfo } from "../src/devices/actions.ts";
 import { createDevices, type DeviceId, type Devices } from "../src/devices/devices.ts";
 import { createLink, type Link } from "../src/devices/link.ts";
 import { deleteOldScreenshots, getScreenshot } from "../src/devices/screenshots.ts";
@@ -27,11 +27,8 @@ import { setCap } from "../src/usage/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault, type Vault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
+import { EDITOR, fakeLaptop, JPEG, owner, SCREEN } from "./fake-laptop.ts";
 import { createLinkApi } from "../src/web/link.ts";
-
-const SCREEN = { width: 1280, height: 800 };
-/** Not a real JPEG: the server stores and forwards the bytes and never decodes them. */
-const JPEG = Buffer.from("fake jpeg bytes").toString("base64");
 
 let tmp: string;
 const servers: Server[] = [];
@@ -84,60 +81,6 @@ const computerCall = (args: Record<string, unknown>) => ({
 const say = (text: string) => ({ role: "assistant", content: text });
 /** The model's script: the n-th reply, then text once the script runs out. */
 const script = (...steps: Record<string, unknown>[]) => (_w: Wire, n: number) => steps[n - 1] ?? say("Done.");
-
-const EDITOR: WindowInfo = { id: "52428807", title: "Notes", class: "Gnome-text-editor", program: "gnome-text-editor" };
-
-/**
- * A paired laptop on the real link, with no HTTP in between. It answers every `locate` with the window `window` gives
- * (the editor by default), and every `act` with a screenshot and that window. It records the actions it was asked to
- * do and every step it was sent. `onAction` runs before it answers.
- */
-function fakeLaptop(
-  link: Link,
-  devices: Devices,
-  opts: { onAction?: (a: LaptopAction) => void; result?: (a: LaptopAction) => unknown; window?: (aim: Aim) => Target; located?: (aim: Aim) => unknown } = {},
-) {
-  const { device, secret } = devices.claim({ code: devices.startPairing(LOCAL_OWNER).code, name: "Work laptop", platform: "Linux" }) as { device: { id: DeviceId }; secret: string };
-  const actions: LaptopAction[] = [];
-  const steps: Step[] = [];
-  const windowAt = (aim: Aim | undefined): Target => (aim === undefined ? null : (opts.window?.(aim) ?? EDITOR));
-  const stream = {
-    send(frame: { body: string }) {
-      const message = JSON.parse(frame.body) as { type: string; id: string; action: Step };
-      if (message.type !== "action") return;
-      const step = message.action;
-      steps.push(step);
-      if (step.type === "act") actions.push(step.action);
-      setImmediate(() => {
-        if (step.type === "locate") return void link.result(device.id, message.id, { result: opts.located?.(step.aim) ?? { ok: true, target: windowAt(step.aim) } });
-        opts.onAction?.(step.action);
-        const result = opts.result?.(step.action) ?? { ok: true, screenshot: { mime: "image/jpeg", data: JPEG, ...SCREEN }, target: windowAt(aimOf(step.action)) };
-        link.result(device.id, message.id, { result });
-      });
-    },
-    close() {},
-  };
-  const open = () => link.open(device.id, { owner: LOCAL_OWNER, secret }, stream, { platform: "Linux", screen: SCREEN });
-  open();
-  /** `reconnect` opens the stream again, as the laptop does after a network drop. */
-  return { id: device.id, actions, steps, reconnect: open };
-}
-
-/** Play the owner: answer each approval request as `decide` says, until stopped. */
-function owner(db: ReturnType<typeof openDb>, decide: (a: Approval) => "approved" | "denied" | "wait" = () => "approved") {
-  const asked: Approval[] = [];
-  const timer = setInterval(() => {
-    for (const a of listPending(db, { ownerId: LOCAL_OWNER })) {
-      if (asked.some((b) => b.id === a.id)) continue;
-      const decision = decide(a);
-      if (decision === "wait") continue;
-      asked.push(a);
-      resolveApproval(db, { ownerId: LOCAL_OWNER, id: a.id, decision });
-    }
-  }, 2);
-  timer.unref(); // a test that fails before stop() must not hold the runner open
-  return { asked, stop: () => clearInterval(timer) };
-}
 
 type Setup = {
   db: ReturnType<typeof openDb>;
@@ -408,18 +351,6 @@ test("a grid model's click reaches the laptop in screenshot pixels, and its card
 
 // ---- who can have the tool -------------------------------------------------------------------------------
 
-test("a bot on the Claude or Codex CLI cannot be given the computer tool", async () => {
-  const s = await setup(script());
-  for (const kind of ["claude_cli", "codex_cli"] as const) {
-    const cli = s.vault.add(LOCAL_OWNER, { name: kind, kind });
-    assert.throws(
-      () => s.bots.create(LOCAL_OWNER, { name: `On ${kind}`, instructions: "", selection: { providerId: cli.id, model: "m" }, tools: ["computer"] }),
-      (err: unknown) => err instanceof InvalidBot && /only a bot on an OpenRouter model/.test(err.message),
-    );
-    assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { selection: { providerId: cli.id, model: "m" } }), InvalidBot, "nor moved to one while it has it");
-  }
-});
-
 test("the tool is offered only with a laptop picked, and never to a helper another bot handed a task", async () => {
   const s = await setup(script());
   const toolbox = createToolbox(s.db, { computer: { link: s.link, devices: s.devices, key: s.key, secrets: s.secrets } });
@@ -427,7 +358,9 @@ test("the tool is offered only with a laptop picked, and never to a helper anoth
   assert.deepEqual(names(s.bot, "chat"), ["computer"]);
   assert.equal(names(s.bot, "handoff"), undefined);
   const noLaptop = s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, deviceId: null } })!;
-  assert.equal(names(noLaptop, "chat"), undefined);
+  const unpicked = toolbox.forBot(LOCAL_OWNER, noLaptop, undefined, { source: "chat" });
+  assert.deepEqual(unpicked?.definitions, [], "no tool without a laptop");
+  assert.match(unpicked?.screenUnavailable ?? "", /its laptop is not picked or no longer paired/, "and the reason, so a CLI does not run without it");
   assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, maxSteps: 0 } }), /maxSteps must be a whole number from 1 to 200/);
   assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, deviceId: "nope" as DeviceId } }), /not one of your paired laptops/);
 });

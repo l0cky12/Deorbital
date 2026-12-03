@@ -440,12 +440,13 @@
           <div id="tools" class="switches" role="group" aria-labelledby="tools-label"></div>
         </details>
         <div id="computer-fields" class="fields" hidden>
+          <p id="computer-cli-note" class="card-note" hidden></p>
           <div class="set">
             <div class="set-name"><label for="computer-device">Laptop it uses</label><p id="computer-device-help" class="help">Every action on it waits for your approval. Clicks and key presses cannot be undone.</p></div>
             <span class="select"><select id="computer-device"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
           </div>
           <div class="set">
-            <div class="set-name"><label for="computer-steps">Steps in one run</label><p class="help">Each step is one call to the model.</p></div>
+            <div class="set-name"><label for="computer-steps">Steps in one run</label><p id="computer-steps-help" class="help">Each step is one call to the model.</p></div>
             <span class="unit"><input id="computer-steps" type="number" required min="1" max="200" step="1"><span aria-hidden="true">steps</span></span>
           </div>
           <div class="set">
@@ -453,7 +454,7 @@
             <span class="unit"><input id="computer-minutes" type="number" required min="1" max="240" step="1"><span aria-hidden="true">minutes</span></span>
           </div>
           <div class="set">
-            <div class="set-name"><label for="computer-spend">Spend on one run</label><p class="help">Checked before every step, together with the bot's daily cap.</p></div>
+            <div class="set-name"><label for="computer-spend">Spend on one run</label><p id="computer-spend-help" class="help">Checked before every step, together with the bot's daily cap.</p></div>
             <span class="unit"><input id="computer-spend" type="number" required min="0.01" max="100" step="0.01"><span aria-hidden="true">US dollars</span></span>
           </div>
           <div class="set">
@@ -1318,20 +1319,33 @@ function switchRow(value, checked, name, help) {
   box.setAttribute("role", "switch");
   return el("label", {}, el("span", { className: "set-name" }, el("span", { textContent: name }), help ? el("span", { className: "help", textContent: help }) : ""), box);
 }
-const TOOL_HELP = { computer: "OpenRouter models only. The Claude and Codex command-line tools run their own tools, so Deorbital could not ask you before each action." };
+const TOOL_HELP = { computer: "Every action waits for your approval, on any provider, except key presses in a window you approved a click into." };
+const CLI_NAME = { claude_cli: { tool: "Claude Code", company: "Anthropic" }, codex_cli: { tool: "Codex", company: "OpenAI" } };
 function renderTools(tools, checked) {
   $("tools").replaceChildren(...tools.map((t) => switchRow(t, checked.includes(t), TOOL_LABEL[t] || t, TOOL_HELP[t])));
   syncComputer();
   summarise();
 }
-/** The computer tool needs an OpenRouter model, and shows its laptop and limits only while it is on. */
+/**
+ * The computer tool shows its laptop and limits only while it is on. On a command-line tool, turning it on turns on the
+ * CLI screen route, so the fields say what that route sends where.
+ */
 function syncComputer() {
   const box = $("tools").querySelector('input[value="computer"]');
   if (!box) return;
-  const kind = state.providers.find((p) => p.id === $("bot-provider").value)?.kind;
-  box.disabled = kind !== undefined && kind !== "openrouter";
-  if (box.disabled) box.checked = false;
+  const cli = CLI_NAME[state.providers.find((p) => p.id === $("bot-provider").value)?.kind];
   $("computer-fields").hidden = !box.checked;
+  $("computer-cli-note").hidden = !cli;
+  if (cli) {
+    $("computer-cli-note").textContent =
+      cli.tool + " drives this laptop on your own " + cli.company + " login, for you alone: do not share this bot or host it for others. " +
+      "Deorbital locks the tool's own tools away and asks you before each action. Screenshots go to " + cli.company + " under your plan's terms. " +
+      "Zero-retention routing is for OpenRouter models only.";
+  }
+  $("computer-steps-help").textContent = cli ? "Each step is one action the tool asks for." : "Each step is one call to the model.";
+  $("computer-spend-help").textContent = cli
+    ? cli.tool + " reports no cost per step, so this limit is not checked. Steps and time are, and the activity log shows each run's steps and time."
+    : "Checked before every step, together with the bot's daily cap.";
 }
 /** Active laptops only. A laptop revoked since it was picked shows as no laptop, so saving does not pick it again. */
 function fillLaptops(deviceId) {

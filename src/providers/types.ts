@@ -12,10 +12,19 @@ export type ToolDefinition = { name: string; description: string; parameters: Re
  */
 export type ToolSet = {
   definitions: ToolDefinition[];
-  call(name: string, args: unknown): Promise<string>;
+  /** `cancel` ends this call's wait for the owner's approval and closes its card, as the turn's own signal does. */
+  call(name: string, args: unknown, cancel?: AbortSignal): Promise<string>;
   /** Present when the set holds the computer tool, whose run has its own limits and sends screenshots. */
   screen?: ScreenLoop;
+  /**
+   * Why the bot cannot use the laptop its computer grant names, when it cannot. A CLI driver then refuses to run, so
+   * a bot meant for the locked-down screen route never falls back to the CLI's own tools.
+   */
+  screenUnavailable?: string;
 };
+
+/** A CLI bot that may use a laptop's screen cannot reach its laptop now. Never a rate limit, whatever its words say. */
+export class ScreenUnavailable extends Error {}
 
 /** An image for the model, as base64. */
 export type Image = { mime: string; data: string };
@@ -26,6 +35,11 @@ export type Image = { mime: string; data: string };
  */
 export type ScreenLoop = {
   /**
+   * Hold the laptop from now on, so the kill switch ends the run even before its first action. A run on a CLI calls
+   * this before it starts the CLI. Throws a `LinkError` when the laptop is no longer paired.
+   */
+  claim(): void;
+  /**
    * Why the run must end before the next round, in words for the owner, or undefined to go on. It replaces the usual
    * round limit. `rounds` is the number of rounds done, `spent` the run's usage so far, and `last` the usage the
    * latest round reported, undefined before the first round and null when that round reported none.
@@ -33,8 +47,12 @@ export type ScreenLoop = {
   stopReason(run: { rounds: number; spent: Usage | undefined; last: Usage | null | undefined }): string | undefined;
   /** The newest screenshot the calls since the last take produced, once. */
   takeScreenshot(): Image | undefined;
-  /** The run is over: let go of the laptop. */
-  end(): void;
+  /**
+   * The run is over: let go of the laptop. A command-line tool reports no usage per step, so a run on one passes how
+   * many steps it took, and the activity log gets that and the run's time instead. A CLI run calls this twice: without
+   * `cli` the moment it stops, and with it once its last call has settled.
+   */
+  end(cli?: { steps: number }): void;
 };
 
 export type RunRequest = {
@@ -43,7 +61,8 @@ export type RunRequest = {
   /**
    * OpenRouter loops: it sends these as function definitions, runs each call the model makes through `call`,
    * and sends the results back until the model answers. Then `onText` gets the answer once, as the CLI
-   * drivers do. The CLI drivers ignore this field: they run their own tools under their own safety model.
+   * drivers do. The CLI drivers ignore this field, and run their own tools under their own safety model, unless it
+   * holds the computer tool (`screen`): then they lock their own tools away and reach the computer tool through a relay.
    */
   tools?: ToolSet;
   /** The bot's workspace. Used by the CLI drivers; OpenRouter has no working directory. */
