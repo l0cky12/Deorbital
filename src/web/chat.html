@@ -2018,6 +2018,7 @@ panelDrawer.addEventListener("change", () => {
   document.body.classList.remove("panel-open");
   syncDrawers();
   renderPanel();
+  refreshPanelCounts(); // the desktop panel can appear with a bot that loaded while the drawer was closed
 });
 $("panel-edge").addEventListener("pointerdown", (e) => {
   e.preventDefault();
@@ -2604,7 +2605,7 @@ addEventListener("focus", () => {
 // A bot made, copied or deleted in Settings or another tab shows up, or leaves, when you come back to this one.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !listReady || state.turn) return;
-  reloadBots().then(() => botOf(state.botId) || start(), () => {});
+  reloadBots().then(() => (botOf(state.botId) ? refreshPanelCounts() : start()), () => {}); // Settings may have changed what the panel counts
 });
 start();
 </script>
