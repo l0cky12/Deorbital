@@ -402,6 +402,26 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .sk, .msg.pending .body::after { animation: none; }
     #sidebar, #memory::before { transition: none; }
   }
+  /* The bot form: one dialog for a new bot. Rows stack, name over control, so the 520px dialog never needs a second layout. */
+  #bot-form { flex: 1 1 auto; }
+  #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .bf-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
+  .bf-row + .bf-row { border-top: 1px solid var(--line); }
+  .bf-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+  .bf-help { margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); }
+  .bf-row :is(input, select, textarea) { width: 100%; min-height: 36px; padding: 5px 12px; }
+  .bf-row textarea { min-height: 4lh; resize: vertical; }
+  .bf-select { position: relative; display: block; min-width: 0; }
+  .bf-select > select { appearance: none; padding-right: 36px; cursor: pointer; }
+  .bf-select > .i { position: absolute; top: 50%; right: 12px; translate: 0 -50%; pointer-events: none; color: var(--muted); }
+  .bf-select > input::-webkit-calendar-picker-indicator { display: none !important; }
+  .bf-select > input { padding-right: 36px; }
+  .bf-select.combo > .i { pointer-events: auto; cursor: pointer; } /* the field takes typing; the chevron lists the models */
+  #bot-form-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
+  #bot-form-status:empty { display: none; }
+  #bot-form-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
+  #bot-form-status a { color: var(--text); }
+  #bot-form .bf-help a { color: var(--text); }
   /* A finger needs 44px. Last, so it wins over every size above. */
   @media (pointer: coarse) {
     .icon-btn { width: 44px; min-height: 44px; }
@@ -409,11 +429,13 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .bot-row .bot-open { padding-right: 56px; }
     .menu > button, .menu > a { min-height: 44px; }
     #bots > .quiet-link { min-height: 44px; }
+    #bot-form :is(input, select, button) { min-height: 44px; }
   }
 </style>
 </head>
 <body data-view="loading">
 <svg class="sprite" aria-hidden="true">
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6ZM12 14v7"/></symbol>
@@ -436,7 +458,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <aside id="sidebar">
     <div class="side-top">
       <button id="open-search" class="icon-btn round" type="button" aria-label="Search every chat" title="Search every chat (Ctrl+K)" disabled><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
-      <a id="new" class="icon-btn round" href="/settings?new=1" aria-label="Add a bot" title="Add a bot"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></a>
+      <button id="new" class="icon-btn round" type="button" aria-label="Add a bot" title="Add a bot" aria-haspopup="dialog" disabled><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
     </div>
     <nav id="bots" aria-label="Bots">
       <div class="sk-bots" aria-hidden="true">
@@ -582,6 +604,39 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   </div>
 </dialog>
 
+<dialog id="bot-dialog" aria-labelledby="bot-form-title">
+  <form id="bot-form" class="dialog-body" autocomplete="off">
+    <div class="dialog-head">
+      <h2 id="bot-form-title">New bot</h2>
+      <button id="bot-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div id="bot-scroll">
+      <div class="bf-row">
+        <div class="bf-name"><label for="bot-name">Name</label><p class="bf-help">A workspace folder is created for the bot automatically.</p></div>
+        <input id="bot-name" required maxlength="80">
+      </div>
+      <div class="bf-row">
+        <div class="bf-name"><label for="bot-instructions">Instructions</label><p class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
+        <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea>
+      </div>
+      <div class="bf-row">
+        <div class="bf-name"><label for="bot-provider">Provider</label></div>
+        <span class="bf-select"><select id="bot-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+      </div>
+      <div class="bf-row">
+        <div class="bf-name"><label for="bot-model">Model</label><p id="bot-model-hint" class="bf-help"></p></div>
+        <span class="bf-select combo"><input id="bot-model" required list="bot-models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+        <datalist id="bot-models"></datalist>
+      </div>
+    </div>
+    <p id="bot-form-status" role="status"></p>
+    <div class="dialog-actions">
+      <button id="bot-cancel" type="button">Cancel</button>
+      <button id="bot-submit" class="primary" type="submit">Create bot</button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -708,7 +763,7 @@ function setNav(open) {
   $("scrim").hidden = !open;
   $("thread").inert = open;
   $("open-nav").setAttribute("aria-expanded", String(open));
-  if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a")).focus();
+  if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a, button:not(:disabled)")).focus();
   else if (wasOpen) $("open-nav").focus();
 }
 $("open-nav").addEventListener("click", () => setNav(true));
@@ -970,6 +1025,7 @@ function setBusy(busy) {
   for (const b of document.querySelectorAll("#log button, #bots button")) b.disabled = busy;
   $("memory").disabled = !ready;
   $("open-search").disabled = !ready;
+  $("new").disabled = busy;
 }
 
 /** A chat with nothing in it yet offers the first message. The offers only fill the message box. */
@@ -1618,12 +1674,89 @@ $("ask-form").addEventListener("submit", (e) => {
   $("ask").close("ok");
 });
 $("ask-cancel").addEventListener("click", () => $("ask").close());
-for (const dialog of document.querySelectorAll("dialog")) {
+for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
   dialog.addEventListener("click", (e) => {
     const r = dialog.getBoundingClientRect();
     if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close();
   });
 }
+
+// bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
+/** What the server takes for a new bot. A new bot starts with no tools and no skills, and the default laptop limits. */
+const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, tools: [], skills: [] });
+// bot form model: end
+
+const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
+function setBotStatus(text, kind) {
+  $("bot-form-status").className = kind ?? "";
+  $("bot-form-status").replaceChildren(...(Array.isArray(text) ? text : [text]));
+}
+let botModelsRequest = 0;
+async function loadBotModels(providerId) {
+  const mine = ++botModelsRequest;
+  $("bot-models").replaceChildren();
+  $("bot-model-hint").textContent = providerId ? "Loading models…" : "";
+  if (!providerId) return;
+  try {
+    const models = await (await api("/api/providers/" + providerId + "/models")).json();
+    if (mine !== botModelsRequest) return;
+    $("bot-models").replaceChildren(...models.map((m) => el("option", { value: m.id, label: m.name })));
+    $("bot-model-hint").textContent = models.length + " models available. Pick one or type a name.";
+  } catch (err) {
+    if (mine !== botModelsRequest) return;
+    $("bot-model-hint").textContent = "Could not load the model list (" + err.message + "). You can still type a model name.";
+  }
+}
+/** Opens an empty form. The providers it offers are read fresh each time, so one added a minute ago is there. */
+async function openBotForm() {
+  $("bot-form").reset();
+  setBotStatus("Loading…");
+  $("bot-submit").disabled = true;
+  $("bot-dialog").showModal();
+  $("bot-name").focus();
+  try {
+    const providers = await (await api("/api/providers")).json();
+    $("bot-provider").replaceChildren(...providers.map((p) => new Option(p.name + " (" + (PROVIDER_LABEL[p.kind] || p.kind) + ")", p.id)));
+    $("bot-provider").disabled = providers.length === 0;
+    $("bot-submit").disabled = providers.length === 0;
+    setBotStatus(providers.length === 0 ? ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })] : "");
+    loadBotModels($("bot-provider").value);
+  } catch (err) {
+    setBotStatus("Could not load the form: " + err.message, "error");
+  }
+}
+$("new").addEventListener("click", openBotForm);
+$("bot-action").addEventListener("click", (e) => {
+  if (e.currentTarget.getAttribute("aria-disabled") === "true") return;
+  e.preventDefault();
+  openBotForm();
+});
+$("bot-close").addEventListener("click", () => $("bot-dialog").close());
+$("bot-cancel").addEventListener("click", () => $("bot-dialog").close());
+$("bot-provider").addEventListener("change", () => loadBotModels($("bot-provider").value));
+for (const icon of document.querySelectorAll(".combo > .i")) {
+  const input = icon.previousElementSibling;
+  icon.addEventListener("click", () => {
+    input.focus();
+    try { input.showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
+  });
+}
+$("bot-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = botBody({ name: $("bot-name").value, instructions: $("bot-instructions").value, providerId: $("bot-provider").value, model: $("bot-model").value });
+  $("bot-submit").disabled = true;
+  setBotStatus("Creating…");
+  try {
+    const bot = await (await postJson("/api/bots", body)).json();
+    $("bot-dialog").close();
+    state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
+    await start();
+    toast("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".");
+  } catch (err) {
+    setBotStatus(err.message, "error");
+    $("bot-submit").disabled = false;
+  }
+});
 
 /** Memory is per chat. A chat that has not started yet keeps whatever the switch says until its first message. */
 async function setMemory(on) {
@@ -2119,7 +2252,7 @@ async function showWelcome() {
   else if (providers.length === 0) setStep("provider", "todo", "Not added yet", "/settings#provider-form", "Add a provider", true);
   else setStep("provider", "done", "Added: " + names, "/settings#provider-form", "Add another", false);
   if (providers.length === 0) setStep("bot", "locked", "Needs a provider first", null, "Create a bot", false);
-  else setStep("bot", "todo", "No bots yet", "/settings#bot-form", "Create a bot", true);
+  else setStep("bot", "todo", "No bots yet", "#new-bot", "Create a bot", true);
   $("setup-progress").textContent = (providers.length === 0 ? "0" : "1") + " of 2 steps done";
   setView("welcome");
 }
