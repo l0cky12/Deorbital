@@ -9,7 +9,7 @@ import { openDb } from "../src/db/open.ts";
 import { listPending, resolveApproval, setRule } from "../src/approvals/approvals.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createHandoffs, MAX_SUMMARY_CHARS } from "../src/handoff/handoff.ts";
-import type { Providers } from "../src/providers/providers.ts";
+import { createProviders, type Providers } from "../src/providers/providers.ts";
 import { withSpent, type RunRequest, type RunResult } from "../src/providers/types.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
@@ -390,4 +390,43 @@ test("a task goes to the bot that was named, even if the name is given to anothe
   assert.equal((await pending).helper, "Scout-old");
   assert.equal(s.runs.length, 1);
   assert.equal(s.runs[0]!.botModel, "scout", "the original helper's model ran, not the replacement's");
+});
+
+test("a helper whose real OpenRouter run fails after two costed tool rounds counts their cost under the helper", async () => {
+  const db = openDb(join(tmp, "app.db"));
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const provider = vault.add(LOCAL_OWNER, { name: "or", kind: "openrouter", apiKey: "sk-test" });
+  const make = (name: string) => bots.create(LOCAL_OWNER, { name, instructions: "", selection: { providerId: provider.id, model: "m" }, tools: [] });
+  const boss = make("Boss");
+  const helper = make("Scout");
+  const wire = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+  const toolRound = (cost: number) =>
+    wire({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "t", arguments: "{}" } }] } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost } });
+  let calls = 0;
+  const fetchStub: typeof fetch = async () => {
+    calls++;
+    if (calls === 1) return toolRound(0.02);
+    if (calls === 2) return toolRound(0.03);
+    return new Response("boom", { status: 500 });
+  };
+  const providers = createProviders(db, vault, { openRouter: { fetch: fetchStub }, retry: { maxRetries: 0 } });
+  const handoffs = createHandoffs(db, {
+    queue: createQueue(db),
+    bots,
+    vault,
+    providers,
+    pollMs: 5,
+    toolsFor: () => ({ definitions: [{ name: "t", description: "", parameters: {} }], call: async () => "result" }),
+  });
+
+  await assert.rejects(handoffs.delegate({ owner: LOCAL_OWNER, from: boss, helperId: helper.id, task: "go" }), { code: "failed" });
+  assert.equal(calls, 3, "two tool rounds, then the 500");
+  const usage = usageByBot(db, LOCAL_OWNER);
+  const today = usage.find((u) => u.botId === helper.id)!.today;
+  assert.equal(today.runs, 1);
+  assert.ok(Math.abs(today.costUsd - 0.05) < 1e-9, `cost ${today.costUsd}`);
+  assert.equal(today.inputTokens, 20);
+  assert.equal(today.outputTokens, 10);
+  assert.equal(usage.find((u) => u.botId === boss.id)!.today.runs, 0, "nothing is recorded against the bot that handed the task over");
 });
