@@ -427,9 +427,21 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 12px 16px 16px; background: var(--bg); }
   .panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   #bot-panel h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
-  #panel-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  #panel-fields { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
-  .panel-actions { flex: none; display: flex; justify-content: flex-end; margin-top: 16px; }
+  #panel-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; } /* a window too short for the fields, the rows and Save scrolls the panel, so Save stays reachable */
+  #panel-fields { flex: 0 1 auto; min-width: 0; min-height: 10rem; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
+  .panel-actions { flex: none; display: flex; justify-content: flex-end; margin-top: auto; padding-top: 16px; }
+  /* Under the fields: what already exists for this bot. Memories and Routines open their Settings section on this bot; Folder only shows. */
+  #panel-links { flex: none; margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .panel-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 12px 16px; color: var(--text); text-decoration: none; }
+  .panel-row + .panel-row { border-top: 1px solid var(--line); }
+  .panel-end { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); }
+  .panel-state { font-size: 13px; line-height: 20px; }
+  a.panel-row:hover { background: var(--hover); }
+  a.panel-row:focus-visible { outline-offset: -2px; }
+  a.panel-row:is(:hover, :focus-visible) .panel-end { color: var(--text); } /* muted text on a fill falls under 4.5:1 */
+  a.panel-row:not([href]) { pointer-events: none; }
+  .panel-row.folder { flex-direction: column; align-items: flex-start; gap: 4px; }
+  #panel-folder-path { max-width: 100%; font-family: var(--mono); font-size: 13px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; user-select: all; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
   #panel-edge:is(:hover, .dragging)::after { background: var(--muted); }
@@ -455,6 +467,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 <body data-view="loading">
 <svg class="sprite" aria-hidden="true">
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6ZM12 14v7"/></symbol>
@@ -556,6 +569,11 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         </div>
       </fieldset>
       <p id="panel-status" role="status">Loading…</p>
+      <div id="panel-links" role="group" aria-label="This bot's memories, routines and folder">
+        <a id="panel-memories" class="panel-row" data-section="memories"><span>Memories</span><span class="panel-end"><span id="panel-memories-state" class="panel-state"></span><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></span></a>
+        <a id="panel-routines" class="panel-row" data-section="schedules"><span>Routines</span><span class="panel-end"><span id="panel-routines-state" class="panel-state"></span><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></span></a>
+        <div id="panel-folder" class="panel-row folder"><span>Folder</span><code id="panel-folder-path"></code></div>
+      </div>
       <div class="panel-actions">
         <button id="panel-save" class="primary" type="submit" disabled>Save</button>
       </div>
@@ -1761,6 +1779,10 @@ function readPanel(raw) {
   try { stored = JSON.parse(raw ?? "null"); } catch { /* damaged: the defaults */ }
   return { collapsed: stored?.collapsed === true, width: clampPanelWidth(typeof stored?.width === "number" ? stored.width : NaN) };
 }
+/** The address of a Settings section opened on one bot. Settings reads `bot` once and picks that bot in the section's list. */
+const botLink = (section, botId) => "/settings?bot=" + encodeURIComponent(botId) + "#/settings/" + section;
+const memoriesState = (count) => (count === 0 ? "None saved" : count + " saved");
+const routinesState = (count) => (count === 0 ? "None set" : count === 1 ? "1 schedule" : count + " schedules");
 // bot panel model: end
 
 const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
@@ -1865,6 +1887,32 @@ let panelSave = null; // the save that has the fields locked
 const syncPanelSave = () => {
   $("panel-save").disabled = !panelBot || Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length === 0;
 };
+/** The panel's rows under the fields. A row has no address until its bot has loaded, so a click never opens another bot's section. */
+function clearPanelLinks() {
+  for (const row of document.querySelectorAll("#panel-links a")) row.removeAttribute("href");
+  for (const id of ["panel-memories-state", "panel-routines-state", "panel-folder-path"]) $(id).textContent = "";
+}
+function showPanelLinks(bot) {
+  for (const row of document.querySelectorAll("#panel-links a[data-section]")) row.href = botLink(row.dataset.section, bot.id);
+  $("panel-folder-path").textContent = bot.workspacePath;
+  refreshPanelCounts();
+}
+let panelCountReads = 0;
+/** The counts come from the lists Settings shows. A count that cannot be read stays blank; the row still opens. A hidden panel reads
+ *  nothing: it reads when it opens, and again after each turn, since the bot may have saved a memory. */
+function refreshPanelCounts() {
+  const bot = panelBot;
+  if (!bot || !panelIsOpen()) return;
+  const mine = ++panelCountReads;
+  const count = async (path, key, id, text) => {
+    try {
+      const n = (await (await api("/api/bots/" + bot.id + path)).json())[key].length;
+      if (mine === panelCountReads && panelBot?.id === bot.id) $(id).textContent = text(n);
+    } catch { /* blank */ }
+  };
+  count("/memories", "memories", "panel-memories-state", memoriesState);
+  count("/schedules", "schedules", "panel-routines-state", routinesState);
+}
 /** Reads the selected bot and the providers fresh into the panel. A newer load, from picking another bot, wins. */
 async function loadPanel() {
   const mine = ++panelLoads;
@@ -1874,6 +1922,7 @@ async function loadPanel() {
   panelForm.models.replaceChildren();
   panelForm.hint.textContent = "";
   panelSave = null;
+  clearPanelLinks();
   $("panel-fields").disabled = true;
   syncPanelSave();
   setStatus(panelForm, "Loading…");
@@ -1882,6 +1931,7 @@ async function loadPanel() {
     if (mine !== panelLoads) return;
     fillForm(panelForm, providers, stored);
     panelBot = stored;
+    showPanelLinks(stored);
     $("panel-fields").disabled = false;
     setStatus(panelForm, "");
     if (panelIsOpen()) loadBotModels(panelForm); // a model list can cost a request or a process, so a hidden panel waits until it shows
@@ -1953,6 +2003,7 @@ function setPanel(open) {
   if (!open) $("panel-toggle").focus();
   else {
     if (panelBot && !panelForm.hint.textContent) loadBotModels(panelForm);
+    refreshPanelCounts(); // a memory or schedule made since the panel loaded
     if (panelDrawer.matches) panelForm.name.focus();
   }
 }
@@ -2251,6 +2302,7 @@ async function run(path, body, prepare) {
       addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
     }
     setBusy(false);
+    refreshPanelCounts();
     focusInput();
   }
 }

@@ -1441,18 +1441,32 @@ $("bot-form").addEventListener("submit", async (e) => {
 
 // ---------- schedules
 
+// bot picker model: start. Needs only `location` and `Option`, so the tests run this block as the page has it.
+/** The bot a picker shows: the one asked for, else the one already shown, else null for the list's first. */
+function pickBot(ids, current, asked) {
+  if (asked !== null && ids.includes(asked)) return asked;
+  return ids.includes(current) ? current : null;
+}
+
+/** `?bot=<id>`: the bot the chat page's panel opened this section for. Each picker that asks takes it once, on its first fill with bots, so a later refresh keeps the person's own pick. */
+const askedBot = new URLSearchParams(location.search).get("bot");
+const askedTaken = new Set();
 /** A bot picker with no bots to pick is hidden, not shown empty; the list under it says what to do. */
-function fillBotPicker(select, bots) {
+function fillBotPicker(select, bots, takesAsked = false) {
   const before = select.value;
   select.replaceChildren(...bots.map((b) => new Option(b.name, b.id)));
-  if (bots.some((b) => b.id === before)) select.value = before;
+  const asked = takesAsked && !askedTaken.has(select.id) ? askedBot : null;
+  if (takesAsked && bots.length > 0) askedTaken.add(select.id);
+  const pick = pickBot(bots.map((b) => b.id), before, asked);
+  if (pick !== null) select.value = pick;
   select.disabled = bots.length === 0;
   select.closest(".card").hidden = bots.length === 0;
   select.closest(".card").previousElementSibling.hidden = bots.length === 0;
 }
+// bot picker model: end
 
 function fillScheduleBots(bots) {
-  fillBotPicker($("sched-bot"), bots);
+  fillBotPicker($("sched-bot"), bots, true);
   nameScheduleBot();
   const none = bots.length === 0;
   idle();
@@ -1993,7 +2007,7 @@ $("watch-form").addEventListener("submit", async (e) => {
 
 let memBotShown = null;
 function fillMemoryBots(bots) {
-  fillBotPicker($("mem-bot"), bots);
+  fillBotPicker($("mem-bot"), bots, true);
   if (bots.length && $("mem-bot").value === memBotShown && $("mem-list").querySelector(".editing")) return; // keep the note being edited
   if (bots.length === 0) {
     $("mem-usage").textContent = "";
