@@ -173,6 +173,49 @@ for (const reply of ["json", "sse"] as const) {
   });
 }
 
+test("remote client: a reply on an event stream the server leaves open is read as soon as it arrives", async () => {
+  const fx = await remote({ reply: "sse", keepOpen: true });
+  const client = await connectHttp({ name: "rx", url: fx.url }, { ...LOCAL, startTimeoutMs: 2000, callTimeoutMs: 2000 });
+  open.push(client);
+  assert.deepEqual(await client.call("echo", { text: "hi" }), { isError: false, text: "echo: hi" });
+});
+
+test("remote client: a url with a username or password, or not http(s), is refused at the transport too", async () => {
+  await assert.rejects(connectHttp({ name: "rx", url: "https://me:pw@x.example/mcp" }), /username or password/);
+  await assert.rejects(connectHttp({ name: "rx", url: "file:///etc/passwd" }), /http:\/\/ or https:\/\//);
+});
+
+test("remote client: an expired session is an error that says to restart, and is not retried", async () => {
+  const fx = await remote({ session: true });
+  const client = await connectHttp({ name: "rx", url: fx.url }, LOCAL);
+  open.push(client);
+  fx.expireSessions();
+  await assert.rejects(client.call("echo", { text: "x" }), /ended the session. Restart Deorbital/);
+  fx.seen.length = 0;
+  await assert.rejects(client.call("echo", { text: "x" }), /HTTP 404|answered HTTP/);
+  assert.equal(fx.seen.at(-1)!.headers["mcp-session-id"], undefined, "the dead session id must not be sent again");
+});
+
+test("remote client: an abandoned call, and a closed client, stop their requests instead of leaving them to run out", async () => {
+  const fx = await remote();
+  const client = await connectHttp({ name: "rx", url: fx.url }, LOCAL);
+  const stop = new AbortController();
+  const aborted = client.call("hang", {}, stop.signal);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await fx.connections(), 1);
+  stop.abort(new Error("gone"));
+  await assert.rejects(aborted, /gone/);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await fx.connections(), 0, "aborting must close the connection");
+
+  const closing = client.call("hang", {});
+  await new Promise((r) => setTimeout(r, 100));
+  client.close();
+  await assert.rejects(closing, /stopped/);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await fx.connections(), 0, "closing must close the connection");
+});
+
 test("remote client: sends only its own headers, the negotiated version after the handshake, and the session it was given", async () => {
   const fx = await remote({ session: true });
   const client = await connectHttp({ name: "rx", url: fx.url }, LOCAL);

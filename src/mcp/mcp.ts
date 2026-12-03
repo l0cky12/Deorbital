@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isRecord } from "../providers/types.ts";
 import { connectStdio, type ConnectOptions, type McpCallResult, type McpClient, type McpServerConfig } from "./client.ts";
-import { connectHttp } from "./http.ts";
+import { connectHttp, remoteUrl } from "./http.ts";
 
 /** One tool from one connected server, under the name the model sees. */
 export type McpTool = {
@@ -65,15 +65,11 @@ export function parseMcpConfig(text: string): McpServerConfig[] {
 }
 
 function parseRemoteUrl(raw: unknown, at: string): string {
-  let url: URL;
   try {
-    url = new URL(typeof raw === "string" ? raw : "");
-  } catch {
-    throw new McpConfigError(`${at}.url must be a complete address such as https://mcp.example.com/mcp`);
+    return remoteUrl(raw).href;
+  } catch (e) {
+    throw new McpConfigError(`${at}.url ${(e as Error).message}`);
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new McpConfigError(`${at}.url must start with http:// or https://`);
-  if (url.username || url.password) throw new McpConfigError(`${at}.url must not contain a username or password; credentials are never sent`);
-  return url.href;
 }
 
 /** The config file's servers. A file that does not exist means none. */

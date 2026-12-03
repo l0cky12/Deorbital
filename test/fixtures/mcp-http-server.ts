@@ -11,6 +11,8 @@ export type HttpFixtureOptions = {
   session?: boolean;
   /** Answer every POST with this status and a `location` header, as a redirect would. */
   redirectTo?: string;
+  /** With `reply: "sse"`, leave the stream open after the reply instead of ending it. */
+  keepOpen?: boolean;
 };
 
 const schema = (props: Record<string, unknown> = {}) => ({ type: "object", properties: props });
@@ -43,8 +45,9 @@ function answer(msg: { method: string; params?: Record<string, any> }): { result
   }
 }
 
-export async function startHttpFixture(opts: HttpFixtureOptions = {}): Promise<{ url: string; seen: Seen[]; close(): Promise<void> }> {
+export async function startHttpFixture(opts: HttpFixtureOptions = {}): Promise<{ url: string; seen: Seen[]; expireSessions(): void; connections(): Promise<number>; close(): Promise<void> }> {
   const seen: Seen[] = [];
+  let expired = false;
   const server: Server = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -54,7 +57,7 @@ export async function startHttpFixture(opts: HttpFixtureOptions = {}): Promise<{
       if (opts.redirectTo) return void res.writeHead(307, { location: opts.redirectTo }).end();
       if (req.method === "DELETE") return void res.writeHead(200).end();
       if (!msg) return void res.writeHead(400).end();
-      if (opts.session && msg.method !== "initialize" && req.headers["mcp-session-id"] !== "sess-1") return void res.writeHead(404).end();
+      if (opts.session && msg.method !== "initialize" && (expired || req.headers["mcp-session-id"] !== "sess-1")) return void res.writeHead(404).end();
       if (msg.id === undefined) return void res.writeHead(202).end();
       if (msg.method === "tools/call" && msg.params?.name === "hang") return;
 
@@ -63,7 +66,10 @@ export async function startHttpFixture(opts: HttpFixtureOptions = {}): Promise<{
       if (opts.session && msg.method === "initialize") headers["mcp-session-id"] = "sess-1";
       if (opts.reply === "sse") {
         const note = JSON.stringify({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "working" } });
-        res.writeHead(200, { ...headers, "content-type": "text/event-stream" }).end(`event: message\ndata: ${note}\n\nevent: message\ndata: ${reply}\n\n`);
+        const events = `event: message\ndata: ${note}\n\nevent: message\ndata: ${reply}\n\n`;
+        res.writeHead(200, { ...headers, "content-type": "text/event-stream" });
+        if (opts.keepOpen) res.write(events);
+        else res.end(events);
       } else {
         res.writeHead(200, { ...headers, "content-type": "application/json" }).end(reply);
       }
@@ -73,6 +79,8 @@ export async function startHttpFixture(opts: HttpFixtureOptions = {}): Promise<{
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`,
     seen,
+    expireSessions: () => void (expired = true),
+    connections: () => new Promise((r) => server.getConnections((_, n) => r(n))),
     close: () => new Promise((r) => (server.closeAllConnections(), server.close(() => r()))),
   };
 }
