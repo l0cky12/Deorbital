@@ -349,13 +349,9 @@ test("over HTTP: an import larger than an ordinary request is accepted", async (
   assert.equal(b.bots.list(LOCAL_OWNER)[0]!.instructions.length, big.length);
 });
 
-test("over HTTP: a request from another site is refused, and the settings page offers the buttons", async () => {
+test("over HTTP: a request from another site is refused", async () => {
   const a = install("a");
   const base = await serve(a);
   const res = await fetch(`${base}/api/import`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://evil.example" }, body: "{}" });
   assert.equal(res.status, 403);
-  const page = await (await fetch(`${base}/settings`)).text();
-  assert.match(page, /href="\/api\/export\?format=json"/);
-  assert.match(page, /href="\/api\/export\?format=markdown"/);
-  assert.match(page, /id="import-file"/);
 });

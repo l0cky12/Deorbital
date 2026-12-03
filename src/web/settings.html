@@ -114,7 +114,6 @@
   .reveal code { overflow-wrap: anywhere; }
   .pair-code { margin: 0; font-family: var(--mono); font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: .12em; }
   .row-actions .danger { margin-left: 12px; }
-  #import-notes:empty { display: none; }
   @container (max-width: 519.98px) {
     /* A provider or bot keeps its name and actions on one line, its details under both. */
     :is(#providers, #bots) > li:not(.empty-note, .editing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
@@ -195,10 +194,6 @@
   input[type="checkbox"]:checked { background: var(--text); box-shadow: none; }
   input[type="checkbox"]:checked::before { background: var(--surface); transform: translateX(12px); }
   input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
-  .file-pick { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .file-pick .btn { cursor: pointer; }
-  .file-pick .btn:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #import-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .switches > label:hover, .hit:hover { background: var(--hover); }
   .hit > span { min-width: 2em; } /* "On" and "Off" take one width, so the switches in a list line up */
   .hit { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; min-width: 44px; margin: -4px 8px -4px -8px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
@@ -243,7 +238,6 @@
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/></symbol>
-  <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></symbol>
 </svg>
 <div id="app">
 <nav id="side" aria-label="Settings">
@@ -271,9 +265,6 @@
     </ul></div>
     <div class="group"><p class="group-label" id="g-memory">Memory</p><ul class="nav-list" aria-labelledby="g-memory">
       <li><a class="nav-row" href="#/settings/memories" data-slug="memories"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Memories</a></li>
-    </ul></div>
-    <div class="group"><p class="group-label" id="g-data">Data</p><ul class="nav-list" aria-labelledby="g-data">
-      <li><a class="nav-row" href="#/settings/data" data-slug="data"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg>Your data</a></li>
     </ul></div>
   </div>
   <p id="nav-none" role="status" hidden></p>
@@ -692,40 +683,6 @@
     <p id="mem-status" class="status" role="status"></p>
     <p class="card-note">A bot's memory has a size limit. When it is full, the bot has to forget something before it saves more.</p>
   </section>
-
-  <section class="sec" data-slug="data" data-words="export import download backup json markdown file" aria-labelledby="data-title" hidden>
-    <h1 id="data-title" tabindex="-1">Your data</h1>
-    <p class="intro">Export your providers (names only), bots, tool rules, fallback model and chats, or import them from another install. API keys and other secrets are never included.</p>
-    <h2 class="card-label">Export</h2>
-    <div class="card">
-      <div class="set status-row">
-        <div class="set-name"><span>JSON</span><p class="help">Can be imported on another install.</p></div>
-        <a class="btn" id="export-json" href="/api/export?format=json" download>Download JSON</a>
-      </div>
-      <div class="set status-row">
-        <div class="set-name"><span>Markdown</span><p class="help">For reading.</p></div>
-        <a class="btn" id="export-md" href="/api/export?format=markdown" download>Download Markdown</a>
-      </div>
-    </div>
-    <h2 class="card-label">Import</h2>
-    <form id="import-form" class="card" data-name="the import">
-      <div class="set wide">
-        <div class="set-name">
-          <label for="import-file">File to import</label>
-          <p class="help">A JSON export from Deorbital. Importing adds what is missing and leaves everything already here as it is, so it is safe to import the same file twice. A provider that needs an API key must be added here first, with the same name.</p>
-        </div>
-        <div class="file-pick">
-          <label class="btn"><input id="import-file" class="sr" type="file" accept="application/json,.json">Choose file</label>
-          <span id="import-name" class="help">No file chosen</span>
-        </div>
-      </div>
-      <div class="card-foot">
-        <p id="import-status" class="status" role="status"></p>
-        <button id="import-go" class="primary" type="submit">Import</button>
-      </div>
-      <ul id="import-notes" class="rows"></ul>
-    </form>
-  </section>
 </main>
 </div>
 <script>
@@ -926,7 +883,6 @@ const GUARDED = {
   "watch-form": { status: "watch-form-status", reset: () => $("watch-form").reset() },
   "trig-form": { status: "trig-form-status", reset: () => { $("trig-form").reset(); showTriggerSource(); } },
   "mem-list": { status: "mem-status", reset: () => loadMemories($("mem-bot").value).catch((err) => say($("mem-status"), err.message, "error")) },
-  "import-form": { status: "import-status", reset: () => $("import-form").reset() },
 };
 const dirty = new Set();
 /** What a form's fields hold, to tell an edit from an edit that was typed and then taken back. */
@@ -990,7 +946,6 @@ const busy = new Set();
 /** A filled button with nothing to do turns the quiet fill, so a clean page shows the accent only where there is work. */
 function idle() {
   for (const [id, { button, blocked }] of Object.entries(SUBMIT)) $(button).disabled = busy.has(id) || !dirty.has(id) || Boolean(blocked && blocked());
-  $("import-go").disabled = busy.has("import-form") || !$("import-file").files.length;
   syncFallbackSave();
 }
 const dirtyHere = () => [...dirty].filter((id) => $(id).closest("section").dataset.slug === current);
@@ -2276,41 +2231,6 @@ $("sec-form").addEventListener("submit", async (e) => {
   }
 });
 
-// ---------- your data
-
-const showFileName = () => { $("import-name").textContent = $("import-file").files[0] ? $("import-file").files[0].name : "No file chosen"; };
-$("import-file").addEventListener("change", () => { showFileName(); idle(); });
-$("import-form").addEventListener("reset", () => setTimeout(() => { showFileName(); idle(); }));
-
-$("import-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const file = $("import-file").files[0];
-  const status = $("import-status");
-  const notes = $("import-notes");
-  notes.replaceChildren();
-  if (!file) return say(status, "Choose an export file first.", "error");
-  busy.add("import-form");
-  idle();
-  say(status, "Importing…");
-  try {
-    const res = await api("/api/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: await file.text() });
-    const r = await res.json();
-    const c = r.created, h = r.alreadyHad;
-    const n = (count, word) => count + " " + word + (count === 1 ? "" : "s");
-    say(status, "Imported " + n(c.bots, "bot") + ", " + n(c.providers, "provider") + " and " + n(c.conversations, "chat") + (c.fallback ? ", and the fallback model" : "") +
-      ". Already here, left as they were: " + n(h.bots, "bot") + ", " + n(h.providers, "provider") + ", " + n(h.conversations, "chat") + ".", r.skipped.length ? "" : "ok");
-    notes.replaceChildren(...r.skipped.map((n) => el("li", { textContent: n })),
-      ...r.ignored.map((n) => el("li", { className: "empty-note", textContent: "This version does not read “" + n + "” in the file, so it was left out." })));
-    $("import-form").reset();
-    clean("import-form");
-    await Promise.all([loadProviders(), loadBots()]);
-  } catch (err) {
-    say(status, err.message, "error");
-  } finally {
-    busy.delete("import-form");
-    idle();
-  }
-});
 
 function openFromAddress() {
   const { slug, target, unknown } = route(location.hash);
