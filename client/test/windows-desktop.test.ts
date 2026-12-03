@@ -324,6 +324,22 @@ test("a point on the banner is the window under it, and a window that is gone ca
   await assert.rejects(backend.describe(0x7ffffff0 as WindowId, signal), /that window is gone/);
 });
 
+test("a screenshot shows the banner even right after another on-top window came up over it", async () => {
+  await backend.showBanner("Deorbital is controlling this laptop.");
+  const [banner] = ((await owner.request("windows", { rules: ["Deorbital remote control"] })) as { windows: { x: number; y: number; width: number; height: number }[] }).windows;
+  assert.ok(banner, "the banner is up");
+  const leftOfText = { x: Math.floor(((banner.x + 8) * shot.width) / screen.width), y: Math.floor(((banner.y + banner.height / 2) * shot.height) / screen.height) };
+  const cover = await startLogWindow({ title: "On top of the banner" });
+  try {
+    const done = await act({ type: "screenshot" });
+    assert.ok(done.ok, JSON.stringify(done));
+    const [p] = await pixels(done.screenshot.data, [leftOfText]);
+    assert.ok(p!.r > 140 && p!.r > p!.g + 80, `the red banner is in the screenshot: ${JSON.stringify(p)}`);
+  } finally {
+    await cover.stop();
+  }
+});
+
 test("an action on a window outside the allowed apps is refused on the laptop, and nothing reaches it", async () => {
   await focusLog();
   const refused = await step({ type: "click", x: 300, y: 300 }, [{ app: "firefox" }]);

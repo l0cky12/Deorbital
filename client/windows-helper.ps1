@@ -70,6 +70,7 @@ public static class Win {
   [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+  [DllImport("dwmapi.dll")] public static extern int DwmFlush();
   [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
   [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
   [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
@@ -278,6 +279,9 @@ public static class Helper {
   // ---- screenshots and windows ---------------------------------------------------------------------------------
   static string Capture(int width, int height, object[] blank) {
     RequireDefaultDesktop();
+    // Another on-top window, such as one a click just activated, may cover the banner until its timer lifts it again.
+    // Every screenshot shows the banner, so lift it now and wait for the screen to be drawn with it on top.
+    if (banner != null) { OnUi(delegate() { banner.KeepOnTop(); return null; }); Win.DwmFlush(); }
     Rectangle screen = VirtualScreen();
     using (Bitmap full = new Bitmap(screen.Width, screen.Height, PixelFormat.Format24bppRgb)) {
       using (Graphics g = Graphics.FromImage(full)) {
