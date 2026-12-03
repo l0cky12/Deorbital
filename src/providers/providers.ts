@@ -8,7 +8,7 @@ import { createFallbacks } from "./fallback.ts";
 import { checkApiKey, openRouterDriver, type OpenRouterOptions } from "./openrouter.ts";
 import { CatalogUnavailable, createProbe, type Catalog, type ProbeOptions } from "./probe.ts";
 import { Exhausted, rateLimitAware, retryingFetch, type RetryPolicy } from "./retry.ts";
-import type { Driver, ModelSelection, RunRequest, RunResult } from "./types.ts";
+import { addUsage, spentBefore, withSpent, type Driver, type ModelSelection, type RunRequest, type RunResult } from "./types.ts";
 
 export { CatalogUnavailable, type Catalog };
 
@@ -26,7 +26,8 @@ export type ProviderOptions = {
  *
  * A rate-limited OpenRouter request is retried inside the driver's `fetch`, waiting as the response headers
  * ask. When a provider is exhausted, `run` answers from the owner's fallback instead. Every failed call
- * leaves one provider alert, whether or not the fallback saved the turn.
+ * leaves one provider alert, whether or not the fallback saved the turn. What the failed call spent before it gave
+ * up is added to the fallback's usage, or to its error's when the fallback fails too.
  */
 export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOptions = {}) {
   const fallbacks = createFallbacks(db, vault);
@@ -125,11 +126,11 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
         try {
           const result = await runOn(owner, fallback, req);
           alert(owner, at, selection, err, req, { answeredBy: fallback });
-          return result;
+          return { ...result, usage: addUsage(spentBefore(err), result.usage) };
         } catch (fallbackErr) {
           alert(owner, at, selection, err, req, { fallback, fallbackFailed: true });
           alert(owner, at, fallback, fallbackErr, req);
-          throw fallbackErr;
+          throw withSpent(fallbackErr, addUsage(spentBefore(err), spentBefore(fallbackErr)));
         }
       }
     },
@@ -153,6 +154,6 @@ function withoutSecret(err: unknown, secret: string): unknown {
     if (err.stack) err.stack = hide(err.stack);
     return err;
   } catch {
-    return new Error(hide(err.message)); // a DOMException's message cannot be set
+    return withSpent(new Error(hide(err.message)), spentBefore(err)); // a DOMException's message cannot be set
   }
 }
