@@ -194,8 +194,8 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
 
   /**
    * Ask, run the calls the model made, ask again with the results, until it answers. Rounds are not streamed:
-   * a streamed call arrives in fragments, and the user waits on the tools anyway. The last round sets
-   * `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer.
+   * a streamed call arrives in fragments, and the user waits on the tools anyway. Without the computer tool, the last
+   * round sets `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer.
    *
    * With the computer tool (`tools.screen`) the run asks before every round whether a limit ends it, which ends it with
    * the reason as the reply, and only the newest screenshot stays in the conversation. The tool results stay as the
