@@ -1319,7 +1319,7 @@ function switchRow(value, checked, name, help) {
   box.setAttribute("role", "switch");
   return el("label", {}, el("span", { className: "set-name" }, el("span", { textContent: name }), help ? el("span", { className: "help", textContent: help }) : ""), box);
 }
-const TOOL_HELP = { computer: "Every action waits for your approval, on any provider." };
+const TOOL_HELP = { computer: "Every action waits for your approval, on any provider, except key presses in a window you approved a click into." };
 const CLI_NAME = { claude_cli: { tool: "Claude Code", company: "Anthropic" }, codex_cli: { tool: "Codex", company: "OpenAI" } };
 function renderTools(tools, checked) {
   $("tools").replaceChildren(...tools.map((t) => switchRow(t, checked.includes(t), TOOL_LABEL[t] || t, TOOL_HELP[t])));

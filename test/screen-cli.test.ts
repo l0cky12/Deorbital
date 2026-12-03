@@ -122,6 +122,16 @@ for (const kind of KINDS) {
     assert.match(String((run?.detail as { summary: string }).summary), /used "Work laptop" for 2 steps in \d+ s/, "steps and time stand in for tokens");
   });
 
+  test(`${kind}: a key press in a window the owner approved a click into runs without a card, as on OpenRouter`, async () => {
+    const s = await setup(kind, { calls: [screenshot, click(), { args: { action: "key", key: "ctrl+s" } }] });
+    const person = owner(s.db);
+    await s.ask();
+    person.stop();
+
+    assert.deepEqual(summaries(person.asked).map((t) => t.split(" ")[0]), ["Take", "Click"], "no card for the key press");
+    assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "click", "key"]);
+  });
+
   test(`${kind}: a denied action does not run, and the CLI is told so`, async () => {
     const s = await setup(kind, { calls: [screenshot, click()] });
     const person = owner(s.db, (a) => (a.summary.startsWith("Click") ? "denied" : "approved"));
