@@ -9,7 +9,7 @@ import { createBots } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
-import { createProviders } from "../src/providers/providers.ts";
+import { CatalogUnavailable, createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
@@ -24,6 +24,8 @@ import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
+import { createModelPrefs } from "../src/providers/model-prefs.ts";
+import { createModelsApi } from "../src/web/models.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const GOOD_KEY = "sk-or-v1-GOOD-KEY-MARKER-0123456789abcdef";
@@ -83,9 +85,12 @@ function build() {
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
   const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
   const codex = join(tmp, "codex");
-  writeFileSync(codex, `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(fixture("codex-models.json"))});\n`);
+  writeFileSync(codex, `#!/usr/bin/env node\nif (process.argv[2] === "--version") console.log("codex-cli 0.173.0"); else process.stdout.write(${JSON.stringify(fixture("codex-models.json"))});\n`);
   chmodSync(codex, 0o755);
-  const providers = createProviders(db, vault, { openRouter: { baseUrl: `http://127.0.0.1:${stubPort}` }, codexCommand: codex });
+  const claude = join(tmp, "claude");
+  writeFileSync(claude, `#!/usr/bin/env node\nconsole.log("2.1.334 (Claude Code)");\n`);
+  chmodSync(claude, 0o755);
+  const providers = createProviders(db, vault, { openRouter: { baseUrl: `http://127.0.0.1:${stubPort}` }, codexCommand: codex, claudeCommand: claude });
   const chat = createChat(db, bots, providers);
   return { db, vault, bots, providers, chat };
 }
@@ -99,6 +104,7 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     chat: stack.chat,
     search: createSearch(stack.db),
     settings,
+    models: createModelsApi({ vault: stack.vault, providers: stack.providers, prefs: createModelPrefs(stack.db) }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
     usage: createUsageApi(stack),
@@ -213,19 +219,22 @@ test("the model list for a provider comes back in one shape for every kind, and 
 
   const orModels = (await api(base, "GET", `/api/providers/${or.id}/models`)).json;
   assert.equal(orModels.length, 3);
-  assert.deepEqual(Object.keys(orModels[0]).sort(), ["contextLength", "id", "name"]);
-  assert.deepEqual((await api(base, "GET", `/api/providers/${claude.id}/models`)).json.map((m: any) => m.id), ["opus", "sonnet", "haiku"]);
-  assert.deepEqual((await api(base, "GET", `/api/providers/${codex.id}/models`)).json.map((m: any) => m.id), ["gpt-6.2-sol", "gpt-6.2-astra"]);
+  const shape = ["contextLength", "defaultEffort", "defaultShown", "efforts", "id", "listed", "name"];
+  assert.deepEqual(Object.keys(orModels[0]).sort(), shape);
+  const claudeIds = (await api(base, "GET", `/api/providers/${claude.id}/models`)).json.map((m: any) => m.id);
+  assert.deepEqual(claudeIds, ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2", "opus", "sonnet", "haiku"]);
+  const codexModels = (await api(base, "GET", `/api/providers/${codex.id}/models`)).json;
+  assert.deepEqual([codexModels.length, codexModels[0].id, Object.keys(codexModels[0]).sort()], [11, "gpt-6.2-sol", shape], "the 3 models Codex hides do not show until switched on");
 
   const bobBase = await serve(BOB);
   assert.equal((await api(bobBase, "GET", `/api/providers/${or.id}/models`)).status, 404);
   assert.equal((await api(base, "GET", "/api/providers/00000000-0000-0000-0000-000000000000/models")).status, 404);
 
-  stack.providers.listModels = async () => {
-    throw new Error("codex is not installed");
+  stack.providers.catalog = async () => {
+    throw new CatalogUnavailable("codex exited with code 1: boom", "failed", null);
   };
   const failed = await api(base, "GET", `/api/providers/${codex.id}/models`);
-  assert.deepEqual([failed.status, failed.json.error], [502, "Could not load the model list. codex is not installed"]);
+  assert.deepEqual([failed.status, failed.json.error, failed.json.code], [502, "codex exited with code 1: boom", "failed"]);
 });
 
 test("the owner's fallback is read, set, changed and turned off, and removing its provider turns it off", async () => {
@@ -240,6 +249,7 @@ test("the owner's fallback is read, set, changed and turned off, and removing it
 
   await api(base, "PUT", "/api/fallback", { providerId: codex.id, model: "gpt-6.2-astra" });
   assert.deepEqual((await api(base, "GET", "/api/fallback")).json, { fallback: { providerId: codex.id, model: "gpt-6.2-astra" } });
+  assert.equal((await api(base, "PUT", "/api/fallback", { providerId: codex.id, model: "codex-auto-review" })).status, 200, "a model Codex hides is still in its catalog");
 
   const off = await api(base, "DELETE", "/api/fallback");
   assert.deepEqual([off.status, off.json], [200, { fallback: null }]);

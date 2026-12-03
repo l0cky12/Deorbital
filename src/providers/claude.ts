@@ -1,19 +1,10 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { CLAUDE_MODELS } from "./claude-models.ts";
 import { runProcess } from "./process.ts";
 import { PERMISSION_TOOL, RELAY_SERVER, screenTools, type Relay } from "./relay.ts";
 import { runOnScreen } from "./screen-cli.ts";
-import { isRecord, type Driver, type ModelInfo, type RunResult, type Usage } from "./types.ts";
-
-/**
- * Claude Code has no command that lists models, but `--model` takes these aliases and resolves each to the
- * latest model of that family. A full model name also works if a bot stores one.
- */
-const ALIASES: ModelInfo[] = [
-  { id: "opus", name: "Claude Opus (latest)", contextLength: null },
-  { id: "sonnet", name: "Claude Sonnet (latest)", contextLength: null },
-  { id: "haiku", name: "Claude Haiku (latest)", contextLength: null },
-];
+import { isRecord, type Driver, type RunResult, type Usage } from "./types.ts";
 
 /** The Claude Code version the screen route was tested on. `--permission-prompt-tool` is not in `--help`. */
 export const CLAUDE_TESTED = "2.1.334";
@@ -69,7 +60,7 @@ async function screenArgs(relay: Relay, dir: string): Promise<string[]> {
 export function claudeDriver(command = "claude"): Driver {
   const cli = { name: "Claude Code", command, tested: CLAUDE_TESTED };
   return {
-    listModels: async () => ALIASES,
+    listModels: async () => [...CLAUDE_MODELS],
     async run({ model, prompt, cwd, signal, onText, tools }) {
       const base = ["-p", "--output-format", "json", "--model", model];
       const screen = screenTools(tools);

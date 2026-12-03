@@ -2,12 +2,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 const MAX_BODY_BYTES = 256 * 1024;
 
-/** An error with the HTTP status to answer with. Its message is shown to the user as written. */
+/** An error with the HTTP status to answer with. Its message is shown to the user as written. `extra` adds fields to the body beside `error`. */
 export class HttpError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  extra: Record<string, unknown>;
+  constructor(status: number, message: string, extra: Record<string, unknown> = {}) {
     super(message);
     this.status = status;
+    this.extra = extra;
   }
 }
 

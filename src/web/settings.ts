@@ -177,15 +177,6 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       vault.remove(owner, id);
     },
 
-    async models(owner: OwnerId, id: ProviderId, signal?: AbortSignal): Promise<ModelInfo[]> {
-      ownedProvider(owner, id);
-      try {
-        return await providers.listModels(owner, id, signal);
-      } catch (err) {
-        throw new HttpError(502, `Could not load the model list. ${err instanceof Error ? err.message : ""}`.trim());
-      }
-    },
-
     getFallback: (owner: OwnerId): FallbackView => ({ fallback: providers.getFallback(owner) ?? null }),
 
     /** Only a model the provider lists is taken, so a typo cannot sit unnoticed until the day it is needed. */

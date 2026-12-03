@@ -1,7 +1,21 @@
 import type { ProviderId } from "../vault/vault.ts";
 
-/** One selectable model, in the same shape for every provider. `id` is what the provider expects as its model name. */
-export type ModelInfo = { id: string; name: string; contextLength: number | null };
+/**
+ * One selectable model, in the same shape for every provider. `id` is what the provider expects as its model name.
+ * `listed` is the provider's own flag (Codex hides some models from its own picker). `efforts` are the reasoning
+ * levels it accepts for this model, empty when it has none, and `defaultEffort` the one it uses when none is sent.
+ */
+export type ModelInfo = {
+  id: string;
+  name: string;
+  contextLength: number | null;
+  listed: boolean;
+  efforts: string[];
+  defaultEffort: string | null;
+};
+
+/** What a command-line provider's tool is on this machine: missing, or installed with the first line of `--version`. */
+export type Runtime = { installed: boolean; version: string | null };
 
 /** A function the model may call. `parameters` is a JSON Schema object. */
 export type ToolDefinition = { name: string; description: string; parameters: Record<string, unknown> };

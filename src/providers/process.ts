@@ -1,5 +1,8 @@
 import { spawn } from "node:child_process";
 
+/** The command is not on this machine. Its message names the command. */
+export class CommandNotFound extends Error {}
+
 /** How long a CLI told to stop by `signal` has before it is killed outright. */
 const KILL_AFTER_MS = 5000;
 
@@ -46,7 +49,7 @@ export function runProcess(
     child.stderr.on("data", (d) => (stderr += d));
     child.stdin.on("error", () => {}); // the CLI may exit before reading all input; its exit code says why
     child.on("error", (err: NodeJS.ErrnoException) =>
-      settle(() => reject(err.code === "ENOENT" ? new Error(`"${command}" was not found. Is it installed and on PATH?`) : err)),
+      settle(() => reject(err.code === "ENOENT" ? new CommandNotFound(`"${command}" was not found. Is it installed and on PATH?`) : err)),
     );
     child.on("close", (code) =>
       settle(() => (code === 0 ? resolve({ stdout, stderr }) : reject(new Error(`${command} exited with code ${code}: ${stderr.trim().slice(-500)}`)))),

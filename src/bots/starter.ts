@@ -29,7 +29,7 @@ const PREFERRED: Record<Provider["kind"], readonly string[]> = {
 /** A model the provider really lists, or undefined when none of the preferred ones is there. */
 export function starterModel(kind: Provider["kind"], models: readonly ModelInfo[]): string | undefined {
   const listed = new Set(models.map((m) => m.id));
-  return PREFERRED[kind].find((id) => listed.has(id)) ?? (kind === "codex_cli" ? models[0]?.id : undefined);
+  return PREFERRED[kind].find((id) => listed.has(id)) ?? (kind === "codex_cli" ? models.find((m) => m.listed)?.id : undefined);
 }
 
 export type StarterDeps = {
