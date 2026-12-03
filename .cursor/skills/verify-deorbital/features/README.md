@@ -1,44 +1,28 @@
 # Deorbital verification map
 
-This directory is the maintained source for verifying what a person can do in Deorbital. Read this index, then use the matching feature file as the recipe.
+One recipe per user-facing feature. `test/docs-lint.test.ts` checks that every recipe has the same sections, that its commands, `#ids` and API paths exist, and that it is listed here.
 
-## Baseline preconditions
+## Before any recipe
 
-- Launch with `.cursor/skills/verify-deorbital/scripts/launch.sh`, start the browser with `vd.mjs browser-start`, and sign in with `vd.mjs signin`. The data dir starts empty.
-- `S=.cursor/skills/verify-deorbital/scripts`. Every command below is `$S/vd.mjs <command>`.
-- Run `$S/doctor.sh` and require every line to PASS.
-- Approving a call (`approvals.md`) needs `launch.sh <id> DEORBITAL_ALLOW_PRIVATE_NETWORKS=1`. Other features run on a plain launch.
-- Features other than `first-run-setup` assume a seeded app: run `vd.mjs seed` once (provider `Fake OR`, bots `Alpha` and `Tooly`; the seed deletes `Milo`, the starter bot the provider makes, so these two stay the whole fixture).
-- Never drive an instance this verification run did not start.
-
-## Driving conventions
-
-- Prefer ARIA roles and accessible names. Some Settings controls have none (see `settings-controls.md`); use the row text there. The settings and usage pages have stable ids (`#provider-name`, `#fallback-model`, `#rows`); Settings shows one section at a time, so open `/settings#/settings/<slug>` first; the chat page has labelled regions (`Messages`, `Waiting for your answer`, `Notifications`) and a `Bot` panel on the right.
-- Treat every command as literal. Keep quoted names unchanged.
-- Wait on a result (`wait --text`, `wait --role`), not a fixed sleep.
-- The chat page has no `New chat` button: a bot opens its newest chat, and a new conversation starts on the bot's first message or from a wake, a trigger or a schedule. Older chats are reached through search.
-- Bot buttons in the chat sidebar are named `<Bot>. <preview>`, or `<Bot>, <n> unread. <preview>`; use `--name "Tooly. "` (with the trailing space) to avoid also matching `Actions for Tooly`. Rows sit under group headings (`Unread`, `Bots`, the person's own sections).
-- The bot panel's `Model` field, like the New bot dialog's, is an input with a datalist, not a `select`: `fill` it.
-- Script the fake provider with `vd.mjs fake script` before the action that calls it, and `fake reset` first so an earlier call cannot consume the entry.
-
-## Proof and skip reporting
-
-- Capture the action and the resulting state, not only the final screen.
-- UI proof is an ARIA snapshot plus a screenshot under `evidence/<feature-id>/`.
-- Mutation proof includes a second view: `vd.mjs api GET ...` or `vd.mjs fake log`.
+- Launch, sign in and run `doctor.sh` as `../SKILL.md` says. Every doctor line must PASS.
+- Every feature except `first-run-setup` assumes a seeded app: run `vd.mjs seed` once. It leaves the provider `Fake OR` and the bots `Alpha` and `Tooly`.
+- Approving a call (`approvals.md`) needs `launch.sh <id> DEORBITAL_ALLOW_PRIVATE_NETWORKS=1`.
 - Report an unreachable path with the command tried and the unmet precondition. Do not report a skipped entry point as verified through another.
 
-## Feature entry contract
+## Driving the app
 
-Each feature file starts with an H1 and one paragraph on the user-visible behavior, then exactly four H2 sections in this order: `Sub-features`, `How to get to it (user POV)`, `Driving it with vd.mjs`, `Gotchas`.
+- Settings shows one section at a time: open `/settings#/settings/<slug>` first. Some Settings controls have no accessible name; `settings-controls.md` says which.
+- The chat page has no `New chat` button. A bot opens its newest chat; older chats come through search.
+- A sidebar bot button is named `<Bot>. <preview>`, or `<Bot>, <n> unread. <preview>`. Use `--name "Tooly. "` with the trailing space so `Actions for Tooly` does not match.
+- The `Model` field in the bot panel and the New bot dialog is an input with a datalist. `fill` it.
 
 ## Features
 
-- [First-run setup](first-run-setup.md) covers the empty-app welcome steps, adding a provider (bad key, good key), creating a bot, and the first message.
-- [Chat](chat.md) covers sending, regenerate, edit, stop, search, the memory switch, attachments, the bot panel, the New bot dialog, and the bot menu (duplicate, hide, delete).
-- [Approvals](approvals.md) covers the approval card for a risky tool call, Approve and Deny, and the activity log.
-- [Schedules](schedules.md) covers adding a schedule through the API, a bad cron time, turning it off, Run now, delete, the finished run in the bell, and the removed Schedules page.
-- [Usage and spend caps](usage-caps.md) covers per-bot spend, setting and clearing a daily cap, and the stopped bot.
-- [Settings controls](settings-controls.md) covers About me, the fallback model, memories through the API, and the removed Tool permissions and Your data addresses.
-- [Wake on webhook](wake-webhook.md) covers the signed HTTP call that starts a bot, and its refusals.
-- [Computer use](computer.md) covers a stand-in laptop on the signed link, pairing and secrets in Settings, Devices, the computer tool's bot settings and CLI refusal, the approval card with the marked screenshot, Stop everything, and the activity links.
+- [First-run setup](first-run-setup.md)
+- [Chat](chat.md)
+- [Approvals](approvals.md)
+- [Schedules](schedules.md)
+- [Usage and spend caps](usage-caps.md)
+- [Settings controls](settings-controls.md)
+- [Wake on webhook](wake-webhook.md)
+- [Computer use](computer.md)

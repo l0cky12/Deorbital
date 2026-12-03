@@ -13,6 +13,8 @@
 //   { tool: [{ name, arguments }], cost? }               a tool-call turn
 //   { status, headers?, body? }                           an HTTP failure (e.g. 429, 500)
 //   { hang: true }                                        never answer until the client goes away
+// With nothing queued it echoes the prompt: "Echo from fake/alpha: <bot instructions> <your message>".
+// Keys: good-key is accepted, bad-key gets 401, down-key gets 500. Models: fake/alpha, fake/beta, fake/fallback.
 import { createServer } from "node:http";
 
 const port = Number(process.argv[2] ?? 4545);

@@ -1,15 +1,13 @@
 # Job states
 
 A job is one prompt for one bot. A schedule adds one when it comes due. A bot that hands a task to another bot
-adds one too (a handoff). `test/job-states.test.ts` runs every cell of the tables below.
+adds one too (a handoff). `test/job-states.test.ts` runs every cell of the tables below, and `test/docs-lint.test.ts` checks that this page names every state and every function it mentions.
 
 ```
 queued -> running <-> awaiting_approval
 running | awaiting_approval -> succeeded | failed
 queued | running | awaiting_approval -> cancelled
 ```
-
-A bot has at most one `running` or `awaiting_approval` job. The database enforces it.
 
 ## What happens to a job in each state
 
