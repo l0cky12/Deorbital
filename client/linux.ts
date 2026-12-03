@@ -18,6 +18,7 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv, signal: Ab
       if (signal.aborted) return reject(signal.reason);
       reject(Object.assign(new Error(`${command} failed: ${stderr.trim() || err.message}`), { code: (err as { code?: unknown }).code, stderr }));
     });
+    child.stdin?.on("error", () => {}); // a command that exits before reading its input is reported by its exit code
     child.stdin?.end(input);
   });
 }

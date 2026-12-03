@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Aim, LaptopAction, Screenshot, Target } from "../src/devices/actions.ts";
-import type { Backend, Point, Size } from "./backend.ts";
+import type { Backend, Point, Rect, Size, WindowId } from "./backend.ts";
 import { readNeverCapture } from "./config.ts";
 import type { Platform } from "./steps.ts";
 
@@ -10,6 +10,21 @@ export const MAX_SHOT = { width: 1280, height: 800 };
 const SETTLE_MS = 150;
 /** Why a keyboard action is refused while a grab holds the keyboard, as an open window-manager menu does. */
 export const KEYBOARD_HELD = "another program holds the keyboard, such as an open menu, so keys would not reach the window";
+
+/** How many copies of the screen a screenshot makes before it gives up on never-capture windows that keep changing. */
+const CAPTURE_TRIES = 3;
+/** Why a screenshot is refused when never-capture windows kept changing while the screen was copied. */
+export const PRIVATE_WINDOWS_MOVING = "never-capture windows kept opening or moving while the screen was copied, so no screenshot was sent";
+
+/** Whether two searches found the same never-capture windows in the same places. */
+function sameWindows(a: Map<WindowId, Rect>, b: Map<WindowId, Rect>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, r] of a) {
+    const s = b.get(id);
+    if (!s || s.x !== r.x || s.y !== r.y || s.width !== r.width || s.height !== r.height) return false;
+  }
+  return true;
+}
 
 /** The screenshot size for a screen: the screen scaled down, never up, to fit `MAX_SHOT`. */
 export function shotSize(screen: Size): Size {
@@ -37,10 +52,19 @@ export function createDesktop(backend: Backend, opts: { home: string }) {
   /** The visible top-level windows on the owner's never-capture list, and where they are. */
   const privateWindows = (signal: AbortSignal) => backend.privateWindows(readNeverCapture(opts.home), signal);
 
-  /** The whole screen as a JPEG scaled to `shot`, with every never-capture window painted black. */
+  /**
+   * The whole screen as a JPEG scaled to `shot`, with every never-capture window painted black. The windows are
+   * searched for again after each copy: one that opened or moved in between may show in the copy, so it is thrown away.
+   */
   async function screenshot(signal: AbortSignal): Promise<Screenshot> {
-    const data = await backend.capture(shot, [...(await privateWindows(signal)).values()], signal);
-    return { mime: "image/jpeg", data: data.toString("base64"), width: shot.width, height: shot.height };
+    let blank = await privateWindows(signal);
+    for (let copy = 0; copy < CAPTURE_TRIES; copy++) {
+      const data = await backend.capture(shot, [...blank.values()], signal);
+      const after = await privateWindows(signal);
+      if (sameWindows(blank, after)) return { mime: "image/jpeg", data: data.toString("base64"), width: shot.width, height: shot.height };
+      blank = after;
+    }
+    throw new Error(PRIVATE_WINDOWS_MOVING);
   }
 
   async function carryOut(action: LaptopAction, signal: AbortSignal): Promise<void> {
