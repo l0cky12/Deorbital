@@ -286,10 +286,10 @@ export function createComputerTool(
   }
 
   const loop: ScreenLoop = {
-    maxRounds: settings.maxSteps,
-    stopReason({ spent, last }) {
+    stopReason({ rounds, spent, last }) {
       actedThisRound = false;
       if (session?.ended) return "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.";
+      if (rounds >= settings.maxSteps) return `Stopped: this run reached its limit of ${settings.maxSteps} steps.`;
       if (now().getTime() - started >= settings.maxMinutes * 60_000) return `Stopped: this run reached its limit of ${settings.maxMinutes} minutes.`;
       if (last !== undefined && (last === null || last.costUsd === null)) return "Stopped: OpenRouter did not say what the last step cost, so the spend limit could not be checked.";
       const cost = spent?.costUsd ?? 0;

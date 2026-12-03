@@ -205,14 +205,13 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
     const functions = tools.definitions.map((d) => ({ type: "function", function: d }));
     const zdr = tools.screen ? ((await zdrModels(baseUrl, doFetch, signal))?.has(model) ?? true) : false;
     const messages: WireMessage[] = [{ role: "user", content: prompt }];
-    const maxRounds = tools.screen?.maxRounds ?? MAX_TOOL_ROUNDS;
     let usage: Usage | undefined;
     let last: Usage | null | undefined;
     try {
       for (let round = 0; ; round++) {
-        const stop = tools.screen?.stopReason({ spent: usage, last });
+        const stop = tools.screen?.stopReason({ rounds: round, spent: usage, last });
         if (stop !== undefined) return { text: stop, usage };
-        const final = round === maxRounds;
+        const final = !tools.screen && round === MAX_TOOL_ROUNDS;
         const body = JSON.stringify({ model, messages, tools: functions, ...(final ? { tool_choice: "none" } : {}), ...(zdr ? { provider: { zdr: true } } : {}) });
         const turn = parseTurn(await call("/chat/completions", { method: "POST", body, signal }));
         usage = addUsage(usage, turn.usage);
@@ -221,7 +220,7 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
           if (turn.text === "") throw new Error("OpenRouter reply has no text");
           return { text: turn.text, usage };
         }
-        if (final) throw new Error(`the model was still calling tools after ${maxRounds} rounds`);
+        if (final) throw new Error(`the model was still calling tools after ${MAX_TOOL_ROUNDS} rounds`);
         messages.push(turn.message);
         for (const c of turn.calls) messages.push({ role: "tool", tool_call_id: c.id, content: await runCall(tools, c) });
         const shot = tools.screen?.takeScreenshot();
