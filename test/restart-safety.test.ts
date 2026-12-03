@@ -179,9 +179,12 @@ async function until<T>(what: string, check: () => T | undefined, ms = 15_000): 
   }
 }
 
-/** Read the app's database from outside, as the owner's records stand now. */
+/**
+ * Read the app's database from outside, as the owner's records stand now. A restarted app first recovers the WAL the
+ * killed one left, and holds the WAL index for that, so a read meanwhile waits instead of failing with SQLITE_BUSY_RECOVERY.
+ */
 function read<T>(sql: string, ...params: SQLInputValue[]): T[] {
-  const db = new DatabaseSync(join(tmp, "app.db"), { readOnly: true });
+  const db = new DatabaseSync(join(tmp, "app.db"), { readOnly: true, timeout: 5000 });
   try {
     return db.prepare(sql).all(...params).map((row) => ({ ...row }) as T);
   } finally {
