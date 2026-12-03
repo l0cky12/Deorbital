@@ -23,6 +23,7 @@ import type { ListRequest, ModelsApi } from "./models.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
 import type { TriggersApi } from "./triggers.ts";
+import type { UpdatesApi } from "./updates.ts";
 import type { UsageApi } from "./usage.ts";
 import type { WakeApi } from "./wake.ts";
 import type { WatchesApi } from "./watches.ts";
@@ -40,6 +41,8 @@ export type WebDeps = {
   models?: ModelsApi;
   /** The remote MCP servers an owner adds from Settings. Without it the routes are not served. */
   mcpServers?: McpServersApi;
+  /** Whether a newer release than the running one exists. Without it GET /api/update is not served. */
+  updates?: UpdatesApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
   transfer?: Pick<Transfer, "export" | "import">;
@@ -141,6 +144,10 @@ export function createWebServer(deps: WebDeps): Server {
   const mcpServersApi = (): McpServersApi => {
     if (!deps.mcpServers) throw new HttpError(404, "not found");
     return deps.mcpServers;
+  };
+  const updatesApi = (): UpdatesApi => {
+    if (!deps.updates) throw new HttpError(404, "not found");
+    return deps.updates;
   };
   const linkApi = (): LinkApi => {
     if (!deps.link) throw new HttpError(404, "not found");
@@ -269,6 +276,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.listProviders(owner));
     } else if (at("POST", "/api/providers")) {
       json(res, 201, await settings.addProvider(owner, await readJson(req), abortOnClose(res)));
+    } else if (at("GET", "/api/update")) {
+      json(res, 200, await updatesApi().status());
     } else if (at("GET", "/api/mcp-servers")) {
       json(res, 200, mcpServersApi().list(owner));
     } else if (at("POST", "/api/mcp-servers")) {

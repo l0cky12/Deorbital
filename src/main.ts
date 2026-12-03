@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { recordJobFailure } from "./alerts/alerts.ts";
 import { createAuth, signInMode } from "./auth/auth.ts";
@@ -46,6 +46,8 @@ import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
 import { createMcpServersApi } from "./web/mcp-servers.ts";
 import { createModelsApi } from "./web/models.ts";
 import { createSettingsApi } from "./web/settings.ts";
+import { createUpdatesApi } from "./web/updates.ts";
+import { fetchLatestRelease, RELEASES_URL } from "./updates/updates.ts";
 import { createUsageApi } from "./web/usage.ts";
 import { createTriggersApi } from "./web/triggers.ts";
 import { createWatchesApi } from "./web/watches.ts";
@@ -56,6 +58,9 @@ const dataDir = resolve(env.DEORBITAL_DATA_DIR ?? "data");
 const host = env.HOST ?? "127.0.0.1";
 const port = Number(env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a number from 0 to 65535, got "${env.PORT}"`);
+// The running version, and where Settings looks for a newer release (a test points this at a stub).
+const appVersion = String(JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")).version);
+const releasesUrl = env.DEORBITAL_RELEASES_URL || RELEASES_URL;
 
 // Sign-in is on unless DEORBITAL_NO_SIGN_IN=1, which is refused unless HOST is loopback.
 const mode = signInMode(env);
@@ -175,6 +180,11 @@ const server = createWebServer({
   }),
   models: createModelsApi({ vault, providers, prefs: createModelPrefs(db) }),
   mcpServers: createMcpServersApi({ store: mcpServers, mcp }),
+  updates: createUpdatesApi({
+    current: appVersion,
+    latest: () => fetchLatestRelease(releasesUrl),
+    onError: (message) => console.error(`Deorbital: could not check for a new version: ${message}`),
+  }),
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),
