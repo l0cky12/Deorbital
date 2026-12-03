@@ -8,10 +8,10 @@ import { after, afterEach, before, beforeEach, test as nodeTest } from "node:tes
 import { aimOf, type ActionResult, type AppRule, type LaptopAction, type LocateResult, type Target } from "../../src/devices/actions.ts";
 import { neverCaptureFile } from "../config.ts";
 import { createDesktop, KEYBOARD_HELD, PRIVATE_WINDOWS_MOVING, shotSize, type Desktop } from "../desktop.ts";
-import { x11Backend } from "../linux.ts";
+import { KEYBOARD_MOVED, x11Backend } from "../linux.ts";
 import { createSteps, PRIVATE_WINDOW } from "../steps.ts";
 import { connectX11, type X11 } from "../x11.ts";
-import { inputStopped, pixel, startXev, startXvfb, xdotool, type Display, type Xev } from "./x.ts";
+import { inputStopped, pixel, startXev, startXvfb, until, xdotool, type Display, type Xev } from "./x.ts";
 
 const LINUX = process.platform === "linux";
 const test = (name: string, fn: () => Promise<void> | void): Promise<void> => nodeTest(name, { skip: !LINUX && "needs Linux with X11" }, fn);
@@ -204,6 +204,23 @@ test("an action called off stops at once, gives no result, and leaves no key hel
   await inputStopped(xev, { pairs: true });
   const typed = xev.events("KeyPress").length;
   assert.ok(typed > 0 && typed < 5 * 400, `some keys arrived before each stop, not all (${typed})`);
+});
+
+test("typing stops when the keyboard moves to another window mid-action, and that window gets at most one key", async () => {
+  const vault = await startXev(display.env, "300x200+1500+100", "Password vault", "Vault");
+  try {
+    await xdotool(display.env, "mousemove", "500", "500"); // with no window manager, keys go to the window under the mouse
+    const typing = act({ type: "type", text: "a".repeat(400) });
+    await until(() => xev.events("KeyPress").length >= 5, "some keys reached the event log");
+    await xdotool(display.env, "mousemove", "1600", "200"); // the keyboard now goes to the vault
+    const done = await typing;
+    await inputStopped(vault, { pairs: false }); // a key pressed just before the move may come up in the vault, which types nothing
+    assert.ok(vault.events("KeyPress").length <= 1, `the vault got ${vault.events("KeyPress").length} keys`);
+    assert.deepEqual(done, { ok: false, error: KEYBOARD_MOVED });
+    assert.ok(xev.events("KeyPress").length < 400, "the rest was not typed into the event log either");
+  } finally {
+    await vault.stop();
+  }
 });
 
 test("the laptop names the window at a point, and the window with the keyboard, by title and class", async () => {
