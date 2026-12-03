@@ -618,6 +618,27 @@ test("ending a session stops its own actions and no other session's", async () =
   assert.equal(await kept, "done");
 });
 
+test("an action whose session became blocked while it waited is refused as it leaves the queue, and the next one goes out", async () => {
+  const laptop = pair();
+  const stream = await openStream(laptop);
+  let block = false;
+  const running = sessionOn(laptop);
+  const blockable = link.session(LOCAL_OWNER, laptop.id, { blocked: () => block });
+  const first = running.act("first");
+  const refused = rejectsWith(blockable.act("second"), "blocked");
+  const kept = running.act("third");
+  const one = await sentAction(stream);
+
+  block = true;
+  assert.equal((await answer(laptop, { id: one.id, result: "done" })).status, 200);
+  assert.equal(await first, "done");
+  await refused;
+  const next = await sentAction(stream);
+  assert.equal(next.action, "third", "the blocked action was never sent");
+  assert.equal((await answer(laptop, { id: next.id, result: "done" })).status, 200);
+  assert.equal(await kept, "done");
+});
+
 test("an action that cannot be sent as JSON is refused at once and does not hold up the laptop", async () => {
   const laptop = pair();
   const stream = await openStream(laptop);

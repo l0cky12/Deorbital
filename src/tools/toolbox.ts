@@ -312,8 +312,9 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
 
         const subject = { ownerId: owner, botId: bot.id, tool: tool.ruleTool ?? name };
         const log = (outcome: Outcome): void => {
-          if (outcome === "blocked" || outcome === "denied" || outcome === "timed_out") computer?.endPass();
-          recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome, ...prepared.logged?.() } });
+          const detail = { summary: prepared.summary, outcome, ...prepared.logged?.() };
+          if (detail.outcome === "blocked" || detail.outcome === "denied" || detail.outcome === "timed_out") computer?.endPass();
+          recordAction(db, { ...subject, action: name, detail });
         };
         const verdict = checkTool(db, {
           ...subject,

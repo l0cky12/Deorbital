@@ -15,6 +15,7 @@ const REASONS = {
   revoked: "this laptop is not paired",
   failed: "the laptop could not do it",
   aborted: "the action was called off",
+  blocked: "your owner does not allow this tool",
 } as const;
 export type LinkErrorCode = keyof typeof REASONS;
 
@@ -34,7 +35,7 @@ export type ActionOutcome = { result: unknown } | { error: string };
 export type LinkStream = { send(frame: LinkFrame): void; close(): void };
 
 type Waiting = { id: ActionId; action: unknown; session: SessionState; resolve(result: unknown): void; reject(err: LinkError): void };
-type SessionState = { ended: boolean };
+type SessionState = { ended: boolean; blocked?: () => boolean };
 type Channel = {
   owner: OwnerId;
   /** The key is kept with the stream, so a revoked laptop can still be sent a signed stop. */
@@ -88,10 +89,13 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
     channel.open.stream.send(signedFrame(channel.open.secret, id, last_seq, timestamp, JSON.stringify(message)));
   }
 
+  /** Send the next waiting action, refusing as `blocked` each one whose session's rule changed while it waited. */
   function sendNext(id: DeviceId, channel: Channel): void {
     if (channel.inFlight || !channel.open) return;
-    channel.inFlight = channel.queue.shift();
-    if (channel.inFlight) send(id, channel, { type: "action", id: channel.inFlight.id, action: channel.inFlight.action });
+    let next: Waiting | undefined;
+    while ((next = channel.queue.shift()) && next.session.blocked?.()) next.reject(new LinkError("blocked"));
+    channel.inFlight = next;
+    if (next) send(id, channel, { type: "action", id: next.id, action: next.action });
   }
 
   /** Reject everything the channel holds. Returns how many actions that was. */
@@ -181,11 +185,14 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
       return true;
     },
 
-    /** A run's handle on one of the owner's laptops. Throws a `LinkError` when the owner has no such active laptop. */
-    session(owner: OwnerId, id: DeviceId): LinkSession {
+    /**
+     * A run's handle on one of the owner's laptops. Throws a `LinkError` when the owner has no such active laptop.
+     * `blocked` is asked as each of the session's actions leaves the queue for the laptop; true refuses it as `blocked`.
+     */
+    session(owner: OwnerId, id: DeviceId, opts: { blocked?: () => boolean } = {}): LinkSession {
       if (deps.devices.credentials(id)?.owner !== owner) throw new LinkError("revoked");
       const channel = channelOf(id, owner);
-      const session: SessionState = { ended: false };
+      const session: SessionState = { ended: false, blocked: opts.blocked };
       channel.sessions.add(session);
       return {
         async act(action, { signal } = {}) {

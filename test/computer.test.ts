@@ -94,6 +94,7 @@ type Setup = {
   bot: Bot;
   laptop: ReturnType<typeof fakeLaptop>;
   clock: { now: Date };
+  toolbox: ReturnType<typeof createToolbox>;
 };
 
 async function setup(
@@ -121,7 +122,7 @@ async function setup(
   for (const [name, value] of Object.entries(o.secrets ?? {})) secrets.set(LOCAL_OWNER, name, value);
   const toolbox = createToolbox(db, { approvalPollMs: 2, computer: { link, devices, key, secrets, now: () => clock.now } });
   const chat = createChat(db, bots, createProviders(db, vault, { openRouter: { baseUrl: base }, retry: { maxRetries: 0 } }), toolbox);
-  return { db, key, vault, bots, devices, link, secrets, chat, bot, laptop, clock, seen };
+  return { db, key, vault, bots, devices, link, secrets, chat, bot, laptop, clock, seen, toolbox };
 }
 
 async function ask(s: Setup, text = "Open the settings app."): Promise<string> {
@@ -656,6 +657,13 @@ test("a computer run on a model with no zero-retention endpoint is sent without 
 const click = computerCall({ action: "click", x: 100, y: 200 });
 const typing = (text: string) => computerCall({ action: "type", text });
 const press = (key: string) => computerCall({ action: "key", key });
+async function until(done: () => boolean, what: string, ms = 2000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 2));
+  }
+}
 const asked = (person: ReturnType<typeof owner>): string[] => person.asked.map((a) => a.summary.replace(/ on "Work laptop"$/, ""));
 /** The editor with the keyboard after typing in it: the same window, whose title now marks unsaved changes. */
 const EDITED: WindowInfo = { ...EDITOR, title: "*Notes" };
@@ -762,6 +770,32 @@ test("a block rule set while a click's card waits blocks the click, though the o
   person.stop();
   assert.equal(toolResults(s.seen[2]).at(-1)!.reason, "blocked");
   assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot"]);
+});
+
+test("a block rule set while an approved action waits in the laptop's queue behind another run's stops it there", async () => {
+  const s = await setup(script(), { laptop: { hold: (a) => a.type === "key" } });
+  const person = owner(s.db);
+  const [first, second] = [0, 1].map(() => s.toolbox.forBot(LOCAL_OWNER, s.bot, undefined, { source: "chat" })!);
+  const nextRound = (run: typeof first) => run.screen!.stopReason({ rounds: 1, spent: undefined, last: undefined });
+  await first.call("computer", { action: "screenshot" });
+  nextRound(first);
+  const pressed = first.call("computer", { action: "key", key: "ctrl+s" });
+  await until(() => s.laptop.actions.some((a) => a.type === "key"), "the first run's key press to reach the laptop");
+
+  const approvals = () => listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, kind: "approval" }).length;
+  const shot = second.call("computer", { action: "screenshot" });
+  await until(() => approvals() === 3, "the second run's screenshot to be approved and queued"); // queued in the same tick
+  setRule(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, tool: "computer", rule: "block" });
+  s.laptop.release();
+
+  assert.match(await pressed, /"ok":true/);
+  assert.equal((JSON.parse(await shot) as { result: { reason: string } }).result.reason, "blocked");
+  person.stop();
+  first.screen!.end();
+  second.screen!.end();
+  assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "key"], "the queued screenshot never reached the laptop");
+  const outcomes = listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, kind: "action" }).map((e) => (e.detail as { outcome: string }).outcome);
+  assert.deepEqual(outcomes.sort(), ["blocked", "ran", "ran"], "the activity log says the queued screenshot was blocked");
 });
 
 test("a pass never outlasts a block rule: typing is blocked, and lifting the rule does not bring the pass back", async () => {

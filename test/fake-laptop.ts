@@ -25,6 +25,8 @@ export function fakeLaptop(
   const actions: LaptopAction[] = [];
   const steps: Step[] = [];
   let stops = 0;
+  /** Actions `hold` kept in flight, answered by `release`. */
+  const held: (() => void)[] = [];
   const windowAt = (aim: Aim | undefined): Target => (aim === undefined ? null : (opts.window?.(aim) ?? EDITOR));
   const stream = {
     send(frame: { body: string }) {
@@ -37,9 +39,10 @@ export function fakeLaptop(
       setImmediate(() => {
         if (step.type === "locate") return void link.result(device.id, message.id, { result: opts.located?.(step.aim) ?? { ok: true, target: windowAt(step.aim) } });
         opts.onAction?.(step.action);
-        if (opts.hold?.(step.action)) return;
         const result = opts.result?.(step.action) ?? { ok: true, screenshot: { mime: "image/jpeg", data: JPEG, ...SCREEN }, target: windowAt(aimOf(step.action)) };
-        link.result(device.id, message.id, { result });
+        const answer = () => void link.result(device.id, message.id, { result });
+        if (opts.hold?.(step.action)) held.push(answer);
+        else answer();
       });
     },
     close() {},
@@ -52,6 +55,8 @@ export function fakeLaptop(
     steps,
     /** Open the stream again, as the laptop does after a network drop. */
     reconnect: open,
+    /** Answer every held action, as if the laptop finished them now. */
+    release: () => held.splice(0).forEach((answer) => answer()),
     get stops() {
       return stops;
     },

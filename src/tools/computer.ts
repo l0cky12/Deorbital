@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Bot } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { recordAction } from "../activity/log.ts";
+import { listRules } from "../approvals/approvals.ts";
 import {
   ACTION_TYPES,
   aimOf,
@@ -319,17 +320,23 @@ export function createComputerTool(
   }
 
   function refusedBeforeAsking(action: Action, target: Target | undefined, refusal: ReturnType<typeof refuse>): ReturnType<typeof refuse> {
+    const blocked = refusal.reason === "blocked";
+    if (blocked) pass = undefined;
     recordAction(db, {
       ownerId: owner,
       botId: who.bot.id,
       action: COMPUTER_TOOL,
-      detail: { summary: describe(action, laptopName), outcome: REFUSALS.has(refusal.reason) ? "refused" : "failed", reason: refusal.message, action, ...(target === undefined ? {} : { target }) },
+      detail: { summary: describe(action, laptopName), outcome: blocked ? "blocked" : REFUSALS.has(refusal.reason) ? "refused" : "failed", reason: refusal.message, action, ...(target === undefined ? {} : { target }) },
     });
     return refusal;
   }
 
-  /** The run's hold on the laptop, from its first action or `claim`. The kill switch and a revoke end it. */
-  const hold = (): LinkSession => (session ??= link.session(owner, laptop.id));
+  /**
+   * The run's hold on the laptop, from its first action or `claim`. The kill switch and a revoke end it. The link
+   * checks the rule again as each action leaves its queue, so a block set while one waits there stops it.
+   */
+  const hold = (): LinkSession =>
+    (session ??= link.session(owner, laptop.id, { blocked: () => listRules(db, { ownerId: owner, botId: who.bot.id }).get(COMPUTER_TOOL) === "block" }));
 
   /** Why the run is past its time limit, or undefined. Checked before each round and again as an approved action is sent. */
   const timeUp = (): string => `Stopped: this run reached its limit of ${settings.maxMinutes} minutes.`;
@@ -440,7 +447,7 @@ export function createComputerTool(
         };
         let after: number | undefined;
         let reached: Target | undefined = target;
-        let outcome: "failed" | "refused" | undefined;
+        let outcome: "failed" | "refused" | "blocked" | undefined;
         return {
           ok: true as const,
           summary: describe(action, laptopName),
@@ -462,7 +469,7 @@ export function createComputerTool(
             const done = await act(sent, target, s, cancel);
             if (!done.ok) {
               if (done.target !== undefined) reached = done.target;
-              outcome = done.target !== undefined && strayed(sent, target, done.target) ? "refused" : "failed";
+              outcome = done.reason === "blocked" ? "blocked" : done.target !== undefined && strayed(sent, target, done.target) ? "refused" : "failed";
               return done;
             }
             after = done.screenshotId ?? undefined;
