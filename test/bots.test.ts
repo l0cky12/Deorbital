@@ -241,3 +241,29 @@ test("removing the backup's provider clears the backup and keeps the bot; deleti
   bots.remove(LOCAL_OWNER, second.id);
   assert.equal((db.prepare("SELECT count(*) AS n FROM bot_backups").get() as { n: number }).n, 0);
 });
+
+test("a bot keeps a description of up to 2,000 characters, empty until one is given, and an edit can change or clear it", () => {
+  const { bots, input } = setup();
+  assert.equal(bots.create(LOCAL_OWNER, input()).description, "", "no description given, none stored");
+
+  const bot = bots.create(LOCAL_OWNER, input({ name: "Described", description: "Finds papers.\nSecond line." }));
+  assert.equal(bot.description, "Finds papers.\nSecond line.");
+  assert.equal(bots.get(LOCAL_OWNER, bot.id)!.description, "Finds papers.\nSecond line.");
+  assert.equal(bots.create(LOCAL_OWNER, input({ name: "Longest", description: "x".repeat(2000) })).description.length, 2000);
+
+  assert.equal(bots.update(LOCAL_OWNER, bot.id, { name: "Renamed" })!.description, "Finds papers.\nSecond line.", "an edit that leaves it out keeps it");
+  assert.equal(bots.update(LOCAL_OWNER, bot.id, { description: "New note." })!.description, "New note.");
+  assert.equal(bots.update(LOCAL_OWNER, bot.id, { description: "" })!.description, "", "an empty description clears it");
+});
+
+test("a description over 2,000 characters is refused on create and on update, and nothing changes", () => {
+  const { bots, input } = setup();
+  const tooLong = "x".repeat(2001);
+  assert.throws(() => bots.create(LOCAL_OWNER, input({ description: tooLong })), (e) => e instanceof InvalidBot && /description is at most 2000 characters/.test(e.message));
+  assert.deepEqual(bots.list(LOCAL_OWNER), []);
+  assert.deepEqual(workspaces(), [], "no folder is left behind");
+
+  const bot = bots.create(LOCAL_OWNER, input({ description: "kept" }));
+  assert.throws(() => bots.update(LOCAL_OWNER, bot.id, { description: tooLong }), InvalidBot);
+  assert.equal(bots.get(LOCAL_OWNER, bot.id)!.description, "kept");
+});

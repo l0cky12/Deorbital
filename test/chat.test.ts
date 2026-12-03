@@ -454,3 +454,10 @@ test("a chat the bot is answering in cannot be deleted", async () => {
   await sending;
   chat.remove(LOCAL_OWNER, conv.id);
 });
+
+test("a bot's description is for the person: the model never sees it, only the instructions", async () => {
+  const { bots, chat, claude, calls } = setup();
+  const bot = bots.create(LOCAL_OWNER, { name: "Described", description: "Private note for me.", instructions: "Answer in French.", selection: { providerId: claude.id, model: "sonnet" }, tools: [] });
+  await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "hello");
+  assert.equal(calls[0]![2].prompt, "Answer in French.\n\nhello");
+});

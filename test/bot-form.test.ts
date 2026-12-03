@@ -13,7 +13,7 @@ import { createSettingsApi } from "../src/web/settings.ts";
 
 const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
 
-type Fields = { name: string; instructions: string; providerId: string; model: string };
+type Fields = { name: string; description?: string; instructions: string; providerId: string; model: string };
 type Model = { botBody(fields: Fields): Record<string, unknown>; botChanges(stored: Fields, fields: Fields): Record<string, unknown> };
 /** The bot form's model, run as the page has it: the block between its markers, with no DOM. */
 function model(): Model {
@@ -126,4 +126,19 @@ test("renaming a bot with tools, a skill and the computer tool on, through the f
     db.close();
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("an edit sends the description when it changed, including when it is cleared, and leaves it out when it did not", () => {
+  const stored = { ...FIELDS, description: "What it does." };
+  assert.deepEqual(local(m.botChanges(stored, stored)), {});
+  assert.deepEqual(local(m.botChanges(stored, { ...stored, description: "Something else." })), { description: "Something else." });
+  assert.deepEqual(local(m.botChanges(stored, { ...stored, description: "" })), { description: "" });
+  assert.deepEqual(local(m.botChanges(stored, { ...stored, name: "Scout" })), { name: "Scout" });
+});
+
+test("a description stored with Windows line breaks is no edit when the panel shows it, so renaming does not resend it", () => {
+  const stored = { ...FIELDS, description: "one\r\ntwo\rthree" };
+  assert.deepEqual(local(m.botChanges(stored, { ...stored, description: "one\ntwo\nthree" })), {});
+  assert.deepEqual(local(m.botChanges(stored, { ...stored, description: "one\ntwo\nthree", name: "Scout" })), { name: "Scout" });
+  assert.deepEqual(local(m.botChanges(stored, { ...stored, description: "one\ntwo" })), { description: "one\ntwo" });
 });

@@ -28,6 +28,8 @@ export const EXPORT_VERSION = 1;
 export type ExportedProvider = { name: string; kind: ProviderKind };
 export type ExportedBot = {
   name: string;
+  /** Left out of files made before bots had one. */
+  description: string;
   instructions: string;
   provider: string;
   model: string;
@@ -109,6 +111,7 @@ function parseExport(value: unknown): ExportFile & { ignored: string[] } {
     }
     return {
       name: text(r.name, `bot ${i + 1} name`),
+      description: text(r.description ?? "", `bot ${i + 1} description`),
       instructions: text(r.instructions ?? "", `bot ${i + 1} instructions`),
       provider: text(r.provider, `bot ${i + 1} provider`),
       model: text(r.model, `bot ${i + 1} model`),
@@ -179,6 +182,7 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
         }
         return {
           name: b.name,
+          description: b.description,
           instructions: b.instructions,
           provider: providerName.get(b.selection.providerId)!,
           model: b.selection.model,
@@ -261,7 +265,7 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
         continue;
       }
       try {
-        const bot = bots.create(owner, { name: b.name, instructions: b.instructions, selection: { providerId: provider.id as ProviderId, model: b.model }, tools: b.tools, color: b.color });
+        const bot = bots.create(owner, { name: b.name, description: b.description, instructions: b.instructions, selection: { providerId: provider.id as ProviderId, model: b.model }, tools: b.tools, color: b.color });
         for (const [tool, rule] of Object.entries(b.toolRules)) setRule(db, { ownerId: owner, botId: bot.id, tool, rule });
         localBots.set(bot.name, bot);
         report.created.bots++;
@@ -339,6 +343,7 @@ export function exportToMarkdown(file: ExportFile): string {
     const rules = Object.entries(b.toolRules);
     if (b.color) out.push(`- Chat color: ${b.color}`);
     if (rules.length > 0) out.push(`- Tool rules: ${rules.map(([tool, rule]) => `${tool} = ${rule}`).join(", ")}`);
+    if (b.description.trim() !== "") out.push("", "Description:", "", fenced(b.description));
     out.push("", "Instructions:", "", b.instructions.trim() === "" ? "(none)" : fenced(b.instructions), "");
   }
   out.push("## Conversations", "");

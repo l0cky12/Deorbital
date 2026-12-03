@@ -9,6 +9,7 @@ const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.ht
 type Panel = { collapsed: boolean; width: number };
 type Model = {
   PANEL_WIDTH: { min: number; max: number; start: number };
+  descriptionCount(text: string): string;
   readPanel(raw: string | null): Panel;
   clampPanelWidth(width: number): number;
 };
@@ -17,7 +18,7 @@ function model(): Model {
   const start = PAGE.indexOf("// bot panel model: start");
   const end = PAGE.indexOf("// bot panel model: end");
   assert.ok(start > 0 && end > start, "the page marks its bot panel model");
-  return runInNewContext(`${PAGE.slice(start, end)}\n({ PANEL_WIDTH, readPanel, clampPanelWidth })`) as Model;
+  return runInNewContext(`${PAGE.slice(start, end)}\n({ PANEL_WIDTH, readPanel, clampPanelWidth, descriptionCount })`) as Model;
 }
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
@@ -27,9 +28,27 @@ function section(open: string, close: string): string {
   return PAGE.slice(start, PAGE.indexOf(close, start));
 }
 
-test("the bot panel on the chat page asks for a name, instructions, provider and model, and a chat color group (radios, see bot-color.test.ts)", () => {
+test("the bot panel on the chat page asks for a name, a description under it, instructions, provider and model, and a chat color group (radios, see bot-color.test.ts)", () => {
   const ids = [...section('<aside id="bot-panel"', "</aside>").matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]);
-  assert.deepEqual(ids, ["panel-name", "panel-instructions", "panel-provider", "panel-model"]);
+  assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model"]);
+});
+
+test("the description field stops at 2,000 characters and shows a live count of them, and the New bot dialog has no such field", () => {
+  const field = PAGE.match(/<textarea\b[^>]*\bid="panel-description"[^>]*>/)?.[0];
+  assert.ok(field, "the panel has a description field");
+  assert.match(field, /maxlength="2000"/);
+  const counter = PAGE.match(/<[a-z]+\s[^>]*\bid="panel-description-count"[^>]*>[^<]*</)?.[0];
+  assert.ok(counter, "and a counter for it");
+  assert.match(field, /aria-describedby="[^"]*panel-description-count/, "the counter is read with the field");
+  assert.doesNotMatch(section('<dialog id="bot-dialog"', "</dialog>"), /description/);
+});
+
+test("the counter reads n / 2,000, with thousands separated", () => {
+  const m = model();
+  assert.equal(m.descriptionCount(""), "0 / 2,000");
+  assert.equal(m.descriptionCount("hello"), "5 / 2,000");
+  assert.equal(m.descriptionCount("x".repeat(1234)), "1,234 / 2,000");
+  assert.equal(m.descriptionCount("x".repeat(2000)), "2,000 / 2,000");
 });
 
 test("Edit in a bot's menu opens the panel for that bot, not the dialog, and never links to Settings", () => {

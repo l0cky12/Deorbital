@@ -409,6 +409,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bf-help { margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); }
   .bf-row :is(input, select, textarea) { width: 100%; min-height: 36px; padding: 5px 12px; }
   .bf-row textarea { min-height: 4lh; resize: vertical; }
+  .bf-count { text-align: right; font-variant-numeric: tabular-nums; }
   .bf-select { position: relative; display: block; min-width: 0; }
   .bf-select > select { appearance: none; padding-right: 36px; cursor: pointer; }
   .bf-select > .i { position: absolute; top: 50%; right: 12px; translate: 0 -50%; pointer-events: none; color: var(--muted); }
@@ -438,7 +439,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
-  /* The bot panel: the open bot's four fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
+  /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
   #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 12px 16px 16px; background: var(--bg); }
@@ -566,6 +567,11 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
           <div class="bf-row">
             <div class="bf-name"><label for="panel-name">Name</label><p class="bf-help">A workspace folder is created for the bot automatically.</p></div>
             <input id="panel-name" required maxlength="80">
+          </div>
+          <div class="bf-row">
+            <div class="bf-name"><label for="panel-description">Description</label><p class="bf-help">A note for you on what this bot does. It is not sent to the model.</p></div>
+            <textarea id="panel-description" maxlength="2000" aria-describedby="panel-description-count" placeholder="What this bot does."></textarea>
+            <p id="panel-description-count" class="bf-help bf-count">0 / 2,000</p>
           </div>
           <div class="bf-row">
             <div class="bf-name"><label for="panel-instructions">Instructions</label><p class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
@@ -1802,11 +1808,16 @@ const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId
  * What an edit sends: only the fields that differ from the bot as it was when the form opened. A field the form does not show
  * (tools, skills, the laptop) is never in the request, and neither is one you did not touch, so a change made elsewhere meanwhile is kept.
  */
-const botChanges = (stored, f) =>
-  Object.fromEntries(Object.entries({ name: f.name.trim(), instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color }).filter(([key, value]) => value !== stored[key]));
+const botChanges = (stored, f) => {
+  const was = { ...stored, description: stored.description?.replace(/\r\n?/g, "\n") }; // a textarea shows a line break as \n, so a stored CRLF is no edit
+  return Object.fromEntries(Object.entries({ name: f.name.trim(), description: f.description, instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color }).filter(([key, value]) => value !== was[key]));
+};
 // bot form model: end
 
 // bot panel model: start. Functions of their arguments only, so the tests run this block as the page has it.
+/** The most a description holds. The field's maxlength says the same. */
+const DESCRIPTION_MAX = 2000;
+const descriptionCount = (text) => text.length.toLocaleString("en-US") + " / " + DESCRIPTION_MAX.toLocaleString("en-US");
 /** The panel's width in px: it opens at `start`, and a drag stays between `min` and `max`. */
 const PANEL_WIDTH = { min: 280, max: 560, start: 360 };
 const clampPanelWidth = (width) => (Number.isFinite(width) ? Math.min(PANEL_WIDTH.max, Math.max(PANEL_WIDTH.min, Math.round(width))) : PANEL_WIDTH.start);
@@ -1819,16 +1830,16 @@ function readPanel(raw) {
 // bot panel model: end
 
 const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
-/** The four fields of a bot form and the lines around them. The dialog makes a new bot; the panel changes the open one. */
+/** The fields of a bot form and the lines around them. The dialog makes a new bot; the panel changes the open one. */
 const formOf = (prefix, status) => ({
   name: $(prefix + "-name"), instructions: $(prefix + "-instructions"), provider: $(prefix + "-provider"), model: $(prefix + "-model"),
   models: $(prefix + "-models"), hint: $(prefix + "-model-hint"), status: $(status), asked: 0,
   colors: document.getElementById(prefix + "-color"), // only the panel has one: the dialog makes a bot with None
 });
 const dialogForm = formOf("bot", "bot-form-status");
-const panelForm = formOf("panel", "panel-status");
+const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description") };
 const fieldsOf = (f) => ({
-  name: f.name.value, instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value,
+  name: f.name.value, ...(f.description && { description: f.description.value }), instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value,
   color: f.colors?.querySelector("input:checked")?.value || null,
 });
 /** Checks the radio for `color`; a value this page does not offer shows as None. */
@@ -1861,6 +1872,7 @@ function fillForm(f, providers, stored) {
   f.provider.replaceChildren(...providers.map((p) => new Option(p.name + " (" + (PROVIDER_LABEL[p.kind] || p.kind) + ")", p.id)));
   if (stored) {
     f.name.value = stored.name;
+    f.description.value = stored.description; // only the panel shows a bot; the dialog has no description
     f.instructions.value = stored.instructions;
     f.provider.value = stored.providerId;
     f.model.value = stored.model;
@@ -1926,6 +1938,9 @@ let panelBot = null;
 let panelLoads = 0;
 let panelReady = Promise.resolve();
 let panelSave = null; // the save that has the fields locked
+const showDescriptionCount = () => {
+  $("panel-description-count").textContent = descriptionCount(panelForm.description.value);
+};
 /** Save wakes with the first edit and sleeps again when the fields match the bot, as Settings' Save does. */
 const syncPanelSave = () => {
   $("panel-save").disabled = !panelBot || Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length === 0;
@@ -1935,6 +1950,7 @@ async function loadPanel() {
   const mine = ++panelLoads;
   panelBot = null;
   $("panel-form").reset(); // the last bot's values do not stay up while this one loads
+  showDescriptionCount();
   panelForm.asked++; // a model list still on its way belongs to the last bot
   panelForm.models.replaceChildren();
   panelForm.hint.textContent = "";
@@ -1947,6 +1963,7 @@ async function loadPanel() {
     if (mine !== panelLoads) return;
     fillForm(panelForm, providers, stored);
     panelBot = stored;
+    showDescriptionCount();
     $("panel-fields").disabled = false;
     setStatus(panelForm, "");
     if (panelIsOpen()) loadBotModels(panelForm); // a model list can cost a request or a process, so a hidden panel waits until it shows
@@ -1955,6 +1972,7 @@ async function loadPanel() {
   }
 }
 $("panel-form").addEventListener("input", syncPanelSave);
+panelForm.description.addEventListener("input", showDescriptionCount);
 $("panel-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const stored = panelBot;
@@ -1971,8 +1989,10 @@ $("panel-form").addEventListener("submit", async (e) => {
     renderHead();
     if (panelBot !== stored) return; // another bot was picked while this saved; its panel is its own
     panelBot = bot;
-    // All four come from the answer: a field changed in another tab since the panel loaded would otherwise go back stale with the next Save.
+    // All five come from the answer: a field changed in another tab since the panel loaded would otherwise go back stale with the next Save.
     panelForm.name.value = bot.name;
+    panelForm.description.value = bot.description;
+    showDescriptionCount();
     panelForm.instructions.value = bot.instructions;
     const shown = panelForm.provider.value;
     panelForm.provider.value = bot.providerId;

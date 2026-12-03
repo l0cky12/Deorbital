@@ -318,7 +318,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const made = await api(base, "POST", "/api/bots", { name: " Coder ", instructions: "Be careful.", providerId: provider.id, model: "sonnet", tools: ["workspace_files", "web_search", "web_search"] });
 
   assert.equal(made.status, 201);
-  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "computer", "createdAt", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
+  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "computer", "createdAt", "description", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
   assert.deepEqual([made.json.name, made.json.instructions, made.json.model, made.json.tools], ["Coder", "Be careful.", "sonnet", ["web_search", "workspace_files"]]);
   assert.equal(made.json.workspacePath, join(tmp, "workspaces", made.json.id));
   assert.ok(statSync(made.json.workspacePath).isDirectory());
@@ -720,4 +720,28 @@ test("the about-me text is saved and read back, cleared by blank text, kept per 
 
   assert.deepEqual((await api(mine, "PUT", "/api/about-me", { text: "  \n " })).json, { text: "" });
   assert.equal((await api(mine, "GET", "/api/about-me")).json.text, "");
+});
+
+test("the description is saved and read back through the API, kept when another field is edited, and refused over 2,000 characters or when it is not text", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { provider } = await withProvider(base);
+  const made = await api(base, "POST", "/api/bots", { name: "Noted", description: "What it is for.", providerId: provider.id, model: "sonnet" });
+  assert.deepEqual([made.status, made.json.description], [201, "What it is for."]);
+  assert.equal((await api(base, "GET", `/api/bots/${made.json.id}`)).json.description, "What it is for.");
+
+  const renamed = await api(base, "PATCH", `/api/bots/${made.json.id}`, { name: "Noted too" });
+  assert.equal(renamed.json.description, "What it is for.", "an edit that does not send it keeps it");
+  const changed = await api(base, "PATCH", `/api/bots/${made.json.id}`, { description: "Changed.\nTwo lines." });
+  assert.equal(changed.json.description, "Changed.\nTwo lines.");
+  assert.equal((await api(base, "PATCH", `/api/bots/${made.json.id}`, { description: "" })).json.description, "");
+
+  const edge = await api(base, "PATCH", `/api/bots/${made.json.id}`, { description: "x".repeat(2000) });
+  assert.equal(edge.json.description.length, 2000);
+  for (const body of [{ description: "x".repeat(2001) }, { description: 5 }]) {
+    const refused = await api(base, "PATCH", `/api/bots/${made.json.id}`, body);
+    assert.equal(refused.status, 400);
+  }
+  assert.match((await api(base, "PATCH", `/api/bots/${made.json.id}`, { description: "x".repeat(2001) })).json.error, /description is at most 2000 characters/);
+  assert.match((await api(base, "POST", "/api/bots", { name: "Long", description: "x".repeat(2001), providerId: provider.id, model: "sonnet" })).json.error, /description is at most 2000 characters/);
+  assert.equal((await api(base, "GET", `/api/bots/${made.json.id}`)).json.description.length, 2000, "a refused edit changed nothing");
 });
