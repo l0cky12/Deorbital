@@ -28,7 +28,7 @@ run() { env -i -C "$WORK/home" HOME="$WORK/home" USER=poc PATH=/usr/bin:/bin DIS
 run ffmpeg -nostdin -loglevel error -f x11grab -draw_mouse 0 -framerate 4 -video_size 1280x800 -i "$DISPLAY" \
   -c:v libx264 -preset veryfast -crf 32 -pix_fmt yuv420p "$WORK/evidence/laptop-screen.mp4" < /dev/null > "$WORK/logs/ffmpeg.log" 2>&1 &
 FFMPEG_PID=$!
-printf 'DISPLAY=%s\nXAUTHORITY=%s\nXVFB_PID=%s\nXVFB_START=%s\nFFMPEG_PID=%s\nFFMPEG_START=%s\n' \
+printf 'DISPLAY=%q\nXAUTHORITY=%q\nXVFB_PID=%s\nXVFB_START=%s\nFFMPEG_PID=%s\nFFMPEG_START=%s\n' \
   "$DISPLAY" "$XAUTHORITY" "$XVFB_PID" "$(start_time "$XVFB_PID")" "$FFMPEG_PID" "$(start_time "$FFMPEG_PID")" > "$WORK/desktop.env"
 sleep 0.5
 kill -0 "$FFMPEG_PID" 2>/dev/null || { echo "ffmpeg did not start; see $WORK/logs/ffmpeg.log, then run stop-desktop.sh $WORK" >&2; exit 1; }
