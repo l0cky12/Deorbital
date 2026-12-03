@@ -3,13 +3,11 @@ import type { WindowInfo } from "../src/devices/actions.ts";
 import { connect as connectSocket, type Socket } from "node:net";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
+import { STOP_KEY_NAME, type Rect, type WindowId } from "./backend.ts";
 
 // Just enough of the X11 core protocol (and the SHAPE extension) for the client's own needs: the screen size, a
 // global stop hotkey, a banner that says the laptop is under remote control, and which window sits where on screen.
 // Input and screenshots go through xdotool and ImageMagick instead. Little-endian throughout.
-
-export type Rect = { x: number; y: number; width: number; height: number };
-export type WindowId = number & { readonly __brand: "WindowId" };
 
 const POINTER_ROOT = 1;
 const XA_WM_NAME = 39;
@@ -25,8 +23,6 @@ const LOCK = 0x2;
 const CONTROL = 0x4;
 const MOD1 = 0x8; // Alt on every common layout
 const MOD2 = 0x10; // Num Lock on every common layout
-/** Ctrl+Alt+Shift+Escape. */
-export const STOP_KEY_NAME = "Ctrl+Alt+Shift+Esc";
 const STOP_MODIFIERS = CONTROL | MOD1 | SHIFT;
 
 /** The X server refused something or the display cannot be used. The message is for the owner. */

@@ -6,13 +6,16 @@ import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 import { InvalidAction, parseStep, type ActionResult, type LocateResult } from "../src/devices/actions.ts";
 import { clientHome, ensureNeverCapture, neverCaptureFile, readPairing, writePairing, type Pairing } from "./config.ts";
+import { LINUX_PLATFORM, STOP_KEY_NAME, type Backend } from "./backend.ts";
 import { createDesktop } from "./desktop.ts";
 import { createLinkClient, LinkClientError, type ServerMessage } from "./link.ts";
+import { x11Backend } from "./linux.ts";
 import { preflight } from "./preflight.ts";
 import { createSteps, stepInWords } from "./steps.ts";
-import { connectX11, STOP_KEY_NAME } from "./x11.ts";
+import { connectX11 } from "./x11.ts";
 
-const PLATFORM = "Linux X11";
+/** The platform this client claims to the server, before any backend is open. */
+const PLATFORM = LINUX_PLATFORM;
 const USAGE = `Usage:
   node client/main.ts pair <server URL> <pairing code> [--name <laptop name>]
   node client/main.ts run`;
@@ -77,6 +80,16 @@ async function pair(args: string[]): Promise<void> {
   say("Start the client with: node client/main.ts run");
 }
 
+/** This platform's backend. Rejects with the reason, for the owner, when it cannot open. */
+async function openBackend(): Promise<Backend> {
+  switch (process.platform) {
+    case "linux":
+      return x11Backend(await connectX11(process.env), process.env);
+    default:
+      throw new Error(`This client runs on Linux with X11, and this is ${process.platform}.`);
+  }
+}
+
 async function run(): Promise<number> {
   const problems = preflight(process.env, process.getuid?.() ?? -1);
   if (problems.length > 0) fail(problems.join("\n[deorbital] "));
@@ -84,7 +97,7 @@ async function run(): Promise<number> {
   const pairing = orFail(() => readPairing(home));
   if (!pairing) fail("This laptop is not paired yet. Make a pairing code on Deorbital's Devices page, then run: node client/main.ts pair <server URL> <code>");
 
-  const x = await connectX11(process.env).catch((err: Error) => fail(err.message));
+  const backend = await openBackend().catch((err: Error) => fail(err.message));
   const session = new AbortController();
   let current: AbortController | undefined;
   let handling: Promise<void> = Promise.resolve();
@@ -97,12 +110,12 @@ async function run(): Promise<number> {
     ended({ message, code });
   };
 
-  await x.grabStopKey(() => end(`Stopped with ${STOP_KEY_NAME}.`, 0)).catch((err: Error) => fail(err.message));
+  await backend.grabStopKey(() => end(`Stopped with ${STOP_KEY_NAME}.`, 0)).catch((err: Error) => fail(err.message));
   process.once("SIGINT", () => end("Stopped.", 0));
   process.once("SIGTERM", () => end("Stopped.", 0));
-  void x.lost.then(() => end("The X display closed, so the client stopped.", 1));
-  const banner = await x.showBanner(`Deorbital is controlling this laptop. Press ${STOP_KEY_NAME} to stop.`).catch((err: Error) => fail(err.message));
-  const desktop = createDesktop(x, { home, env: process.env, banner: banner.window });
+  void backend.lost.then((why) => end(why, 1));
+  await backend.showBanner(`Deorbital is controlling this laptop. Press ${STOP_KEY_NAME} to stop.`).catch((err: Error) => fail(err.message));
+  const desktop = createDesktop(backend, { home });
   const steps = createSteps(desktop, home);
   const link = createLinkClient(home, pairing);
 
@@ -118,7 +131,7 @@ async function run(): Promise<number> {
     try {
       const resized = await desktop.resized();
       if (resized) {
-        end(`The screen changed from ${x.screen.width} × ${x.screen.height} to ${resized.width} × ${resized.height}, so clicks would land in the wrong place. Run the client again.`, 1);
+        end(`The screen changed from ${backend.screen.width} × ${backend.screen.height} to ${resized.width} × ${resized.height}, so clicks would land in the wrong place. Run the client again.`, 1);
         result = { ok: false, error: "the laptop's screen changed size, so the client stopped" };
       } else if (raw?.type === "ping") result = { pong: true };
       else {
@@ -141,10 +154,12 @@ async function run(): Promise<number> {
     if (refused) say(`The server did not take the result: ${refused}`);
   }
 
-  say(`Connecting to ${pairing.server} as "${pairing.name}". Screen ${x.screen.width} × ${x.screen.height}. Press ${STOP_KEY_NAME} to stop.`);
+  const { screen, scale } = backend;
+  const shown = `${screen.width} × ${screen.height}${scale === undefined ? "" : ` at ${Math.round(scale * 100)}%`}`;
+  say(`Connecting to ${pairing.server} as "${pairing.name}". Screen ${shown}. Press ${STOP_KEY_NAME} to stop.`);
   void (async () => {
     try {
-      for await (const message of link.open({ platform: PLATFORM, screen: x.screen }, session.signal)) {
+      for await (const message of link.open({ platform: backend.platform, screen, ...(scale === undefined ? {} : { scale }) }, session.signal)) {
         if (message.type === "stop") {
           stops += 1;
           current?.abort();
@@ -163,7 +178,7 @@ async function run(): Promise<number> {
 
   const { message, code } = await outcome;
   await handling; // a stopped action lets go of the keys it held before the display closes
-  x.close();
+  backend.close();
   say(message);
   return code;
 }
