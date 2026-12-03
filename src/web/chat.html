@@ -436,6 +436,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .panel-row small { font-size: 13px; line-height: 20px; }
   #panel-scroll { flex: 0 1 auto; }
   .panel-actions { flex: none; display: flex; justify-content: flex-end; margin-top: 16px; }
+  .panel-row .i { flex: none; margin-top: 2px; }
+  .panel-row > span { display: flex; flex-direction: column; min-width: 0; }
+  #panel-notify { flex-direction: row; gap: 12px; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
   #panel-edge:is(:hover, .dragging)::after { background: var(--muted); }
@@ -564,6 +567,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         <button id="panel-tables" class="panel-row" type="button" disabled><span>Tables</span><small>Not available yet: it is not defined.</small></button>
       </fieldset>
       <button id="panel-publish" class="panel-row" type="button" disabled>Publish agent<small>Not yet. It needs a privacy review first.</small></button>
+      <button id="panel-notify" class="panel-row" type="button" disabled>
+        <svg class="i" aria-hidden="true"><use href="#i-bell"/></svg>
+        <span>Notify me<span class="bf-help">Not available yet: it is not defined.</span></span>
+      </button>
       <p id="panel-status" role="status">Loading…</p>
       <div class="panel-actions">
         <button id="panel-save" class="primary" type="submit" disabled>Save</button>
