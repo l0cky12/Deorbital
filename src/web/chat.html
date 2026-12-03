@@ -316,11 +316,11 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   }
   #memory-toggle { border-radius: 8px; cursor: pointer; }
   #memory-toggle:hover { color: var(--text); }
-  #memory { appearance: none; position: relative; flex: none; width: 28px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
-  #memory::before { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s ease; }
-  #memory:checked { background: var(--text); box-shadow: none; }
-  #memory:checked::before { background: var(--surface); transform: translateX(12px); }
-  #memory:disabled { opacity: .5; cursor: default; }
+  :is(#memory, #panel-form .switches input) { appearance: none; position: relative; flex: none; width: 28px; height: 16px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
+  :is(#memory, #panel-form .switches input)::before { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s ease; }
+  :is(#memory, #panel-form .switches input):checked { background: var(--text); box-shadow: none; }
+  :is(#memory, #panel-form .switches input):checked::before { background: var(--surface); transform: translateX(12px); }
+  :is(#memory, #panel-form .switches input):disabled { opacity: .5; cursor: default; }
   .file { min-height: 28px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 13px; line-height: 20px; }
   .file .icon-btn { width: 24px; min-height: 24px; border-radius: 999px; color: var(--muted); }
 
@@ -399,7 +399,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   }
   @media (prefers-reduced-motion: reduce) {
     .sk, .msg.pending .body::after { animation: none; }
-    #sidebar, #memory::before { transition: none; }
+    #sidebar, :is(#memory, #panel-form .switches input)::before, .fold > summary .i { transition: none; }
   }
   /* The bot form: one dialog for a new bot. Rows stack, name over control, so the 520px dialog never needs a second layout. */
   #bot-form { flex: 1 1 auto; }
@@ -421,7 +421,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-form-status.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
   #bot-form-status a { color: var(--text); }
   :is(#bot-form, #panel-form) .bf-help a { color: var(--text); }
-  /* The bot panel: the open bot's four fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
+  /* The bot panel: the open bot's four fields, in the same rows as the form above, then its tools and skills. It sits on the right of the thread, a drag on its
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
   #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 12px 16px 16px; background: var(--bg); }
@@ -429,6 +429,18 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-panel h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
   #panel-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #panel-fields { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
+  /* Tools and skills: folded rows of switches under the four fields. A folded row says what is on inside it. */
+  .fold, .fold + .bf-row, .fold > * + * { border-top: 1px solid var(--line); }
+  .fold > summary { flex-direction: row; align-items: center; justify-content: space-between; list-style: none; cursor: pointer; }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold > summary:hover, .switches > label:hover { background: var(--hover); }
+  .fold > summary .i { transition: transform .15s ease; }
+  .fold[open] > summary .i { transform: rotate(180deg); }
+  .fold-count { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
+  .switches > label > .bf-name { flex: 1 1 auto; }
+  .switches > label + label { border-top: 1px solid var(--line); }
+  #panel-skills-hint { padding: 12px 16px; overflow-wrap: anywhere; }
   .panel-actions { flex: none; display: flex; justify-content: flex-end; margin-top: 16px; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
@@ -552,6 +564,18 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <div class="bf-name"><label for="panel-model">Model</label><p id="panel-model-hint" class="bf-help"></p></div>
             <span class="bf-select combo"><input id="panel-model" required list="panel-models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
             <datalist id="panel-models"></datalist>
+          </div>
+          <details class="fold">
+            <summary class="bf-row"><span class="bf-name"><span id="panel-tools-label">Tools it may use</span><span id="panel-tools-names" class="bf-help" hidden></span></span><span class="fold-count bf-help"><span id="panel-tools-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
+            <div id="panel-tools" class="switches" role="group" aria-labelledby="panel-tools-label"></div>
+          </details>
+          <details class="fold" id="panel-skills-fold">
+            <summary class="bf-row"><span class="bf-name"><span id="panel-skills-label">Skills it may use</span><span id="panel-skills-names" class="bf-help" hidden></span></span><span class="fold-count bf-help"><span id="panel-skills-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
+            <div id="panel-skills" class="switches" role="group" aria-labelledby="panel-skills-label"></div>
+            <p id="panel-skills-hint" class="bf-help"></p>
+          </details>
+          <div class="bf-row" id="panel-skills-none" hidden>
+            <div class="bf-name"><span>Skills it may use</span><p id="panel-skills-none-text" class="bf-help"></p></div>
           </div>
         </div>
       </fieldset>
@@ -1859,6 +1883,40 @@ $("bot-form").addEventListener("submit", async (e) => {
   }
 });
 
+const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools", computer: "Use a laptop's screen" };
+const TOOL_HELP = { computer: "Every action waits for your approval, on any provider, except key presses in a window you approved a click into." };
+/** An on/off setting: its name (and any help) on the left, the switch on the right. */
+function switchRow(value, checked, name, help) {
+  const box = el("input", { type: "checkbox", value, checked });
+  box.setAttribute("role", "switch");
+  return el("label", {}, el("span", { className: "bf-name" }, el("span", { textContent: name }), help ? el("span", { className: "bf-help", textContent: help }) : ""), box);
+}
+/** Every tool, and the skills in the skills folder, as the panel last read them. */
+let panelChoices = { tools: [], skills: [] };
+/** Switches `bot`'s tools and skills on. A skill it has that left the folder stays listed, so you can switch it off. */
+function fillSwitches(bot) {
+  $("panel-tools").replaceChildren(...panelChoices.tools.map((t) => switchRow(t, bot.tools.includes(t), TOOL_LABEL[t] || t, TOOL_HELP[t])));
+  const names = new Set(panelChoices.skills.map((s) => s.name));
+  const skills = [...panelChoices.skills, ...bot.skills.filter((n) => !names.has(n)).map((n) => ({ name: n, description: "No longer in the skills folder." }))];
+  $("panel-skills").replaceChildren(...skills.map((s) => switchRow(s.name, bot.skills.includes(s.name), s.name, s.description)));
+  $("panel-skills-fold").hidden = skills.length === 0;
+  $("panel-skills-none").hidden = skills.length > 0;
+  summariseSwitches();
+}
+/** A folded row says what is on inside it, so the panel stays short without hiding the bot's setup. */
+function summariseSwitches() {
+  for (const [kind, names] of [["tools", (v) => TOOL_LABEL[v] || v], ["skills", (v) => v]]) {
+    const boxes = [...$("panel-" + kind).querySelectorAll("input")];
+    const on = boxes.filter((b) => b.checked).map((b) => names(b.value));
+    $("panel-" + kind + "-names").textContent = on.join(", ");
+    $("panel-" + kind + "-names").hidden = on.length === 0;
+    $("panel-" + kind + "-count").textContent = on.length + " of " + boxes.length;
+  }
+}
+const switchedOn = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
+/** What the panel shows: the four fields, and the tools and skills switched on in the order they are listed. */
+const panelFields = () => ({ ...fieldsOf(panelForm), tools: switchedOn("panel-tools"), skills: switchedOn("panel-skills") });
+
 /** The bot the panel shows, as the server had it when the panel loaded it. Null while it loads. */
 let panelBot = null;
 let panelLoads = 0;
@@ -1866,9 +1924,9 @@ let panelReady = Promise.resolve();
 let panelSave = null; // the save that has the fields locked
 /** Save wakes with the first edit and sleeps again when the fields match the bot, as Settings' Save does. */
 const syncPanelSave = () => {
-  $("panel-save").disabled = !panelBot || Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length === 0;
+  $("panel-save").disabled = !panelBot || Object.keys(botChanges(panelBot, panelFields())).length === 0;
 };
-/** Reads the selected bot and the providers fresh into the panel. A newer load, from picking another bot, wins. */
+/** Reads the selected bot, the providers, the tools and the skills fresh into the panel. A newer load, from picking another bot, wins. */
 async function loadPanel() {
   const mine = ++panelLoads;
   panelBot = null;
@@ -1876,14 +1934,22 @@ async function loadPanel() {
   panelForm.asked++; // a model list still on its way belongs to the last bot
   panelForm.models.replaceChildren();
   panelForm.hint.textContent = "";
+  panelChoices = { tools: [], skills: [] };
+  fillSwitches({ tools: [], skills: [] });
   panelSave = null;
   $("panel-fields").disabled = true;
   syncPanelSave();
   setStatus(panelForm, "Loading…");
   try {
-    const [providers, stored] = await Promise.all(["/api/providers", "/api/bots/" + state.botId].map(async (path) => (await api(path)).json()));
+    const [providers, stored, tools, found] = await Promise.all(["/api/providers", "/api/bots/" + state.botId, "/api/tools", "/api/skills"].map(async (path) => (await api(path)).json()));
     if (mine !== panelLoads) return;
     fillForm(panelForm, providers, stored);
+    panelChoices = { tools, skills: found.skills };
+    const dir = found.dir ? el("code", { textContent: found.dir }) : null;
+    $("panel-skills-hint").replaceChildren(...(dir ? ["Skills are folders in ", dir, ". "] : []),
+      "A bot sees each skill's name and description, reads the rest only when it uses it, and follows what it says, so read its ", el("code", { textContent: "SKILL.md" }), " before you turn it on. Skills work with OpenRouter bots.");
+    $("panel-skills-none-text").replaceChildren("No skills found. To add one, make a folder in ", dir ? dir.cloneNode(true) : "the skills folder", " with a ", el("code", { textContent: "SKILL.md" }), " file in it.");
+    fillSwitches(stored);
     panelBot = stored;
     $("panel-fields").disabled = false;
     setStatus(panelForm, "");
@@ -1892,11 +1958,14 @@ async function loadPanel() {
     if (mine === panelLoads) setStatus(panelForm, "Could not load this bot: " + err.message, "error");
   }
 }
-$("panel-form").addEventListener("input", syncPanelSave);
+$("panel-form").addEventListener("input", () => {
+  summariseSwitches();
+  syncPanelSave();
+});
 $("panel-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const stored = panelBot;
-  const changes = stored && botChanges(stored, fieldsOf(panelForm));
+  const changes = stored && botChanges(stored, panelFields());
   if (!changes || Object.keys(changes).length === 0) return;
   const mineSave = (panelSave = {});
   $("panel-save").disabled = true;
@@ -1909,9 +1978,10 @@ $("panel-form").addEventListener("submit", async (e) => {
     renderHead();
     if (panelBot !== stored) return; // another bot was picked while this saved; its panel is its own
     panelBot = bot;
-    // All four come from the answer: a field changed in another tab since the panel loaded would otherwise go back stale with the next Save.
+    // Every field comes from the answer: one changed in another tab since the panel loaded would otherwise go back stale with the next Save.
     panelForm.name.value = bot.name;
     panelForm.instructions.value = bot.instructions;
+    fillSwitches(bot);
     const shown = panelForm.provider.value;
     panelForm.provider.value = bot.providerId;
     panelForm.model.value = bot.model;

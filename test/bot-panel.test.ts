@@ -27,9 +27,15 @@ function section(open: string, close: string): string {
   return PAGE.slice(start, PAGE.indexOf(close, start));
 }
 
-test("the bot panel on the chat page asks for a name, instructions, provider and model, and nothing else", () => {
-  const ids = [...section('<aside id="bot-panel"', "</aside>").matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]);
+test("the bot panel on the chat page asks for a name, instructions, provider and model, then the tools and skills it may use", () => {
+  const aside = section('<aside id="bot-panel"', "</aside>");
+  const ids = [...aside.matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]);
   assert.deepEqual(ids, ["panel-name", "panel-instructions", "panel-provider", "panel-model"]);
+  const groups = [...aside.matchAll(/<div\b[^>]*\bid="([^"]+)"[^>]*\brole="group"[^>]*\baria-labelledby="([^"]+)"/g)].map(([, id, label]) => ({
+    id,
+    label: aside.match(new RegExp(`\\bid="${label}"[^>]*>([^<]+)<`))?.[1],
+  }));
+  assert.deepEqual(groups, [{ id: "panel-tools", label: "Tools it may use" }, { id: "panel-skills", label: "Skills it may use" }], "two groups of switches, under the four fields");
 });
 
 test("Edit in a bot's menu opens the panel for that bot, not the dialog, and never links to Settings", () => {
