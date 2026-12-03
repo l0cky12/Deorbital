@@ -80,16 +80,16 @@ export function restoreBackup(file: string, dest: string): void {
  * that was off for a day does not wait a full interval for its first backup. A failed backup goes to
  * `onError` and the next tick tries again. This timer is the seam for the scheduler (#19): that
  * scheduler can drop the timer and call `backupNow` on a cron entry instead.
+ * `stop` starts no new backup, and resolves once a backup already being written has finished.
  */
 export function startBackups(
   db: DatabaseSync,
   opts: { dir: string; everyMs: number; keep?: number; onError: (err: Error) => void; now?: () => Date },
-): { stop(): void } {
+): { stop(): Promise<void> } {
   const now = opts.now ?? (() => new Date());
-  let running = false;
+  let stopped = false;
+  let running: Promise<void> | undefined;
   const tick = async (onlyIfDue: boolean) => {
-    if (running) return;
-    running = true;
     try {
       const newest = listBackups(opts.dir).at(-1);
       if (!onlyIfDue || newest === undefined || now().getTime() - takenAt(newest) >= opts.everyMs) {
@@ -97,13 +97,21 @@ export function startBackups(
       }
     } catch (err) {
       opts.onError(err as Error);
-    } finally {
-      running = false;
     }
   };
+  const start = (onlyIfDue: boolean) => {
+    if (running || stopped) return;
+    running = tick(onlyIfDue).finally(() => (running = undefined));
+  };
 
-  void tick(true);
-  const timer = setInterval(() => void tick(false), opts.everyMs);
+  start(true);
+  const timer = setInterval(() => start(false), opts.everyMs);
   timer.unref();
-  return { stop: () => clearInterval(timer) };
+  return {
+    stop: async () => {
+      stopped = true;
+      clearInterval(timer);
+      await running;
+    },
+  };
 }
