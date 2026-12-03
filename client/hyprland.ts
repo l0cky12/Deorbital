@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Button, Direction } from "../src/devices/actions.ts";
 import type { Point, Rect, Size } from "./backend.ts";
-import { checkKeys, KeyRefused, parseBinds, RELEASE_ARGS, submapName, wtypeArgs, type Bind } from "./hyprland-keys.ts";
+import { checkKeys, checkText, KeyRefused, parseBinds, RELEASE_ARGS, submapName, wtypeArgs, type Bind } from "./hyprland-keys.ts";
 import { parsePpm, type Raster } from "./image.ts";
 
 // The Hyprland desktop tools: screenshots, pointer, typing, window reads and the clipboard through grim, hyprctl, wlrctl,
@@ -40,7 +40,8 @@ export class KeyboardMovedError extends HyprlandError {}
 export const DEFAULT_SANDBOX = "deorbital-sandbox";
 const JPEG_QUALITY = 80;
 const COMMAND_TIMEOUT_MS = 10_000;
-const MAX_OUTPUT = 64 * 1024 * 1024;
+/** Big enough for the raw image of an 8K monitor, which is about 100 MB. */
+const MAX_OUTPUT = 512 * 1024 * 1024;
 /** Characters sent to `wtype` per call. The keyboard target is checked between calls. */
 export const TYPE_CHUNK = 40;
 /** `wlrctl pointer scroll` takes 1/8 of a wheel notch per unit (finding 3), so 15 is one step. */
@@ -292,11 +293,19 @@ export function sandboxRefusal(m: Monitor | undefined, sandbox: string): string 
 }
 
 /**
- * The windows drawn on `m` now: mapped, not hidden, on the workspace showing there, or pinned to the monitor. The
- * workspace is matched by name: a named workspace such as the sandbox has no numeric id in hyprctl's JSON.
+ * The windows drawn on `m` now: mapped, not hidden, with some of their rectangle on `m`, and on a workspace that is showing
+ * on some monitor (or a scratchpad that is, or pinned). A window dragged half onto `m` belongs to the monitor that holds
+ * its centre, so it is found by where it is and not by which monitor it reports. The workspace is matched by name: a named
+ * workspace such as the sandbox has no numeric id in hyprctl's JSON.
  */
-export const visibleOn = (m: Monitor, clients: Client[]): Client[] =>
-  clients.filter((c) => c.mapped && !c.hidden && c.monitor === m.id && (c.workspace === m.workspace || c.pinned));
+export const visibleOn = (m: Monitor, clients: Client[], monitors: Monitor[] = [m]): Client[] =>
+  clients.filter(
+    (c) =>
+      c.mapped &&
+      !c.hidden &&
+      rectOnMonitor(m, c.at, c.size) !== undefined &&
+      (c.pinned || monitors.some((x) => x.workspace === c.workspace || (x.special !== "" && x.special === c.workspace))),
+  );
 
 /** `c`'s rectangle in the pixels of `m`'s screenshot, cut to the screenshot. Undefined when none of it is on `m`. */
 export function rectOnMonitor(m: Monitor, at: Point, size: Size): Rect | undefined {
@@ -313,7 +322,8 @@ export function rectOnMonitor(m: Monitor, at: Point, size: Size): Rect | undefin
  * within each the one focused most recently, which Hyprland draws on top.
  */
 export function topWindowAt(visible: Client[], at: Point): Client | undefined {
-  const rank = (c: Client): number => (c.fullscreen > 0 ? 0 : c.floating ? 1 : 2);
+  // 1 is a maximized window, which a floating window is drawn above. 2 and 3 are fullscreen, which is above everything.
+  const rank = (c: Client): number => (c.fullscreen >= 2 ? 0 : c.floating ? 1 : 2);
   return visible
     .filter((c) => at.x >= c.at.x && at.y >= c.at.y && at.x < c.at.x + c.size.width && at.y < c.at.y + c.size.height)
     .sort((a, b) => rank(a) - rank(b) || a.focusHistoryId - b.focusHistoryId)[0];
@@ -363,6 +373,8 @@ export interface Shot {
 /** What `check` found: the desktop as it was when every refusal was decided. */
 export interface Checked {
   monitor: Monitor;
+  /** Every monitor, as read in the same look. */
+  monitors: Monitor[];
   /** The focused window, for the keyboard and pointer kinds. */
   window?: Client;
   layers: Layer[];
@@ -385,7 +397,7 @@ export interface Hyprland {
    */
   check(kind: InputKind, monitor: string, expect?: Monitor, what?: string): Promise<Checked>;
   /** The monitor as it is now, once it is the one the session started on and shows the sandbox. For reads that are not input. */
-  showing(monitor: string, expect?: Monitor, what?: string): Promise<Monitor>;
+  showing(monitor: string, expect?: Monitor, what?: string): Promise<{ monitor: Monitor; monitors: Monitor[] }>;
   /** A JPEG of one monitor, in layout pixels, with nothing painted out. Refused unless the sandbox workspace is the one showing. The Backend never sends this; it uses `grab`. */
   screenshot(monitor: string): Promise<Shot>;
   /** The monitor as raw pixels, in layout pixels, for the Backend to paint over and encode. Refused unless the sandbox is showing, before and after the copy. */
@@ -480,7 +492,7 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
       if (!win) throw new NotSandboxError(`${what}: no window has focus on the sandbox workspace`);
       if (win.workspace !== sandbox) throw new NotSandboxError(`${what}: the focused window is on workspace ${win.workspace}, not the sandbox workspace ${sandbox}`);
     }
-    return { monitor: m, window: win, layers: up };
+    return { monitor: m, monitors: all, window: win, layers: up };
   };
 
   /**
@@ -520,9 +532,10 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
     check,
 
     async showing(name, expect, what = "no read") {
-      const found = (await monitors()).find((m) => m.name === name);
+      const all = await monitors();
+      const found = all.find((m) => m.name === name);
       requireSame(found, expect, what);
-      return requireSandbox(found, what);
+      return { monitor: requireSandbox(found, what), monitors: all };
     },
 
     async screenshot(name) {
@@ -600,14 +613,21 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
     async type(name, value, expect, signal) {
       const all = [...value.replace(/\r\n?/g, "\n")];
       if (all.length === 0) return;
-      const start = (await check("keyboard", name, expect)).window!;
+      let start: Client | undefined;
       for (let from = 0; from < all.length; from += TYPE_CHUNK) {
-        if (from > 0) {
-          const now = (await check("keyboard", name, expect)).window!;
-          if (now.address !== start.address) throw new KeyboardMovedError("the keyboard moved to another window during the action, so the rest was not typed");
+        const chunk = all.slice(from, from + TYPE_CHUNK).join("");
+        // Before every chunk: the desktop still allows typing, the same window has the keyboard, and none of the characters
+        // is a key the owner has bound in the submap Hyprland is in now.
+        const [checked, owned, submap] = await Promise.all([check("keyboard", name, expect), binds(), text("hyprctl", ["submap"])]);
+        start ??= checked.window!;
+        if (checked.window!.address !== start.address) throw new KeyboardMovedError("the keyboard moved to another window during the action, so the rest was not typed");
+        try {
+          checkText(chunk, owned, submapName(submap));
+        } catch (err) {
+          throw err instanceof KeyRefused ? new HyprlandError(`no typing: ${err.message}`) : err;
         }
         // The text goes to wtype on standard input. A lone "-" is wtype's name for it. Nothing typed is ever an argument.
-        await run("wtype", ["-"], all.slice(from, from + TYPE_CHUNK).join(""), signal);
+        await run("wtype", ["-"], chunk, signal);
       }
     },
 

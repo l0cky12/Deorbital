@@ -63,6 +63,7 @@ check() { # check <label> <got> <want>
 # ---- remember what to put back
 declare -A ORIG_WS
 while read -r name ws; do ORIG_WS[$name]="$ws"; done < <(hyprctl -j monitors | jq -r '.[] | "\(.name) \(.activeWorkspace.name)"')
+ORIG_MON=$(hyprctl -j monitors | jq -r '.[] | select(.focused) | .name')
 ORIG_WIN=$(hyprctl -j activewindow | jq -r '.address // empty')
 ORIG_CURSOR=$(hyprctl cursorpos | tr -d ' ')
 CLIP_TYPE=$(wl-paste -l 2>/dev/null | head -1)
@@ -76,7 +77,12 @@ cleanup() {
   hyprctl eval 'hl.unbind("F9")' >/dev/null 2>&1
   for p in "${WEV_PIDS[@]}"; do kill "$p" 2>/dev/null; done
   sleep 0.3
-  for m in "${!ORIG_WS[@]}"; do focus_ws "${ORIG_WS[$m]}"; done
+  # each monitor gets its own workspace back: named ones need "name:", and the monitor is focused first so that it is the one that switches
+  for m in "${!ORIG_WS[@]}"; do
+    dispatch "hl.dsp.focus({ monitor = \"$m\" })"
+    case "${ORIG_WS[$m]}" in -[0-9]*|[0-9]*) focus_ws "${ORIG_WS[$m]}" ;; *) focus_ws "name:${ORIG_WS[$m]}" ;; esac
+  done
+  [ -n "$ORIG_MON" ] && dispatch "hl.dsp.focus({ monitor = \"$ORIG_MON\" })"
   [ -n "$ORIG_WIN" ] && dispatch "hl.dsp.focus({ window = \"address:$ORIG_WIN\" })"
   dispatch "hl.dsp.cursor.move({ x = ${ORIG_CURSOR%,*}, y = ${ORIG_CURSOR#*,} })"
   if [ -n "$CLIP_FILE" ]; then wl-copy -t "$CLIP_TYPE" < "$CLIP_FILE" 2>/dev/null; fi

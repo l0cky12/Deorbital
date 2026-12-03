@@ -24,7 +24,7 @@ export const hyprlandConfigFile = (home: string): string => join(home, "hyprland
 const asString = (v: unknown, what: string, file: string): string | undefined => {
   if (v === undefined) return undefined;
   if (typeof v !== "string" || v.trim() === "") throw new Error(`${what} in ${file} must be a name in quotes.`);
-  return v;
+  return v.trim();
 };
 
 /** Reads `hyprland.json`, then `DEORBITAL_MONITOR`, `DEORBITAL_SANDBOX` and `DEORBITAL_ALLOWED_LAYERS` (names separated by commas, empty for none). */
@@ -36,17 +36,21 @@ export function readHyprlandConfig(home: string, env: NodeJS.ProcessEnv = proces
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error("not an object");
     raw = parsed as Record<string, unknown>;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${file} is damaged. Fix it or delete it, then choose the panels again.`);
+    const code = (err as NodeJS.ErrnoException).code;
+    // A file that is not there is no choice made yet. One that cannot be read says why, and is not called damaged.
+    if (code === "ENOENT") raw = {};
+    else if (code !== undefined) throw new Error(`${file} cannot be read (${code}). Fix its permissions, then run the client again.`);
+    else throw new Error(`${file} is damaged. Fix it or delete it, then choose the panels again.`);
   }
   const config: HyprlandConfig = { sandbox: asString(raw.sandbox, "sandbox", file) ?? DEFAULT_SANDBOX, allowedLayers: undefined };
   const monitor = asString(raw.monitor, "monitor", file);
   if (monitor !== undefined) config.monitor = monitor;
   if (raw.allowedLayers !== undefined) {
     if (!Array.isArray(raw.allowedLayers) || raw.allowedLayers.some((n) => typeof n !== "string")) throw new Error(`allowedLayers in ${file} must be a list of names in quotes.`);
-    config.allowedLayers = raw.allowedLayers as string[];
+    config.allowedLayers = (raw.allowedLayers as string[]).map((n) => n.trim()).filter((n) => n !== "");
   }
-  if (env.DEORBITAL_MONITOR) config.monitor = env.DEORBITAL_MONITOR;
-  if (env.DEORBITAL_SANDBOX) config.sandbox = env.DEORBITAL_SANDBOX;
+  if (env.DEORBITAL_MONITOR?.trim()) config.monitor = env.DEORBITAL_MONITOR.trim();
+  if (env.DEORBITAL_SANDBOX?.trim()) config.sandbox = env.DEORBITAL_SANDBOX.trim();
   if (env.DEORBITAL_ALLOWED_LAYERS !== undefined) {
     config.allowedLayers = env.DEORBITAL_ALLOWED_LAYERS.split(",").map((n) => n.trim()).filter((n) => n !== "");
   }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -52,5 +52,18 @@ test("a damaged or wrongly shaped file is an error the owner can read, never a s
     } finally {
       rmSync(dir, { recursive: true });
     }
+  }
+});
+
+test("names are trimmed, a file that cannot be read says why instead of 'damaged', and a directory in its place is not called damaged either", () => {
+  const dir = home({ monitor: " left ", sandbox: " bot ", allowedLayers: [" bar ", " ", "x"] });
+  const unreadable = home();
+  try {
+    assert.deepEqual(readHyprlandConfig(dir, { DEORBITAL_MONITOR: " right " }), { monitor: "right", sandbox: "bot", allowedLayers: ["bar", "x"] });
+    mkdirSync(hyprlandConfigFile(unreadable)); // reading a directory fails with EISDIR
+    assert.throws(() => readHyprlandConfig(unreadable, {}), /cannot be read \(EISDIR\)/);
+  } finally {
+    rmSync(dir, { recursive: true });
+    rmSync(unreadable, { recursive: true });
   }
 });

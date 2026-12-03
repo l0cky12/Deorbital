@@ -114,9 +114,9 @@ export async function openHyprlandBackend(opts: HyprlandBackendOptions = {}): Pr
   async function matching(rules: string[]): Promise<Map<WindowId, Rect>> {
     const found = new Map<WindowId, Rect>();
     if (rules.length === 0) return found;
-    const [m, clients] = await Promise.all([h.showing(name, monitor, "no window list"), h.clients()]);
+    const [{ monitor: m, monitors }, clients] = await Promise.all([h.showing(name, monitor, "no window list"), h.clients()]);
     const wanted = rules.map(lower);
-    for (const c of visibleOn(m, clients)) {
+    for (const c of visibleOn(m, clients, monitors)) {
       const fields = [c.title, c.class, c.initialTitle, c.initialClass, readProgram(c.pid)].map(lower);
       if (!wanted.some((rule) => fields.some((f) => f.includes(rule)))) continue;
       const rect = rectOnMonitor(m, c.at, c.size);
@@ -160,17 +160,17 @@ export async function openHyprlandBackend(opts: HyprlandBackendOptions = {}): Pr
 
     async windowAt(at) {
       const point = aim(at);
-      const { monitor: m, layers } = await h.check("move", name, monitor);
+      const { monitor: m, monitors, layers } = await h.check("move", name, monitor);
       const where = imageToLayout(m, point.x, point.y);
       const panel = panelAt(layers, m, where);
       if (panel) throw new HyprlandError(`that point is on a panel (${panel.namespace || "unnamed"}), not on a window`);
-      const top = topWindowAt(visibleOn(m, await h.clients()), where);
+      const top = topWindowAt(visibleOn(m, await h.clients(), monitors), where);
       return top ? idOf(top.address) : undefined;
     },
 
     async describe(window) {
-      const m = await h.showing(name, monitor, "no window description");
-      const found = visibleOn(m, await h.clients()).find((c) => c.address === addressOf(window));
+      const { monitor: m, monitors } = await h.showing(name, monitor, "no window description");
+      const found = visibleOn(m, await h.clients(), monitors).find((c) => c.address === addressOf(window));
       if (!found) throw new HyprlandError("that window is no longer on the sandbox workspace");
       return clientInfo(found);
     },
@@ -224,7 +224,15 @@ export async function openHyprlandBackend(opts: HyprlandBackendOptions = {}): Pr
     },
 
     async resized(): Promise<Size | undefined> {
-      const now = await current();
+      let now: Monitor;
+      try {
+        now = await current();
+      } catch (err) {
+        // A monitor that is gone ends the session. A single failed read does not: every input checks the monitor itself and
+        // refuses with its own sentence, and `lost` ends the session if Hyprland stops answering.
+        if (err instanceof MonitorChangedError) throw err;
+        return undefined;
+      }
       if (sameGeometry(now, monitor)) return undefined;
       const size = logicalSize(now);
       if (size.width !== screen.width || size.height !== screen.height) return size;

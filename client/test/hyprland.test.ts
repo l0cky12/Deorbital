@@ -176,7 +176,7 @@ test("the window on top at a point is the fullscreen one, then the floating one,
   assert.equal(topWindowAt([tiledOld], { x: 100, y: 5 }), undefined, "the right edge is outside");
 });
 
-test("visible windows are mapped, not hidden, on the monitor's workspace or pinned to the monitor, and their rectangles are cut to the monitor", () => {
+test("visible windows are mapped, not hidden, on a workspace that is showing or pinned, and on the monitor by where they are; their rectangles are cut to it", () => {
   const m = mon({ id: 0, name: "M1", x: -500, y: 0, width: 1000, height: 600 });
   const list = parseClients(
     JSON.stringify([
@@ -187,9 +187,41 @@ test("visible windows are mapped, not hidden, on the monitor's workspace or pinn
       { address: "0x5", at: [0, 0], size: [10, 10], workspace: { id: 1, name: SANDBOX }, monitor: 1, class: "e", title: "" },
     ]),
   );
-  assert.deepEqual(visibleOn(m, list).map((c) => c.address), ["0x1", "0x3"]);
+  // 0x2 is on a workspace that shows nowhere, 0x4 is hidden, and 0x5 reports another monitor but sits on this one.
+  assert.deepEqual(visibleOn(m, list).map((c) => c.address), ["0x1", "0x3", "0x5"]);
   assert.deepEqual(rectOnMonitor(m, { x: -600, y: 10 }, { width: 300, height: 100 }), { x: 0, y: 10, width: 200, height: 100 }, "100 pixels hang off the left edge");
   assert.equal(rectOnMonitor(m, { x: 600, y: 10 }, { width: 50, height: 10 }), undefined, "wholly off the monitor");
+});
+
+test("a window dragged half onto a monitor is found by where it is, even though it reports the other monitor's id", () => {
+  const left = mon({ id: 0, name: "L", x: 0, width: 1000, height: 600, workspace: "5", focused: false });
+  const right = mon({ id: 1, name: "R", x: 1000, width: 1000, height: 600, workspace: SANDBOX, focused: true });
+  const list = parseClients(
+    JSON.stringify([
+      { address: "0x1", at: [900, 100], size: [300, 200], workspace: { id: 5, name: "5" }, monitor: 0, floating: true, class: "bank", title: "t" }, // centre on L, 200 px on R
+      { address: "0x2", at: [100, 100], size: [200, 200], workspace: { id: 5, name: "5" }, monitor: 0, class: "far", title: "t" },
+      { address: "0x3", at: [900, 100], size: [300, 200], workspace: { id: 7, name: "7" }, monitor: 0, class: "hidden-ws", title: "t" },
+    ]),
+  );
+  assert.deepEqual(visibleOn(right, list, [left, right]).map((c) => c.address), ["0x1"], "the straddler, not the far window nor the one on a workspace that shows nowhere");
+  assert.deepEqual(rectOnMonitor(right, list[0]!.at, list[0]!.size), { x: 0, y: 100, width: 200, height: 200 });
+  assert.deepEqual(visibleOn(right, list).map((c) => c.address), [], "with only the right monitor known, workspace 5 shows nowhere");
+});
+
+test("a scratchpad that is showing on some monitor makes its windows visible there", () => {
+  const m = mon({ id: 0, name: "M", special: "special:pad" });
+  const [c] = parseClients(JSON.stringify([{ address: "0x1", at: [0, 0], size: [10, 10], workspace: { name: "special:pad" }, monitor: 0, class: "p", title: "" }]));
+  assert.equal(visibleOn(m, [c!], [m]).length, 1);
+  assert.equal(visibleOn(mon({ id: 0, name: "M" }), [c!], [mon({ id: 0, name: "M" })]).length, 0);
+});
+
+test("only a fullscreen window is on top of a floating one; a maximized one is not", () => {
+  const w = (over: Partial<FClient> & { address: string }) => parseClients(JSON.stringify([{ at: [0, 0], size: [100, 100], workspace: { id: 1, name: SANDBOX }, monitor: 0, class: "c", title: "t", ...over }]))[0]!;
+  const maximized = w({ address: "0xa", fullscreen: 1, focusHistoryID: 1 });
+  const dialog = w({ address: "0xb", floating: true, focusHistoryID: 5 });
+  const fullscreen = w({ address: "0xc", fullscreen: 2, focusHistoryID: 9 });
+  assert.equal(topWindowAt([maximized, dialog], { x: 5, y: 5 })?.address, "0xb");
+  assert.equal(topWindowAt([maximized, dialog, fullscreen], { x: 5, y: 5 })?.address, "0xc");
 });
 
 test("a named workspace has no numeric id in hyprctl's JSON, and its windows are still the visible ones on its monitor", () => {
@@ -462,6 +494,39 @@ test("a layer that cannot be listed fails closed", async () => {
 });
 
 // ---- typing
+
+test("text with a character the owner bound in the submap Hyprland is in is refused before it is typed, and the refusal does not say which", async () => {
+  const secret = "hello world";
+  const resize = standard({ binds: [{ modmask: 0, key: "h", submap: "resize" }, { modmask: 0, key: "Return", submap: "resize" }] });
+  resize.desk.submap = "resize";
+  await assert.rejects(mine(resize).type("M1", secret), (err: Error) => err instanceof HyprlandError && /key binds/.test(err.message) && !/hello|world|\bh\b/.test(err.message));
+  await assert.rejects(mine(resize).type("M1", "no newline here\n"), /key binds/);
+  await mine(resize).type("M1", "zzz"); // none of its characters is bound
+  assert.deepEqual(inputCalls(resize.calls).map((c) => c.input), ["zzz"]);
+
+  const normal = standard({ binds: [{ modmask: 0, key: "h", submap: "resize" }] }); // another submap's bind cannot fire in the normal one
+  await mine(normal).type("M1", secret);
+  assert.equal(inputCalls(normal.calls).length, 1);
+});
+
+test("typing is refused whenever the submap has a bind on a keycode or on every key, since the keys it takes cannot be told", async () => {
+  for (const bind of [{ modmask: 0, key: "", keycode: 38 }, { modmask: 1, key: "", keycode: 38 }, { modmask: 0, key: "", catch_all: true }, { modmask: 0, key: "", keycode: 5, submap: "x", submap_universal: true }]) {
+    const d = standard({ binds: [bind] });
+    await assert.rejects(mine(d).type("M1", "abc"), /key binds/, JSON.stringify(bind));
+    assert.deepEqual(inputCalls(d.calls), []);
+  }
+  const modified = standard({ binds: [{ modmask: 64, key: "", keycode: 38 }, { modmask: 64, key: "h" }] }); // Super binds cannot fire from typed characters
+  await mine(modified).type("M1", "hello");
+  assert.equal(inputCalls(modified.calls).length, 1);
+});
+
+test("typed punctuation and capitals are checked against binds by the name of their key", async () => {
+  const d = standard({ binds: [{ modmask: 0, key: "comma" }, { modmask: 1, key: "Q" }] });
+  await assert.rejects(mine(d).type("M1", "a, b"), /key binds/);
+  await assert.rejects(mine(d).type("M1", "Quit"), /key binds/);
+  await mine(d).type("M1", "fine.");
+  assert.equal(inputCalls(d.calls).length, 1);
+});
 
 test("typed text goes to wtype on standard input, and never into an argument", async () => {
   const d = standard();

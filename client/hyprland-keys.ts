@@ -134,6 +134,8 @@ export function checkKeys(keys: string, binds: readonly Bind[], submap = ""): Pr
 
   // 3. the owner's own binds
   const modmask = modifiers.reduce((mask, m) => mask | MOD_BITS[m]!, 0);
+  // A bind written as `code:N` has no key name here, so it is taken to be any key with its modifiers. That can refuse
+  // more than needed and never refuses less (findings.md, finding 18).
   const hit = binds.find((b) => !b.mouse && (b.submap === submap || b.universal) && (b.modmask & ~LOCK_BITS) === modmask && (b.catchAll || b.keycode > 0 || sameKey(b.key, name)));
   if (hit) throw new KeyRefused(`${[...modifiers, name].join("+")} is one of your Hyprland key binds, so the bot does not press it`);
 
@@ -181,4 +183,32 @@ export function parseBinds(json: string): Bind[] {
       universal: r.submap_universal === true || r.submap_universal === "true",
     };
   });
+}
+
+/** The key name `wtype` presses for a character, as Hyprland spells it in a bind, for the characters that have one. */
+const PUNCTUATION: Record<string, string> = {
+  " ": "space", "\n": "return", "\t": "tab", "!": "exclam", '"': "quotedbl", "#": "numbersign", $: "dollar", "%": "percent", "&": "ampersand", "'": "apostrophe",
+  "(": "parenleft", ")": "parenright", "*": "asterisk", "+": "plus", ",": "comma", "-": "minus", ".": "period", "/": "slash", ":": "colon", ";": "semicolon",
+  "<": "less", "=": "equal", ">": "greater", "?": "question", "@": "at", "[": "bracketleft", "\\": "backslash", "]": "bracketright", "^": "asciicircum",
+  _: "underscore", "`": "grave", "{": "braceleft", "|": "bar", "}": "braceright", "~": "asciitilde",
+};
+
+function keyNameOf(ch: string): string | undefined {
+  if (/^[A-Za-z0-9]$/.test(ch)) return ch.toLowerCase();
+  return PUNCTUATION[ch];
+}
+
+/**
+ * Throws `KeyRefused` when typing `text` would press a key that is one of the owner's binds in the submap Hyprland is in
+ * now. Typed characters are key presses too, with no modifier or with Shift, so a submap that binds bare keys (a resize
+ * submap with h, j, k and l) would act on them instead of the window. The message never says which character matched,
+ * since the text may be a secret.
+ */
+export function checkText(text: string, binds: readonly Bind[], submap = ""): void {
+  const active = binds.filter((b) => !b.mouse && (b.submap === submap || b.universal) && [0, 1].includes(b.modmask & ~LOCK_BITS));
+  if (active.length === 0) return;
+  const refusal = new KeyRefused("some of the text would press keys that are one of your Hyprland key binds, so nothing was typed");
+  if (active.some((b) => b.catchAll || b.keycode > 0)) throw refusal;
+  const typed = new Set([...text].map(keyNameOf).filter((k): k is string => k !== undefined));
+  if (active.some((b) => [...typed].some((k) => sameKey(b.key, k)))) throw refusal;
 }

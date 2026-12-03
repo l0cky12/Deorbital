@@ -238,6 +238,16 @@ test("resized() is undefined while nothing changed, and rejects when the monitor
   b.close();
 });
 
+test("one failed read of the monitor is not the end of the session, and does not pass for a changed screen", async () => {
+  const d = desk();
+  const b = await open(d);
+  d.desk.fail = { "hyprctl -j monitors": "busy" };
+  assert.equal(await b.resized(), undefined);
+  await assert.rejects(b.click({ x: 10, y: 10 }, "left", 1, signal), /monitors failed|busy/, "the input checks the monitor itself and refuses");
+  assert.deepEqual(inputCalls(d.calls), []);
+  b.close();
+});
+
 test("lost resolves with a sentence when the monitor is unplugged, and after Hyprland stops answering, but not for one bad read", async () => {
   const d = desk();
   const b = await open(d, { watchMs: 5 });
@@ -336,6 +346,24 @@ test("private windows are the visible ones whose title, class, original title or
   assert.deepEqual([...rects.keys()].sort(), ["0x10", "0x20", "0x30"]);
   assert.deepEqual(rects.get("0x10"), { x: 0, y: 50, width: 200, height: 100 }, "100 pixels hang off the left edge and are cut");
   assert.deepEqual(rects.get("0x20"), { x: 500, y: 200, width: 100, height: 100 });
+  b.close();
+});
+
+test("a private window dragged half onto the sandbox monitor is blanked there and refused for input, though it reports the other monitor", async () => {
+  const d = desk({
+    monitors: [monitor({ name: "M1", x: 0, workspace: { id: 5, name: "5" } }), monitor({ name: "M2", x: 1920, focused: true })],
+    clients: [
+      client({ address: W1, monitor: "M2", at: [2100, 100], size: [300, 300] }),
+      client({ address: "0x7700", monitor: "M1", workspace: { id: 5, name: "5" }, at: [1800, 200], size: [400, 200], floating: true, title: "my vault", focusHistoryID: 1 }),
+    ],
+    active: W1,
+  });
+  const b = await open(d);
+  const found = await b.privateWindows(["vault"], signal);
+  assert.deepEqual([...found.values()], [{ x: 0, y: 200, width: 280, height: 200 }], "the 280 pixels of it on this monitor, in this monitor's pixels");
+  const id = (await b.windowAt({ x: 100, y: 250 }, signal))!;
+  assert.equal(id, 0x7700 as WindowId, "a click there would reach it, so locate names it and the shared steps refuse it");
+  assert.equal(found.has(id), true);
   b.close();
 });
 
