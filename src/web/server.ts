@@ -12,6 +12,7 @@ import type { WatchId } from "../watches/watches.ts";
 import { exportToMarkdown, ImportRejected, type Transfer } from "../transfer/transfer.ts";
 import type { Search } from "../search/search.ts";
 import type { ProviderId } from "../vault/vault.ts";
+import type { Asset } from "./assets.ts";
 import type { ApprovalsApi } from "./approvals.ts";
 import type { AuthApi } from "./auth.ts";
 import type { DevicesApi } from "./devices.ts";
@@ -60,7 +61,7 @@ export type WebDeps = {
   /** The signed link to those laptops, and its kill switch. Without it their routes are not served. */
   link?: LinkApi;
   /** Pages and files served as they are, by path. */
-  assets: Record<string, { type: string; body: string }>;
+  assets: Record<string, Asset>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
   allowedHosts: readonly string[];
 };
@@ -276,6 +277,10 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.listProviders(owner));
     } else if (at("POST", "/api/providers")) {
       json(res, 201, await settings.addProvider(owner, await readJson(req), abortOnClose(res)));
+    } else if ((m = at("PUT", `/api/providers/${ID}`))) {
+      json(res, 200, settings.setProviderEnabled(owner, m[1] as ProviderId, await readJson(req)));
+    } else if (at("PUT", "/api/settings/default-provider")) {
+      json(res, 200, settings.setDefaultProvider(owner, await readJson(req)));
     } else if (at("GET", "/api/update")) {
       json(res, 200, await updatesApi().status());
     } else if (at("GET", "/api/mcp-servers")) {

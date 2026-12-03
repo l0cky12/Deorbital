@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { OwnerId } from "../db/owner.ts";
+import { inTransaction } from "../db/transaction.ts";
 import { open, seal } from "./crypto.ts";
 
 export const PROVIDER_KINDS = ["openrouter", "claude_cli", "codex_cli"] as const;
@@ -14,6 +15,12 @@ export type NewProvider = { name: string } & (
   | { kind: "openrouter"; apiKey: string }
   | { kind: "claude_cli" | "codex_cli" }
 );
+
+/** Whether a provider is offered to new bots, and whether it is the one they start on. */
+export type ProviderState = { enabled: boolean; isDefault: boolean };
+
+/** Thrown when the default provider is asked to turn off: new bots need somewhere to start. */
+export class ProviderIsDefault extends Error {}
 
 type Row = { id: string; name: string; kind: string; created_at: string };
 
@@ -42,6 +49,8 @@ export function createVault(db: DatabaseSync, key: Buffer) {
         input.kind,
         secret,
       );
+      // The first provider an owner adds is the one new bots start on.
+      db.prepare("INSERT OR IGNORE INTO provider_defaults (owner_id, provider_id) VALUES (?, ?)").run(owner, id);
       return toProvider(
         db.prepare("SELECT id, name, kind, created_at FROM providers WHERE id = ?").get(id) as Row,
       );
@@ -61,9 +70,41 @@ export function createVault(db: DatabaseSync, key: Buffer) {
       return (rows as Row[]).map(toProvider);
     },
 
-    /** Returns false if `owner` has no such provider. Fails if a bot still uses it. */
+    /** Returns false if `owner` has no such provider. Fails if a bot still uses it. Removing the default moves it to the oldest provider left, which is turned on. */
     remove(owner: OwnerId, id: ProviderId): boolean {
-      return db.prepare("DELETE FROM providers WHERE owner_id = ? AND id = ?").run(owner, id).changes > 0;
+      return inTransaction(db, () => {
+        const removed = db.prepare("DELETE FROM providers WHERE owner_id = ? AND id = ?").run(owner, id).changes > 0;
+        const next = db.prepare("SELECT id FROM providers WHERE owner_id = ? ORDER BY created_at, name LIMIT 1").get(owner) as { id: string } | undefined;
+        if (removed && next && !db.prepare("SELECT 1 FROM provider_defaults WHERE owner_id = ?").get(owner)) {
+          db.prepare("UPDATE providers SET enabled = 1 WHERE owner_id = ? AND id = ?").run(owner, next.id);
+          db.prepare("INSERT INTO provider_defaults (owner_id, provider_id) VALUES (?, ?)").run(owner, next.id);
+        }
+        return removed;
+      });
+    },
+
+    /** Each of the owner's providers, by id: whether it is on, and whether new bots start on it. */
+    states(owner: OwnerId): Map<string, ProviderState> {
+      const def = db.prepare("SELECT provider_id FROM provider_defaults WHERE owner_id = ?").get(owner) as { provider_id: string } | undefined;
+      const rows = db.prepare("SELECT id, enabled FROM providers WHERE owner_id = ?").all(owner) as { id: string; enabled: number }[];
+      return new Map(rows.map((r) => [r.id, { enabled: r.enabled === 1, isDefault: r.id === def?.provider_id }]));
+    },
+
+    /** Turn a provider on or off. Returns false if `owner` has no such provider. Throws ProviderIsDefault when asked to turn the default off. */
+    setEnabled(owner: OwnerId, id: ProviderId, enabled: boolean): boolean {
+      return inTransaction(db, () => {
+        if (!enabled && db.prepare("SELECT 1 FROM provider_defaults WHERE owner_id = ? AND provider_id = ?").get(owner, id)) throw new ProviderIsDefault();
+        return db.prepare("UPDATE providers SET enabled = ? WHERE owner_id = ? AND id = ?").run(enabled ? 1 : 0, owner, id).changes > 0;
+      });
+    },
+
+    /** Make a provider the one new bots start on, and turn it on, in one write. Returns false if `owner` has no such provider. */
+    setDefault(owner: OwnerId, id: ProviderId): boolean {
+      return inTransaction(db, () => {
+        if (db.prepare("UPDATE providers SET enabled = 1 WHERE owner_id = ? AND id = ?").run(owner, id).changes === 0) return false;
+        db.prepare("INSERT INTO provider_defaults (owner_id, provider_id) VALUES (?, ?) ON CONFLICT (owner_id) DO UPDATE SET provider_id = excluded.provider_id").run(owner, id);
+        return true;
+      });
     },
 
     /**

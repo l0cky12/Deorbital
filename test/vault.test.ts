@@ -8,7 +8,7 @@ import { openDb } from "../src/db/open.ts";
 import { DatabaseSync } from "node:sqlite";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
-import { PROVIDER_KINDS, createVault, type NewProvider } from "../src/vault/vault.ts";
+import { PROVIDER_KINDS, ProviderIsDefault, createVault, type NewProvider } from "../src/vault/vault.ts";
 
 const API_KEY = "sk-or-v1-PLAINTEXT-MARKER-0123456789abcdef";
 const BOB = "bob" as OwnerId;
@@ -154,4 +154,85 @@ test("a database shipped at 0001 gains the providers table on next open and keep
     db.prepare("SELECT name FROM schema_migrations ORDER BY name").all().map((m) => m.name),
     readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort(),
   );
+});
+
+// ---- on and off, and the provider new bots start on (#179) ------------------------------------------------------
+
+const claude = (name: string): NewProvider => ({ name, kind: "claude_cli" });
+
+test("the first provider an owner adds is their default, later ones are not, and every provider starts on", () => {
+  const { vault } = setup();
+  const a = vault.add(LOCAL_OWNER, claude("a"));
+  const b = vault.add(LOCAL_OWNER, claude("b"));
+  const others = vault.add(BOB, claude("a"));
+
+  assert.deepEqual([...vault.states(LOCAL_OWNER)], [[a.id, { enabled: true, isDefault: true }], [b.id, { enabled: true, isDefault: false }]]);
+  assert.deepEqual([...vault.states(BOB)], [[others.id, { enabled: true, isDefault: true }]], "each owner has their own default");
+});
+
+test("making another provider the default turns it on and moves the default in one write, and the default cannot be turned off", () => {
+  const { vault } = setup();
+  const a = vault.add(LOCAL_OWNER, claude("a"));
+  const b = vault.add(LOCAL_OWNER, claude("b"));
+  assert.equal(vault.setEnabled(LOCAL_OWNER, b.id, false), true);
+  assert.equal(vault.states(LOCAL_OWNER).get(b.id)?.enabled, false);
+
+  assert.throws(() => vault.setEnabled(LOCAL_OWNER, a.id, false), ProviderIsDefault);
+  assert.equal(vault.states(LOCAL_OWNER).get(a.id)?.enabled, true, "the refused change left it on");
+
+  assert.equal(vault.setDefault(LOCAL_OWNER, b.id), true);
+  assert.deepEqual([...vault.states(LOCAL_OWNER)], [[a.id, { enabled: true, isDefault: false }], [b.id, { enabled: true, isDefault: true }]]);
+  assert.equal(vault.setEnabled(LOCAL_OWNER, a.id, false), true, "the old default is an ordinary provider now");
+});
+
+test("one owner cannot turn another's provider on or off, or make it their default", () => {
+  const { vault, db } = setup();
+  const mine = vault.add(LOCAL_OWNER, claude("mine"));
+  const spare = vault.add(LOCAL_OWNER, claude("spare"));
+  const bobs = vault.add(BOB, claude("bobs"));
+
+  assert.equal(vault.setEnabled(BOB, spare.id, false), false);
+  assert.equal(vault.setDefault(BOB, mine.id), false);
+  assert.equal(vault.states(LOCAL_OWNER).get(spare.id)?.enabled, true);
+  assert.equal(vault.states(BOB).get(bobs.id)?.isDefault, true);
+  assert.throws(() => db.prepare("UPDATE provider_defaults SET provider_id = ? WHERE owner_id = 'bob'").run(mine.id), /FOREIGN KEY/, "the database also refuses a default that is another owner's");
+});
+
+test("removing the default moves it to the oldest provider left, which is turned on", () => {
+  const { vault } = setup();
+  const a = vault.add(LOCAL_OWNER, claude("a"));
+  const b = vault.add(LOCAL_OWNER, claude("b"));
+  const c = vault.add(LOCAL_OWNER, claude("c"));
+  vault.setEnabled(LOCAL_OWNER, b.id, false);
+
+  assert.equal(vault.remove(LOCAL_OWNER, a.id), true);
+  assert.deepEqual([...vault.states(LOCAL_OWNER)], [[b.id, { enabled: true, isDefault: true }], [c.id, { enabled: true, isDefault: false }]]);
+
+  assert.equal(vault.remove(LOCAL_OWNER, c.id), true, "removing a provider that is not the default keeps the default");
+  assert.equal(vault.states(LOCAL_OWNER).get(b.id)?.isDefault, true);
+  assert.equal(vault.remove(LOCAL_OWNER, b.id), true);
+  assert.deepEqual([...vault.states(LOCAL_OWNER)], [], "no provider, no default");
+  assert.equal(vault.add(LOCAL_OWNER, claude("again")).name, "again");
+  assert.equal([...vault.states(LOCAL_OWNER).values()][0]?.isDefault, true, "the next one added is the default");
+});
+
+test("a database from before on and off keeps every provider on and makes each owner's oldest the default", () => {
+  const before = join(tmp, "before-0024");
+  mkdirSync(before);
+  for (const f of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && f < "0024_provider_enabled_default")) copyFileSync(join(MIGRATIONS_DIR, f), join(before, f));
+  const old = new DatabaseSync(dbPath);
+  old.exec("PRAGMA foreign_keys = ON");
+  migrate(old, before);
+  old.prepare("INSERT INTO users (id, name) VALUES (?, ?)").run(BOB, "Bob");
+  const insert = (id: string, owner: string, name: string, createdAt: string) =>
+    old.prepare("INSERT INTO providers (id, owner_id, name, kind, created_at) VALUES (?, ?, ?, 'claude_cli', ?)").run(id, owner, name, createdAt);
+  insert("p-new", LOCAL_OWNER, "newer", "2026-02-01T00:00:00.000Z");
+  insert("p-old", LOCAL_OWNER, "older", "2026-01-01T00:00:00.000Z");
+  insert("p-bob", BOB, "zzz", "2026-03-01T00:00:00.000Z");
+  old.close();
+
+  const db = openDb(dbPath);
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  assert.deepEqual([...vault.states(LOCAL_OWNER)].sort(), [["p-new", { enabled: true, isDefault: false }], ["p-old", { enabled: true, isDefault: true }]]);
+  assert.deepEqual([...vault.states(BOB)], [["p-bob", { enabled: true, isDefault: true }]]);
 });

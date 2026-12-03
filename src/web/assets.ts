@@ -1,14 +1,27 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { PROVIDER_KINDS, type ProviderKind } from "../vault/vault.ts";
+
+export type Asset = { type: string; body: string | Buffer };
+
+/** Each provider kind's official icon, as the page asks for it: `/icons/<kind>.png`, from `src/web/icons/`. */
+export const PROVIDER_ICONS: Record<ProviderKind, string> = Object.fromEntries(
+  PROVIDER_KINDS.map((kind) => [kind, `/icons/${kind}.png`]),
+) as Record<ProviderKind, string>;
 
 /** The pages and files the server hands out as they are, by path. */
-export function loadAssets(dir: string = import.meta.dirname): Record<string, { type: string; body: string }> {
+export function loadAssets(dir: string = import.meta.dirname): Record<string, Asset> {
   const read = (file: string): string => readFileSync(join(dir, file), "utf8");
+  const icons = Object.values(PROVIDER_ICONS).map((path): [string, Asset] => [
+    path,
+    { type: "image/png", body: readFileSync(join(dir, path)) },
+  ]);
   return {
     "/": { type: "text/html; charset=utf-8", body: read("chat.html") },
     "/settings": { type: "text/html; charset=utf-8", body: read("settings.html") },
     "/usage": { type: "text/html; charset=utf-8", body: read("usage.html") },
     "/login": { type: "text/html; charset=utf-8", body: read("login.html") },
     "/app.css": { type: "text/css; charset=utf-8", body: read("app.css") },
+    ...Object.fromEntries(icons),
   };
 }

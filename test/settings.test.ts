@@ -15,8 +15,8 @@ import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createUsageApi } from "../src/web/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
-import { createVault } from "../src/vault/vault.ts";
-import { loadAssets } from "../src/web/assets.ts";
+import { createVault, PROVIDER_KINDS } from "../src/vault/vault.ts";
+import { loadAssets, PROVIDER_ICONS } from "../src/web/assets.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
@@ -27,6 +27,8 @@ import { createAboutMe } from "../src/profile/about-me.ts";
 import { createModelPrefs } from "../src/providers/model-prefs.ts";
 import { createModelsApi } from "../src/web/models.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
+
+const WEB = join(import.meta.dirname, "..", "src", "web");
 
 const GOOD_KEY = "sk-or-v1-GOOD-KEY-MARKER-0123456789abcdef";
 const BAD_KEY = "sk-or-v1-BAD-KEY-MARKER-fedcba9876543210";
@@ -140,7 +142,7 @@ test("each kind of provider can be added, the key goes to the vault only, and no
   const base = await serve(LOCAL_OWNER);
   const or = await addOpenRouter(base);
   assert.equal(or.status, 201);
-  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "hasKey", "id", "kind", "name", "starterBot", "usedBy"]);
+  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "enabled", "hasKey", "id", "isDefault", "kind", "name", "starterBot", "usedBy"]);
   assert.deepEqual([or.json.name, or.json.kind, or.json.hasKey, or.json.usedBy, or.json.starterBot], ["or", "openrouter", true, [], null], "this stack has no starter bot");
 
   const claude = await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" });
@@ -608,6 +610,65 @@ test("the whole chain works through HTTP: add a provider, create a bot, chat wit
   assert.deepEqual((await api(base, "GET", `/api/conversations/${conv.id}/messages`)).json.map((m: any) => m.content), ["ping?", "pong"]);
 });
 
+test("providers come with enabled and isDefault, the default switches in one write, and the default cannot be turned off", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const a = (await addOpenRouter(base, "a")).json;
+  const b = (await addOpenRouter(base, "b")).json;
+  const view = async () => (await api(base, "GET", "/api/providers")).json.map((p: any) => [p.name, p.enabled, p.isDefault]);
+  assert.deepEqual(await view(), [["a", true, true], ["b", true, false]], "the first provider is the default, and all are on");
+
+  const off = await api(base, "PUT", `/api/providers/${b.id}`, { enabled: false });
+  assert.deepEqual([off.status, off.json.enabled, off.json.isDefault], [200, false, false]);
+  assert.deepEqual(await view(), [["a", true, true], ["b", false, false]]);
+
+  const refused = await api(base, "PUT", `/api/providers/${a.id}`, { enabled: false });
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /default for new bots/);
+  assert.deepEqual(await view(), [["a", true, true], ["b", false, false]], "the refused change left the default on");
+
+  // Making an off provider the default turns it on and moves the default in the same write.
+  const made = await api(base, "PUT", "/api/settings/default-provider", { id: b.id });
+  assert.deepEqual([made.status, made.json], [200, { defaultProviderId: b.id }]);
+  assert.deepEqual(await view(), [["a", true, false], ["b", true, true]]);
+  assert.equal((await api(base, "PUT", `/api/providers/${a.id}`, { enabled: false })).status, 200, "the old default can be turned off now");
+});
+
+test("turning a provider on or off, or the default, is checked: bad bodies are 400, unknown ids are 404, and another owner's provider is 404", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const mine = (await addOpenRouter(base, "mine")).json;
+  const missing = "00000000-0000-0000-0000-000000000000";
+  const before = (await api(base, "GET", "/api/providers")).text;
+
+  for (const body of [{}, { enabled: "no" }, { enabled: null }, [true]]) assert.equal((await api(base, "PUT", `/api/providers/${mine.id}`, body)).status, 400);
+  for (const body of [{}, { id: 7 }, { id: null }, ["x"]]) assert.equal((await api(base, "PUT", "/api/settings/default-provider", body)).status, 400);
+  assert.equal((await api(base, "PUT", `/api/providers/${missing}`, { enabled: false })).status, 404);
+  assert.equal((await api(base, "PUT", "/api/settings/default-provider", { id: missing })).status, 404);
+
+  stack.vault.add(BOB, { name: "bobs", kind: "claude_cli" });
+  const bobBase = await serve(BOB);
+  assert.equal((await api(bobBase, "PUT", `/api/providers/${mine.id}`, { enabled: false })).status, 404);
+  assert.equal((await api(bobBase, "PUT", "/api/settings/default-provider", { id: mine.id })).status, 404);
+  assert.equal((await api(base, "GET", "/api/providers")).text, before, "none of that changed anything");
+  assert.deepEqual((await api(bobBase, "GET", "/api/providers")).json.map((p: any) => [p.name, p.enabled, p.isDefault]), [["bobs", true, true]]);
+});
+
+test("a provider turned off is still listed, and a bot already on it keeps its model and keeps answering", async () => {
+  const base = await serve(LOCAL_OWNER);
+  await addOpenRouter(base, "first");
+  const second = (await addOpenRouter(base, "second")).json;
+  const bot = (await api(base, "POST", "/api/bots", { name: "Streamer", instructions: "You are Streamer.", providerId: second.id, model: "stub/streamer-1" })).json;
+  assert.equal((await api(base, "PUT", `/api/providers/${second.id}`, { enabled: false })).status, 200);
+
+  const listed = (await api(base, "GET", "/api/providers")).json.find((p: any) => p.id === second.id);
+  assert.deepEqual([listed.enabled, listed.usedBy], [false, ["Streamer"]]);
+  const kept = (await api(base, "GET", `/api/bots/${bot.id}`)).json;
+  assert.deepEqual([kept.providerId, kept.model], [second.id, "stub/streamer-1"]);
+
+  const conv = (await api(base, "POST", `/api/bots/${bot.id}/conversations`, {})).json;
+  const res = await fetch(`${base}/api/conversations/${conv.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "ping?" }) });
+  assert.deepEqual([...(await res.text()).matchAll(/"type":"text","text":"([^"]*)"/g)].map((m) => m[1]), ["po", "ng"]);
+});
+
 test("an unexpected failure is a plain 500 that keeps its detail out of the response", async () => {
   const settings = createSettingsApi(stack);
   settings.listProviders = () => {
@@ -672,17 +733,74 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   assert.doesNotMatch(got["/settings"]!.body, /Tool permissions|data-slug="permissions"|settings\/permissions|perm-rules/);
   assert.match(got["/settings"]!.body, /href="#\/settings\/about" data-slug="about"/);
 
-  const key = /<input id="provider-key"[^>]*>/.exec(got["/settings"]!.body)![0];
-  assert.match(key, /type="password"/);
-  assert.match(key, /autocomplete="off"/);
-  assert.doesNotMatch(key, /value=/, "the key field is never pre-filled");
+  // The Add form is gone (#179), so the page holds no key field; #176 brings an Add button back.
+  assert.doesNotMatch(got["/settings"]!.body, /id="provider-(form|key|kind|add)"/);
   assert.ok(!got["/settings"]!.body.includes(GOOD_KEY));
-  assert.match(got["/settings"]!.body, /\$\("provider-key"\)\.value = ""; \/\/ the key is not kept/, "the key is cleared once stored");
-  for (const kind of ["openrouter", "claude_cli", "codex_cli"]) assert.ok(got["/settings"]!.body.includes(`value="${kind}"`), kind);
+
+  // Each provider kind's icon is served as a PNG, byte for byte the file in src/web/icons.
+  for (const kind of PROVIDER_KINDS) {
+    const res = await fetch(base + PROVIDER_ICONS[kind]);
+    assert.equal(res.status, 200, kind);
+    assert.equal(res.headers.get("content-type"), "image/png", kind);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", kind);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), readFileSync(join(WEB, PROVIDER_ICONS[kind])), kind);
+  }
+});
+
+test("Settings' Providers section is a grouped list that opens one page per provider, with switches, and no Remove button", () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "src", "web", "settings.html"), "utf8");
+  const css = readFileSync(join(import.meta.dirname, "..", "src", "web", "app.css"), "utf8");
+  // One address per provider, and only Providers has a page below it.
+  assert.match(html, /\^#\\\/settings\\\/\(\[a-z\]\+\)\(\?:\\\/\(\[0-9a-f-\]\{36\}\)\)\?\$/);
+  assert.match(html, /m\[1\] !== "providers"/);
+  for (const id of ["provider-search", "providers", "provider-page", "provider-enabled", "provider-default", "models", "models-count", "models-reset", "models-hide-all", "model-search", "models-more"]) {
+    assert.ok(html.includes(`id="${id}"`), `the page has #${id}`);
+  }
+  // The two General switches are real switches, and the look of a switch is in the shared stylesheet.
+  assert.match(html, /<input id="provider-enabled" type="checkbox" role="switch"/);
+  assert.match(html, /<input id="provider-default" type="checkbox" role="switch"/);
+  assert.match(css, /input\[role="switch"\]:checked/);
+  // Groups, the default chip and the saves go through the routes that exist.
+  assert.match(html, /\["On", found\.filter/);
+  assert.match(html, /"\/api\/settings\/default-provider"/);
+  assert.match(html, /"\/api\/providers\/" \+ p\.id, \{ enabled: on \}/);
+  // The per-provider Remove control and the Add form are gone from the page (#179); #176 brings an Add button back.
+  assert.doesNotMatch(html, /Click again to remove|send\("DELETE", "\/api\/providers\/" \+ p\.id\)/);
+  assert.doesNotMatch(html, /id="provider-form"|send\("POST", "\/api\/providers"|>Add a provider<|>Add provider</);
+  // The first-run steps still link to #provider-form, which now opens Providers.
+  assert.match(html, /const MOVED = \{ "provider-form": "providers" \}/);
+  // A row and a provider's page show the kind's icon, or the first letter.
+  assert.match(html, /src: "\/icons\/" \+ p\.kind \+ "\.png"/);
+});
+
+/** The PNG signature, then the IHDR chunk with the width and height. */
+function pngSize(bytes: Buffer): { width: number; height: number } {
+  assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], "PNG signature");
+  assert.equal(bytes.toString("latin1", 12, 16), "IHDR", "IHDR comes first");
+  assert.equal(bytes.toString("latin1", bytes.length - 8, bytes.length - 4), "IEND", "the file ends with IEND");
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+test("every provider kind has an official icon, a real square PNG of at least 48px, and no icon is left without a kind", () => {
+  const assets = loadAssets();
+  const files = readdirSync(join(WEB, "icons")).sort();
+  assert.deepEqual(files, PROVIDER_KINDS.map((kind) => `${kind}.png`).sort(), "one icon per kind, nothing else");
+  for (const kind of PROVIDER_KINDS) {
+    const path = PROVIDER_ICONS[kind];
+    assert.equal(path, `/icons/${kind}.png`, kind);
+    const bytes = readFileSync(join(WEB, path));
+    const { width, height } = pngSize(bytes);
+    assert.equal(width, height, `${kind} is square, so the mark never stretches it`);
+    assert.ok(width >= 48, `${kind} is at least 48px, so a 40px mark stays sharp`);
+    assert.ok(bytes.length < 16 * 1024, `${kind} is small`);
+    assert.equal(assets[path]?.type, "image/png", `${kind} is served as image/png`);
+    assert.deepEqual(assets[path]?.body, bytes, `${kind} is served as the file`);
+  }
+  assert.throws(() => pngSize(Buffer.from("<svg></svg>")), "a file that is not a PNG fails the check");
 });
 
 test("Settings has no Your data page, so #/settings/data is an unknown address and opens About me", () => {
-  const html = loadAssets()["/settings"]!.body;
+  const html = String(loadAssets()["/settings"]!.body);
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
   const sections = [...html.matchAll(/<section class="sec"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
   assert.equal(rows[0], "about", "the first row is the page an unknown address opens");
@@ -692,7 +810,7 @@ test("Settings has no Your data page, so #/settings/data is an unknown address a
 });
 
 test("Settings has no Schedules, Watches, Triggers or Memories page, so their old addresses open About me", () => {
-  const html = loadAssets()["/settings"]!.body;
+  const html = String(loadAssets()["/settings"]!.body);
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual(rows, ["about", "account", "devices", "providers", "fallback"]);
   for (const slug of ["schedules", "watches", "triggers", "memories"]) {
@@ -704,11 +822,12 @@ test("Settings has no Schedules, Watches, Triggers or Memories page, so their ol
 
 test("Settings has no Bots section, and no page links to Settings to create or edit a bot", () => {
   const assets = loadAssets();
-  const html = assets["/settings"]!.body;
+  const html = String(assets["/settings"]!.body);
   assert.doesNotMatch(html, /data-slug="bots"|settings\/bots/, "no row, section or link answers #/settings/bots");
   assert.doesNotMatch(html, /id="(bots|bot-form|bots-label|bots-title|g-bots)"/, "no bot list, bot form or Bots group is left");
   assert.doesNotMatch(html, /\.get\("(edit|new)"\)/, "Settings does not read ?edit= or ?new= to open a bot");
   for (const [path, { body }] of Object.entries(assets)) {
+    if (typeof body !== "string") continue; // the icons are PNGs
     assert.doesNotMatch(body, /\/settings\?(new=1|edit=)/, `${path} has no link that creates or edits a bot in Settings`);
   }
 });
