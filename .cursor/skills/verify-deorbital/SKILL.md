@@ -93,6 +93,6 @@ Proof standards:
 
 `features/README.md` indexes one file per user-facing feature with its recipe. Keep it current with `$pstack-maintain-verification-skill`. Open source files (`src/web/*.html`, `src/web/server.ts`) when a recipe and the app disagree: that is drift to fix, or a product bug to report.
 
-Features covered: first-run setup, chat, approvals, schedules, usage caps, settings controls (About me, fallback, tool rules, memories, export and import), the wake webhook and computer use. Skills (`<data dir>/skills`) and the per-bot skill switches have no recipe yet.
+Features covered: first-run setup, chat, approvals, schedules, usage caps, settings controls (About me, fallback, tool rules, memories, the removed Your data address), the wake webhook and computer use. Skills (`<data dir>/skills`) and the per-bot skill switches have no recipe yet.
 
 Not covered: the Claude and Codex CLI providers, and MCP servers (needs a local stdio server and `mcp.json` in the data dir).
