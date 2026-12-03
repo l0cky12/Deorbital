@@ -4,13 +4,17 @@ import { once } from "node:events";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, afterEach, before, beforeEach, test } from "node:test";
+import { after, afterEach, before, beforeEach, test as nodeTest } from "node:test";
 import { aimOf, type ActionResult, type AppRule, type LaptopAction, type LocateResult, type Target } from "../../src/devices/actions.ts";
 import { neverCaptureFile } from "../config.ts";
 import { createDesktop, KEYBOARD_HELD, shotSize, type Desktop } from "../desktop.ts";
+import { x11Backend } from "../linux.ts";
 import { createSteps, PRIVATE_WINDOW } from "../steps.ts";
 import { connectX11, type X11 } from "../x11.ts";
 import { inputStopped, pixel, startXev, startXvfb, xdotool, type Display, type Xev } from "./x.ts";
+
+const LINUX = process.platform === "linux";
+const test = (name: string, fn: () => Promise<void> | void): Promise<void> => nodeTest(name, { skip: !LINUX && "needs Linux with X11" }, fn);
 
 // Each action on a 1920 by 1080 Xvfb screen, checked where it lands: in the log of an xev window that covers the
 // screen. Screenshots are 1280 by 720, so a screenshot pixel is 1.5 screen pixels.
@@ -22,19 +26,23 @@ let desktop: Desktop;
 let xev: Xev;
 
 before(async () => {
+  if (!LINUX) return;
   display = await startXvfb(1920, 1080);
   x = await connectX11(display.env);
 });
 after(async () => {
+  if (!LINUX) return;
   x.close();
   await display.stop();
 });
 beforeEach(async () => {
+  if (!LINUX) return;
   home = mkdtempSync(join(tmpdir(), "deorbital-desktop-"));
-  desktop = createDesktop(x, { home, env: display.env });
+  desktop = createDesktop(x11Backend(x, display.env), { home });
   xev = await startXev(display.env, "1920x1080+0+0", "Event log");
 });
 afterEach(async () => {
+  if (!LINUX) return;
   await xev.stop();
   rmSync(home, { recursive: true, force: true });
 });
@@ -145,7 +153,7 @@ test("a tab in typed text is the Tab key, which a GTK text view takes as a tab",
 test("a change of screen size is noticed, so clicks are never mapped with the old scale", async () => {
   assert.equal(await desktop.resized(), undefined);
   const smaller: X11 = { ...x, rectOf: async () => ({ x: 0, y: 0, width: 1280, height: 1024 }) };
-  assert.deepEqual(await createDesktop(smaller, { home, env: display.env }).resized(), { width: 1280, height: 1024 });
+  assert.deepEqual(await createDesktop(x11Backend(smaller, display.env), { home }).resized(), { width: 1280, height: 1024 });
 });
 
 test("a point outside the screenshot is refused, and nothing is clicked", async () => {

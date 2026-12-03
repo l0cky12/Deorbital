@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { after, afterEach, before, beforeEach, test } from "node:test";
+import { after, afterEach, before, beforeEach, test as nodeTest } from "node:test";
 import { LOCAL_OWNER } from "../../src/db/owner.ts";
 import { aimOf, parseActionResult, type LaptopAction } from "../../src/devices/actions.ts";
 import type { DeviceId } from "../../src/devices/devices.ts";
@@ -13,6 +13,9 @@ import { startLinkServer, type LinkServer } from "../../test/link-server.ts";
 import { readPairing } from "../config.ts";
 import { preflight } from "../preflight.ts";
 import { inputStopped, pixel, startXev, startXvfb, until, xdotool, type Display, type Xev } from "./x.ts";
+
+const LINUX = process.platform === "linux";
+const test = (name: string, fn: () => Promise<void> | void): Promise<void> => nodeTest(name, { skip: !LINUX && "needs Linux with X11" }, fn);
 
 // The client as its owner runs it, `node client/main.ts`, on a 1920 by 1080 Xvfb screen, against the server's real
 // pairing and link routes. Input is checked in the log of an xev window that covers the screen.
@@ -37,18 +40,22 @@ let xev: Xev;
 let running: Client | undefined;
 
 before(async () => {
+  if (!LINUX) return;
   display = await startXvfb(1920, 1080);
 });
 after(async () => {
+  if (!LINUX) return;
   await display.stop();
 });
 beforeEach(async () => {
+  if (!LINUX) return;
   server = await startLinkServer();
   home = mkdtempSync(join(tmpdir(), "deorbital-client-"));
   env = { ...display.env, DEORBITAL_CLIENT_HOME: home };
   xev = await startXev(display.env, "1920x1080+0+0", "Event log");
 });
 afterEach(async () => {
+  if (!LINUX) return;
   running?.process.kill();
   await running?.exited;
   running = undefined;
