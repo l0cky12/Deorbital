@@ -4,7 +4,7 @@ Deorbital is a self-hosted, web-first personal agent app. You run it on your own
 
 ![A first run on an empty data folder: set a password, add a provider, create a bot and send the first message](docs/media/first-run.gif)
 
-*A first run on an empty data folder, 17 seconds. The model replies in this clip and in every capture below come from a stand-in for the provider, so no real key or model is involved. [How the media was made](docs/media/README.md).*
+*A first run on an empty data folder, 21 seconds. The model replies in this clip and in every capture below come from a stand-in for the provider, so no real key or model is involved. [How the media was made](docs/media/README.md).*
 
 ## Status
 
