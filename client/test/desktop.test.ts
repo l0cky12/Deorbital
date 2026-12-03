@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test as nodeTest } from "node:test";
 import { aimOf, type ActionResult, type AppRule, type LaptopAction, type LocateResult, type Target } from "../../src/devices/actions.ts";
 import { neverCaptureFile } from "../config.ts";
-import { createDesktop, KEYBOARD_HELD, shotSize, type Desktop } from "../desktop.ts";
+import { createDesktop, KEYBOARD_HELD, PRIVATE_WINDOWS_MOVING, shotSize, type Desktop } from "../desktop.ts";
 import { x11Backend } from "../linux.ts";
 import { createSteps, PRIVATE_WINDOW } from "../steps.ts";
 import { connectX11, type X11 } from "../x11.ts";
@@ -286,6 +286,54 @@ test("a window title longer than the server accepts is cut to fit", async () => 
     assert.equal(located.target?.title, "T".repeat(1000));
   } finally {
     await long.stop();
+  }
+});
+
+/** A desktop whose backend runs `beforeCopy` after the search for never-capture windows and before each screen copy. */
+function racingDesktop(beforeCopy: () => Promise<void>): Desktop {
+  const backend = x11Backend(x, display.env);
+  return createDesktop(
+    {
+      ...backend,
+      async capture(size, blank, signal) {
+        await beforeCopy();
+        return backend.capture(size, blank, signal);
+      },
+    },
+    { home },
+  );
+}
+
+test("a never-capture window that opens between the window search and the screen copy is black in that screenshot", async () => {
+  writeFileSync(neverCaptureFile(home), "Login\n");
+  const inside = { x: Math.floor(1600 / 1.5), y: Math.floor(200 / 1.5) };
+  let bank: Xev | undefined;
+  const racing = racingDesktop(async () => {
+    bank ??= await startXev(display.env, "300x200+1500+100", "My Bank - Login");
+  });
+  try {
+    const { screenshot } = ok(await racing.act({ type: "screenshot" }, new AbortController().signal));
+    const blank = await pixel(display.env, screenshot.data, inside.x, inside.y);
+    assert.ok(blank.r < 30 && blank.g < 30 && blank.b < 30, `the window is painted black: ${JSON.stringify(blank)}`);
+    assert.ok((await pixel(display.env, screenshot.data, 300, 300)).r > 200, "the rest of the screen still shows");
+  } finally {
+    await bank?.stop();
+  }
+});
+
+test("a screenshot is refused when a never-capture window moves during every copy", async () => {
+  writeFileSync(neverCaptureFile(home), "Login\n");
+  const bank = await startXev(display.env, "300x200+100+100", "My Bank - Login");
+  let copies = 0;
+  const racing = racingDesktop(async () => {
+    copies++;
+    await xdotool(display.env, "windowmove", bank.id, String(100 + copies * 400), "100");
+  });
+  try {
+    assert.deepEqual(await racing.act({ type: "screenshot" }, new AbortController().signal), { ok: false, error: PRIVATE_WINDOWS_MOVING });
+    assert.equal(copies, 3, "it copied the screen three times before it gave up");
+  } finally {
+    await bank.stop();
   }
 });
 
