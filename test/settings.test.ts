@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.ts";
 import { createBots } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
@@ -140,7 +142,7 @@ test("each kind of provider can be added, the key goes to the vault only, and no
   const base = await serve(LOCAL_OWNER);
   const or = await addOpenRouter(base);
   assert.equal(or.status, 201);
-  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "hasKey", "id", "kind", "name", "starterBot", "usedBy"]);
+  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "enabled", "hasKey", "id", "isDefault", "kind", "name", "starterBot", "usedBy"]);
   assert.deepEqual([or.json.name, or.json.kind, or.json.hasKey, or.json.usedBy, or.json.starterBot], ["or", "openrouter", true, [], null], "this stack has no starter bot");
 
   const claude = await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" });
@@ -755,4 +757,141 @@ test("the description is saved and read back through the API, kept when another 
   assert.match((await api(base, "PATCH", `/api/bots/${made.json.id}`, { description: "x".repeat(2001) })).json.error, /description is at most 2000 characters/);
   assert.match((await api(base, "POST", "/api/bots", { name: "Long", description: "x".repeat(2001), providerId: provider.id, model: "sonnet" })).json.error, /description is at most 2000 characters/);
   assert.equal((await api(base, "GET", `/api/bots/${made.json.id}`)).json.description.length, 2000, "a refused edit changed nothing");
+});
+
+// ---- turning providers on and off, and the default provider (#179)
+
+const flags = (list: any[]) => list.map((p) => [p.name, p.enabled, p.isDefault]);
+const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
+/** Three providers, oldest first: claude, codex, or. */
+async function threeProviders(base: string) {
+  const claude = (await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" })).json;
+  const codex = (await api(base, "POST", "/api/providers", { name: "codex", kind: "codex_cli" })).json;
+  const or = (await addOpenRouter(base)).json;
+  return { claude, codex, or };
+}
+
+test("providers start on, and the oldest is the default", async () => {
+  const base = await serve(LOCAL_OWNER);
+  assert.deepEqual((await api(base, "GET", "/api/providers")).json, []);
+  const { claude } = await threeProviders(base);
+  assert.deepEqual(flags((await api(base, "GET", "/api/providers")).json), [["claude", true, true], ["codex", true, false], ["or", true, false]]);
+  assert.deepEqual([claude.enabled, claude.isDefault], [true, true], "a new provider's own reply says the same");
+});
+
+test("a provider that is not the default can be turned off and on, and each answer shows its new state", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { codex } = await threeProviders(base);
+  const off = await api(base, "PUT", `/api/providers/${codex.id}`, { enabled: false });
+  assert.deepEqual([off.status, off.json.enabled, off.json.isDefault, off.json.name], [200, false, false, "codex"]);
+  assert.deepEqual(flags((await api(base, "GET", "/api/providers")).json), [["claude", true, true], ["codex", false, false], ["or", true, false]]);
+  const on = await api(base, "PUT", `/api/providers/${codex.id}`, { enabled: true });
+  assert.deepEqual([on.status, on.json.enabled], [200, true]);
+  assert.equal((await api(base, "PUT", `/api/providers/${codex.id}`, { enabled: true })).status, 200, "turning on what is on is fine");
+});
+
+test("the default provider cannot be turned off, and nothing changes when that is refused", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { claude } = await threeProviders(base);
+  const refused = await api(base, "PUT", `/api/providers/${claude.id}`, { enabled: false });
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /claude is the default for new bots.*Make another provider the default first/);
+  assert.deepEqual(flags((await api(base, "GET", "/api/providers")).json), [["claude", true, true], ["codex", true, false], ["or", true, false]]);
+});
+
+test("a provider that is not found is a 404, and a body that is not { enabled: true or false } is a 400", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { codex } = await threeProviders(base);
+  assert.equal((await api(base, "PUT", `/api/providers/${UNKNOWN_ID}`, { enabled: false })).status, 404);
+  assert.equal((await api(base, "PUT", `/api/settings/default-provider`, { id: UNKNOWN_ID })).status, 404);
+  for (const body of [{}, { enabled: "false" }, { enabled: 0 }, { enabled: null }, ["x"], "off"]) {
+    const r = await api(base, "PUT", `/api/providers/${codex.id}`, body);
+    assert.equal(r.status, 400, JSON.stringify(body));
+  }
+  for (const body of [{}, { id: 5 }, { id: null }, ["x"]]) assert.equal((await api(base, "PUT", "/api/settings/default-provider", body)).status, 400, JSON.stringify(body));
+  assert.deepEqual(flags((await api(base, "GET", "/api/providers")).json), [["claude", true, true], ["codex", true, false], ["or", true, false]]);
+});
+
+test("making another provider the default moves the default in one write, and the old default can then be turned off", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { claude, codex } = await threeProviders(base);
+  const made = await api(base, "PUT", "/api/settings/default-provider", { id: codex.id });
+  assert.deepEqual([made.status, made.json.name, made.json.isDefault, made.json.enabled], [200, "codex", true, true]);
+  assert.deepEqual(flags((await api(base, "GET", "/api/providers")).json), [["claude", true, false], ["codex", true, true], ["or", true, false]]);
+  assert.equal(stack.db.prepare("SELECT count(*) AS n FROM provider_defaults").get()?.n, 1, "one default per owner, however often it moves");
+  assert.equal((await api(base, "PUT", `/api/providers/${claude.id}`, { enabled: false })).status, 200);
+  assert.equal((await api(base, "PUT", "/api/settings/default-provider", { id: claude.id })).json.enabled, true);
+  assert.deepEqual(flags((await api(base, "GET", "/api/providers")).json), [["claude", true, true], ["codex", true, false], ["or", true, false]]);
+});
+
+test("making an off provider the default turns it on", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { codex } = await threeProviders(base);
+  await api(base, "PUT", `/api/providers/${codex.id}`, { enabled: false });
+  const made = await api(base, "PUT", "/api/settings/default-provider", { id: codex.id });
+  assert.deepEqual([made.json.enabled, made.json.isDefault], [true, true]);
+  assert.deepEqual(flags((await api(base, "GET", "/api/providers")).json), [["claude", true, false], ["codex", true, true], ["or", true, false]]);
+});
+
+test("when the default provider is removed, the oldest provider that is on becomes the default", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { claude, codex, or } = await threeProviders(base);
+  await api(base, "PUT", "/api/settings/default-provider", { id: or.id });
+  await api(base, "PUT", `/api/providers/${claude.id}`, { enabled: false });
+  assert.equal((await api(base, "DELETE", `/api/providers/${or.id}`)).status, 200);
+  assert.deepEqual(flags((await api(base, "GET", "/api/providers")).json), [["claude", false, false], ["codex", true, true]], "claude is older but off");
+  assert.equal(stack.db.prepare("SELECT count(*) AS n FROM provider_defaults").get()?.n, 0, "the removed provider's pick went with it");
+  assert.equal((await api(base, "DELETE", `/api/providers/${codex.id}`)).status, 200);
+  assert.deepEqual(flags((await api(base, "GET", "/api/providers")).json), [["claude", false, false]], "no provider is on, so none is the default");
+});
+
+test("one owner's switches and default never reach another owner's providers", async () => {
+  const mine = await serve(LOCAL_OWNER);
+  const bobs = await serve(BOB);
+  const { claude, codex } = await threeProviders(mine);
+  const bobsOwn = (await api(bobs, "POST", "/api/providers", { name: "claude", kind: "claude_cli" })).json;
+  assert.equal((await api(bobs, "PUT", `/api/providers/${codex.id}`, { enabled: false })).status, 404);
+  assert.equal((await api(bobs, "PUT", "/api/settings/default-provider", { id: codex.id })).status, 404);
+  await api(mine, "PUT", "/api/settings/default-provider", { id: codex.id });
+  assert.deepEqual(flags((await api(bobs, "GET", "/api/providers")).json), [["claude", true, true]], "bob's own default did not move");
+  assert.equal((await api(bobs, "PUT", `/api/providers/${bobsOwn.id}`, { enabled: false })).status, 400, "and it is his default, so he cannot turn it off");
+  assert.deepEqual(flags((await api(mine, "GET", "/api/providers")).json), [["claude", true, false], ["codex", true, true], ["or", true, false]]);
+  assert.equal(claude.enabled, true);
+});
+
+test("a bot on a provider that was turned off keeps its provider and model, and still answers", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { codex, or } = await threeProviders(base);
+  const bot = (await api(base, "POST", "/api/bots", { name: "Streamer", instructions: "You are Streamer.", providerId: or.id, model: "stub/streamer-1" })).json;
+  assert.equal((await api(base, "PUT", `/api/providers/${or.id}`, { enabled: false })).status, 200);
+
+  const stored = (await api(base, "GET", `/api/bots/${bot.id}`)).json;
+  assert.deepEqual([stored.providerId, stored.model], [or.id, "stub/streamer-1"]);
+  assert.deepEqual((await api(base, "GET", "/api/providers")).json.find((p: any) => p.id === or.id).usedBy, ["Streamer"]);
+  assert.equal((await api(base, "PATCH", `/api/bots/${bot.id}`, { name: "Streamer 2" })).json.providerId, or.id, "an edit that does not name a provider keeps it");
+
+  const conv = (await api(base, "POST", `/api/bots/${bot.id}/conversations`, {})).json;
+  const res = await fetch(`${base}/api/conversations/${conv.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "ping?" }) });
+  const stream = await res.text();
+  assert.deepEqual([...stream.matchAll(/"type":"text","text":"([^"]*)"/g)].map((m) => m[1]), ["po", "ng"]);
+  assert.equal(stubCalls.find((c) => c.url === "/chat/completions")?.auth, `Bearer ${GOOD_KEY}`, "its key is still used");
+  assert.equal(codex.enabled, true);
+});
+
+test("a database from before providers could be turned off gains the column with every provider on, and the oldest as default", () => {
+  const before = mkdtempSync(join(tmp, "migrations-"));
+  cpSync(MIGRATIONS_DIR, before, { recursive: true, filter: (src) => !(src.endsWith(".sql") && basename(src) >= "0024") });
+  const path = join(tmp, "old.db");
+  const old = new DatabaseSync(path);
+  old.exec("PRAGMA foreign_keys = ON;");
+  migrate(old, before);
+  const add = old.prepare("INSERT INTO providers (id, owner_id, name, kind, created_at) VALUES (?, ?, ?, 'claude_cli', ?)");
+  add.run("p2", LOCAL_OWNER, "newer", "2026-02-01T00:00:00.000Z");
+  add.run("p1", LOCAL_OWNER, "older", "2026-01-01T00:00:00.000Z");
+  migrate(old);
+  const vault = createVault(old, loadMasterKey(join(tmp, "vault.key")));
+  assert.deepEqual(vault.list(LOCAL_OWNER).map((p) => [p.name, p.enabled]), [["older", true], ["newer", true]]);
+  assert.equal(vault.defaultProviderId(LOCAL_OWNER), "p1");
+  assert.equal(old.prepare("SELECT count(*) AS n FROM provider_defaults").get()?.n, 0, "nothing was written for the owner: the default is worked out");
+  old.close();
 });

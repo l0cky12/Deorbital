@@ -86,7 +86,6 @@
   .rows > li.editing textarea { width: 100%; min-height: 4lh; resize: vertical; }
   .rows > li.editing .row-actions { justify-content: flex-end; }
   .rows .select { flex: none; width: 18rem; max-width: 100%; margin-left: auto; }
-  #providers .row-main { flex-basis: 14rem; }
   #dev-list .row-main { flex-basis: 16rem; }
   .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
   .badge.error { background: var(--error-bg); color: var(--error-text); }
@@ -96,14 +95,33 @@
   .reveal code { overflow-wrap: anywhere; }
   .pair-code { margin: 0; font-family: var(--mono); font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: .12em; }
   .row-actions .danger { margin-left: 12px; }
-  @container (max-width: 519.98px) {
-    /* A provider keeps its name and actions on one line, its details under both. */
-    #providers > li:not(.empty-note, .editing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
-    #providers > li > .row-main { display: contents; }
-    #providers > li > .row-main > * { grid-column: 1 / -1; overflow-wrap: anywhere; }
-    #providers > li > .row-main > :first-child { grid-column: 1; grid-row: 1; align-self: center; }
-    #providers > li > .row-actions { grid-column: 2; grid-row: 1; align-self: center; }
-  }
+  /* Providers: a list grouped On and Off, and one page for each provider. */
+  #providers-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; }
+  .prov-find { margin-top: 24px; }
+  .prov-list { list-style: none; margin: 0; padding: 0; }
+  .prov-list > li + li { border-top: 1px solid var(--line); }
+  .prov-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 16px; color: inherit; text-decoration: none; }
+  .prov-row:hover { background: var(--hover); }
+  .prov-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .prov-meta { font-size: 13px; line-height: 20px; }
+  .prov-row > .i:last-child { flex: none; color: var(--muted); }
+  .prov-tag { flex: none; font-size: 13px; line-height: 20px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+  .prov-back { margin: 0 0 16px -8px; }
+  .prov-head { display: flex; align-items: center; gap: 16px; }
+  .prov-head .mk { width: 48px; height: 48px; font-size: 24px; }
+  .prov-title:focus { outline: none; }
+  .prov-title { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; overflow-wrap: anywhere; }
+  .prov-head p { margin: 0; }
+  .models-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; }
+  .models-head .status { flex: 1 1 14rem; margin: 0; }
+  .models-head .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .models-find { padding: 0 16px 12px; }
+  .models-find input { display: block; width: 100%; }
+  .model-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  .model-row .set-name { min-width: 0; }
+  .model-row .field-error { grid-column: 1 / -1; margin: 4px 0 0; }
+  #models-list > .model-row:first-child { border-top: 0; }
+  .models-foot { display: flex; justify-content: center; padding: 12px 16px; border-top: 1px solid var(--line); }
 
   .leave { position: sticky; top: 16px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; padding: 12px 16px; }
   .leave p { flex: 1 1 16rem; margin: 0; }
@@ -178,7 +196,7 @@
     .sec .intro { margin-top: 0; }
     .nav-row, .back, .usage { min-height: 44px; }
     button, .btn, input:not([type="checkbox"]), .select > select { min-height: 44px; }
-    #providers > li > .row-actions { margin-block: -12px; } /* 44px buttons that do not make the name's line taller */
+    .prov-row { min-height: 64px; }
   }
   @media (min-width: 720px) { #scrim { display: none; } }
   @media (prefers-reduced-motion: reduce) { #side { transition: none; } }
@@ -188,6 +206,7 @@
 <svg class="sprite" aria-hidden="true">
   <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
@@ -277,11 +296,15 @@
     <p class="card-note">To change your password, run <code>npm run reset-password</code> in the Deorbital folder.</p>
   </section>
 
-  <section class="sec" data-slug="providers" data-words="openrouter claude codex cli api key login" aria-labelledby="providers-title" hidden>
+  <section class="sec" data-slug="providers" data-words="openrouter claude codex cli api key login models turn on off default" aria-labelledby="providers-title" hidden>
+    <div id="providers-list-view">
     <h1 id="providers-title" tabindex="-1">Providers</h1>
     <p class="intro">Where your bots get their models. The Claude and Codex command-line tools use their own login.</p>
-    <h2 class="card-label" id="providers-label">Your providers</h2>
-    <div class="card"><ul id="providers" class="rows" aria-labelledby="providers-label"><li class="empty-note">Loading…</li></ul></div>
+    <div class="find prov-find" role="search">
+      <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="providers-search" type="search" placeholder="Search providers" aria-label="Search providers" autocomplete="off" spellcheck="false">
+    </div>
+    <div id="providers"><ul class="rows"><li class="empty-note">Loading…</li></ul></div>
     <p id="providers-list-status" class="status" role="status"></p>
     <h2 class="card-label">Add a provider</h2>
     <form id="provider-form" class="card" autocomplete="off" data-name="the new provider">
@@ -309,6 +332,30 @@
         <button id="provider-add" class="primary" type="submit">Add provider</button>
       </div>
     </form>
+    </div>
+    <div id="provider-view" hidden>
+      <a class="back prov-back" href="#/settings/providers"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>Providers</a>
+      <div class="prov-head">
+        <span id="provider-mark" aria-hidden="true"></span>
+        <div><div id="provider-title" class="prov-title" role="heading" aria-level="1" tabindex="-1"></div><p id="provider-runtime" class="help"></p></div>
+      </div>
+      <h2 class="card-label">General</h2>
+      <div class="card">
+        <div class="set"><div class="set-name"><span id="enabled-label">Turned on</span><p class="help" id="enabled-help">Off hides it from the model picker and the new-bot form. Bots already on it keep running.</p></div><button id="provider-enabled" class="switch" type="button" role="switch" aria-labelledby="enabled-label" aria-describedby="enabled-help"></button><p id="enabled-error" class="field-error" hidden></p></div>
+        <div class="set"><div class="set-name"><span id="default-label">Default for new bots</span><p class="help" id="default-help"></p></div><button id="provider-default" class="switch" type="button" role="switch" aria-labelledby="default-label" aria-describedby="default-help"></button><p id="default-error" class="field-error" hidden></p></div>
+      </div>
+      <h2 class="card-label">Models</h2>
+      <div class="card" id="models-card">
+        <div class="models-head">
+          <p id="models-count" class="status" role="status">Loading models…</p>
+          <div class="acts"><button id="models-reset" type="button" disabled>Reset to default</button><button id="models-hide" type="button" disabled>Hide all</button></div>
+        </div>
+        <div class="models-find"><input id="models-search" type="search" placeholder="Search models" aria-label="Search models" autocomplete="off" spellcheck="false" hidden></div>
+        <div id="models-list"></div>
+        <div class="models-foot" id="models-more-wrap" hidden><button id="models-more" type="button">Show more</button></div>
+      </div>
+      <p class="card-note">A model that is off is still usable if a bot is set to its exact id.</p>
+    </div>
   </section>
 
   <section class="sec" data-slug="fallback" data-words="retry retries backup another model out of retries" aria-labelledby="fallback-title" hidden>
@@ -460,7 +507,7 @@ const authStatus = api("/api/auth/status").then((res) => res.json()).then((s) =>
 
 /** `#/settings/<slug>` names a section. An older `#<element-id>` link opens the section that holds that element. */
 function route(hash) {
-  const m = /^#\/settings\/([a-z]+)$/.exec(hash);
+  const m = /^#\/settings\/([a-z]+)(?:\/([0-9a-f-]{36}))?$/.exec(hash);
   let target = null;
   let asked = m && bySlug.get(m[1]);
   if (!m) {
@@ -470,7 +517,8 @@ function route(hash) {
     const section = target && target.closest("section[data-slug]");
     asked = section && bySlug.get(section.dataset.slug);
   }
-  if (asked && offered(asked)) return { slug: asked.slug, target };
+  // Only Providers has pages inside it: one for each provider.
+  if (asked && offered(asked) && !(m && m[2] && asked.slug !== "providers")) return { slug: asked.slug, target, sub: m && m[2] };
   // `held`: a section this install may not offer, such as Account before the server says a sign-in is asked for
   return { slug: SECTIONS[0].slug, unknown: hash.length > 1, held: Boolean(asked) };
 }
@@ -495,7 +543,10 @@ function show(slug) {
 function go(slug, push) {
   const fromDrawer = document.body.classList.contains("nav-open");
   setNav(false);
-  if (slug === current) return;
+  if (slug === current) {
+    if (slug === "providers" && openProviderId) { history.pushState(null, "", "#/settings/providers"); syncProviders(); } // its nav row goes back to the list
+    return;
+  }
   if (dirtyHere().length) return askLeave(slug, push);
   history[push ? "pushState" : "replaceState"](null, "", "#/settings/" + slug);
   show(slug);
@@ -516,6 +567,7 @@ window.addEventListener("hashchange", () => {
     return askLeave(slug, false);
   }
   if (slug !== current) show(slug);
+  if (slug === "providers") syncProviders();
   if (target || unknown) history.replaceState(null, "", "#/settings/" + slug);
   if (target) target.scrollIntoView({ block: "start" });
 });
@@ -695,36 +747,260 @@ $("about-form").addEventListener("submit", async (e) => {
 
 // ---------- providers
 
-function renderProviders() {
-  const list = $("providers");
-  if (state.providers.length === 0) return list.replaceChildren(empty("No providers yet. Add one below."));
-  list.replaceChildren(...state.providers.map((p) => {
-    const meta = [el("span", { className: "badge", textContent: KIND_LABEL[p.kind] || p.kind })];
-    if (p.hasKey) meta.push(el("span", { textContent: "Key saved" }));
-    if (p.usedBy.length > 0) {
-      meta.push(el("span", { textContent: "Used by " + p.usedBy.join(", ") + ". Move them to another provider to remove it." }));
-      return row(el("span", { textContent: p.name }), meta);
-    }
-    meta.push(el("span", { textContent: "Not used by any bot" }));
-    const remove = el("button", { type: "button", className: "danger", textContent: "Remove" });
-    confirmClick(remove, "Click again to remove", async () => {
-      try {
-        await send("DELETE", "/api/providers/" + p.id);
-        say($("providers-list-status"), "Removed " + p.name + ".", "ok");
-        await loadProviders();
-      } catch (err) {
-        say($("providers-list-status"), err.message, "error");
-      }
-    });
-    return row(el("span", { textContent: p.name }), meta, remove);
-  }));
+/** The provider's mark: its first letter in a rounded square, in its vendor's colour. */
+const MARK = { claude_cli: "mk-claude", codex_cli: "mk-codex", openrouter: "mk-openrouter" };
+function providerMark(p, node) {
+  const mark = node || el("span");
+  mark.className = "mk " + (MARK[p.kind] || "mk-other");
+  mark.textContent = ([...p.name.trim()][0] || "?").toUpperCase();
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
 }
+function usedLine(p) {
+  const n = p.usedBy;
+  if (n.length === 0) return "Not used by any bot";
+  return "Used by " + (n.length === 1 ? n[0] : n.slice(0, -1).join(", ") + " and " + n[n.length - 1]);
+}
+
+/** A right chevron from the page's icon set, built as nodes: the page never inserts HTML. */
+function chevron() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "i");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "#i-right");
+  svg.append(use);
+  return svg;
+}
+
+/** The list: an On card and an Off card, each drawn only when it has a provider, filtered by the search field. */
+function renderProviders() {
+  const box = $("providers");
+  if (state.providers.length === 0) {
+    box.replaceChildren(el("div", { className: "card" }, el("ul", { className: "rows" }, empty("No providers yet. Add one below."))));
+    return syncProviders();
+  }
+  const query = $("providers-search").value.trim().toLowerCase();
+  const found = state.providers.filter((p) => p.name.toLowerCase().includes(query));
+  if (found.length === 0) {
+    box.replaceChildren(el("p", { className: "help", textContent: "No provider matches \"" + $("providers-search").value.trim() + "\"." }));
+    return syncProviders();
+  }
+  const groups = [["On", found.filter((p) => p.enabled)], ["Off", found.filter((p) => !p.enabled)]];
+  box.replaceChildren(...groups.filter(([, list]) => list.length > 0).flatMap(([label, list]) => [
+    el("h2", { className: "card-label", textContent: label }),
+    el("div", { className: "card" }, el("ul", { className: "prov-list" }, ...list.map((p) => {
+      const link = el("a", { className: "prov-row", href: "#/settings/providers/" + p.id },
+        providerMark(p),
+        el("span", { className: "prov-main" }, el("span", { textContent: p.name }), el("span", { className: "prov-meta muted", textContent: usedLine(p) })),
+        ...(p.isDefault ? [el("span", { className: "prov-tag", textContent: "Default" })] : []));
+      link.append(chevron());
+      return el("li", {}, link);
+    }))),
+  ]));
+  syncProviders();
+}
+$("providers-search").addEventListener("input", renderProviders);
 
 async function loadProviders() {
   state.providers = await (await api("/api/providers")).json();
   renderProviders();
   loadFallback().catch((err) => say($("fallback-status"), "Could not load the fallback: " + err.message, "error"));
 }
+
+// ---------- one provider's page
+
+/** The provider whose page is open, and what has been read for it. `catalog` is null until the model list arrives. */
+let openProviderId = null;
+let providerPage = null;
+const MODELS_PER_PAGE = 50;
+
+/** Show the list or one provider's page, whichever the address names. It runs whenever the address or the providers change. */
+function syncProviders() {
+  if (current !== "providers") return;
+  const { sub } = route(location.hash);
+  const provider = sub && state.providers.find((p) => p.id === sub);
+  if (sub && state.providers.length === 0) return; // the providers are still loading
+  if (!provider) {
+    if (sub) history.replaceState(null, "", "#/settings/providers"); // that provider is gone
+    openProviderId = null;
+    providerPage = null;
+    $("provider-view").hidden = true;
+    $("providers-list-view").hidden = false;
+    document.title = "Providers · Settings · Deorbital";
+    return;
+  }
+  $("providers-list-view").hidden = true;
+  $("provider-view").hidden = false;
+  const first = openProviderId !== provider.id;
+  if (first) {
+    openProviderId = provider.id;
+    providerPage = { catalog: null, prefs: null, query: "", limit: MODELS_PER_PAGE, loading: true, error: null };
+    $("models-search").value = "";
+    window.scrollTo(0, 0);
+    loadCatalog(provider.id, false);
+  }
+  document.title = provider.name + " · Providers · Settings · Deorbital";
+  renderProviderPage(provider);
+  if (first) $("provider-title").focus({ preventScroll: true });
+}
+
+const setSwitch = (button, on, disabled) => { button.setAttribute("aria-checked", String(on)); button.setAttribute("aria-disabled", String(disabled)); };
+const switchError = (id, message) => { $(id).hidden = !message; $(id).textContent = message || ""; };
+
+function runtimeLine(p, runtime) {
+  if (p.kind === "openrouter") return "Key saved";
+  if (!runtime) return KIND_LABEL[p.kind];
+  return runtime.installed ? (runtime.version || "Installed") : "Not installed";
+}
+
+/** The header and the General card. The Models card has its own render, since the model list arrives later. */
+function renderProviderPage(p) {
+  providerMark(p, $("provider-mark"));
+  $("provider-title").textContent = p.name;
+  const runtime = providerPage.catalog ? providerPage.catalog.runtime : providerPage.runtime;
+  $("provider-runtime").textContent = runtimeLine(p, runtime);
+  setSwitch($("provider-enabled"), p.enabled, p.isDefault);
+  setSwitch($("provider-default"), p.isDefault, p.isDefault);
+  $("enabled-help").textContent = p.isDefault
+    ? "The default provider stays on. Make another provider the default to turn this one off."
+    : "Off hides it from the model picker and the new-bot form. Bots already on it keep running.";
+  $("default-help").textContent = p.isDefault ? "New bots start on this provider." : "New bots start on this provider instead of " + defaultName() + ".";
+  renderModels();
+}
+const defaultName = () => (state.providers.find((p) => p.isDefault) || { name: "the current default" }).name;
+
+async function changeProvider(request, errorId) {
+  switchError("enabled-error", ""); switchError("default-error", "");
+  try {
+    await request();
+    await loadProviders();
+  } catch (err) {
+    switchError(errorId, err.message);
+  }
+}
+$("provider-enabled").addEventListener("click", () => {
+  const p = state.providers.find((x) => x.id === openProviderId);
+  if (!p || p.isDefault) return;
+  changeProvider(() => send("PUT", "/api/providers/" + p.id, { enabled: !p.enabled }), "enabled-error");
+});
+$("provider-default").addEventListener("click", () => {
+  const p = state.providers.find((x) => x.id === openProviderId);
+  if (!p || p.isDefault) return;
+  changeProvider(() => send("PUT", "/api/settings/default-provider", { id: p.id }), "default-error");
+});
+
+/** Read the model list. A failed read says why, and the saved choices stay: nothing here changes them. */
+async function loadCatalog(id, fresh) {
+  const page = providerPage;
+  page.loading = true;
+  page.error = null;
+  renderModels();
+  try {
+    const res = await fetch("/api/providers/" + id + "/catalog" + (fresh ? "?fresh=1" : ""));
+    if (res.status === 401) return location.assign("/login");
+    const body = await res.json().catch(() => ({}));
+    if (page !== providerPage) return; // another provider's page is open now
+    if (!res.ok) {
+      page.error = body.error || res.statusText;
+      page.runtime = body.runtime || null;
+      page.prefs = body.prefs || null;
+    } else {
+      page.catalog = body;
+      page.prefs = body.prefs;
+    }
+  } catch (err) {
+    if (page !== providerPage) return;
+    page.error = "Could not reach Deorbital: " + err.message;
+  }
+  page.loading = false;
+  const p = state.providers.find((x) => x.id === id);
+  if (p) renderProviderPage(p);
+}
+
+const shownCount = (models) => models.filter((m) => m.shown).length;
+
+function renderModels() {
+  const page = providerPage;
+  if (!page) return;
+  const count = $("models-count");
+  const list = $("models-list");
+  const models = page.catalog ? page.catalog.models : [];
+  $("models-search").hidden = models.length < 2;
+  $("models-reset").disabled = !page.prefs || page.loading;
+  $("models-hide").disabled = shownCount(models) === 0 || page.loading;
+  if (page.loading && !page.catalog) {
+    say(count, "Loading models…");
+    list.replaceChildren();
+    $("models-more-wrap").hidden = true;
+    return;
+  }
+  if (page.error && !page.catalog) {
+    say(count, "Could not load the models: " + page.error + (page.prefs ? " Your saved choices are kept." : ""), "error");
+    const retry = el("button", { type: "button", textContent: "Try again" });
+    retry.addEventListener("click", () => loadCatalog(openProviderId, true));
+    list.replaceChildren(el("div", { className: "models-foot" }, retry));
+    $("models-more-wrap").hidden = true;
+    return;
+  }
+  const shown = shownCount(models);
+  say(count, models.length === 0 ? "This provider lists no models." : shown + " of " + models.length + " model" + (models.length === 1 ? "" : "s") + (models.length === 1 ? " shows" : " show") + " in the model picker.");
+  const query = page.query.trim().toLowerCase();
+  const matching = models.filter((m) => !query || m.name.toLowerCase().includes(query) || m.id.toLowerCase().includes(query));
+  const visible = matching.slice(0, page.limit);
+  list.replaceChildren(...visible.map(modelRow));
+  if (matching.length === 0 && models.length > 0) list.replaceChildren(el("p", { className: "help models-find", textContent: "No model matches \"" + page.query.trim() + "\"." }));
+  $("models-more-wrap").hidden = matching.length <= visible.length;
+  if (matching.length > visible.length) $("models-more").textContent = "Show more (" + (matching.length - visible.length) + " more)";
+}
+
+function modelRow(m) {
+  const button = el("button", { type: "button", className: "switch", id: "model-" + m.id.replace(/[^\w-]/g, "_") });
+  const label = el("span", { textContent: m.name });
+  label.id = button.id + "-label";
+  button.setAttribute("role", "switch");
+  button.setAttribute("aria-labelledby", label.id);
+  setSwitch(button, m.shown, false);
+  const err = el("p", { className: "field-error", hidden: true });
+  button.addEventListener("click", async () => {
+    err.hidden = true;
+    const page = providerPage;
+    const next = !m.shown;
+    button.disabled = true;
+    try {
+      const saved = await (await send("PUT", "/api/providers/" + openProviderId + "/visibility", { model: m.id, shown: next })).json();
+      if (page !== providerPage) return;
+      m.shown = next;
+      page.prefs = saved.prefs;
+    } catch (e) {
+      err.textContent = e.message;
+      err.hidden = false;
+    }
+    if (page === providerPage) renderModels();
+  });
+  const meta = [m.id !== m.name ? m.id : "", m.contextLength ? Math.round(m.contextLength / 1000) + "K context" : "", !m.defaultShown ? "Hidden by the provider" : ""].filter(Boolean).join(" · ");
+  const name = el("div", { className: "set-name" }, label, ...(meta ? [el("span", { className: "help", textContent: meta })] : []));
+  return el("div", { className: "model-row" }, name, button, err);
+}
+
+$("models-search").addEventListener("input", () => { providerPage.query = $("models-search").value; providerPage.limit = MODELS_PER_PAGE; renderModels(); });
+$("models-more").addEventListener("click", () => { providerPage.limit += MODELS_PER_PAGE; renderModels(); });
+async function changeVisibility(request, apply) {
+  const page = providerPage;
+  const count = $("models-count");
+  try {
+    const saved = await request();
+    if (page !== providerPage) return;
+    apply(page.catalog.models);
+    page.prefs = saved;
+    renderModels();
+  } catch (err) {
+    if (page === providerPage) say(count, err.message, "error");
+  }
+}
+$("models-hide").addEventListener("click", () => changeVisibility(async () => (await (await send("PUT", "/api/providers/" + openProviderId + "/visibility", { base: "none" })).json()).prefs, (models) => models.forEach((m) => { m.shown = false; })));
+$("models-reset").addEventListener("click", () => changeVisibility(async () => (await (await send("DELETE", "/api/providers/" + openProviderId + "/visibility")).json()).prefs, (models) => models.forEach((m) => { m.shown = m.defaultShown; })));
 
 function syncKeyField() {
   const needsKey = $("provider-kind").value === "openrouter";
@@ -772,6 +1048,9 @@ async function loadFallback() {
   } else fallbackMissed = true; // a change was running, so read again once it settles
 }
 
+/** Off providers are not offered for a fallback, except the one the fallback already names. */
+const fallbackProviders = () => state.providers.filter((p) => p.enabled || (state.fallback && p.id === state.fallback.providerId));
+
 function showFallback(fallback) {
   state.fallback = fallback;
   const provider = fallback && state.providers.find((p) => p.id === fallback.providerId);
@@ -791,8 +1070,9 @@ function showFallback(fallback) {
   if (/^Add a provider first/.test($("fallback-models").textContent)) say($("fallback-models"), "");
   const select = $("fallback-provider");
   const before = select.value;
-  select.replaceChildren(...state.providers.map((p) => new Option(providerLabel(p), p.id)));
-  select.value = state.providers.some((p) => p.id === before) ? before : fallback ? fallback.providerId : state.providers[0].id;
+  const offered = fallbackProviders();
+  select.replaceChildren(...offered.map((p) => new Option(providerLabel(p), p.id)));
+  select.value = offered.some((p) => p.id === before) ? before : fallback ? fallback.providerId : offered[0].id;
   if (select.value === fallbackModelsFor) return; // that list is loaded or on its way: keep it and the owner's pick
   return loadFallbackModels(select.value);
 }
@@ -800,7 +1080,7 @@ function showFallback(fallback) {
 /** Put the pickers back on the saved fallback (or the first provider when it is off). */
 function resetFallbackForm() {
   if (state.providers.length === 0) return;
-  $("fallback-provider").value = state.fallback ? state.fallback.providerId : state.providers[0].id;
+  $("fallback-provider").value = state.fallback ? state.fallback.providerId : fallbackProviders()[0].id;
   fallbackModelsFor = null;
   showFallback(state.fallback);
 }
@@ -1052,6 +1332,7 @@ $("sec-form").addEventListener("submit", async (e) => {
 function openFromAddress() {
   const { slug, target, unknown } = route(location.hash);
   show(slug);
+  if (slug === "providers") syncProviders();
   if (target || unknown) history.replaceState(null, "", "#/settings/" + slug);
   if (target) target.scrollIntoView({ block: "start" });
 }
@@ -1085,7 +1366,9 @@ idle();
   } catch (err) {
     say($("providers-list-status"), "Could not load settings: " + err.message, "error");
     for (const id of ["providers", "dev-list"]) {
-      if ($(id).textContent === "Loading…") $(id).replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load this: " + err.message + ". Reload the page to try again." }));
+      if ($(id).textContent !== "Loading…") continue;
+      const failed = el("li", { className: "empty-note error", textContent: "Could not load this: " + err.message + ". Reload the page to try again." });
+      $(id).replaceChildren(id === "providers" ? el("ul", { className: "rows" }, failed) : failed);
     }
   }
 })();

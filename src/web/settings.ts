@@ -12,7 +12,7 @@ import { PROVIDER_KINDS, type NewProvider, type Provider, type ProviderId, type 
 import { HttpError } from "./http.ts";
 
 /** What the page sees of a provider. There is no secret in it, only whether one is stored. */
-export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; hasKey: boolean; usedBy: string[] };
+export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; hasKey: boolean; usedBy: string[]; enabled: boolean; isDefault: boolean };
 export type BotView = {
   id: BotId;
   name: string;
@@ -38,7 +38,7 @@ export type AddedProviderView = ProviderView & { starterBot: string | null };
 export type FallbackView = { fallback: ModelSelection | null };
 
 export type SettingsDeps = {
-  vault: Pick<Vault, "add" | "get" | "list" | "remove">;
+  vault: Pick<Vault, "add" | "get" | "list" | "remove" | "setEnabled" | "defaultProviderId" | "setDefaultProvider">;
   bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove">;
   providers: Pick<Providers, "listModels" | "verifyKey" | "getFallback" | "setFallback">;
   /** The shared skills folder. Left out, there are no skills to switch on. */
@@ -169,7 +169,7 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
   const usedBy = (owner: OwnerId, id: ProviderId): string[] =>
     bots.list(owner).filter((b) => b.selection.providerId === id).map((b) => b.name);
 
-  const toProviderView = (owner: OwnerId, p: Provider): ProviderView => ({ ...p, hasKey: p.kind === "openrouter", usedBy: usedBy(owner, p.id) });
+  const toProviderView = (owner: OwnerId, p: Provider): ProviderView => ({ ...p, hasKey: p.kind === "openrouter", usedBy: usedBy(owner, p.id), isDefault: vault.defaultProviderId(owner) === p.id });
 
   function ownedProvider(owner: OwnerId, id: ProviderId): Provider {
     const provider = vault.get(owner, id);
@@ -213,6 +213,24 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       const added = vault.add(owner, input);
       const starterBot = (await starter?.offer(owner, added, signal)) ?? null;
       return { ...toProviderView(owner, added), starterBot: starterBot?.name ?? null };
+    },
+
+    /** `{ enabled }`. The default provider cannot be turned off: pick another default first. */
+    setProviderEnabled(owner: OwnerId, id: ProviderId, body: unknown): ProviderView {
+      const provider = ownedProvider(owner, id);
+      if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+      if (typeof body.enabled !== "boolean") throw new HttpError(400, "enabled must be true or false");
+      if (!body.enabled && vault.defaultProviderId(owner) === id) throw new HttpError(400, `${provider.name} is the default for new bots, so it cannot be turned off. Make another provider the default first.`);
+      vault.setEnabled(owner, id, body.enabled);
+      return toProviderView(owner, ownedProvider(owner, id));
+    },
+
+    /** `{ id }`. Makes that provider the default, and turns it on if it was off, in one write. */
+    setDefaultProvider(owner: OwnerId, body: unknown): ProviderView {
+      if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+      const id = text(body.id, "id", 100) as ProviderId;
+      if (!vault.setDefaultProvider(owner, id)) throw new HttpError(404, "no such provider");
+      return toProviderView(owner, ownedProvider(owner, id));
     },
 
     removeProvider(owner: OwnerId, id: ProviderId): void {
