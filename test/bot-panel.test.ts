@@ -73,3 +73,16 @@ test("the CSS drawer breakpoint and the script's agree, so the panel is never a 
   assert.ok(breakpoint, "the panel becomes a fixed drawer under a max-width media query");
   assert.ok(PAGE.includes(`matchMedia("(max-width: ${breakpoint})")`), "and the script asks the same question");
 });
+
+test("the panel lists a Files row that is disabled, says why in one line, and nothing in the page acts on it", () => {
+  const panel = section('<aside id="bot-panel"', "</aside>");
+  const row = panel.match(/<button\b[^>]*\bid="panel-files"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(row, "the panel has a Files row");
+  assert.match(row[0], /<button\b[^>]*\bdisabled\b/, "greyed and not pressable, so a click does nothing");
+  assert.match(row[0], /type="button"/, "and it never submits the bot's form");
+  const text = row[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  assert.match(text, /^Files\b/);
+  assert.match(text, /not available yet/i, "the row says why it cannot be used");
+  assert.doesNotMatch(row[1], /<a\b/, "it goes nowhere");
+  assert.equal(PAGE.split("panel-files").length - 1, 2, "only its markup and its style mention it: no script reads or listens to it");
+});

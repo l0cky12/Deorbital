@@ -429,6 +429,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-panel h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
   #panel-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #panel-fields { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
+  #panel-files { width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--muted); opacity: 1; font: inherit; text-align: left; cursor: default; } /* a placeholder: greyed, with its reason, and nothing behind it */
   .panel-actions { flex: none; display: flex; justify-content: flex-end; margin-top: 16px; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
@@ -553,6 +554,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <span class="bf-select combo"><input id="panel-model" required list="panel-models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
             <datalist id="panel-models"></datalist>
           </div>
+          <button id="panel-files" class="bf-row" type="button" disabled><span class="bf-name"><span>Files</span><span class="bf-help">Not available yet: what Files does is still to be decided.</span></span></button>
         </div>
       </fieldset>
       <p id="panel-status" role="status">Loading…</p>
