@@ -28,9 +28,9 @@ function section(open: string, close: string): string {
   return PAGE.slice(start, PAGE.indexOf(close, start));
 }
 
-test("the bot panel on the chat page asks for a name, a description under it, instructions, provider and model, and a chat color group (radios, see bot-color.test.ts)", () => {
+test("the bot panel on the chat page asks for a name, a description under it, instructions, provider and model, a chat color group (radios, see bot-color.test.ts), then the five laptop settings", () => {
   const ids = [...section('<aside id="bot-panel"', "</aside>").matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]);
-  assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model"]);
+  assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model", "panel-computer-device", "panel-computer-steps", "panel-computer-minutes", "panel-computer-spend", "panel-computer-apps"]);
 });
 
 test("the description field stops at 2,000 characters and shows a live count of them, and the New bot dialog has no such field", () => {
