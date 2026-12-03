@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -150,6 +151,33 @@ test("a tab in typed text is the Tab key, which a GTK text view takes as a tab",
   assert.deepEqual(xev.events("KeyPress").slice(before).map((e) => e.key), ["a", "Tab", "b"]);
 });
 
+test("characters the keyboard has no key for, such as é and €, are typed too", async () => {
+  await xdotool(display.env, "mousemove", "500", "500");
+  ok(await act({ type: "type", text: "é€a€" }));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(xev.events("KeyPress").map((e) => e.key), ["eacute", "U20AC", "a", "U20AC"]);
+});
+
+for (const kind of ["type", "type_secret"] as const) {
+  test(`${kind} stops, and fails, the moment the keyboard moves to another window, which gets none of the text`, async () => {
+    await xdotool(display.env, "mousemove", "500", "500");
+    const other = await startXev(display.env, "300x200+1500+100", "Other window");
+    try {
+      const typing = step({ type: kind, text: "a".repeat(400) });
+      await until(() => xev.events("KeyPress").length >= 20, "some keys reached the first window");
+      await xdotool(display.env, "windowfocus", other.id);
+      const result = await typing;
+      await inputStopped(other, { pairs: false });
+      assert.equal(other.events("KeyPress").length, 0, "no key reached the other window");
+      const error = kind === "type_secret" ? "the secret could not be typed" : KEYBOARD_MOVED;
+      assert.deepEqual(result, { ok: false, error, target: eventLog() });
+      assert.ok(xev.events("KeyPress").length < 400, "typing stopped before the end");
+    } finally {
+      await other.stop();
+    }
+  });
+}
+
 test("a change of screen size is noticed, so clicks are never mapped with the old scale", async () => {
   assert.equal(await desktop.resized(), undefined);
   const smaller: X11 = { ...x, rectOf: async () => ({ x: 0, y: 0, width: 1280, height: 1024 }) };
@@ -206,7 +234,7 @@ test("an action called off stops at once, gives no result, and leaves no key hel
   assert.ok(typed > 0 && typed < 5 * 400, `some keys arrived before each stop, not all (${typed})`);
 });
 
-test("typing stops when the keyboard moves to another window mid-action, and that window gets at most one key", async () => {
+test("typing stops when the keyboard moves to another window mid-action, and that window gets no key", async () => {
   const vault = await startXev(display.env, "300x200+1500+100", "Password vault", "Vault");
   try {
     await xdotool(display.env, "mousemove", "500", "500"); // with no window manager, keys go to the window under the mouse
@@ -214,8 +242,8 @@ test("typing stops when the keyboard moves to another window mid-action, and tha
     await until(() => xev.events("KeyPress").length >= 5, "some keys reached the event log");
     await xdotool(display.env, "mousemove", "1600", "200"); // the keyboard now goes to the vault
     const done = await typing;
-    await inputStopped(vault, { pairs: false }); // a key pressed just before the move may come up in the vault, which types nothing
-    assert.ok(vault.events("KeyPress").length <= 1, `the vault got ${vault.events("KeyPress").length} keys`);
+    await inputStopped(vault, { pairs: true });
+    assert.equal(vault.events("KeyPress").length, 0, "no key reached the vault");
     assert.deepEqual(done, { ok: false, error: KEYBOARD_MOVED });
     assert.ok(xev.events("KeyPress").length < 400, "the rest was not typed into the event log either");
   } finally {
@@ -263,16 +291,16 @@ test("type_secret types the value, and a failure never echoes it", async () => {
   assert.deepEqual(result, { ok: false, error: "the secret could not be typed", target: eventLog() });
 });
 
-test("typed text goes to xdotool on its standard input, so no other program can read it in the process list", async () => {
+test("typed text is on no program's command line, so no other program can read it in the process list", async () => {
   await xdotool(display.env, "mousemove", "500", "500");
-  const value = "q".repeat(120);
+  const value = Array.from(randomBytes(120), (b) => String.fromCharCode(97 + (b % 26))).join(""); // found nowhere else
   const typing = step({ type: "type_secret", text: value });
-  const commandLines: string[] = [];
+  const showing: string[] = [];
   while (xev.events("KeyPress").length < 100) {
     for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
       try {
         const line = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ");
-        if (line.includes("xdotool") && line.includes(" type ")) commandLines.push(line);
+        if (line.includes(value.slice(0, 20))) showing.push(line);
       } catch {
         // the process exited while we looked
       }
@@ -280,8 +308,7 @@ test("typed text goes to xdotool on its standard input, so no other program can 
     await new Promise((r) => setTimeout(r, 20));
   }
   ok(await typing);
-  assert.ok(commandLines.length > 0, "xdotool was seen while it typed");
-  assert.ok(commandLines.every((l) => !l.includes("qqq")), commandLines.join("\n"));
+  assert.deepEqual(showing, []);
 });
 
 test("an action is refused when its window is no longer the one the owner approved, even if that app is allowed", async () => {

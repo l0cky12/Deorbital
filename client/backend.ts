@@ -41,7 +41,10 @@ export type Backend = {
   click(at: Point, button: Button, count: 1 | 2, signal: AbortSignal): Promise<void>;
   move(at: Point, signal: AbortSignal): Promise<void>;
   scroll(at: Point, direction: Direction, amount: number, signal: AbortSignal): Promise<void>;
-  /** Types text, secrets included, so it must never reach a command line another program can list. */
+  /**
+   * Types text, secrets included, so it must never reach a command line another program can list. Rejects with
+   * `KEYBOARD_MOVED` once the keyboard is on another window than when typing began, before any more text goes there.
+   */
   type(text: string, signal: AbortSignal): Promise<void>;
   /** Key names joined by `+`, as X11 names them: `ctrl+s`, `Return`, `Page_Down`. */
   key(keys: string, signal: AbortSignal): Promise<void>;

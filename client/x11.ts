@@ -3,11 +3,13 @@ import type { WindowInfo } from "../src/devices/actions.ts";
 import { connect as connectSocket, type Socket } from "node:net";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { STOP_KEY_NAME, type Rect, type WindowId } from "./backend.ts";
 
-// Just enough of the X11 core protocol (and the SHAPE extension) for the client's own needs: the screen size, a
-// global stop hotkey, a banner that says the laptop is under remote control, and which window sits where on screen.
-// Input and screenshots go through xdotool and ImageMagick instead. Little-endian throughout.
+// Just enough of the X11 core protocol (and the SHAPE, XTEST and XKB extensions) for the client's own needs: the screen
+// size, a global stop hotkey, a banner that says the laptop is under remote control, which window sits where on screen,
+// and typing that stops the moment the keyboard moves. Other input and screenshots go through xdotool and ImageMagick
+// instead. Little-endian throughout.
 
 const POINTER_ROOT = 1;
 const XA_WM_NAME = 39;
@@ -15,9 +17,14 @@ const XA_WM_CLASS = 67;
 const VIEWABLE = 2;
 const PROPERTY_WORDS = 1024;
 const KEY_PRESS = 2;
+const KEY_RELEASE = 3;
 const EXPOSE = 12;
 const BAD_ACCESS = 10;
 const XK_ESCAPE = 0xff1b;
+const XK_SHIFT_L = 0xffe1;
+const XKB_USE_CORE_KBD = 0x100;
+/** How long a spare keycode keeps the last character bound to it, so a slow program still reads that character. */
+const UNBIND_AFTER_MS = 50;
 const SHIFT = 0x1;
 const LOCK = 0x2;
 const CONTROL = 0x4;
@@ -200,15 +207,64 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
     return found;
   }
 
-  async function keycodeOf(keysym: number): Promise<number> {
-    const count = maxKeycode - minKeycode + 1;
+  /** The keysyms on each keycode, in the core protocol's columns: group 1 plain and with Shift, then group 2 the same. */
+  async function keyboardMapping(): Promise<{ perKeycode: number; symbols(keycode: number): number[] }> {
     const body = Buffer.alloc(4);
     body.writeUInt8(minKeycode, 0);
-    body.writeUInt8(count, 1);
+    body.writeUInt8(maxKeycode - minKeycode + 1, 1);
     const r = await ask(101, 0, body); // GetKeyboardMapping
     const perKeycode = r[1]!;
-    for (let i = 0; i < count; i++) for (let j = 0; j < perKeycode; j++) if (r.readUInt32LE(32 + (i * perKeycode + j) * 4) === keysym) return minKeycode + i;
+    return {
+      perKeycode,
+      symbols: (keycode) => Array.from({ length: perKeycode }, (_, j) => r.readUInt32LE(32 + ((keycode - minKeycode) * perKeycode + j) * 4)),
+    };
+  }
+
+  async function keycodeOf(keysym: number): Promise<number> {
+    const map = await keyboardMapping();
+    for (let code = minKeycode; code <= maxKeycode; code++) if (map.symbols(code).includes(keysym)) return code;
     throw new X11Error("this keyboard has no Escape key");
+  }
+
+  let xtest: Promise<number> | undefined;
+  /** The XTEST extension's opcode, which sends input as if from the keyboard and mouse. */
+  function xtestOpcode(): Promise<number> {
+    xtest ??= ask(98, 0, Buffer.concat([Buffer.from([5, 0, 0, 0]), Buffer.from("XTEST")])).then((r) => { // QueryExtension
+      if (r[8] !== 1) throw new X11Error("the X display has no XTEST extension, which xdotool needs too");
+      return r[9]!;
+    });
+    return xtest;
+  }
+  /** Sends one key or button event through XTEST, at the current time, on the core devices. */
+  function fakeInput(opcode: number, type: number, detail: number): void {
+    const body = Buffer.alloc(32);
+    body.writeUInt8(type, 0);
+    body.writeUInt8(detail, 1);
+    send(opcode, 2, body); // FakeInput
+  }
+
+  let xkb: Promise<number | undefined> | undefined;
+  /** The keyboard layout group in use, 0 for the first, or 0 on a display without the XKB extension. */
+  async function keyboardGroup(): Promise<number> {
+    xkb ??= (async () => {
+      const r = await ask(98, 0, Buffer.concat([Buffer.from([9, 0, 0, 0]), Buffer.from("XKEYBOARD")])); // QueryExtension
+      if (r[8] !== 1) return undefined;
+      const supported = (await ask(r[9]!, 0, Buffer.from([1, 0, 0, 0])))[1] === 1; // UseExtension, version 1.0
+      return supported ? r[9]! : undefined;
+    })();
+    const opcode = await xkb;
+    if (opcode === undefined) return 0;
+    const body = Buffer.alloc(4);
+    body.writeUInt16LE(XKB_USE_CORE_KBD, 0);
+    return (await ask(opcode, 4, body))[12]!; // GetState: the effective group
+  }
+
+  /** Puts `keysym` on every column of `keycode`, or takes everything off it with 0. */
+  function bindKeycode(keycode: number, keysym: number, perKeycode: number): void {
+    const body = Buffer.alloc(4);
+    body.writeUInt8(keycode, 0);
+    body.writeUInt8(perKeycode, 1);
+    send(100, 1, Buffer.concat([body, u32s(...Array<number>(perKeycode).fill(keysym))])); // ChangeKeyboardMapping
   }
 
   /** The window that holds `window` directly under the root: the frame a window manager drew around it, if any. */
@@ -263,6 +319,14 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
       level = (await Promise.all(level.map(children))).flat();
     }
     return top;
+  }
+
+  async function keyboardTarget(): Promise<WindowId | undefined> {
+    const focus = (await ask(43, 0, Buffer.alloc(0))).readUInt32LE(8); // GetInputFocus
+    if (focus === 0) return undefined;
+    if (focus !== POINTER_ROOT && focus !== root) return topLevelOf(focus);
+    const child = (await ask(38, 0, u32s(root))).readUInt32LE(12); // QueryPointer: with no focus set, keys follow the mouse
+    return child === 0 ? undefined : (child as WindowId);
   }
 
   return {
@@ -426,12 +490,66 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
     },
 
     /** The top-level window that typed keys go to now, or undefined when they go nowhere. */
-    async keyboardTarget(): Promise<WindowId | undefined> {
-      const focus = (await ask(43, 0, Buffer.alloc(0))).readUInt32LE(8); // GetInputFocus
-      if (focus === 0) return undefined;
-      if (focus !== POINTER_ROOT && focus !== root) return topLevelOf(focus);
-      const child = (await ask(38, 0, u32s(root))).readUInt32LE(12); // QueryPointer: with no focus set, keys follow the mouse
-      return child === 0 ? undefined : (child as WindowId);
+    keyboardTarget,
+
+    /**
+     * Types `keysyms` one at a time, `gapMs` apart, while `window` has the keyboard. Each key's check and its press and
+     * release run under one server grab, so no other program can move the keyboard in between. A keysym the keyboard
+     * has no key for goes on a spare keycode, as xdotool does. Resolves with how many were typed: fewer than all once
+     * the keyboard is on another window, which then gets none of them. Rejects with `signal.reason` when `signal` aborts.
+     */
+    async typeWhileFocused(window: WindowId | undefined, keysyms: number[], gapMs: number, signal: AbortSignal): Promise<number> {
+      const xtest = await xtestOpcode();
+      const map = await keyboardMapping();
+      const group = await keyboardGroup();
+      const codes = Array.from({ length: maxKeycode - minKeycode + 1 }, (_, i) => minKeycode + i);
+      const shiftCode = codes.find((code) => map.symbols(code).includes(XK_SHIFT_L));
+      const spare = codes.findLast((code) => map.symbols(code).every((s) => s === 0)); // the highest free keycode, as xdotool picks
+      /**
+       * The first key that types each keysym in the group in use, without Shift if one does. A key with nothing in the
+       * second group's columns has one group, which XKB uses whatever the group. Groups 3 and 4 use `spare`.
+       */
+      const keys = new Map<number, { code: number; shift: boolean }>();
+      for (const shift of group < 2 && shiftCode !== undefined ? [false, true] : group < 2 ? [false] : []) {
+        for (const code of codes) {
+          const symbols = map.symbols(code);
+          const first = symbols[2 * group] || symbols[2 * group + 1] ? 2 * group : 0;
+          const keysym = symbols[first + Number(shift)] ?? 0;
+          if (keysym !== 0 && !keys.has(keysym)) keys.set(keysym, { code, shift });
+        }
+      }
+      let bound = 0;
+      try {
+        for (let typed = 0; typed < keysyms.length; typed++) {
+          if (typed > 0) await sleep(gapMs, undefined, { signal });
+          signal.throwIfAborted();
+          const keysym = keysyms[typed]!;
+          const key = keys.get(keysym);
+          if (!key && spare === undefined) throw new X11Error("the keyboard has no free key to type a character it has no key for");
+          send(36, 0, Buffer.alloc(0)); // GrabServer
+          try {
+            if ((await keyboardTarget()) !== window) return typed;
+            if (!key && bound !== keysym) {
+              bindKeycode(spare!, keysym, map.perKeycode);
+              bound = keysym;
+            }
+            const code = key?.code ?? spare!;
+            if (key?.shift) fakeInput(xtest, KEY_PRESS, shiftCode!);
+            fakeInput(xtest, KEY_PRESS, code);
+            fakeInput(xtest, KEY_RELEASE, code);
+            if (key?.shift) fakeInput(xtest, KEY_RELEASE, shiftCode!);
+          } finally {
+            if (!closed) send(37, 0, Buffer.alloc(0)); // UngrabServer
+          }
+          if ((await sync()).size > 0) throw new X11Error("the X display refused a typed key");
+        }
+        return keysyms.length;
+      } finally {
+        if (bound !== 0 && !closed) {
+          await sleep(UNBIND_AFTER_MS);
+          if (!closed) bindKeycode(spare!, 0, map.perKeycode);
+        }
+      }
     },
 
     /**
@@ -439,14 +557,8 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
      * that key down, and the X server then repeats it until something lets go.
      */
     async releaseHeld(): Promise<void> {
-      const xtest = await ask(98, 0, Buffer.concat([Buffer.from([5, 0, 0, 0]), Buffer.from("XTEST")])); // QueryExtension
-      if (xtest[8] !== 1) throw new X11Error("the X display has no XTEST extension, which xdotool needs too");
-      const fake = (type: number, detail: number): void => {
-        const body = Buffer.alloc(32);
-        body.writeUInt8(type, 0);
-        body.writeUInt8(detail, 1);
-        send(xtest[9]!, 2, body); // FakeInput, at the current time, on the core devices
-      };
+      const xtest = await xtestOpcode();
+      const fake = (type: number, detail: number): void => fakeInput(xtest, type, detail);
       const keymap = await ask(44, 0, Buffer.alloc(0)); // QueryKeymap
       for (let code = 8; code < 256; code++) if (keymap[8 + (code >> 3)]! & (1 << (code & 7))) fake(3, code); // KeyRelease
       const buttons = (await ask(38, 0, u32s(root))).readUInt16LE(24); // QueryPointer

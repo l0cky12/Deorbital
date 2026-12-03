@@ -7,11 +7,14 @@ import type { X11 } from "./x11.ts";
 
 const JPEG_QUALITY = 70;
 const RELEASE_AFTER_MS = 50;
+const TYPE_GAP_MS = 12;
+const XK_RETURN = 0xff0d;
+const XK_TAB = 0xff09;
 const BUTTONS: Record<Button, string> = { left: "1", middle: "2", right: "3" };
 const WHEEL: Record<Direction, string> = { up: "4", down: "5", left: "6", right: "7" };
 
-/** Runs a command, with `input` on its standard input, and resolves with its output. Rejects when it fails, or with `signal.reason` when `signal` aborts. */
-function run(command: string, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal, input = ""): Promise<string> {
+/** Runs a command and resolves with its output. Rejects when it fails, or with `signal.reason` when `signal` aborts. */
+function run(command: string, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(command, args, { env, signal, encoding: "utf8" }, (err, stdout, stderr) => {
       if (!err) return resolve(stdout);
@@ -19,7 +22,20 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv, signal: Ab
       reject(Object.assign(new Error(`${command} failed: ${stderr.trim() || err.message}`), { code: (err as { code?: unknown }).code, stderr }));
     });
     child.stdin?.on("error", () => {}); // a command that exits before reading its input is reported by its exit code
-    child.stdin?.end(input);
+    child.stdin?.end();
+  });
+}
+
+/**
+ * The keysym for each character, as xdotool picks them: Latin-1 as itself and the rest of Unicode as a Unicode keysym.
+ * A line break, "\n", "\r" or "\r\n", is Return, which GTK text views take as a new line, and a tab is Tab.
+ */
+function keysymsOf(text: string): number[] {
+  return [...text.replace(/\r\n?/g, "\n")].map((ch) => {
+    const code = ch.codePointAt(0)!;
+    if (ch === "\n") return XK_RETURN;
+    if (ch === "\t") return XK_TAB;
+    return (code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff) ? code : 0x01000000 + code;
   });
 }
 
@@ -30,12 +46,12 @@ export const KEYBOARD_MOVED = "the keyboard moved to another window during the a
 const literal = (text: string): string => text.replace(/[.[\]()*+?{}|^$\\]/g, "\\$&");
 
 /**
- * Linux on X11: the screen and the stop key and banner through `x`, input through xdotool and screenshots through
- * ImageMagick. `env` is the environment those run in, and its DISPLAY must be the display `x` is connected to.
+ * Linux on X11: the screen, the stop key, the banner and typing through `x`, the rest of the input through xdotool and
+ * screenshots through ImageMagick. `env` is the environment those run in, and its DISPLAY must be the display `x` is connected to.
  */
 export function x11Backend(x: X11, env: NodeJS.ProcessEnv): Backend {
   let banner: { window: WindowId; remove(): void } | undefined;
-  const xdotool = (args: string[], signal: AbortSignal, input?: string): Promise<string> => run("xdotool", args, env, signal, input);
+  const xdotool = (args: string[], signal: AbortSignal): Promise<string> => run("xdotool", args, env, signal);
   const mouseTo = (at: Point): string[] => ["mousemove", String(at.x), String(at.y)];
 
   return {
@@ -113,14 +129,8 @@ export function x11Backend(x: X11, env: NodeJS.ProcessEnv): Backend {
       await xdotool([...mouseTo(at), "click", "--repeat", String(amount), "--delay", "30", WHEEL[direction]], signal);
     },
     async type(text, signal) {
-      // One character per xdotool, checking the keyboard's window before each, so the rest never goes to a window that
-      // took the keyboard part way. xdotool types "\n" as the Linefeed key, which GTK text views ignore, and "\r" as Return
-      const target = await x.keyboardTarget();
-      for (const ch of text.replace(/\r?\n/g, "\r")) {
-        signal.throwIfAborted();
-        if ((await x.keyboardTarget()) !== target) throw new Error(KEYBOARD_MOVED);
-        await xdotool(["type", "--delay", "12", "--file", "-"], signal, ch); // on stdin, so ps never shows it
-      }
+      const keysyms = keysymsOf(text);
+      if ((await x.typeWhileFocused(await x.keyboardTarget(), keysyms, TYPE_GAP_MS, signal)) < keysyms.length) throw new Error(KEYBOARD_MOVED);
     },
     async key(keys, signal) {
       await xdotool(["key", keys], signal);
