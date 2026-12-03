@@ -99,7 +99,13 @@ const rejectOnAbort = <T>(promise: Promise<T>, signal: AbortSignal | undefined):
 export async function startHelper(env: NodeJS.ProcessEnv): Promise<Helper> {
   // windowsHide gives the helper a console of its own, so the owner's Ctrl+C in this terminal stops only the client.
   // (`detached` is no use: PowerShell started without a console exits at once.)
-  const child = spawn(powershellPath(env), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", HELPER], { env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  // The script runs from memory, not as a file, so no execution policy applies to it, even one set by Group Policy.
+  const load = "& ([scriptblock]::Create([IO.File]::ReadAllText($env:DEORBITAL_HELPER_SCRIPT)))";
+  const child = spawn(powershellPath(env), ["-NoProfile", "-NonInteractive", "-Command", load], {
+    env: { ...env, DEORBITAL_HELPER_SCRIPT: HELPER },
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   child.stdout.setEncoding("utf8");
   child.stderr.setEncoding("utf8");
   child.stdin.on("error", () => {}); // a helper that died is reported by its exit

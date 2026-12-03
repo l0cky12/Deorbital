@@ -75,6 +75,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, out uint value, uint ini);
   [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint thread);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScanExW(char ch, IntPtr layout);
   [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
   [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
@@ -291,9 +292,12 @@ public static class Helper {
     if (ups.Count > 0) Win.SendInput((uint)ups.Count, ups.ToArray(), Marshal.SizeOf(typeof(Win.INPUT)));
   }
   static void PointerTo(int x, int y) {
-    Win.SetCursorPos(x, y);
     Win.POINT now;
-    if (!Win.GetCursorPos(out now) || now.X != x || now.Y != y) throw new Refusal("that point is not on any screen");
+    for (int attempt = 0; attempt < 2; attempt++) {
+      Win.SetCursorPos(x, y);
+      if (Win.GetCursorPos(out now) && now.X == x && now.Y == y) return;
+    }
+    throw new Refusal("the pointer did not stay at that point (it may be off every screen, or the mouse moved), so nothing was clicked");
   }
   /// <summary>The keys of a chord as virtual keys. Text items are printable keys, resolved on the focused window's keyboard layout.</summary>
   static ushort[] ChordKeys(object[] items) {
@@ -301,6 +305,7 @@ public static class Helper {
     List<ushort> modifiers = new List<ushort>();
     uint pid;
     IntPtr layout = Win.GetKeyboardLayout(Win.GetWindowThreadProcessId(Win.GetForegroundWindow(), out pid));
+    if (layout == IntPtr.Zero) layout = Win.GetKeyboardLayout(0);
     foreach (object item in items) {
       string text = item as string;
       if (text == null) { keys.Add(Convert.ToUInt16(item)); continue; }
@@ -372,6 +377,10 @@ public static class Helper {
   static bool Contains(string haystack, string needle) { return haystack.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0; }
   /// <summary>The name of a window's program, without .exe, or empty when it cannot be read.</summary>
   static string ProgramOf(IntPtr hwnd) {
+    if (WindowText(hwnd, true) == "ApplicationFrameWindow") {
+      IntPtr app = Win.FindWindowExW(hwnd, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+      if (app != IntPtr.Zero) hwnd = app; // a Store app: its frame is ApplicationFrameHost's, its content is the app's
+    }
     try { uint pid; Win.GetWindowThreadProcessId(hwnd, out pid); return Process.GetProcessById((int)pid).ProcessName; } catch (Exception) { return ""; }
   }
   /// <summary>A window's id on the wire: its handle, which is 32 bits wide whatever the process.</summary>
@@ -509,6 +518,7 @@ public static class Helper {
       case "click": {
         int x = Int(r, "x") + origin.X, y = Int(r, "y") + origin.Y, count = Int(r, "count");
         string button = (string)r["button"];
+        if (Win.GetSystemMetrics(23) != 0 && button != "middle") button = button == "left" ? "right" : "left"; // SM_SWAPBUTTON: SendInput's flags are physical buttons
         uint down = button == "right" ? 0x8u : button == "middle" ? 0x20u : 0x2u; // each button's up flag is its down flag << 1
         RequirePointable(x, y);
         PointerTo(x, y);

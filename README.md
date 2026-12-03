@@ -370,7 +370,7 @@ The client checks for xdotool and ImageMagick, X11 and a non-root user, and says
 
 ### On Windows
 
-**Install.** Install Node 22.18 or newer and copy this repository to the laptop. Nothing else is needed: the client uses Windows PowerShell 5.1, which every Windows 10 and 11 has. It runs one PowerShell script, `client/windows-helper.ps1`, for screenshots and input, with the execution policy bypassed for that one process only. It changes no setting on the laptop.
+**Install.** Install Node 22.18 or newer and copy this repository to the laptop. Nothing else is needed: the client uses Windows PowerShell 5.1, which every Windows 10 and 11 has. It runs one PowerShell script, `client/windows-helper.ps1`, for screenshots and input. The client loads that script into PowerShell's memory rather than running it as a file, so no execution policy blocks it, even one set by your organisation's Group Policy, and it changes no setting on the laptop.
 
 **Pair.** In Settings, under **Devices**, press **Pair a laptop**. In a terminal on the laptop, run:
 

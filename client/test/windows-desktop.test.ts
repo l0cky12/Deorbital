@@ -420,7 +420,7 @@ test("typed text goes to the helper on its standard input, so no other program c
   while (log.events("char").length < 100) {
     const { stdout: lines } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"], { windowsHide: true });
     listings++;
-    helperSeen ||= lines.includes("windows-helper.ps1");
+    helperSeen ||= lines.includes("DEORBITAL_HELPER_SCRIPT"); // the helper loads its script from the path in that variable
     assert.ok(!lines.includes("qqq"), "no command line holds the text");
   }
   ok(await typing);
