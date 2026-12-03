@@ -9,19 +9,20 @@ pub const DEFAULT_ADDRESS: &str = "http://127.0.0.1:3000/";
 pub const ADDRESS_ENV: &str = "DEORBITAL_URL";
 
 /// Picks the address: `DEORBITAL_URL` first, then the config file's first line that is not blank
-/// or a `#` comment, then the default. A value that is set but is not an http or https address is
+/// or a `#` comment, then the default. `config_file` is the file's path, for messages, and its text. A value that is set but is not an http or https address is
 /// an error, so a typo never quietly opens the default instead.
-pub fn resolve(env_value: Option<&str>, config_file: Option<&str>) -> Result<Url, String> {
+pub fn resolve(env_value: Option<&str>, config_file: Option<(&str, &str)>) -> Result<Url, String> {
     if let Some(value) = env_value.map(str::trim).filter(|v| !v.is_empty()) {
         return parse(value).map_err(|e| format!("{ADDRESS_ENV} {e}"));
     }
-    let from_file = config_file.and_then(|text| {
-        text.lines()
+    if let Some((path, text)) = config_file {
+        let first = text
+            .lines()
             .map(str::trim)
-            .find(|line| !line.is_empty() && !line.starts_with('#'))
-    });
-    if let Some(value) = from_file {
-        return parse(value).map_err(|e| format!("the config file {e}"));
+            .find(|line| !line.is_empty() && !line.starts_with('#'));
+        if let Some(value) = first {
+            return parse(value).map_err(|e| format!("the address in {path} {e}"));
+        }
     }
     Ok(Url::parse(DEFAULT_ADDRESS).expect("the default address parses"))
 }
@@ -56,6 +57,8 @@ pub fn same_origin(target: &Url, server: &Url) -> bool {
 mod tests {
     use super::*;
 
+    const CONF: &str = "/home/me/.config/deorbital/desktop-url";
+
     #[test]
     fn default_is_what_the_server_binds_without_host_or_port() {
         assert_eq!(
@@ -66,7 +69,11 @@ mod tests {
 
     #[test]
     fn env_wins_over_the_config_file() {
-        let url = resolve(Some("http://localhost:4000"), Some("http://127.0.0.1:5000")).unwrap();
+        let url = resolve(
+            Some("http://localhost:4000"),
+            Some((CONF, "http://127.0.0.1:5000")),
+        )
+        .unwrap();
         assert_eq!(url.as_str(), "http://localhost:4000/");
     }
 
@@ -74,7 +81,7 @@ mod tests {
     fn blank_env_falls_through_to_the_config_file() {
         let url = resolve(
             Some("  "),
-            Some("# my box\n\n  https://bots.example.net  \n"),
+            Some((CONF, "# my box\n\n  https://bots.example.net  \n")),
         )
         .unwrap();
         assert_eq!(url.as_str(), "https://bots.example.net/");
@@ -83,7 +90,9 @@ mod tests {
     #[test]
     fn config_file_with_only_comments_gives_the_default() {
         assert_eq!(
-            resolve(None, Some("# nothing yet\n\n")).unwrap().as_str(),
+            resolve(None, Some((CONF, "# nothing yet\n\n")))
+                .unwrap()
+                .as_str(),
             DEFAULT_ADDRESS
         );
     }
@@ -92,7 +101,7 @@ mod tests {
     fn a_bad_value_is_an_error_not_the_default() {
         assert!(resolve(Some("127.0.0.1:3000"), None).is_err());
         assert!(resolve(Some("file:///etc/passwd"), None).is_err());
-        assert!(resolve(None, Some("ftp://example.net")).is_err());
+        assert!(resolve(None, Some((CONF, "ftp://example.net"))).is_err());
         assert!(resolve(Some("not a url"), None).is_err());
     }
 
@@ -108,12 +117,18 @@ mod tests {
                 !err.contains("secret"),
                 "the error must not repeat the password: {err}"
             );
-            let err = resolve(None, Some(value)).unwrap_err();
+            let err = resolve(None, Some((CONF, value))).unwrap_err();
             assert!(
                 !err.contains("secret"),
                 "the error must not repeat the password: {err}"
             );
         }
+    }
+
+    #[test]
+    fn a_bad_config_line_names_the_file() {
+        let err = resolve(None, Some((CONF, "ftp://example.net"))).unwrap_err();
+        assert!(err.contains(CONF), "the error must name the file: {err}");
     }
 
     #[test]

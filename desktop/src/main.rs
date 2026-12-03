@@ -32,8 +32,12 @@ fn main() {
     }
 
     let env_value = std::env::var(address::ADDRESS_ENV).ok();
-    let config_text = config_path().and_then(|p| std::fs::read_to_string(p).ok());
-    let server = match address::resolve(env_value.as_deref(), config_text.as_deref()) {
+    let config = config_path().and_then(|p| {
+        let text = std::fs::read_to_string(&p).ok()?;
+        Some((p.display().to_string(), text))
+    });
+    let config = config.as_ref().map(|(p, t)| (p.as_str(), t.as_str()));
+    let server = match address::resolve(env_value.as_deref(), config) {
         Ok(url) => url,
         Err(e) => {
             eprintln!("deorbital-desktop: {e}");
