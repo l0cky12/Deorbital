@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { aimOf, type ActionResult, type AppRule, type LaptopAction, type LocateResult, type Target } from "../../src/devices/actions.ts";
 import { neverCaptureFile } from "../config.ts";
-import { createDesktop, shotSize, type Desktop } from "../desktop.ts";
+import { createDesktop, KEYBOARD_HELD, shotSize, type Desktop } from "../desktop.ts";
 import { createSteps, PRIVATE_WINDOW } from "../steps.ts";
 import { connectX11, type X11 } from "../x11.ts";
 import { inputStopped, pixel, startXev, startXvfb, xdotool, type Display, type Xev } from "./x.ts";
@@ -290,4 +292,21 @@ test("a never-capture line that matches only a window's instance name is refused
   } finally {
     await vault.stop();
   }
+});
+
+test("while another program holds the keyboard, as an open menu does, keys are refused and nothing is typed", async () => {
+  await xdotool(display.env, "mousemove", "500", "500");
+  const grab = spawn("python3", [join(import.meta.dirname, "grab-keyboard.py")], { env: display.env, stdio: ["pipe", "pipe", "inherit"] });
+  try {
+    const [line] = (await once(grab.stdout!, "data")) as [Buffer];
+    assert.equal(line.toString().trim(), "held");
+    assert.deepEqual(await locate("keyboard"), { ok: false, error: KEYBOARD_HELD });
+    assert.deepEqual(await actStep({ type: "type", text: "x" }, ALL, eventLog()), { ok: false, error: KEYBOARD_HELD });
+    ok(await step({ type: "click", x: 300, y: 300 }));
+  } finally {
+    grab.stdin!.end();
+    await once(grab, "exit");
+  }
+  assert.equal(xev.events("KeyPress").length, 0, "nothing was typed");
+  assert.deepEqual(await locate("keyboard"), { ok: true, target: eventLog() }, "once it lets go, keys work again");
 });

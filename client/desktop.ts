@@ -12,6 +12,8 @@ const JPEG_QUALITY = 70;
 const SETTLE_MS = 150;
 const TYPE_DELAY_MS = 12;
 const RELEASE_AFTER_MS = 50;
+/** Why a keyboard action is refused while a grab holds the keyboard, as an open window-manager menu does. */
+export const KEYBOARD_HELD = "another program holds the keyboard, such as an open menu, so keys would not reach the window";
 
 const BUTTONS: Record<Button, string> = { left: "1", middle: "2", right: "3" };
 const WHEEL: Record<Direction, string> = { up: "4", down: "5", left: "6", right: "7" };
@@ -160,6 +162,7 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
       return now.width === screen.width && now.height === screen.height ? undefined : { width: now.width, height: now.height };
     },
     async windowAt(aim: Aim, signal: AbortSignal): Promise<Target | "private"> {
+      if (aim === "keyboard" && (await x.keyboardGrabbed())) throw new Error(KEYBOARD_HELD);
       const top = aim === "keyboard" ? await x.keyboardTarget() : await x.windowAt(toScreen(aim.x, aim.y), opts.banner);
       if (top === undefined || top === x.root) return null;
       return (await privateWindows(signal)).has(top) ? "private" : x.describe(top);

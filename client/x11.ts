@@ -415,6 +415,20 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
       return { id: String(top), title, class: wmClass || instance, program };
     },
 
+    /**
+     * True when another program holds the keyboard, as a window manager's open menu does. Keys then go to it, whatever
+     * has the focus. Found by grabbing the keyboard and letting go at once.
+     */
+    async keyboardGrabbed(): Promise<boolean> {
+      const body = Buffer.alloc(12);
+      body.writeUInt32LE(root, 0); // grab window; the time stays 0, the current time
+      body.writeUInt8(1, 8); // pointer mode: asynchronous
+      body.writeUInt8(1, 9); // keyboard mode: asynchronous
+      const status = (await ask(31, 0, body))[1]; // GrabKeyboard
+      if (status === 0) send(32, 0, u32s(0)); // UngrabKeyboard
+      return status !== 0; // AlreadyGrabbed or Frozen
+    },
+
     /** The top-level window that typed keys go to now, or undefined when they go nowhere. */
     async keyboardTarget(): Promise<WindowId | undefined> {
       const focus = (await ask(43, 0, Buffer.alloc(0))).readUInt32LE(8); // GetInputFocus
