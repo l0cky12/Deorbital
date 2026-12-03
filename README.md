@@ -200,7 +200,7 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 ## What v1 includes
 
-**Providers.** OpenRouter (with an API key), Claude CLI, and Codex CLI. The two CLIs run as provider drivers and keep their own safety model.
+**Providers.** OpenRouter (with an API key), Claude CLI, and Codex CLI. The two CLIs run as provider drivers and keep their own safety model, except on a run with the computer tool, where Deorbital locks their tools away.
 
 **Tools.** A bot can search and browse the web, make HTTP and API calls, read and write files in its own workspace, save notes (Memory), ask you questions, hand tasks to other bots, use the tools of MCP servers, and use a paired laptop's screen. You switch each one on per bot. Skills come on top of these (see [Skills](#skills-v3)).
 
@@ -383,7 +383,7 @@ The client checks for xdotool and ImageMagick, X11 and a non-root user, and says
 A bot with the **Use a laptop's screen** tool (`computer`) can look at a paired laptop's screen and act on it, one action at a time. The laptop must be paired and connected over [the link](#the-link-to-a-laptop).
 
 - **Your own devices only.** The only supported targets are laptops you own. Try it first on a throwaway machine or virtual machine with no real accounts or personal files on it, as the [proof of concept](docs/computer-use-poc.md) did.
-- **OpenRouter bots only.** The Claude and Codex command-line tools run their own tools and skip Deorbital's approvals, so a bot on either cannot be given this tool, and a bot that has it cannot be moved to one. A run with the tool never uses the fallback model, since its coordinates and limits belong to the bot's own model.
+- **Any provider.** On an OpenRouter model the tool runs in Deorbital's own tool loop. On the Claude or Codex command-line tool it runs through a relay, with the same approvals, allowed apps, limits and record: see [On the Claude or Codex CLI](#on-the-claude-or-codex-cli). A run with the tool never uses the fallback model, since its coordinates and limits belong to the bot's own model.
 - **Setup.** In Settings, under Bots, turn on the tool and pick the laptop. Each bot also has its own limits for one run: steps (default 30, each one round of tool calls), minutes (default 15) and spend in US dollars (default 0.25).
 - **Allowed apps.** Each bot has a list of the apps it may click and type in, one per line: a program or window class, such as `firefox`, optionally with a colon and words its window title must contain, such as `firefox: GitHub`. The list starts empty, and with it empty the bot can take screenshots and wait but not act. Before asking you, the server asks the laptop which window the action reaches. An action on any other window is refused without a card and logged as Refused, with the window. The laptop checks again just before it acts, since the window may have changed while the card waited. A web page sets its own title, so a title rule keeps a bot away from the wrong tab by mistake but does not stop a hostile page; the app part cannot be set by a page.
 - **Actions.** Screenshot, click (left, right or middle), double-click, move, type, key (`Return`, `ctrl+s`), scroll, wait, and type a secret. Points are in the pixels of the latest screenshot. Any action but a screenshot or a wait is refused until there is a screenshot to show you, and a point off the screen is refused, both without asking you. The model gets one action per step, so each one is aimed at a screen it has seen.
@@ -396,6 +396,28 @@ A bot with the **Use a laptop's screen** tool (`computer`) can look at a paired 
 - **Coordinates.** Some models answer on a 0 to 1000 grid instead of in pixels. Each measured model's grid is declared in `src/tools/computer.ts` and converted to pixels before the card shows the point. `z-ai/glm-5.3-flash` answers in pixels, and `google/gemma-4-31b-it` on the grid. A model not listed is taken to answer in pixels. The card shows where its click would land before anything runs.
 - **The record.** Each action, the window it reached, and the screenshot the laptop sent after it are in the bot's activity log, with a link to the screenshot. `GET /api/screenshots/<id>` returns one as a JPEG, needs a session, and tells the browser not to cache it.
 - **The format** the server and the laptop client share is in `src/devices/actions.ts`. Each action is two steps: `{"type": "locate", "aim": {"x", "y"} | "keyboard"}`, answered with `{"ok": true, "target": <window> | null}`, and `{"type": "act", "action": {...}, "allowed": [{"app", "title"?}], "approved": <window> | null}`, where `approved` is the window the card showed and the laptop refuses any other, answered with `{"ok": true, "screenshot": {"mime": "image/jpeg", "data": "<base64>", "width", "height"}, "target": <window> | null}` or `{"ok": false, "error": "...", "target"?: ...}`. A window is `{"id", "title", "class", "program"}`, where `id` is the laptop's own id for the window (the X11 window id), which stays the same while its title changes. Anything else is refused.
+
+### On the Claude or Codex CLI
+
+**This route is for one owner, on their own login.** A bot on the Claude or Codex CLI drives the laptop on the subscription that CLI is signed in to on the server. Do not share such a bot, and do not host it for other people: anything shared or hosted needs API keys instead. What the two companies say (quoted 2026-12-02):
+
+- Anthropic allows "an end user ... signing in to the unmodified Claude Code binary with their own Claude subscription". Products and the Agent SDK "should use API key authentication". Limits assume "ordinary, individual usage". `--bare`, which never reads a subscription login, "will become the default for -p".
+- OpenAI says `codex exec` "reuses saved CLI authentication by default", but that API keys are "the right default for automation". Its Terms of Use ban circumventing rate limits and "programmatically extract[ing] ... Output".
+
+One owner on the unmodified CLI is likely fine, but it is a gray zone, so this route stays single-owner. Turn it on in Settings, under Bots: give a bot on the Claude or Codex CLI the **Use a laptop's screen** tool. The settings say what the route sends where before you save.
+
+**How it works.** For each run Deorbital starts a small MCP server on `127.0.0.1` with a random token, the relay. It offers the CLI one tool, `computer`, with the same actions as above. The relay does nothing itself: every call goes through the same code as the OpenRouter route, so it waits for your approval card, is refused outside the allowed apps or on another window, counts against the limits, and goes in the activity log. A `type_secret` call names the secret; the CLI never sees its value. The approval wait is inside Deorbital, not in the CLI's settings, so nothing in the CLI's own config can skip it.
+
+**The CLI's own tools are locked away** on these runs. Each run uses a throwaway folder for its config, deleted when the run ends. Deorbital never reads or writes your `~/.claude` or `~/.codex` settings; the CLI still uses its own login.
+
+- **Claude Code** (tested on 2.1.334) runs with no built-in tools (`--tools ""`), none of your settings files, MCP servers, hooks, plugins, skills or memory (`--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands`, auto-memory off), and no saved session. Before each call it asks the relay (`--permission-prompt-tool`), which allows the computer tool and nothing else.
+- **Codex** (tested on 0.173.0) runs without your `config.toml` or rules (`--ignore-user-config`, `--ignore-rules`), with no saved session, with shell, unified exec, its own computer and browser control, connectors, plugins, image viewing and web search off. A PermissionRequest hook allows the computer tool and nothing else. On 0.173.0 `codex exec` offered its model no computer or browser tool even before they were switched off. Some Codex models also get a JavaScript `exec` tool and sub-agent tools that no flag removes. That `exec` has no file system or network, and both reach the laptop only through the relay, so every action still waits for you. Because your `config.toml` is not read, Codex must be signed in with `codex login`; a provider set only in `config.toml` is not used.
+
+A CLI older than the tested version is refused before the run starts, with the version it needs. A newer one that no longer accepts an option this route needs fails with a message that names the option.
+
+**Limits and the kill switch.** The relay takes one call at a time and refuses a call made while another is still running. The steps limit counts calls. The time limit and the kill switch are checked before each call and four times a second between calls. When one ends the run, Deorbital ends the CLI process, closes the relay and calls off the laptop's action, and the reply says which limit stopped it. The CLIs report no cost per step, so the spend limit is not checked on this route; the daily cap still counts what each finished run reported. In place of tokens, the activity log shows each run's steps and time.
+
+**Privacy.** Zero-retention routing is for OpenRouter only. On this route each screenshot, tool result and window title goes to Anthropic (Claude Code) or OpenAI (Codex) under the terms of your own plan.
 
 ### What is stored, for how long, and what leaves the machine
 
@@ -411,6 +433,7 @@ Database backups (`DEORBITAL_BACKUP_HOURS`) copy `app.db`, so a screenshot can o
 What leaves the server:
 
 - **To the model's provider, through OpenRouter:** each screenshot the bot is shown (only the newest stays in the conversation), the tool results, and the window titles in them. When the bot's model has a zero-data-retention endpoint that takes tools on OpenRouter's list (`GET /api/v1/endpoints/zdr`), every request of a computer run is sent with `"provider": {"zdr": true}`, so OpenRouter routes it only to zero-retention endpoints. OpenRouter also counts "Safety Retention" endpoints, which may keep prompts and screenshots to look for abuse, and self-serve accounts allow them by default. No request field can turn them off: turn off Safety Retention in your OpenRouter privacy settings to rule them out. A model with no zero-retention endpoint is used without the flag, and its provider's own retention rules apply. When the list cannot be read, the run asks for zero retention anyway, so a model without it may then be refused. The list is read at most once an hour.
+- **To Anthropic or OpenAI, for a bot on the Claude or Codex CLI:** the same as above, under your own plan's terms. There is no zero-retention routing on this route.
 - **To the laptop:** each approved action, the bot's allowed apps, and a secret's value after you approve its `type_secret`. The link is signed but not encrypted, so a secret crosses it in the clear unless the server's address is HTTPS.
 - **Nothing else** leaves the server. A never-capture window is blacked out on the laptop before the screenshot is sent, and its title is never sent.
 
@@ -506,7 +529,7 @@ Use the paperclip button (**Attach files**) next to the message box to attach fi
 ## What Deorbital does not do
 
 - A shell tool. None of Deorbital's own tools runs commands. A bot on the Claude or Codex CLI can run whatever that tool's own settings allow, an MCP server can offer anything its program can do, and a bot with the computer tool can type into a terminal on a paired laptop.
-- Computer use on Wayland, macOS or Windows, or with a bot on the Claude or Codex CLI. See [Computer use](#computer-use).
+- Computer use on Wayland, macOS or Windows, or on a Claude or Codex CLI shared by more than one person. See [Computer use](#computer-use).
 - Accounts for more than one person. It is built for one person on their own machine, with one password. See [Sign-in](#sign-in).
 
 A hosted version of Deorbital is possible later. For now it is self-hosted only.
