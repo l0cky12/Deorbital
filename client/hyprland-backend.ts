@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readlinkSync } from "node:fs";
+import { basename } from "node:path";
 import type { Button, Direction, WindowInfo } from "../src/devices/actions.ts";
 import { HYPRLAND_PLATFORM, type Backend, type Point, type Rect, type Size, type WindowId } from "./backend.ts";
 import {
@@ -48,13 +49,20 @@ export interface HyprlandBackendOptions {
   encode?: (image: Raster, quality: number) => Buffer;
 }
 
-/** The name of a process from `/proc`, or "" when it cannot be read. */
+/**
+ * The name of a process from `/proc`, or "" when it cannot be read: the executable's file name, which is whole, and else
+ * `comm`, which the kernel cuts to 15 characters. A window's title and class are matched as well, so "" is not "allowed".
+ */
 function programOf(pid: number): string {
   if (!(pid > 0)) return "";
   try {
-    return readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+    return basename(readlinkSync(`/proc/${pid}/exe`).replace(/ \(deleted\)$/, ""));
   } catch {
-    return "";
+    try {
+      return readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+    } catch {
+      return "";
+    }
   }
 }
 

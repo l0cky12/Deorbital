@@ -25,6 +25,9 @@ export interface FClient {
   address: string;
   class: string;
   title: string;
+  /** What the window was called when it opened. Defaults to its title. */
+  initialTitle?: string;
+  initialClass?: string;
   at: [number, number];
   size: [number, number];
   workspace: { id: number; name: string };
@@ -171,7 +174,7 @@ export function fakeDesktop(over: Partial<Desk> = {}): { exec: Exec; calls: Call
                 y: m.y,
                 transform: m.transform ?? 0,
                 activeWorkspace: workspaceJson(m.workspace),
-                specialWorkspace: m.special ? { id: -98, name: m.special } : { id: 0, name: "" },
+                specialWorkspace: m.special ? { id: -98, name: m.special } : { address: "", type: "", name: "" },
                 focused: m.focused === true,
                 disabled: false,
                 mirrorOf: m.mirrorOf ?? "none",
@@ -191,8 +194,8 @@ export function fakeDesktop(over: Partial<Desk> = {}): { exec: Exec; calls: Call
           monitor: id(c.monitor),
           class: c.class,
           title: c.title,
-          initialClass: c.class,
-          initialTitle: c.title,
+          initialClass: c.initialClass ?? c.class,
+          initialTitle: c.initialTitle ?? c.title,
           pid: c.pid ?? 0,
           pinned: c.pinned ?? false,
           fullscreen: c.fullscreen ?? 0,
@@ -229,7 +232,9 @@ export function fakeDesktop(over: Partial<Desk> = {}): { exec: Exec; calls: Call
       const o = args[args.indexOf("-o") + 1]!;
       const m = desk.monitors.find((x) => x.name === o);
       if (!m) throw new HyprlandError("grim failed: no such output");
-      const size = desk.grimSize ?? logicalSize({ width: m.width, height: m.height, scale: m.scale ?? 1, transform: m.transform ?? 0 });
+      // Without `-s 1` grim draws at the output's physical size, as the real one does at any scale but 1.
+      const scaled = args.join(" ").includes("-s 1");
+      const size = desk.grimSize ?? (scaled ? logicalSize({ width: m.width, height: m.height, scale: m.scale ?? 1, transform: m.transform ?? 0 }) : { width: m.width, height: m.height });
       return args.includes("ppm") ? ppm(size.width, size.height) : jpeg(size.width, size.height);
     }
     if (command === "wl-paste") return out(desk.clipboard);

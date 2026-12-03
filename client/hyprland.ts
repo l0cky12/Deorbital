@@ -170,6 +170,13 @@ function list(json: string, what: string): Record<string, any>[] {
   return rows;
 }
 
+/** The scratchpad drawn over a monitor, "" for none. A monitor that does not say is refused: it could have one open. */
+function specialOf(r: Record<string, any>): string {
+  const w = r.specialWorkspace;
+  if (typeof w !== "object" || w === null) throw new HyprlandError(`hyprctl did not say whether a scratchpad is open over ${String(r.name)}`);
+  return w.name || Number(w.id) ? String(w.name || w.id) : "";
+}
+
 export function parseMonitors(json: string): Monitor[] {
   return list(json, "monitors").map((r) => {
     const mirror = r.mirrorOf;
@@ -183,7 +190,7 @@ export function parseMonitors(json: string): Monitor[] {
       y: num(r.y, "a monitor position"),
       transform: num(r.transform, "a monitor rotation"),
       workspace: String(r.activeWorkspace?.name ?? ""),
-      special: r.specialWorkspace && (r.specialWorkspace.name || Number(r.specialWorkspace.id)) ? String(r.specialWorkspace.name || r.specialWorkspace.id) : "",
+      special: specialOf(r),
       focused: r.focused === true,
       disabled: r.disabled === true,
       mirrored: typeof mirror === "string" ? !["", "none", "-1"].includes(mirror) : typeof mirror === "number" ? mirror >= 0 : false,
@@ -639,7 +646,13 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
       } catch (err) {
         throw err instanceof KeyRefused ? new HyprlandError(`no key press: ${err.message}`) : err;
       }
-      await run("wtype", wtypeArgs(pressed), undefined, signal);
+      try {
+        await run("wtype", wtypeArgs(pressed), undefined, signal);
+      } catch (err) {
+        // A wtype that failed or was killed with a modifier down leaves it down (finding 13). Let go before the error goes on.
+        if (pressed.modifiers.length > 0) await run("wtype", RELEASE_ARGS).catch(() => {});
+        throw err;
+      }
     },
 
     async releaseModifiers() {

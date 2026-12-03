@@ -66,7 +66,7 @@ async function run(): Promise<unknown> {
       return (await h.monitors()).map((m) => ({ ...m, logical: logicalSize(m) }));
     case "layers": {
       const all = (await h.layers()).filter((l) => l.level >= 2);
-      return { allowed: config.allowedLayers ?? null, up: all.map((l) => ({ monitor: l.monitor, level: l.level, namespace: l.namespace, size: l.size })), notAllowed: [...new Set(unknownLayers(all, config.allowedLayers).map((l) => l.namespace))] };
+      return { allowed: config.allowedLayers ?? null, up: all.map((l) => ({ monitor: l.monitor, level: l.level, namespace: l.namespace, at: l.at, size: l.size })), notAllowed: [...new Set(unknownLayers(all, config.allowedLayers).map((l) => l.namespace))] };
     }
     case "convert": {
       need(3);
@@ -140,7 +140,12 @@ async function run(): Promise<unknown> {
       return { ok: true, text: await h.paste() };
     case "step": {
       need(1);
-      const raw: unknown = JSON.parse(await stdin());
+      let raw: unknown;
+      try {
+        raw = JSON.parse(await stdin());
+      } catch {
+        throw new HyprlandError("the step on standard input is not valid JSON"); // the parser's own message could quote a secret
+      }
       const step = parseStep(raw);
       const backend = await openHyprlandBackend({ sandbox, monitor: args[0], allowedLayers: config.allowedLayers, watchMs: 0 });
       try {

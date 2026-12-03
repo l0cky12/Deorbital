@@ -249,7 +249,7 @@ n=$(lines "$LOG1"); R=$(act '{"type":"type","text":"one\ntwo"}'); sleep 0.3
 check "a type action presses Return for a newline" "$(jq -r .ok <<< "$R")/$(keys_after "$LOG1" "$n")" "true/o n e Return t w o"
 SECRET="abc 123
 xyz"
-n=$(lines "$LOG1"); R=$(act "$(jq -cn --arg t "$SECRET" '{type:"type_secret",text:$t}')"); sleep 0.3
+n=$(lines "$LOG1"); R=$(act "$(printf '%s' "$SECRET" | jq -Rsc '{type:"type_secret",text:.}')"); sleep 0.3
 check "a type_secret action types the secret, newline as Return" "$(jq -r .ok <<< "$R")/$(keys_after "$LOG1" "$n")" "true/a b c space 1 2 3 Return x y z"
 check "the answer to type_secret does not contain the secret" "$(grep -c -e 'abc' -e 'xyz' <<< "$R")" "0"
 check "no wtype argument ever held typed text: every typing call was just '-' (standard input)" "$(grep -v -x -e '-' -e '-M .*' -e '-k .*' -e '-m .*' "$WTYPE_ARGV" | wc -l)" "0"

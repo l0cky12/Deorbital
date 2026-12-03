@@ -33,7 +33,7 @@ test("the file's monitor, sandbox and allowed panels are read, and an empty list
   }
 });
 
-test("environment variables win over the file, and an empty DEORBITAL_ALLOWED_LAYERS means no panel takes the keyboard", () => {
+test("environment variables win over the file, and an empty DEORBITAL_ALLOWED_LAYERS means no panel is known to be safe", () => {
   const dir = home({ monitor: "left", allowedLayers: ["bar"] });
   try {
     const c = readHyprlandConfig(dir, { DEORBITAL_MONITOR: "right", DEORBITAL_SANDBOX: "other", DEORBITAL_ALLOWED_LAYERS: "a, b ,,c" });

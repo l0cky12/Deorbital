@@ -459,7 +459,7 @@ test("with no list of allowed panels, every input is refused and nothing is sent
   assert.equal(d.calls.some((c) => c.args[0] === "dispatch"), false);
 });
 
-test("an empty list means the owner said no panel takes the keyboard, so a desktop with no panels works", async () => {
+test("an empty list is a choice: no panel is known to be safe, so a desktop with no panels works and any panel that is up refuses", async () => {
   const d = fakeDesktop({ clients: [client({ address: W1 })], active: W1 });
   await hyprland(d.exec, SANDBOX, []).type("M1", "hello");
   assert.equal(inputCalls(d.calls).length, 1);

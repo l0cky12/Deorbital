@@ -14,7 +14,8 @@ export interface HyprlandConfig {
   sandbox: string;
   /**
    * Namespaces of the top and overlay layer surfaces (bar, notifications) the owner has said never take the keyboard.
-   * Undefined means the owner has not chosen yet, and all input is refused. An empty list means "none do".
+   * Undefined means the owner has not chosen yet, and all input is refused. An empty list is a choice: no panel is known to
+   * be safe, so any top or overlay layer that is up refuses input. That is right for a desktop with no bar.
    */
   allowedLayers: string[] | undefined;
 }
@@ -27,7 +28,7 @@ const asString = (v: unknown, what: string, file: string): string | undefined =>
   return v.trim();
 };
 
-/** Reads `hyprland.json`, then `DEORBITAL_MONITOR`, `DEORBITAL_SANDBOX` and `DEORBITAL_ALLOWED_LAYERS` (names separated by commas, empty for none). */
+/** Reads `hyprland.json`, then `DEORBITAL_MONITOR`, `DEORBITAL_SANDBOX` and `DEORBITAL_ALLOWED_LAYERS` (names separated by commas; empty means no panel is known to be safe). */
 export function readHyprlandConfig(home: string, env: NodeJS.ProcessEnv = process.env): HyprlandConfig {
   const file = hyprlandConfigFile(home);
   let raw: Record<string, unknown> = {};

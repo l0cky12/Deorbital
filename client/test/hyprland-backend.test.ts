@@ -512,9 +512,10 @@ test("an aborted action rejects with the signal's reason and releaseHeld lets go
   control.abort(new Error("Stop everything"));
   await assert.rejects(b.key("ctrl+s", control.signal), /Stop everything/);
   await assert.rejects(b.type("x", control.signal), /Stop everything/);
-  assert.deepEqual(inputCalls(d.calls), []);
+  const releaseOnly = (a: string[]) => a.length > 0 && a.every((x, i) => (i % 2 === 0 ? x === "-m" : /^(shift|ctrl|alt|logo|altgr)$/.test(x)));
+  assert.ok(inputCalls(d.calls).every((c) => releaseOnly(c.args)), "nothing was pressed or typed; at most a modifier was let go");
   await b.releaseHeld();
-  const [release] = inputCalls(d.calls);
+  const release = inputCalls(d.calls).at(-1);
   assert.equal(release!.command, "wtype");
   assert.ok(release!.args.every((a, i) => (i % 2 === 0 ? a === "-m" : /^(shift|ctrl|alt|logo|altgr)$/.test(a))));
   assert.equal(release!.input, undefined);
@@ -547,6 +548,68 @@ test("an action stopped while it holds a modifier goes through the shared deskto
   assert.deepEqual(wtypes[0], ["-M", "ctrl", "-k", "s", "-m", "ctrl"]);
   assert.ok(wtypes.some((a) => a.length > 0 && a.every((x, i) => (i % 2 === 0 ? x === "-m" : /^(shift|ctrl|alt|logo|altgr)$/.test(x)))), "the release came after the stop");
   b.close();
+});
+
+test("a key press that fails with a modifier down lets go of it before the error goes on, even when nothing was aborted", async () => {
+  const d = desk();
+  const b = await open(d);
+  d.desk.fail = { "wtype -M": "wtype crashed" };
+  await assert.rejects(b.key("ctrl+s", signal), /wtype crashed/);
+  const calls = inputCalls(d.calls).map((c) => c.args);
+  assert.deepEqual(calls[0], ["-M", "ctrl", "-k", "s", "-m", "ctrl"]);
+  assert.ok(calls[1]!.every((a, i) => (i % 2 === 0 ? a === "-m" : /^(shift|ctrl|alt|logo|altgr)$/.test(a))), "the release followed");
+  b.close();
+});
+
+test("layers are in layout pixels, so on a monitor that is not at the origin a bar refuses clicks and an unknown layer is painted where it is", async () => {
+  const d = desk({
+    monitors: [monitor({ name: "M0", x: 0, workspace: { id: 3, name: "3" } }), monitor({ name: "M1", x: -1920, y: 100, focused: true })],
+    layers: [
+      { monitor: "M1", level: 2, namespace: "bar", x: -1920, y: 100, w: 1920, h: 40 },
+      { monitor: "M1", level: 3, namespace: "stranger", x: -1820, y: 600, w: 100, h: 50 },
+    ],
+    clients: [client({ address: W1, monitor: "M1", at: [-1900, 200], size: [800, 600] })],
+  });
+  let seen: Raster | undefined;
+  const b = await open(d, { allowedLayers: ["bar"], encode: (image) => ((seen = image), Buffer.from("x")) });
+  await b.capture(b.screen, [], signal);
+  const at = (x: number, y: number) => [...seen!.rgb.slice((y * seen!.width + x) * 3, (y * seen!.width + x) * 3 + 3)];
+  assert.deepEqual(at(150, 520), [0, 0, 0], "the unknown layer, at 100,500 of this monitor's pixels");
+  assert.deepEqual(at(150, 20), [200, 100, 50], "the allowed bar is not painted");
+  d.desk.layers = d.desk.layers.filter((l) => l.namespace === "bar"); // the stranger closes, and input is possible again
+  await assert.rejects(b.click({ x: 300, y: 20 }, "left", 1, signal), /panel \(bar\)/);
+  await b.click({ x: 300, y: 300 }, "left", 1, signal);
+  assert.deepEqual(d.desk.cursor, { x: -1620, y: 400 });
+  b.close();
+});
+
+test("grim is always asked for one pixel per layout pixel: without -s 1 it would draw the physical size", async () => {
+  const d = desk({ monitors: [monitor({ name: "M1", focused: true, width: 1000, height: 500, scale: 2 })] });
+  const b = await open(d, { encode: () => Buffer.from("x") });
+  await b.capture(b.screen, [], signal);
+  const grim = d.calls.find((c) => c.command === "grim")!;
+  assert.deepEqual(grim.args.slice(0, 2), ["-s", "1"]);
+  b.close();
+});
+
+test("a window's original title and class are matched too, so a page that renames itself stays blanked", async () => {
+  const d = desk({ clients: [client({ address: W1 }), client({ address: "0x8800", at: [300, 300], title: "new tab", initialTitle: "my bank statement", class: "browser", initialClass: "bankapp" })] });
+  const b = await open(d);
+  assert.equal((await b.privateWindows(["bank statement"], signal)).size, 1);
+  assert.equal((await b.privateWindows(["bankapp"], signal)).size, 1);
+  assert.equal((await b.privateWindows(["new tab"], signal)).size, 1);
+  b.close();
+});
+
+test("a monitor that does not say whether a scratchpad is open is not trusted", async () => {
+  const d = desk();
+  const real = d.exec;
+  const exec: typeof real = async (c, a, i, sg) => {
+    const out = await real(c, a, i, sg);
+    if (c === "hyprctl" && a.join(" ") === "-j monitors") return Buffer.from(JSON.stringify(JSON.parse(out.toString()).map(({ specialWorkspace: _gone, ...rest }: Record<string, unknown>) => rest)));
+    return out;
+  };
+  await assert.rejects(openHyprlandBackend({ exec, allowedLayers: [], watchMs: 0 }), /did not say whether a scratchpad/);
 });
 
 // ---- what belongs to phase 3

@@ -31,7 +31,7 @@ the live case was run again for real (runbook section 11). The first run's evide
 ## Evidence
 
 Run again with `docs/hyprland-proof/runbook.sh <monitor>` and `docs/hyprland-proof/killswitch.sh test`. Output is in
-`docs/hyprland-proof/evidence/`. Each runbook run is 32 checks, 32 passed, on each monitor.
+`docs/hyprland-proof/evidence/`. In phase 1 each runbook run was 32 checks; phase 2 extended it to 82 (results below).
 
 | Done-when item | Result | Evidence |
 |---|---|---|
@@ -42,7 +42,7 @@ Run again with `docs/hyprland-proof/runbook.sh <monitor>` and `docs/hyprland-pro
 | `wtype`: ASCII, newline as Return, simple keys | yes, plus Tab, Escape, arrows and non-ASCII | `evidence/*/results.txt` |
 | Refused when another workspace is active | yes, on the real desktop: screenshot, move, click, scroll, type and key were refused and the decoy window received nothing | `evidence/*/results.txt` |
 | Kill bind stops a hung service | the command the bind runs stopped a SIGTERM-ignoring and a SIGSTOP-frozen unit; the physical key press is not proven | `evidence/kill-switch-test.txt` |
-| CLI or module with mocked-subprocess tests, every command also run for real | `client/hyprland.ts`, `client/hyprland-probe.ts`, 23 unit tests | `client/test/hyprland.test.ts` |
+| CLI or module with mocked-subprocess tests, every command also run for real | `client/hyprland.ts`, `client/hyprland-probe.ts`, unit tests | `client/test/hyprland*.test.ts` |
 | Timing | below | `evidence/*/timing.json` |
 | No `ydotool`, `/dev/uinput` or `run_command` | a test asserts that only hyprctl, grim, wlrctl, wtype, wl-copy and wl-paste are ever run | `client/test/hyprland.test.ts` |
 
@@ -140,7 +140,7 @@ and reading the surface-local point it got, which was the pointer position minus
     any top-level or overlay-level layer is up that is not on the owner's allowed list, on any monitor. Background and
     bottom layers cannot take the keyboard and are not counted. The list is the owner's and differs on every desktop, so it
     is client configuration (`hyprland.json` in the client's home, or `DEORBITAL_ALLOWED_LAYERS`), never a built-in
-    default, and with no list at all every input is refused. An empty list is a choice: no panel takes the keyboard. The
+    default, and with no list at all every input is refused. An empty list is a choice: no panel is known to be safe, so any top or overlay layer that is up refuses input, which suits a desktop with no bar. The
     list says "never takes the keyboard" and nothing about privacy (finding 15). Proven live: with the sandbox window
     focused, the owner's own panel `quickshell-timer` was opened, all five input commands and the click, type and key actions were
     refused with a sentence naming the layer, the keyboard target was refused too, `wev` received nothing, and after the
@@ -167,6 +167,10 @@ and reading the surface-local point it got, which was the pointer position minus
     a desktop where a full-size canvas is not on the list every screenshot is black (and every input is refused anyway).
     The layers that are on the list are not painted: a notification pop-up on an allowed layer would be in a screenshot,
     which is the open risk from finding 6. Pause notifications while the bot is in control, or leave that layer off the list.
+    Layer positions in `hyprctl -j layers` are layout pixels (a layer on the monitor at x=1024 has x=1024), the same frame
+    as windows and the pointer, and the client subtracts the monitor's position to get screenshot pixels. The list matches
+    by namespace only: a shell that puts its bar and its launcher under one namespace would let the launcher through once
+    the owner allows that namespace, so allow a namespace only when nothing under it takes the keyboard.
 16. **At a fractional scale.** The runbook passed 82 of 82 at scale 1.25 (layout 2048x864), including the pixel to pointer
     conversion at the corners and four clicks inside the test window. Asking for 1.5 on a 2560x1080 mode made Hyprland
     choose 1.6 (1600x675), so the non-whole size 1706.67 did not come up on this version, and `grim -s 1` gave exactly the
@@ -183,11 +187,16 @@ and reading the surface-local point it got, which was the pointer position minus
     removed, and then pressed). The binds are read from `hyprctl -j binds` before every key press, in the submap Hyprland is
     in now. Binds written as `code:N` show up with `key: ""` and a `keycode`, and the client cannot tell which key that is
     without the keymap, so a key combination is refused whenever any such bind has the same modifiers. That can refuse
-    more than needed. It never refuses less.
+    more than needed. It never refuses less. Typed text gets the same check against the binds of the submap Hyprland is in
+   (a resize submap that binds h, j, k and l would act on typed letters), before every chunk, and a bare `code:N` bind
+   or a catch-all bind in that submap refuses all typing.
 19. **Never-capture.** With `wev` on the owner's list the test window was black in the screenshot (mean brightness 0.004
     against 0.67 without the rule), `locate` refused it, a click and typing aimed at it were refused, and `wev` got
     nothing. A window is matched by title, class, original title, original class and program name, and a pinned window
-    from another workspace that shows over the sandbox counts. If the window list or the layer list cannot be read, no
+    from another workspace that shows over the sandbox counts. A window dragged half onto the monitor is found by where it is,
+   since Hyprland reports it on the monitor that holds its centre. The program name is the executable's file name from
+   `/proc/<pid>/exe`, falling back to `comm`, which the kernel cuts to 15 characters; a process that cannot be read has no
+   program name, and its title and class are still matched. If the window list or the layer list cannot be read, no
     screenshot is made.
 20. **The old dispatcher form is sent as one argument** (`movecursor X Y`) so that a negative coordinate is not read as a
     flag by `hyprctl`. It is covered by unit tests only, because this Hyprland answers it with a syntax error.
@@ -268,8 +277,14 @@ Not done:
 
 - **The physical kill key.** See above. One press by the owner, in phase 3.
 - **The real `deorbital-client.service`.** Phase 3 writes it. A dummy unit stood in.
-- **The lock screen.** Nothing in `hyprctl` says the session is locked, so the client cannot tell. A bot typing then would
-  be typing into the lock screen.
+- **The lock screen. This fails open.** A session lock is not a layer and nothing in `hyprctl` says the session is locked,
+  so the client cannot tell. `hyprctl -j activewindow` goes stale and the checks pass, so a bot could type into the lock
+  screen, which means guessing a password. Do not leave the client running while the screen can lock. This needs an owner
+  decision (for example stopping the client from the idle or lock hook) and is not solved here.
+- **The runbook and `killswitch.sh` are Lua only** (`hl.dsp.*`, `hyprctl eval`), so they cannot run on a `hyprland.conf`
+  desktop. The client's own dispatcher has the fallback and both forms are unit tested. The hyprlang kill bind was never run.
+- **With no never-capture rules the window list is not read**, so a screenshot is made even if `hyprctl clients` is down.
+  There is nothing to hide, and every input reads the layers and the focus itself.
 - **A notification pop-up on an allowed overlay layer** is in screenshots (finding 15).
 - **Hyprland versions other than 0.57.2.** Repeat the runbook after an update: `wtype` did not fire the owner's binds here
   (finding 4), and that was on one version.
