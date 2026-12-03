@@ -1,6 +1,6 @@
 # Media for the README
 
-Everything here is used by the [README](../../README.md). The files are small on purpose: 2.4 MB in all.
+Everything here is used by the [README](../../README.md). The files are small on purpose: 3.0 MB in all.
 
 | File | What it shows |
 | --- | --- |
@@ -15,7 +15,9 @@ Everything here is used by the [README](../../README.md). The files are small on
 
 GIFs play inline on GitHub, so the README uses them in place of video files.
 
-`approval.png` and `approval.gif` were retaken on 2 December 2026 from the branch that removed Settings' Tool permissions page and the Always allow button, so the card shows Approve and Deny only. Only the `approval` phase of `capture.mjs` was rerun. Its `setup` phase no longer runs unchanged, because the starter bot Milo now exists and the script does not expect it. The other media is as first taken.
+`approval.png` and `approval.gif` were retaken on 2 December 2026 from the branch that removed Settings' Tool permissions page and the Always allow button, so the card shows Approve and Deny only. Only the `approval` phase of `capture.mjs` was rerun.
+
+`first-run.gif`, `provider.png`, `create-bot.png` and `first-message.png` were retaken on 3 December 2026 from the branch that removed Settings' Bots section (#174). The `setup` phase now makes the bot in the chat page's New bot dialog, after the starter bot Milo that adding the provider makes, so those captures show Milo too. `sign-in-first-run.png` and `welcome.png` came out the same and were kept. The other media is as first taken.
 
 ## Where the media came from
 

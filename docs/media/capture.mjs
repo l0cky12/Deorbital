@@ -88,7 +88,7 @@ async function chatWith(page, bot, message) {
 }
 
 const phases = {
-  // First run on an empty app: sign-in with the setup code, add a provider, create a bot, send the first message.
+  // First run on an empty app: sign-in with the setup code, add a provider, create a bot on the chat page, send the first message.
   async setup() {
     const code = readFileSync(APP_LOG, "utf8").match(/setup code: (\S+)/)?.[1];
     if (!code) throw new Error(`no setup code in ${APP_LOG}: is this a fresh start?`);
@@ -116,21 +116,21 @@ const phases = {
     await sleep(900);
     await page.locator("#provider-form").scrollIntoViewIfNeeded();
     await shot(page, "provider");
-    await page.goto(APP + "/settings#/settings/bots");
-    await page.locator("#bot-form").waitFor();
+    // The provider made the starter bot Milo, so the chat page opens on Milo; a bot of your own starts from the sidebar's +.
+    await page.goto(APP + "/");
+    await page.getByRole("textbox", { name: "Message" }).waitFor();
+    await sleep(900);
+    await page.getByRole("button", { name: "Add a bot" }).click();
+    await page.locator("#bot-dialog").waitFor();
     await type(page.locator("#bot-name"), "Scout");
     await type(page.locator("#bot-instructions"), "You are Scout, a helpful assistant. Keep answers short.", 14);
     await page.locator("#bot-model").fill("");
     await type(page.locator("#bot-model"), "fake/alpha");
     await sleep(500);
-    await page.locator("#bot-form-title").evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await sleep(500);
-    await shot(page, "create-bot"); // the filled-in form, before Create bot clears it
+    await shot(page, "create-bot"); // the filled-in dialog, before Create bot closes it
     await page.getByRole("button", { name: "Create bot" }).click();
-    await page.getByText("Created Scout").waitFor();
-    await sleep(1000);
-    await page.goto(APP + "/");
-    await page.getByRole("textbox", { name: "Message" }).waitFor();
+    await page.locator("#bot-dialog").waitFor({ state: "hidden" });
+    await page.getByRole("heading", { name: "Scout" }).first().waitFor(); // the chat opens on the new bot
     await sleep(900);
     await type(page.getByRole("textbox", { name: "Message" }), "Hello Scout, are you there?");
     await page.getByRole("button", { name: "Send" }).click();

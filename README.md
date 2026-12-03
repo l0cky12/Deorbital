@@ -4,7 +4,7 @@ Deorbital is a self-hosted, web-first personal agent app. You run it on your own
 
 ![A first run on an empty data folder: set a password, add a provider, create a bot and send the first message](docs/media/first-run.gif)
 
-*A first run on an empty data folder, 17 seconds. The model replies in this clip and in every capture below come from a stand-in for the provider, so no real key or model is involved. [How the media was made](docs/media/README.md).*
+*A first run on an empty data folder, 23 seconds. The model replies in this clip and in every capture below come from a stand-in for the provider, so no real key or model is involved. [How the media was made](docs/media/README.md).*
 
 ## Status
 
@@ -32,7 +32,7 @@ flowchart TD
     refuse -->|"so does the refusal"| run
 ```
 
-- **Bots.** You create them in Settings. A new bot has no tools and no skills on. See [How a bot works](#how-a-bot-works).
+- **Bots.** You create them on the chat page, with the **+** in the sidebar, and change them in the bot panel beside the chat. A new bot has no tools and no skills on. See [How a bot works](#how-a-bot-works).
 - **Chat.** Pick a bot on the chat page and write. A message you send runs at once, and the reply streams in. Chats are saved, and Ctrl+K searches all of them.
 - **Tools and approvals.** Tools are what let a bot do things: search and browse the web, make HTTP requests, read and write files in its workspace, keep notes, ask you a question, hand a task to another bot, use MCP servers, and use a paired laptop's screen. Web, HTTP, MCP and laptop actions wait for you, and the local tools run without asking. When a tool waits, the chat shows a card with **Approve** and **Deny**. A request nobody answers in 15 minutes is denied, and the bot carries on without that call. See [Approvals](#what-v1-includes).
 - **Runs you did not start.** A webhook wake, a trigger, a watch and a helper bot all start runs from text you did not write. These runs ask before every tool call, even for a tool set to allow. A tool set to block stays blocked everywhere.
@@ -68,8 +68,8 @@ Real captures of the app, taken by a script driving it in a headless browser, on
 
 | Creating a bot | The first message |
 | --- | --- |
-| <img src="docs/media/create-bot.png" alt="Settings, Bots, with the new bot form filled in: name, instructions, provider, model" width="440"> | <img src="docs/media/first-message.png" alt="A chat with a bot, answered by the echoing stand-in provider" width="440"> |
-| A name, instructions, a provider and a model. Tools and skills start off. | The stand-in provider echoes the message back. |
+| <img src="docs/media/create-bot.png" alt="The chat page's New bot dialog filled in: name, instructions, provider, model" width="440"> | <img src="docs/media/first-message.png" alt="A chat with a bot, answered by the echoing stand-in provider" width="440"> |
+| A name, instructions, a provider and a model. Tools and skills start off; turn them on in the bot panel. | The stand-in provider echoes the message back. |
 
 | A chat | An approval prompt |
 | --- | --- |
@@ -106,7 +106,7 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Deorbital has no runtime 
    - **OpenRouter**: paste an API key. Deorbital checks it with OpenRouter, then stores it encrypted. It is never shown again.
    - **Claude CLI** or **Codex CLI**: install the tool and sign in to it first. Deorbital runs `claude` or `codex` from your `PATH` and uses that login. Set `DEORBITAL_CLAUDE_COMMAND` or `DEORBITAL_CODEX_COMMAND` to use another command.
    - **No key yet?** See [Try it with no API key](#try-it-with-no-api-key).
-4. **Create a bot** in Settings: a name, instructions, a provider and model, and the tools it may use. A new bot has no tools and no skills on.
+4. **Create a bot** on the chat page: choose **Create a bot** on the first-run page, or the **+** at the top of the sidebar, and give it a name, instructions, a provider and model. A new bot has no tools and no skills on; turn on the ones it may use in its bot panel, beside the chat.
 5. Go back to the chat page and send a message.
 
 Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits on the chat page, and the bell there shows what needs you.
@@ -411,7 +411,7 @@ A bot with the **Use a laptop's screen** tool (`computer`) can look at a paired 
 
 - **Your own devices only.** The only supported targets are laptops you own. Try it first on a throwaway machine or virtual machine with no real accounts or personal files on it, as the [proof of concept](docs/computer-use-poc.md) did.
 - **Any provider.** On an OpenRouter model the tool runs in Deorbital's own tool loop. On the Claude or Codex command-line tool it runs through a relay, with the same approvals, allowed apps, limits and record: see [On the Claude or Codex CLI](#on-the-claude-or-codex-cli). A run with the tool never uses the fallback model, since its coordinates and limits belong to the bot's own model.
-- **Setup.** In Settings, under Bots, turn on the tool and pick the laptop. Each bot also has its own limits for one run: steps (default 30, each one round of tool calls), minutes (default 15) and spend in US dollars (default 0.25).
+- **Setup.** In the bot's panel on the chat page, open **Tools it may use**, turn on the tool and pick the laptop. Each bot also has its own limits for one run: steps (default 30, each one round of tool calls), minutes (default 15) and spend in US dollars (default 0.25).
 - **Allowed apps.** Each bot has a list of the apps it may click and type in, one per line: a program or window class, such as `firefox`, optionally with a colon and words its window title must contain, such as `firefox: GitHub`. The list starts empty, and with it empty the bot can take screenshots and wait but not act. Before asking you, the server asks the laptop which window the action reaches. An action on any other window is refused without a card and logged as Refused, with the window. The laptop checks again just before it acts, since the window may have changed while the card waited. A web page sets its own title, so a title rule keeps a bot away from the wrong tab by mistake but does not stop a hostile page; the app part cannot be set by a page.
 - **Actions.** Screenshot, click (left, right or middle), double-click, move, type, key (`Return`, `ctrl+s`), scroll, wait, and type a secret. Points are in the pixels of the latest screenshot. Any action but a screenshot or a wait is refused until there is a screenshot to show you, and a point off the screen is refused, both without asking you. The model gets one action per step, so each one is aimed at a screen it has seen.
 - **Every action waits for your approval**, even when the tool's rule is allow, except key presses in a window you approved a click into (next point). A rule of block still blocks. The card shows the window the action reaches, and the latest screenshot with the proposed point marked on it. Clicks and key presses cannot be undone, so there is no Undo. **Stop everything** on the card, or in the Devices card, ends the run, and so does revoking the laptop. A run on OpenRouter holds the laptop from its first computer call, so a Stop pressed before then does not end it, and its first action still waits for your approval. A run on the Claude or Codex CLI holds it from its start.
@@ -431,7 +431,7 @@ A bot with the **Use a laptop's screen** tool (`computer`) can look at a paired 
 - Anthropic allows "an end user ... signing in to the unmodified Claude Code binary with their own Claude subscription". Products and the Agent SDK "should use API key authentication". Limits assume "ordinary, individual usage". `--bare`, which never reads a subscription login, "will become the default for -p".
 - OpenAI says `codex exec` "reuses saved CLI authentication by default", but that API keys are "the right default for automation". Its Terms of Use ban circumventing rate limits and "programmatically extract[ing] ... Output".
 
-One owner on the unmodified CLI is likely fine, but it is a gray zone, so this route stays single-owner. Turn it on in Settings, under Bots: give a bot on the Claude or Codex CLI the **Use a laptop's screen** tool. The settings say what the route sends where before you save.
+One owner on the unmodified CLI is likely fine, but it is a gray zone, so this route stays single-owner. Turn it on in the bot's panel on the chat page: give a bot on the Claude or Codex CLI the **Use a laptop's screen** tool. The settings say what the route sends where before you save.
 
 **How it works.** For each run Deorbital starts a small MCP server on `127.0.0.1` with a random token, the relay. It offers the CLI one tool, `computer`, with the same actions as above. The relay does nothing itself: every call goes through the same code as the OpenRouter route, so it waits for your approval card (or runs without one only where an OpenRouter run would, as a key press in a window you approved a click into), is refused outside the allowed apps or on another window, counts against the limits, and goes in the activity log. A `type_secret` call names the secret; the CLI never sees its value. The approval wait is inside Deorbital, not in the CLI's settings, so nothing in the CLI's own config can skip it.
 
