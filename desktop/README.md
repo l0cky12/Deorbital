@@ -40,7 +40,7 @@ The address must start with `http://` or `https://` and must not hold a user nam
 
 A server on another machine also needs that host name in its `DEORBITAL_ALLOWED_HOSTS`, the same as for a browser.
 
-The window only shows pages from that address (same scheme, host and port). A link to anywhere else, and any page's request to open a new window, does nothing for now.
+The window only shows pages from that address (same scheme, host and port). A link to anywhere else, and any page's request to open a new window, does nothing for now. A server redirect to another address is refused too, which leaves the window blank: the program prints `deorbital-desktop: refused to open a page on <scheme, host and port>` in the terminal when that happens. Set the address the server finally lands on, such as `https://` instead of `http://`.
 
 ## Wayland only
 
@@ -50,4 +50,4 @@ On some NVIDIA setups WebKitGTK draws a blank window on Wayland. `WEBKIT_DISABLE
 
 ## Hyprland
 
-The window's class is `io.github.l0cky12.Deorbital`, the `identifier` in `tauri.conf.json`. [`hyprland.conf`](hyprland.conf) has example rules keyed on it: paste them into `~/.config/hypr/hyprland.conf`, or add `source = /path/to/desktop/hyprland.conf` there. Check the class on your machine with `hyprctl clients`.
+The window's class is `io.github.l0cky12.Deorbital`, the `identifier` in `tauri.conf.json`. [`hyprland.conf`](hyprland.conf) has example rules keyed on it, in the `windowrule = match:class ...` syntax of Hyprland 0.53 and newer, with the older `windowrulev2` form and the Lua form in its comments. Paste them into `~/.config/hypr/hyprland.conf`, or add `source = /path/to/desktop/hyprland.conf` there. Check your version with `hyprctl version` and the class with `hyprctl clients`.

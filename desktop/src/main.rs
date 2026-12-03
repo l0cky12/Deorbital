@@ -48,7 +48,17 @@ fn main() {
                 .title("Deorbital")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(400.0, 500.0)
-                .on_navigation(move |url| address::same_origin(url, &allowed))
+                .on_navigation(move |url| {
+                    let ok = address::same_origin(url, &allowed);
+                    if !ok {
+                        // Only the origin: a path or query can carry a token.
+                        eprintln!(
+                            "deorbital-desktop: refused to open a page on {}",
+                            url.origin().ascii_serialization()
+                        );
+                    }
+                    ok
+                })
                 // Pages that ask for a new window (an external link, the chat page's "New window")
                 // get none: this first shell has one window and opens nothing else.
                 .on_new_window(|_, _| NewWindowResponse::Deny)

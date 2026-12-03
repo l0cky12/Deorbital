@@ -26,15 +26,17 @@ pub fn resolve(env_value: Option<&str>, config_file: Option<&str>) -> Result<Url
     Ok(Url::parse(DEFAULT_ADDRESS).expect("the default address parses"))
 }
 
+/// Errors never repeat the value: it can hold a password, and they are printed to the terminal.
 fn parse(value: &str) -> Result<Url, String> {
-    let url = Url::parse(value).map_err(|e| format!("is not an address ({e}): \"{value}\""))?;
+    let url = Url::parse(value).map_err(|e| format!("is not an address ({e})"))?;
     if url.scheme() != "http" && url.scheme() != "https" {
         return Err(format!(
-            "must start with http:// or https://, got \"{value}\""
+            "must start with http:// or https://, not {}:",
+            url.scheme()
         ));
     }
     if url.host_str().is_none_or(str::is_empty) {
-        return Err(format!("has no host name: \"{value}\""));
+        return Err("has no host name".to_string());
     }
     if !url.username().is_empty() || url.password().is_some() {
         return Err(
@@ -95,12 +97,23 @@ mod tests {
     }
 
     #[test]
-    fn an_address_with_a_password_is_refused() {
-        let err = resolve(Some("http://me:secret@127.0.0.1:3000"), None).unwrap_err();
-        assert!(
-            !err.contains("secret"),
-            "the error must not repeat the password: {err}"
-        );
+    fn no_error_repeats_a_password() {
+        for value in [
+            "http://me:secret@127.0.0.1:3000",
+            "ftp://me:secret@example.net",
+            "http://me:secret@[::1",
+        ] {
+            let err = resolve(Some(value), None).unwrap_err();
+            assert!(
+                !err.contains("secret"),
+                "the error must not repeat the password: {err}"
+            );
+            let err = resolve(None, Some(value)).unwrap_err();
+            assert!(
+                !err.contains("secret"),
+                "the error must not repeat the password: {err}"
+            );
+        }
     }
 
     #[test]
