@@ -1,0 +1,21 @@
+{
+  "monitor": "DP-4",
+  "screenshotMs": {
+    "n": 20,
+    "min": 18.9,
+    "median": 20.3,
+    "max": 28.1
+  },
+  "moveMs": {
+    "n": 20,
+    "min": 12.8,
+    "median": 13.4,
+    "max": 15.7
+  },
+  "clickMs": {
+    "n": 20,
+    "min": 10.1,
+    "median": 10.6,
+    "max": 11.6
+  }
+}

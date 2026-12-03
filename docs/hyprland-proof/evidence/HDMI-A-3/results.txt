@@ -1,0 +1,42 @@
+session type: wayland
+Hyprland 0.57.2 built from branch v0.57.2 at commit 11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947 clean (VERSION: bump to 0.57.2).
+packages: grim 1.5.0-2 slurp 1.5.0-2 wtype 0.4-2 wl-clipboard 1:2.3.0-1 jq 1.8.2-1 wlrctl 0.2.2-2 wev 1.1.0-1 
+node: v26.13.1
+uid is not 0: yes
+PASS  session type is wayland
+monitor HDMI-A-3: mode 2560x1080, scale 1, transform 0, position 1024,0, layout size 2560x1080
+PASS  the sandbox workspace is showing on HDMI-A-3
+PASS  the focused window is wev on the sandbox workspace
+wev window: at 1038,64 size 2532x1002 (layout pixels)
+PASS  grim -s 1 image is the monitor's layout size
+PASS  image pixel (x,y) is layout point (monitor position + x,y): the window region of the image equals grim's layout region
+PASS  move to image pixel 0,0 lands on layout point 1024,0 (hover only)
+PASS  move to image pixel 2559,0 lands on layout point 3583,0 (hover only)
+PASS  move to image pixel 0,1079 lands on layout point 1024,1079 (hover only)
+PASS  move to image pixel 2559,1079 lands on layout point 3583,1079 (hover only)
+PASS  move to image pixel 1280,540 lands on layout point 2304,540 (hover only)
+PASS  click at image pixel 24,74: wev got one left click at its own point 10,10
+PASS  click at image pixel 1280,565: wev got one left click at its own point 1266,501
+PASS  click at image pixel 2536,1056: wev got one left click at its own point 2522,992
+PASS  click at image pixel 114,1016: wev got one left click at its own point 100,952
+PASS  scroll down 3, up 2, right 1 reach wev as wheel steps (value120 = 8 per step)
+PASS  wtype types ASCII
+PASS  a newline in typed text presses Return (#146)
+PASS  plain keys Return, Tab, Escape, Left
+PASS  non-ASCII text
+PASS  a key combination is refused by the probe and nothing reaches wev
+PASS  hyprctl -j activewindow read
+PASS  wl-copy then wl-paste
+timing (HDMI-A-3, 20 runs, ms): {"screenshotMs":{"n":20,"min":31.8,"median":33.7,"max":48.3},"moveMs":{"n":20,"min":11.6,"median":13.6,"max":16.2},"clickMs":{"n":20,"min":9,"median":10.8,"max":14.3}}
+PASS  the decoy workspace is showing on HDMI-A-3
+PASS  off the sandbox, 'shot' is refused
+PASS  off the sandbox, 'move' is refused
+PASS  off the sandbox, 'click' is refused
+PASS  off the sandbox, 'scroll' is refused
+PASS  off the sandbox, 'type' is refused
+PASS  off the sandbox, 'key' is refused
+PASS  the decoy window got no click, scroll or key, and the sandbox window got nothing either
+PASS  no screenshot file was written while refused
+PASS  back on the sandbox: a screenshot works again
+
+result: 32 passed, 0 failed

@@ -1,0 +1,28 @@
+[
+  {
+    "name": "DP-4",
+    "width": 1280,
+    "height": 1024,
+    "scale": 1,
+    "x": 0,
+    "y": 0,
+    "transform": 1,
+    "logical": {
+      "width": 1024,
+      "height": 1280
+    }
+  },
+  {
+    "name": "HDMI-A-3",
+    "width": 2560,
+    "height": 1080,
+    "scale": 1,
+    "x": 1024,
+    "y": 0,
+    "transform": 0,
+    "logical": {
+      "width": 2560,
+      "height": 1080
+    }
+  }
+]

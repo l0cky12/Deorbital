@@ -1,0 +1,9 @@
+bind under test (Lua):       hl.bind("SUPER + ALT + Escape", hl.dsp.exec_cmd("systemctl --user stop deorbital-client.service"))
+bind under test (hyprlang):  bind = SUPER ALT, Escape, exec, systemctl --user stop deorbital-client.service
+command the compositor runs: systemctl --user stop deorbital-proof-dummy.service   (the dummy unit stands in for deorbital-client.service)
+[ignores SIGTERM, TimeoutStopSec=2] before: unit active, pid 1005827, process state S (sleeping)
+[ignores SIGTERM, TimeoutStopSec=2] PASS unit failed after 2035 ms; process gone; no leftover processes
+[frozen by SIGSTOP, TimeoutStopSec=2] before: unit active, pid 1006001, process state T (stopped)
+[frozen by SIGSTOP, TimeoutStopSec=2] PASS unit failed after 2035 ms; process gone; no leftover processes
+[frozen by SIGSTOP, KillSignal=SIGKILL] before: unit active, pid 1006270, process state T (stopped)
+[frozen by SIGSTOP, KillSignal=SIGKILL] PASS unit failed after 70 ms; process gone; no leftover processes
