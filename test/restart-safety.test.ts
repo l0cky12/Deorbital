@@ -11,6 +11,7 @@ import { createBots, type Bot } from "../src/bots/bots.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createQueue } from "../src/queue/queue.ts";
+import { nextRun, parseCron } from "../src/scheduler/cron.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
@@ -128,14 +129,36 @@ function release(): void {
   }
 }
 
-/** A bot on the fake OpenRouter, with a schedule for it that is already due. */
-function seed(): Bot {
+const HOUR_MS = 3_600_000;
+
+/**
+ * A daily cron whose next match is about 12 hours after `now`, in the host's time zone. The seeded schedule is forced
+ * due once, and after that run the scheduler would add a second job if the clock reached the cron's time again. A fixed
+ * time like `0 8 * * *` does that to any run that crosses it, so the time is taken from the clock instead.
+ */
+function farCron(now: Date): string {
+  return `${now.getMinutes()} ${(now.getHours() + 12) % 24} * * *`;
+}
+
+test("the seeded cron cannot come round during a run, whatever time the run starts", () => {
+  const start = new Date(2026, 5, 15).getTime(); // a local midnight, no clock change that day in most zones
+  for (let minute = 0; minute < 24 * 60; minute++) {
+    for (const second of [0, 30, 59]) {
+      const now = new Date(start + minute * 60_000 + second * 1000);
+      const gap = nextRun(parseCron(farCron(now)), now).getTime() - now.getTime();
+      assert.ok(gap >= 11 * HOUR_MS, `at ${now.toTimeString().slice(0, 8)} the next run is only ${Math.round(gap / 60_000)} minutes away`);
+    }
+  }
+});
+
+/** A bot on the fake OpenRouter, with a schedule for it that is already due. `now` is the clock the cron is built from. */
+function seed(now = new Date()): Bot {
   const db = openDb(join(tmp, "app.db"));
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
   const provider = vault.add(LOCAL_OWNER, { name: "OpenRouter", kind: "openrouter", apiKey: "test-key" });
   const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
   const bot = bots.create(LOCAL_OWNER, { name: "Builder", instructions: "Be brief.", selection: { providerId: provider.id, model: "m" }, tools: [] });
-  createScheduler(db, createQueue(db), bots).create(LOCAL_OWNER, { botId: bot.id, cron: "0 8 * * *", prompt: PROMPT });
+  createScheduler(db, createQueue(db), bots).create(LOCAL_OWNER, { botId: bot.id, cron: farCron(now), prompt: PROMPT });
   db.exec("UPDATE schedules SET next_run_at = '2000-01-01T00:00:00.000Z'");
   db.close();
   return bot;
