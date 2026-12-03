@@ -413,3 +413,27 @@ test("chat: the activity log keeps what the person was shown, never the provider
     ],
   );
 });
+
+test("chat: an OpenRouter bot with the HTTP tool and no saved rule shows an approval card, and a denied call never reaches the network", async () => {
+  let reached = false;
+  const api = await listen(createServer((_req, res) => ((reached = true), res.writeHead(200).end("ok"))));
+  const { base: orBase } = await stubOpenRouter((w) =>
+    lastTool(w) ? { role: "assistant", content: "I was not allowed to call it." } : toolCall("c1", "http_request", { method: "GET", url: `${api}/status` }),
+  );
+  const { db, bot, chat, base } = await app(orBase, ["http_request"], { allowPrivateNetworks: true });
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+
+  const reply = post(base, `/api/conversations/${conv.id}/messages`, { content: "Check the status page" });
+  let cards: { tool: string; summary: string; status: string }[] = [];
+  while (cards.length === 0) {
+    await new Promise((r) => setTimeout(r, 5));
+    cards = (await (await fetch(`${base}/api/bots/${bot.id}/approvals`)).json()) as typeof cards;
+  }
+  assert.deepEqual(cards.map((c) => [c.tool, c.summary, c.status]), [["http_request", `GET ${api}/status`, "pending"]]);
+  const rules = (await (await fetch(`${base}/api/bots/${bot.id}/rules`)).json()) as { rule: string | null }[];
+  assert.deepEqual(rules.filter((r) => r.rule !== null), [], "the card appears with no rule saved");
+
+  await decideNext(db, "denied");
+  assert.equal((await reply).status, 200);
+  assert.equal(reached, false);
+});

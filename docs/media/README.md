@@ -15,6 +15,8 @@ Everything here is used by the [README](../../README.md). The files are small on
 
 GIFs play inline on GitHub, so the README uses them in place of video files.
 
+`approval.png` and `approval.gif` were retaken on 2 December 2026 from the branch that removed Settings' Tool permissions page and the Always allow button, so the card shows Approve and Deny only. Only the `approval` phase of `capture.mjs` was rerun. Its `setup` phase no longer runs unchanged, because the starter bot Milo now exists and the script does not expect it. The other media is as first taken.
+
 ## Where the media came from
 
 A script, `capture.mjs`, drove the real app in headless Chromium (Playwright) on 2 December 2026, from a fresh clone at commit `ac8a2ce`, with an empty data folder and a throwaway password. Nothing in the app was changed.
