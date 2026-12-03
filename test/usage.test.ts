@@ -289,8 +289,10 @@ test("the usage page's empty state: with no bots it shows where to start, not an
     createElement: (tag: string) => new StubElement(tag),
     getElementById: (id: string) => (id === "rows" ? rows : id === "status" ? status : null),
   };
-  runInNewContext(script, { document, fetch: (path: string) => fetch(base + path) });
-  await new Promise((r) => setTimeout(r, 25));
+  // The script's last statement is `load().catch(...)`, so running it returns the page's first load.
+  const loaded = runInNewContext(script, { document, fetch: (path: string) => fetch(base + path) });
+  assert.equal(typeof loaded?.then, "function", "the usage page script must end with its load() promise");
+  await loaded;
 
   assert.equal(status.textContent, "", "the page must not surface an error on first paint");
   assert.equal(rows.children.length, 1);
