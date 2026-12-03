@@ -21,7 +21,7 @@ A person who opens an empty Deorbital sees two setup steps, adds a provider (a b
 
 Preconditions:
 
-- A fresh run from `launch.sh`, not seeded. `doctor.sh` passes. `vd.mjs browser-start` has run.
+- A fresh run from `launch.sh`, not seeded. `doctor.sh` passes. `vd.mjs browser-start` has run, then `vd.mjs signin` (it only sets the password, so the app still has no providers and no bots). Without it `goto /` shows the sign-in page and the `.welcome-main` step times out. To drive the sign-in page itself, skip `signin` and open `/login`.
 
 - **Welcome.** Run `vd.mjs goto /` then `vd.mjs text --selector ".welcome-main"`. The text contains `0 of 2 steps done`, `Not added yet` and `Needs a provider first`.
 - **Open settings.** Run `vd.mjs click --role link --name "Add a provider" --exact` and `vd.mjs wait --url /settings`. The Settings page loads.
