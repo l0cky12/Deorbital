@@ -19,7 +19,8 @@ for (const [addr, bits] of [
   NON_PUBLIC.addSubnet(addr, bits, "ipv4");
 }
 // 64:ff9b:1::/48 is the local-use translation prefix (RFC 8215): a local translator can turn it into a private IPv4 address.
-for (const [addr, bits] of [["::", 128], ["::1", 128], ["64:ff9b:1::", 48], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) {
+// fec0::/10 is the deprecated site-local range (RFC 3879), which some networks still route.
+for (const [addr, bits] of [["::", 128], ["::1", 128], ["64:ff9b:1::", 48], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8]] as const) {
   NON_PUBLIC.addSubnet(addr, bits, "ipv6");
 }
 
@@ -43,6 +44,13 @@ export type Exchange = {
   allowPrivate: boolean;
   maxBytes: number;
   timeoutMs: number;
+  /** Ends the request early, on top of `timeoutMs`. */
+  signal?: AbortSignal;
+  /**
+   * Called with each chunk as it arrives. Returning true ends the read there, for a reply that streams and stays
+   * open after the part the caller wants.
+   */
+  stopWhen?: (chunk: Buffer) => boolean;
 };
 
 export type Received = {
@@ -83,7 +91,7 @@ export function exchange(url: URL, o: Exchange): Promise<Received> {
     const lib = url.protocol === "https:" ? https : http;
     const req = lib.request(
       url,
-      { method: o.method, agent: false, lookup, signal: AbortSignal.timeout(o.timeoutMs), headers },
+      { method: o.method, agent: false, lookup, signal: o.signal ? AbortSignal.any([AbortSignal.timeout(o.timeoutMs), o.signal]) : AbortSignal.timeout(o.timeoutMs), headers },
       (res) => {
         const encoding = res.headers["content-encoding"];
         const body =
@@ -91,7 +99,7 @@ export function exchange(url: URL, o: Exchange): Promise<Received> {
           : encoding === "deflate" ? pipeline(res, zlib.createInflate(), () => {})
           : encoding === "br" ? pipeline(res, zlib.createBrotliDecompress(), () => {})
           : res;
-        readCapped(body, o.maxBytes).then(
+        readCapped(body, o.maxBytes, o.stopWhen).then(
           ({ buffer, truncated }) =>
             resolve({ status: res.statusCode ?? 0, headers: res.headers, body: buffer, truncated }),
           reject,
@@ -103,7 +111,7 @@ export function exchange(url: URL, o: Exchange): Promise<Received> {
   });
 }
 
-async function readCapped(stream: AsyncIterable<Buffer>, max: number): Promise<{ buffer: Buffer; truncated: boolean }> {
+async function readCapped(stream: AsyncIterable<Buffer>, max: number, stopWhen?: (chunk: Buffer) => boolean): Promise<{ buffer: Buffer; truncated: boolean }> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of stream) {
@@ -113,6 +121,7 @@ async function readCapped(stream: AsyncIterable<Buffer>, max: number): Promise<{
     }
     chunks.push(chunk);
     size += chunk.length;
+    if (stopWhen?.(chunk)) break;
   }
   return { buffer: Buffer.concat(chunks), truncated: false };
 }
