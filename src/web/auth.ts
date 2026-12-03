@@ -117,6 +117,16 @@ export function createAuthApi({ auth, owner, limiter = createLimiter(), setupCod
   return {
     signedIn,
 
+    /**
+     * Something that names this request's session without being the session's secret: a hash of the cookie's token. Undefined
+     * when the request is not signed in. With sign-in turned off every request is the owner's, so they share one key.
+     */
+    sessionKey(req: IncomingMessage): string | undefined {
+      if (!auth.required) return "no-sign-in";
+      const token = sessionToken(req);
+      return token !== undefined && signedIn(req) ? createHash("sha256").update("session-key:" + token).digest("hex") : undefined;
+    },
+
     status: (req: IncomingMessage) => ({ signInRequired: auth.required, setupNeeded: !auth.hasPassword(owner), signedIn: signedIn(req) }),
 
     /** Body `{"password": "..."}`. */
