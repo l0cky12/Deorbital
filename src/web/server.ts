@@ -12,6 +12,7 @@ import type { WatchId } from "../watches/watches.ts";
 import { exportToMarkdown, ImportRejected, type Transfer } from "../transfer/transfer.ts";
 import type { Search } from "../search/search.ts";
 import type { ProviderId } from "../vault/vault.ts";
+import type { Asset } from "./assets.ts";
 import type { ApprovalsApi } from "./approvals.ts";
 import type { AuthApi } from "./auth.ts";
 import type { DevicesApi } from "./devices.ts";
@@ -60,7 +61,7 @@ export type WebDeps = {
   /** The signed link to those laptops, and its kill switch. Without it their routes are not served. */
   link?: LinkApi;
   /** Pages and files served as they are, by path. */
-  assets: Record<string, { type: string; body: string }>;
+  assets: Record<string, Asset>;
   /** Host names the server answers to. Anything else is refused, which stops DNS-rebinding attacks. */
   allowedHosts: readonly string[];
 };

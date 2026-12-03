@@ -15,8 +15,8 @@ import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createUsageApi } from "../src/web/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
-import { createVault } from "../src/vault/vault.ts";
-import { loadAssets } from "../src/web/assets.ts";
+import { createVault, PROVIDER_KINDS } from "../src/vault/vault.ts";
+import { loadAssets, PROVIDER_ICONS } from "../src/web/assets.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
@@ -27,6 +27,8 @@ import { createAboutMe } from "../src/profile/about-me.ts";
 import { createModelPrefs } from "../src/providers/model-prefs.ts";
 import { createModelsApi } from "../src/web/models.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
+
+const WEB = join(import.meta.dirname, "..", "src", "web");
 
 const GOOD_KEY = "sk-or-v1-GOOD-KEY-MARKER-0123456789abcdef";
 const BAD_KEY = "sk-or-v1-BAD-KEY-MARKER-fedcba9876543210";
@@ -731,13 +733,18 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   assert.doesNotMatch(got["/settings"]!.body, /Tool permissions|data-slug="permissions"|settings\/permissions|perm-rules/);
   assert.match(got["/settings"]!.body, /href="#\/settings\/about" data-slug="about"/);
 
-  const key = /<input id="provider-key"[^>]*>/.exec(got["/settings"]!.body)![0];
-  assert.match(key, /type="password"/);
-  assert.match(key, /autocomplete="off"/);
-  assert.doesNotMatch(key, /value=/, "the key field is never pre-filled");
+  // The Add form is gone (#179), so the page holds no key field; #176 brings an Add button back.
+  assert.doesNotMatch(got["/settings"]!.body, /id="provider-(form|key|kind|add)"/);
   assert.ok(!got["/settings"]!.body.includes(GOOD_KEY));
-  assert.match(got["/settings"]!.body, /\$\("provider-key"\)\.value = ""; \/\/ the key is not kept/, "the key is cleared once stored");
-  for (const kind of ["openrouter", "claude_cli", "codex_cli"]) assert.ok(got["/settings"]!.body.includes(`value="${kind}"`), kind);
+
+  // Each provider kind's icon is served as a PNG, byte for byte the file in src/web/icons.
+  for (const kind of PROVIDER_KINDS) {
+    const res = await fetch(base + PROVIDER_ICONS[kind]);
+    assert.equal(res.status, 200, kind);
+    assert.equal(res.headers.get("content-type"), "image/png", kind);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", kind);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), readFileSync(join(WEB, PROVIDER_ICONS[kind])), kind);
+  }
 });
 
 test("Settings' Providers section is a grouped list that opens one page per provider, with switches, and no Remove button", () => {
@@ -757,13 +764,43 @@ test("Settings' Providers section is a grouped list that opens one page per prov
   assert.match(html, /\["On", found\.filter/);
   assert.match(html, /"\/api\/settings\/default-provider"/);
   assert.match(html, /"\/api\/providers\/" \+ p\.id, \{ enabled: on \}/);
-  // The per-provider Remove control is gone from the page; the Add form stays until the Add button comes back (#176).
+  // The per-provider Remove control and the Add form are gone from the page (#179); #176 brings an Add button back.
   assert.doesNotMatch(html, /Click again to remove|send\("DELETE", "\/api\/providers\/" \+ p\.id\)/);
-  assert.ok(html.includes('id="provider-form"'));
+  assert.doesNotMatch(html, /id="provider-form"|send\("POST", "\/api\/providers"|>Add a provider<|>Add provider</);
+  // The first-run steps still link to #provider-form, which now opens Providers.
+  assert.match(html, /const MOVED = \{ "provider-form": "providers" \}/);
+  // A row and a provider's page show the kind's icon, or the first letter.
+  assert.match(html, /src: "\/icons\/" \+ p\.kind \+ "\.png"/);
+});
+
+/** The PNG signature, then the IHDR chunk with the width and height. */
+function pngSize(bytes: Buffer): { width: number; height: number } {
+  assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], "PNG signature");
+  assert.equal(bytes.toString("latin1", 12, 16), "IHDR", "IHDR comes first");
+  assert.equal(bytes.toString("latin1", bytes.length - 8, bytes.length - 4), "IEND", "the file ends with IEND");
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+test("every provider kind has an official icon, a real square PNG of at least 48px, and no icon is left without a kind", () => {
+  const assets = loadAssets();
+  const files = readdirSync(join(WEB, "icons")).sort();
+  assert.deepEqual(files, PROVIDER_KINDS.map((kind) => `${kind}.png`).sort(), "one icon per kind, nothing else");
+  for (const kind of PROVIDER_KINDS) {
+    const path = PROVIDER_ICONS[kind];
+    assert.equal(path, `/icons/${kind}.png`, kind);
+    const bytes = readFileSync(join(WEB, path));
+    const { width, height } = pngSize(bytes);
+    assert.equal(width, height, `${kind} is square, so the mark never stretches it`);
+    assert.ok(width >= 48, `${kind} is at least 48px, so a 40px mark stays sharp`);
+    assert.ok(bytes.length < 16 * 1024, `${kind} is small`);
+    assert.equal(assets[path]?.type, "image/png", `${kind} is served as image/png`);
+    assert.deepEqual(assets[path]?.body, bytes, `${kind} is served as the file`);
+  }
+  assert.throws(() => pngSize(Buffer.from("<svg></svg>")), "a file that is not a PNG fails the check");
 });
 
 test("Settings has no Your data page, so #/settings/data is an unknown address and opens About me", () => {
-  const html = loadAssets()["/settings"]!.body;
+  const html = String(loadAssets()["/settings"]!.body);
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
   const sections = [...html.matchAll(/<section class="sec"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
   assert.equal(rows[0], "about", "the first row is the page an unknown address opens");
@@ -773,7 +810,7 @@ test("Settings has no Your data page, so #/settings/data is an unknown address a
 });
 
 test("Settings has no Schedules, Watches, Triggers or Memories page, so their old addresses open About me", () => {
-  const html = loadAssets()["/settings"]!.body;
+  const html = String(loadAssets()["/settings"]!.body);
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual(rows, ["about", "account", "devices", "providers", "fallback"]);
   for (const slug of ["schedules", "watches", "triggers", "memories"]) {
@@ -785,11 +822,12 @@ test("Settings has no Schedules, Watches, Triggers or Memories page, so their ol
 
 test("Settings has no Bots section, and no page links to Settings to create or edit a bot", () => {
   const assets = loadAssets();
-  const html = assets["/settings"]!.body;
+  const html = String(assets["/settings"]!.body);
   assert.doesNotMatch(html, /data-slug="bots"|settings\/bots/, "no row, section or link answers #/settings/bots");
   assert.doesNotMatch(html, /id="(bots|bot-form|bots-label|bots-title|g-bots)"/, "no bot list, bot form or Bots group is left");
   assert.doesNotMatch(html, /\.get\("(edit|new)"\)/, "Settings does not read ?edit= or ?new= to open a bot");
   for (const [path, { body }] of Object.entries(assets)) {
+    if (typeof body !== "string") continue; // the icons are PNGs
     assert.doesNotMatch(body, /\/settings\?(new=1|edit=)/, `${path} has no link that creates or edits a bot in Settings`);
   }
 });

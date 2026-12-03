@@ -100,7 +100,7 @@
   .pair-code { margin: 0; font-family: var(--mono); font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: .12em; }
   .row-actions .danger { margin-left: 12px; }
 
-  /* Providers: a grouped list that opens one page per provider. A provider with no official icon here gets its first letter. */
+  /* Providers: a grouped list that opens one page per provider. A provider shows its official icon, or its first letter when there is none. */
   #provider-search, #model-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: 12px; background: var(--surface); }
   #providers-view .find { margin-top: 24px; }
   #models-find { margin: 0 16px 12px; }
@@ -114,6 +114,8 @@
   .prov-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .mark { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--tint); font-weight: 600; text-transform: uppercase; }
   .mark.lg { width: 40px; height: 40px; font-size: 18px; }
+  .mark.icon { background: none; }
+  .mark > img { width: 100%; height: 100%; object-fit: contain; }
   .back-row { margin-top: 0; }
   .prov-head { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
   .prov-head > div { min-width: 0; }
@@ -319,32 +321,6 @@
     </div>
     <div id="providers"><div class="card"><ul class="rows"><li class="empty-note">Loading…</li></ul></div></div>
     <p id="providers-list-status" class="status" role="status"></p>
-    <h2 class="card-label">Add a provider</h2>
-    <form id="provider-form" class="card" autocomplete="off" data-name="the new provider">
-      <div class="set">
-        <div class="set-name"><label for="provider-name">Name</label></div>
-        <input id="provider-name" required maxlength="80" placeholder="For example: My OpenRouter">
-      </div>
-      <div class="set">
-        <div class="set-name"><label for="provider-kind">Type</label></div>
-        <span class="select"><select id="provider-kind">
-          <option value="openrouter">OpenRouter (API key)</option>
-          <option value="claude_cli">Claude CLI</option>
-          <option value="codex_cli">Codex CLI</option>
-        </select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-      </div>
-      <div class="set" id="key-label">
-        <div class="set-name">
-          <label for="provider-key">API key</label>
-          <p class="help">Checked with OpenRouter, then stored encrypted. It is never shown again.</p>
-        </div>
-        <input id="provider-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…">
-      </div>
-      <div class="card-foot">
-        <p id="provider-status" class="status" role="status"></p>
-        <button id="provider-add" class="primary" type="submit">Add provider</button>
-      </div>
-    </form>
    </div>
    <div id="provider-page" hidden>
     <a class="back back-row" href="#/settings/providers"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>Providers</a>
@@ -525,8 +501,10 @@ const authStatus = api("/api/auth/status").then((res) => res.json()).then((s) =>
 
 /**
  * `#/settings/<slug>` names a section, and `#/settings/providers/<id>` one provider's page. An older `#<element-id>`
- * link opens the section that holds that element.
+ * link opens the section that holds that element, or the one in `MOVED`.
  */
+/** Links to elements that are gone, by the section that took their place. The first-run steps open `#provider-form`. */
+const MOVED = { "provider-form": "providers" };
 function route(hash) {
   const m = /^#\/settings\/([a-z]+)(?:\/([0-9a-f-]{36}))?$/.exec(hash);
   let target = null;
@@ -537,7 +515,7 @@ function route(hash) {
     try { id = decodeURIComponent(hash.slice(1)); } catch { /* a malformed address opens the first section */ }
     target = id && document.getElementById(id);
     const section = target && target.closest("section[data-slug]");
-    asked = section && bySlug.get(section.dataset.slug);
+    asked = section ? bySlug.get(section.dataset.slug) : bySlug.get(MOVED[id]);
   }
   if (asked && offered(asked)) return { slug: asked.slug, target, provider: (m && m[2]) || null };
   // `held`: a section this install may not offer, such as Account before the server says a sign-in is asked for
@@ -652,7 +630,6 @@ matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false))
  */
 const GUARDED = {
   "about-form": { status: "about-status", reset: () => { $("about-text").value = state.aboutMe; } },
-  "provider-form": { status: "provider-status", reset: () => { $("provider-form").reset(); syncKeyField(); } },
   "fallback-form": { status: "fallback-status", reset: () => resetFallbackForm() },
 };
 const dirty = new Set();
@@ -706,7 +683,6 @@ const clean = (id) => {
 /** Each form's filled button. The fallback has its own rules. */
 const SUBMIT = {
   "about-form": { button: "about-save" },
-  "provider-form": { button: "provider-add" },
 };
 /** Forms whose save is on its way to the server. */
 const busy = new Set();
@@ -787,6 +763,18 @@ function icon(id) {
   return svg;
 }
 const initial = (name) => (Array.from(name.trim())[0] || "?");
+/**
+ * Fill a mark with the provider kind's official icon (`/icons/<kind>.png`, a kind the page knows), or the name's first
+ * letter when there is no icon or it fails to load. The name is always next to the mark, so the icon has no alt text.
+ */
+function fillMark(mark, p) {
+  const letter = () => { mark.classList.remove("icon"); mark.replaceChildren(p ? initial(p.name) : ""); };
+  if (!p || !KIND_LABEL[p.kind]) return letter();
+  const img = el("img", { src: "/icons/" + p.kind + ".png", alt: "" });
+  img.addEventListener("error", letter);
+  mark.classList.add("icon");
+  mark.replaceChildren(img);
+}
 /** "Aide", "Aide and Coach", "Aide, Coach and Buy Scout". */
 const usedByText = (p) => p.usedBy.length === 0 ? "Not used by any bot"
   : "Used by " + p.usedBy.slice(0, -1).join(", ") + (p.usedBy.length > 1 ? " and " : "") + p.usedBy[p.usedBy.length - 1];
@@ -796,7 +784,7 @@ function providerRow(p) {
   const name = el("span", { className: "prov-name" }, p.name);
   if (p.isDefault) name.append(el("span", { className: "badge", textContent: "Default" }));
   return el("li", {}, el("a", { className: "prov-row", href: "#/settings/providers/" + p.id },
-    el("span", { className: "mark", textContent: initial(p.name) }),
+    (() => { const mark = el("span", { className: "mark" }); mark.setAttribute("aria-hidden", "true"); fillMark(mark, p); return mark; })(),
     el("span", { className: "prov-main" }, name, el("span", { className: "help", textContent: usedByText(p) })),
     icon("i-right")));
 }
@@ -804,7 +792,7 @@ function providerRow(p) {
 /** The grouped list: an On group and an Off group, and a group with nothing in it is not drawn. */
 function renderProviders() {
   const box = $("providers");
-  if (state.providers.length === 0) return box.replaceChildren(cardOf(empty("No providers yet. Add one below.")));
+  if (state.providers.length === 0) return box.replaceChildren(cardOf(empty("No providers yet.")));
   const query = $("provider-search").value.trim();
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const found = state.providers.filter((p) => words.every((w) => p.name.toLowerCase().includes(w)));
@@ -859,7 +847,10 @@ function renderProviderPage() {
   const known = Boolean(p);
   for (const node of document.querySelectorAll("#provider-page > :not(.back-row):not(.prov-head):not(#provider-page-status)")) node.hidden = !known;
   $("provider-title").textContent = p ? p.name : state.loaded ? "No such provider" : "Provider";
-  $("provider-mark").textContent = p ? initial(p.name) : "";
+  if ($("provider-mark").dataset.for !== (p ? p.kind + p.name : "")) {
+    fillMark($("provider-mark"), p);
+    $("provider-mark").dataset.for = p ? p.kind + p.name : "";
+  }
   $("provider-runtime").textContent = p ? runtimeLine(p) : "";
   document.title = (p ? p.name : "Provider") + " · Providers · Settings · Deorbital";
   if (!p) {
@@ -1010,38 +1001,6 @@ $("models-reset").addEventListener("click", () => saveModels(() => send("DELETE"
 $("models-hide-all").addEventListener("click", () => saveModels(() => send("PUT", "/api/providers/" + currentProvider + "/visibility", { base: "none" }), "Every model is hidden, including any this provider adds later."));
 $("models-more").addEventListener("click", () => { page.limit += MODELS_PER_PAGE; renderModels(); });
 $("model-search").addEventListener("input", () => { page.query = $("model-search").value; page.limit = MODELS_PER_PAGE; renderModels(); });
-
-function syncKeyField() {
-  const needsKey = $("provider-kind").value === "openrouter";
-  $("key-label").hidden = !needsKey;
-  $("provider-key").required = needsKey;
-  if (!needsKey) $("provider-key").value = "";
-}
-$("provider-kind").addEventListener("change", syncKeyField);
-
-$("provider-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const kind = $("provider-kind").value;
-  const body = { name: $("provider-name").value, kind };
-  if (kind === "openrouter") body.apiKey = $("provider-key").value;
-  const status = $("provider-status");
-  busy.add("provider-form");
-  idle();
-  say(status, kind === "openrouter" ? "Checking the key with OpenRouter…" : "Adding…");
-  try {
-    const added = await (await send("POST", "/api/providers", body)).json();
-    $("provider-name").value = "";
-    $("provider-key").value = ""; // the key is not kept on the page once it is stored
-    clean("provider-form");
-    say(status, "Added " + added.name + "." + (added.starterBot ? " " + added.starterBot + " is ready to chat." : ""), "ok");
-    await loadProviders();
-  } catch (err) {
-    fieldError(/key/i.test(err.message) && kind === "openrouter" ? $("provider-key") : /name/i.test(err.message) ? $("provider-name") : null, status, err.message);
-  } finally {
-    busy.delete("provider-form");
-    idle();
-  }
-});
 
 // ---------- fallback
 
@@ -1376,7 +1335,6 @@ async function loadUpdate() {
   loadSecrets().catch((err) => say($("sec-status"), "Could not load: " + err.message, "error"));
   loadUpdate().catch(() => {}); // no answer means no notice; the server logs why
   try {
-    $("provider-key").required = true;
     await loadProviders();
   } catch (err) {
     say($("providers-list-status"), "Could not load settings: " + err.message, "error");
