@@ -15,6 +15,7 @@ const REASONS = {
   revoked: "this laptop is not paired",
   failed: "the laptop could not do it",
   aborted: "the action was called off",
+  blocked: "your owner does not allow this tool",
 } as const;
 export type LinkErrorCode = keyof typeof REASONS;
 
@@ -33,7 +34,7 @@ export type ActionOutcome = { result: unknown } | { error: string };
 /** A laptop's open stream, as the web layer hands it over. */
 export type LinkStream = { send(frame: LinkFrame): void; close(): void };
 
-type Waiting = { id: ActionId; action: unknown; session: SessionState; resolve(result: unknown): void; reject(err: LinkError): void };
+type Waiting = { id: ActionId; action: unknown; session: SessionState; allowed?: () => boolean; resolve(result: unknown): void; reject(err: LinkError): void };
 type SessionState = { ended: boolean };
 type Channel = {
   owner: OwnerId;
@@ -47,8 +48,11 @@ type Channel = {
 };
 
 export type LinkSession = {
-  /** Queue one action and resolve with the laptop's result. Rejects with a `LinkError`. */
-  act(action: unknown, opts?: { signal?: AbortSignal }): Promise<unknown>;
+  /**
+   * Queue one action and resolve with the laptop's result. Rejects with a `LinkError`. `allowed` is asked again as the
+   * action is sent, so a tool blocked while the action waited in line refuses it as `blocked` and nothing is sent.
+   */
+  act(action: unknown, opts?: { signal?: AbortSignal; allowed?: () => boolean }): Promise<unknown>;
   /** Call off this session's actions. Every later `act` is refused as `stopped`. */
   end(): void;
   /** True once `end` or the kill switch ended this session, or the laptop was revoked. */
@@ -90,8 +94,10 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
 
   function sendNext(id: DeviceId, channel: Channel): void {
     if (channel.inFlight || !channel.open) return;
-    channel.inFlight = channel.queue.shift();
-    if (channel.inFlight) send(id, channel, { type: "action", id: channel.inFlight.id, action: channel.inFlight.action });
+    let next: Waiting | undefined;
+    while ((next = channel.queue.shift()) && next.allowed?.() === false) next.reject(new LinkError("blocked"));
+    channel.inFlight = next;
+    if (next) send(id, channel, { type: "action", id: next.id, action: next.action });
   }
 
   /** Reject everything the channel holds. Returns how many actions that was. */
@@ -188,7 +194,7 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
       const session: SessionState = { ended: false };
       channel.sessions.add(session);
       return {
-        async act(action, { signal } = {}) {
+        async act(action, { signal, allowed } = {}) {
           if (session.ended) throw new LinkError("stopped");
           if (signal?.aborted) throw new LinkError("aborted");
           if (!channel.open) throw new LinkError("offline");
@@ -198,7 +204,7 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
           signal?.addEventListener("abort", callOffThis, { once: true });
           try {
             return await new Promise<unknown>((resolve, reject) => {
-              channel.queue.push({ id: actionId, action, session, resolve, reject });
+              channel.queue.push({ id: actionId, action, session, allowed, resolve, reject });
               sendNext(id, channel);
             });
           } finally {

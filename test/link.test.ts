@@ -598,6 +598,26 @@ test("a caller's signal calls an action off: the laptop is told to stop, and the
   await rejectsWith(session.act("third", { signal: abort.signal }), "aborted");
 });
 
+test("a waiting action whose check fails when its turn comes is refused as blocked, never sent, and the next one goes out", async () => {
+  const laptop = pair();
+  const stream = await openStream(laptop);
+  const session = sessionOn(laptop);
+  let allowed = true;
+  const first = session.act("first");
+  const blocked = session.act("second", { allowed: () => allowed });
+  const kept = session.act("third", { allowed: () => true });
+  const one = await sentAction(stream);
+
+  allowed = false;
+  assert.equal((await answer(laptop, { id: one.id, result: 1 })).status, 200);
+  assert.equal(await first, 1);
+  const next = await sentAction(stream);
+  assert.equal(next.action, "third", "the blocked action was skipped");
+  await rejectsWith(blocked, "blocked");
+  assert.equal((await answer(laptop, { id: next.id, result: "done" })).status, 200);
+  assert.equal(await kept, "done");
+});
+
 test("ending a session stops its own actions and no other session's", async () => {
   const laptop = pair();
   const stream = await openStream(laptop);
