@@ -18,6 +18,7 @@ import type { DevicesApi } from "./devices.ts";
 import { HttpError, json, readBody, readJson } from "./http.ts";
 import type { LinkApi } from "./link.ts";
 import type { MemoriesApi } from "./memories.ts";
+import type { ListRequest, ModelsApi } from "./models.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
 import type { TriggersApi } from "./triggers.ts";
@@ -34,6 +35,8 @@ export type WebDeps = {
   chat: Chat;
   search: Pick<Search, "search">;
   settings: SettingsApi;
+  /** The model lists and which models show. Without it the provider model routes are not served. */
+  models?: ModelsApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
   transfer?: Pick<Transfer, "export" | "import">;
@@ -112,6 +115,8 @@ function abortOnClose(res: ServerResponse): AbortSignal {
   return abort.signal;
 }
 
+const listRequest = (url: URL, res: ServerResponse): ListRequest => ({ fresh: url.searchParams.get("fresh") === "1", signal: abortOnClose(res) });
+
 export function createWebServer(deps: WebDeps): Server {
   const { owner, auth, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
   const watchesApi = (): WatchesApi => {
@@ -125,6 +130,10 @@ export function createWebServer(deps: WebDeps): Server {
   const devicesApi = (): DevicesApi => {
     if (!deps.devices) throw new HttpError(404, "not found");
     return deps.devices;
+  };
+  const modelsApi = (): ModelsApi => {
+    if (!deps.models) throw new HttpError(404, "not found");
+    return deps.models;
   };
   const linkApi = (): LinkApi => {
     if (!deps.link) throw new HttpError(404, "not found");
@@ -257,7 +266,13 @@ export function createWebServer(deps: WebDeps): Server {
       settings.removeProvider(owner, m[1] as ProviderId);
       json(res, 200, { removed: m[1] });
     } else if ((m = at("GET", `/api/providers/${ID}/models`))) {
-      json(res, 200, await settings.models(owner, m[1] as ProviderId, abortOnClose(res)));
+      json(res, 200, await modelsApi().models(owner, m[1] as ProviderId, listRequest(url, res)));
+    } else if ((m = at("GET", `/api/providers/${ID}/catalog`))) {
+      json(res, 200, await modelsApi().catalog(owner, m[1] as ProviderId, listRequest(url, res)));
+    } else if ((m = at("PUT", `/api/providers/${ID}/visibility`))) {
+      json(res, 200, modelsApi().setVisibility(owner, m[1] as ProviderId, await readJson(req)));
+    } else if ((m = at("DELETE", `/api/providers/${ID}/visibility`))) {
+      json(res, 200, modelsApi().resetVisibility(owner, m[1] as ProviderId));
     } else if (at("GET", "/api/fallback")) {
       json(res, 200, settings.getFallback(owner));
     } else if (at("PUT", "/api/fallback")) {
@@ -415,7 +430,7 @@ export function createWebServer(deps: WebDeps): Server {
   return createServer((req, res) => {
     route(req, res).catch((err: unknown) => {
       if (res.headersSent) return void res.end();
-      if (err instanceof HttpError) return json(res, err.status, { error: err.message });
+      if (err instanceof HttpError) return json(res, err.status, { ...err.extra, error: err.message });
       if (err instanceof ImportRejected) return json(res, 400, { error: err.message });
       if (err instanceof ChatError) return json(res, STATUS[err.code] ?? 500, { error: err.message });
       console.error(`${req.method} ${req.url}:`, err); // a bug, not the user's mistake: keep the detail here

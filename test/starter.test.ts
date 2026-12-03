@@ -13,7 +13,7 @@ import { createVault } from "../src/vault/vault.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const BOB = "bob" as OwnerId;
-const model = (id: string): ModelInfo => ({ id, name: id, contextLength: null });
+const model = (id: string): ModelInfo => ({ id, name: id, contextLength: null, listed: true, efforts: [], defaultEffort: null });
 /** What OpenRouter really sends first: a router with no fixed price, then a free model. Then the models Milo prefers. */
 const OPENROUTER = ["~recursive/flint-latest", "recursive/flint-v1.1:free", "z-ai/glm-5.3-flash", "google/gemma-4-31b-it"].map(model);
 
@@ -259,5 +259,6 @@ test("starterModel takes the first preferred model that is listed, and never the
   assert.equal(starterModel("openrouter", OPENROUTER.slice(0, 2)), undefined);
   assert.equal(starterModel("claude_cli", ["opus", "sonnet", "haiku"].map(model)), "sonnet");
   assert.equal(starterModel("codex_cli", ["gpt-6.2-sol", "gpt-6.2-astra"].map(model)), "gpt-6.2-sol");
+  assert.equal(starterModel("codex_cli", [{ ...model("codex-auto-review"), listed: false }, model("gpt-6.2-sol")]), "gpt-6.2-sol", "a model Codex hides is not Milo's");
   assert.equal(starterModel("codex_cli", []), undefined);
 });

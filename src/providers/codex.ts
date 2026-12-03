@@ -6,16 +6,22 @@ import { RELAY_SERVER, RELAY_TOOL, screenTools, type Relay } from "./relay.ts";
 import { runOnScreen } from "./screen-cli.ts";
 import { isRecord, type Driver, type ModelInfo, type RunResult } from "./types.ts";
 
-/** Turn `codex debug models` output into the shared shape. Models Codex hides from its own picker are dropped. */
+const effortNames = (v: unknown): string[] =>
+  Array.isArray(v) ? v.flatMap((l) => (isRecord(l) && typeof l.effort === "string" ? [l.effort] : [])) : [];
+
+/** Turn `codex debug models` output into the shared shape. A model Codex hides from its own picker has `listed: false`. */
 export function parseModels(body: unknown): ModelInfo[] {
   if (!isRecord(body) || !Array.isArray(body.models)) throw new Error("codex model catalog has no models list");
   return body.models.flatMap((m): ModelInfo[] => {
-    if (!isRecord(m) || typeof m.slug !== "string" || m.visibility !== "list") return [];
+    if (!isRecord(m) || typeof m.slug !== "string") return [];
     return [
       {
         id: m.slug,
         name: typeof m.display_name === "string" ? m.display_name : m.slug,
         contextLength: typeof m.context_window === "number" ? m.context_window : null,
+        listed: m.visibility === "list",
+        efforts: effortNames(m.supported_reasoning_levels),
+        defaultEffort: typeof m.default_reasoning_level === "string" ? m.default_reasoning_level : null,
       },
     ];
   });

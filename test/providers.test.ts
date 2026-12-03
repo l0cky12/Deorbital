@@ -71,7 +71,8 @@ const fakeClaude = () =>
 const fakeCodex = () =>
   fakeCli(
     "codex",
-    `if (argv[0] === "debug") { process.stdout.write(${JSON.stringify(fixture("codex-models.json"))}); process.exit(0); }
+    `if (argv[0] === "--version") { console.log("codex-cli 0.173.0"); process.exit(0); }
+if (argv[0] === "debug") { process.stdout.write(${JSON.stringify(fixture("codex-models.json"))}); process.exit(0); }
 fs.writeFileSync(argv[argv.indexOf("-o") + 1], "codex says: " + argv[argv.indexOf("-m") + 1]);`,
   );
 
@@ -101,6 +102,9 @@ test("OpenRouter: the real model list is normalized, and the key is sent only as
     id: "~google/gemini-hydrogen-latest",
     name: "Google: Gemini Hydrogen Latest",
     contextLength: 1048576,
+    listed: true,
+    efforts: [],
+    defaultEffort: null,
   });
   assert.ok(models.every((m) => typeof m.id === "string" && typeof m.name === "string" && typeof m.contextLength === "number"));
   assert.deepEqual(seen.map((s) => [s.method, s.url, s.auth]), [["GET", "/models", `Bearer ${API_KEY}`]]);
@@ -110,8 +114,8 @@ test("OpenRouter: malformed list entries are dropped and a missing context lengt
   respond = () => ({ status: 200, json: { data: [{ id: "a/b", name: "AB" }, { name: "no id" }, null, { id: "c/d", context_length: 8 }] } });
   const { providers, openrouter } = setup();
   assert.deepEqual(await providers.listModels(LOCAL_OWNER, openrouter.id), [
-    { id: "a/b", name: "AB", contextLength: null },
-    { id: "c/d", name: "c/d", contextLength: 8 },
+    { id: "a/b", name: "AB", contextLength: null, listed: true, efforts: [], defaultEffort: null },
+    { id: "c/d", name: "c/d", contextLength: 8, listed: true, efforts: [], defaultEffort: null },
   ]);
 
   respond = () => ({ status: 200, json: { nope: true } });
@@ -147,19 +151,19 @@ test("OpenRouter: failures name the status and the server's message but never th
   await assert.rejects(providers.run(LOCAL_OWNER, sel, { prompt: "hi" }, { botId: "test-bot" }), /no text/);
 });
 
-test("Claude CLI: aliases are listed without starting the CLI, and run passes the model, prompt and workspace", async () => {
+test("Claude CLI: the list comes from the code with one version check, and run passes the model, prompt and workspace", async () => {
   const claude = fakeClaude();
   const p = setup({ claude: claude.path });
   const workspace = join(tmp, "workspace");
   mkdirSync(workspace);
 
   const models = await p.providers.listModels(LOCAL_OWNER, p.claude.id);
-  assert.deepEqual(models.map((m) => m.id), ["opus", "sonnet", "haiku"]);
-  assert.equal(claude.calls().length, 0);
+  assert.deepEqual(models.map((m) => m.id), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2", "opus", "sonnet", "haiku"]);
+  assert.deepEqual(claude.calls().map((c) => c.argv), [["--version"]], "nothing but the version check starts the CLI");
 
   const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "write a haiku", cwd: workspace }, { botId: "test-bot" });
   assert.equal(out.text, "claude says: sonnet");
-  const [call] = claude.calls();
+  const call = claude.calls().at(-1);
   assert.deepEqual(call!.argv, ["-p", "--output-format", "json", "--model", "sonnet"]);
   assert.equal(call!.stdin, "write a haiku");
   assert.equal(call!.cwd, realpathSync(workspace));
@@ -193,14 +197,14 @@ test("Claude CLI: an error result, a crash, bad output and a missing binary each
   await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /was not found/);
 });
 
-test("Codex CLI: hidden models are dropped from the real catalog shape", async () => {
+test("Codex CLI: the real catalog keeps the models Codex hides, marked, with each model's efforts", async () => {
   const codex = fakeCodex();
   const p = setup({ codex: codex.path });
-  assert.deepEqual(await p.providers.listModels(LOCAL_OWNER, p.codex.id), [
-    { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", contextLength: 500000 },
-    { id: "gpt-6.2-astra", name: "GPT-6.2-Astra", contextLength: 272000 },
-  ]);
-  assert.deepEqual(codex.calls()[0]!.argv, ["debug", "models"]);
+  const models = await p.providers.listModels(LOCAL_OWNER, p.codex.id);
+  assert.equal(models.length, 14);
+  assert.deepEqual(models.filter((m) => !m.listed).map((m) => m.id), ["gpt-daybreak-blue-latest", "gpt-daybreak-red-latest", "codex-auto-review"]);
+  assert.deepEqual(models[0], { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", contextLength: 500000, listed: true, efforts: ["low", "medium", "high", "xhigh", "max", "ultra"], defaultEffort: "low" });
+  assert.deepEqual(codex.calls().map((c) => c.argv), [["--version"], ["debug", "models"]]);
   assert.throws(() => parseCodexModels({ nope: 1 }), /no models list/);
 });
 

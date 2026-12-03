@@ -19,6 +19,7 @@ import { loadMcpConfig, startMcp } from "./mcp/mcp.ts";
 import { createHandoffs } from "./handoff/handoff.ts";
 import { createMemories } from "./memory/memory.ts";
 import { createAboutMe } from "./profile/about-me.ts";
+import { createModelPrefs } from "./providers/model-prefs.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
 import { startWorker } from "./queue/worker.ts";
@@ -41,6 +42,7 @@ import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
 import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
+import { createModelsApi } from "./web/models.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUsageApi } from "./web/usage.ts";
 import { createTriggersApi } from "./web/triggers.ts";
@@ -165,6 +167,7 @@ const server = createWebServer({
     skills,
     starter: createStarter({ db, bots, providers, onError: (message) => console.error(`Deorbital: could not set up the starter bot: ${message}`) }),
   }),
+  models: createModelsApi({ vault, providers, prefs: createModelPrefs(db) }),
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),

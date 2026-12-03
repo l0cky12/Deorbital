@@ -69,6 +69,9 @@ export function parseModels(body: unknown): ModelInfo[] {
         id: m.id,
         name: typeof m.name === "string" ? m.name : m.id,
         contextLength: typeof m.context_length === "number" ? m.context_length : null,
+        listed: true,
+        efforts: [],
+        defaultEffort: null,
       },
     ];
   });

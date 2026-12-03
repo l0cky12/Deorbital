@@ -6,14 +6,18 @@ import { claudeDriver } from "./claude.ts";
 import { codexDriver } from "./codex.ts";
 import { createFallbacks } from "./fallback.ts";
 import { checkApiKey, openRouterDriver, type OpenRouterOptions } from "./openrouter.ts";
+import { CatalogUnavailable, createProbe, type Catalog, type ProbeOptions } from "./probe.ts";
 import { Exhausted, rateLimitAware, retryingFetch, type RetryPolicy } from "./retry.ts";
-import type { Driver, ModelInfo, ModelSelection, RunRequest, RunResult } from "./types.ts";
+import type { Driver, ModelSelection, RunRequest, RunResult } from "./types.ts";
+
+export { CatalogUnavailable, type Catalog };
 
 export type ProviderOptions = {
   openRouter?: Omit<OpenRouterOptions, "apiKey">;
   claudeCommand?: string;
   codexCommand?: string;
   retry?: Partial<RetryPolicy>;
+  probe?: ProbeOptions;
 };
 
 /**
@@ -26,6 +30,8 @@ export type ProviderOptions = {
  */
 export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOptions = {}) {
   const fallbacks = createFallbacks(db, vault);
+  const probe = createProbe(opts.probe);
+  const commands = { claude_cli: opts.claudeCommand ?? "claude", codex_cli: opts.codexCommand ?? "codex" };
 
   async function withDriver<T>(owner: OwnerId, providerId: ModelSelection["providerId"], use: (d: Driver) => Promise<T>): Promise<T> {
     const provider = vault.get(owner, providerId);
@@ -50,6 +56,24 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
     }
   }
 
+  /**
+   * The provider's models and, for a command-line tool, its runtime. A tool is probed (see `createProbe`); OpenRouter
+   * is asked every time and has no runtime. Rejects with `CatalogUnavailable` when the models cannot be listed.
+   */
+  async function catalog(owner: OwnerId, providerId: ModelSelection["providerId"], req: { fresh?: boolean; signal?: AbortSignal } = {}): Promise<Catalog> {
+    const kind = vault.get(owner, providerId)?.kind;
+    if (kind === undefined) throw new Error(`no provider ${providerId} for this owner`);
+    if (kind === "openrouter") {
+      try {
+        return { models: await withDriver(owner, providerId, (d) => d.listModels(req.signal)), runtime: null };
+      } catch (err) {
+        if (req.signal?.aborted) throw err;
+        throw new CatalogUnavailable(err instanceof Error ? err.message : String(err), "failed", null, err);
+      }
+    }
+    return probe.get(providerId, commands[kind], (signal) => withDriver(owner, providerId, (d) => d.listModels(signal)), req);
+  }
+
   const runOn = (owner: OwnerId, { providerId, model }: ModelSelection, req: Omit<RunRequest, "model">): Promise<RunResult> =>
     withDriver(owner, providerId, (d) => d.run({ ...req, model }));
 
@@ -70,8 +94,10 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
     /** Check an OpenRouter key before it goes in the vault. Rejects with KeyRejected if the key is bad. */
     verifyKey: (apiKey: string, signal?: AbortSignal): Promise<void> => checkApiKey({ ...opts.openRouter, apiKey }, signal),
 
-    listModels: (owner: OwnerId, providerId: ModelSelection["providerId"], signal?: AbortSignal): Promise<ModelInfo[]> =>
-      withDriver(owner, providerId, (d) => d.listModels(signal)),
+    catalog,
+
+    /** Every model the provider offers, the ones it hides included. */
+    listModels: async (owner: OwnerId, providerId: ModelSelection["providerId"], signal?: AbortSignal) => (await catalog(owner, providerId, { signal })).models,
 
     /** The owner's fallback for every bot, or undefined. Pass null to `setFallback` to clear it. */
     getFallback: fallbacks.get,
