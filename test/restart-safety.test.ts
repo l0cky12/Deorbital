@@ -218,6 +218,31 @@ function finished(id: number): Promise<string> {
   });
 }
 
+test("reading the app's database from outside waits while another process holds its lock", async () => {
+  const path = join(tmp, "app.db");
+  openDb(path).close();
+  // A restarted app holds the lock for a moment while it recovers the log the killed one left (#143).
+  const holder = spawn(
+    process.execPath,
+    [
+      "--disable-warning=ExperimentalWarning",
+      "--input-type=module",
+      "-e",
+      `import { DatabaseSync } from "node:sqlite";
+       const db = new DatabaseSync(process.argv[1]);
+       db.exec("PRAGMA locking_mode = EXCLUSIVE");
+       db.prepare("SELECT count(*) FROM sqlite_master").get();
+       process.stdout.write("locked\\n");
+       setTimeout(() => db.close(), 300);`,
+      path,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  apps.push(holder);
+  await new Promise((resolve) => holder.stdout!.once("data", resolve));
+  assert.deepEqual(read("SELECT count(*) AS n FROM jobs"), [{ n: 0 }]);
+});
+
 for (const [point, c] of Object.entries(CASES) as [KillPoint, Case][]) {
   test(`a scheduled job killed ${point} runs once after a restart and leaves its bot free`, async (t) => {
     const bot = seed();
