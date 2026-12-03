@@ -75,6 +75,8 @@ public static class Win {
   [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, out uint value, uint ini);
   [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint thread);
+  [DllImport("wtsapi32.dll", SetLastError = true)] public static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int infoClass, out IntPtr buffer, out int bytes);
+  [DllImport("wtsapi32.dll")] public static extern void WTSFreeMemory(IntPtr memory);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScanExW(char ch, IntPtr layout);
   [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
@@ -174,8 +176,24 @@ public static class Helper {
   // ---- what may be controlled ----------------------------------------------------------------------------------
   static bool Running(string name) { try { return Process.GetProcessesByName(name).Length > 0; } catch (Exception) { return false; } }
 
+  /// <summary>
+  /// True while this session is locked. The lock curtain (LockApp) is a window on the user's own Default desktop, and
+  /// Windows moves input to the Winlogon desktop only once the password box shows, so the desktop check alone misses it.
+  /// </summary>
+  static bool Locked() {
+    IntPtr info; int bytes;
+    if (Win.WTSQuerySessionInformationW(IntPtr.Zero, -1, 25, out info, out bytes)) { // this server, this session, WTSSessionInfoEx
+      try { if (Marshal.ReadInt32(info, 16) == 0) return true; } // SessionFlags, past Level and the 8-aligned union's SessionId and SessionState: 0 is WTS_SESSIONSTATE_LOCK
+      finally { Win.WTSFreeMemory(info); }
+    }
+    uint pid;
+    Win.GetWindowThreadProcessId(Win.GetForegroundWindow(), out pid);
+    try { return Process.GetProcessById((int)pid).ProcessName == "LockApp"; } catch (Exception) { return false; }
+  }
+
   /// <summary>Refuses unless the desktop that gets input is the signed-in user's own: not the lock screen, not a permission prompt.</summary>
   static void RequireDefaultDesktop() {
+    if (Locked()) throw new Refusal("the laptop is locked, so the client can neither see the screen nor send input. Unlock it at the laptop first");
     IntPtr desktop = Win.OpenInputDesktop(0, false, 0x0001); // DESKTOP_READOBJECTS
     string name = null;
     if (desktop != IntPtr.Zero) {
