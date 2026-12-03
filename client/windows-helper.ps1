@@ -368,9 +368,12 @@ public static class Helper {
     IntPtr top = Win.GetAncestor(Win.WindowFromPoint(p), 2); // GA_ROOT
     if (top == IntPtr.Zero) return top;
     IntPtr own = banner == null ? IntPtr.Zero : (IntPtr)OnUi(delegate() { return banner.WindowHandle; });
+    return top == own || IsShellDesktop(top) ? IntPtr.Zero : top;
+  }
+  /// <summary>The desktop behind every window, which the bot sees as no window at all, as on Linux.</summary>
+  static bool IsShellDesktop(IntPtr top) {
     string cls = WindowText(top, true);
-    if (top == own || cls == "Progman" || cls == "WorkerW") return IntPtr.Zero;
-    return top;
+    return cls == "Progman" || cls == "WorkerW";
   }
 
   // ---- the UI thread -------------------------------------------------------------------------------------------
@@ -433,8 +436,9 @@ public static class Helper {
         answer["windows"] = Windows((object[])r["rules"]);
         break;
       case "focus": {
+        RequireDefaultDesktop();
         IntPtr top = ForegroundRoot();
-        answer["window"] = top == IntPtr.Zero ? null : (object)(top.ToInt64() & 0xFFFFFFFFL);
+        answer["window"] = top == IntPtr.Zero || IsShellDesktop(top) ? null : (object)(top.ToInt64() & 0xFFFFFFFFL);
         break;
       }
       case "at": {
