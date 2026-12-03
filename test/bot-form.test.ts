@@ -13,13 +13,14 @@ import { createSettingsApi } from "../src/web/settings.ts";
 
 const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
 
-type Model = { botBody(fields: { name: string; instructions: string; providerId: string; model: string }): Record<string, unknown> };
+type Fields = { name: string; instructions: string; providerId: string; model: string };
+type Model = { botBody(fields: Fields): Record<string, unknown>; botChanges(stored: Fields, fields: Fields): Record<string, unknown> };
 /** The bot form's model, run as the page has it: the block between its markers, with no DOM. */
 function model(): Model {
   const start = PAGE.indexOf("// bot form model: start");
   const end = PAGE.indexOf("// bot form model: end");
   assert.ok(start > 0 && end > start, "the page marks its bot form model");
-  return runInNewContext(`${PAGE.slice(start, end)}\n({ botBody })`) as Model;
+  return runInNewContext(`${PAGE.slice(start, end)}\n({ botBody, botChanges })`) as Model;
 }
 const m = model();
 const local = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -71,6 +72,63 @@ test("what the form sends is what the server stores: the bot is created with no 
     assert.deepEqual([...stored.tools], []);
     assert.deepEqual([...stored.skills], []);
     assert.deepEqual(local(stored.computer), { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25, allowedApps: [] });
+  } finally {
+    db.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("Edit in a bot's menu opens the form on this page and never links to Settings", () => {
+  assert.doesNotMatch(PAGE, /\/settings\?edit=/, "nothing on the page sends you to Settings to change a bot");
+  const menu = PAGE.slice(PAGE.indexOf("function showBotMenu"), PAGE.indexOf("function showSectionMenu"));
+  assert.doesNotMatch(menu, /el\("a",/, "no entry of the bot menu is a link");
+  assert.match(menu, /menuItem\(\["Edit"\], \(\) => openBotForm\(b\)\)/, "Edit opens the form with this bot");
+});
+
+test("an edit sends only what changed, and nothing when nothing did", () => {
+  assert.deepEqual(local(m.botChanges(FIELDS, FIELDS)), {});
+  assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, name: "  Helper  " })), {}, "the server trims a name, so a padded copy of the same name is no change");
+  assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, name: "Scout" })), { name: "Scout" });
+  assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, providerId: "p2", model: "opus" })), { providerId: "p2", model: "opus" });
+});
+
+test("renaming a bot with tools, a skill and the computer tool on, through the form's own request, changes the name and nothing else", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "deorbital-bot-edit-"));
+  const db = openDb(join(tmp, "app.db"));
+  try {
+    const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+    const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+    const unused = (): never => {
+      throw new Error("not used by this test");
+    };
+    const skills = { dir: join(tmp, "skills"), list: () => [{ name: "triage", description: "Sort incoming mail" }] };
+    const settings = createSettingsApi({ vault, bots, skills, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } });
+    const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+    db.prepare("INSERT INTO devices (id, owner_id, name, platform, secret, created_at) VALUES ('laptop-1', ?, 'Test laptop', 'Linux', x'00', '2026-12-02T10:00:00Z')").run(LOCAL_OWNER);
+    const made = settings.createBot(LOCAL_OWNER, {
+      name: "Driver",
+      instructions: "Handle the laptop.",
+      providerId: provider.id,
+      model: "sonnet",
+      tools: ["http_request", "memory", "computer"],
+      skills: ["triage"],
+      computer: { deviceId: "laptop-1", maxSteps: 77, maxMinutes: 33, maxSpendUsd: 1.5, allowedApps: [{ app: "gedit" }, { app: "firefox", title: "GitHub" }] },
+    });
+    const before = local(settings.getBot(LOCAL_OWNER, made.id));
+    assert.deepEqual(before.tools, ["http_request", "memory", "computer"], "the bot starts with the tools the test checks for");
+
+    const stored = { name: before.name, instructions: before.instructions, providerId: before.providerId, model: before.model };
+    const changes = m.botChanges(stored, { ...stored, name: "Renamed" });
+    assert.deepEqual(local(changes), { name: "Renamed" });
+    const after = local(settings.updateBot(LOCAL_OWNER, made.id, changes));
+
+    assert.equal(after.name, "Renamed");
+    assert.deepEqual(after.tools, before.tools);
+    assert.deepEqual(after.skills, before.skills);
+    assert.deepEqual(after.computer, before.computer);
+    assert.deepEqual(after.computer, { deviceId: "laptop-1", maxSteps: 77, maxMinutes: 33, maxSpendUsd: 1.5, allowedApps: [{ app: "gedit" }, { app: "firefox", title: "GitHub" }] });
+    assert.deepEqual({ ...after, name: before.name }, before, "every other field of the bot, as the API shows it, is the same");
+    assert.deepEqual(local(settings.getBot(LOCAL_OWNER, made.id)), after, "and it is what is stored");
   } finally {
     db.close();
     rmSync(tmp, { recursive: true, force: true });

@@ -1514,8 +1514,6 @@ function showBotMenu(b, more) {
     closePop();
     showSectionMenu(b, more);
   });
-  const edit = el("a", { href: "/settings?edit=" + b.id, textContent: "Edit" });
-  edit.setAttribute("role", "menuitem");
   const waiting = waitingCount(b.id) > 0 || flagged("unread", b.id);
   $("bot-menu").replaceChildren(
     menuItem([flagged("pinned", b.id) ? "Unpin" : "Pin"], () => setFlag("pinned", b.id, !flagged("pinned", b.id))),
@@ -1530,7 +1528,7 @@ function showBotMenu(b, more) {
     menuItem(["New window"], () => window.open("/?bot=" + b.id, "_blank", "noopener")),
     move,
     el("hr", {}),
-    edit,
+    menuItem(["Edit"], () => openBotForm(b)),
     activityMenuItem(b.id),
     menuItem(["Duplicate"], () => duplicateBot(b)),
     menuItem([hidden ? "Show" : "Hide"], () => setFlag("hidden", b.id, !hidden)),
@@ -1684,6 +1682,12 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 // bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** What the server takes for a new bot. A new bot starts with no tools and no skills, and the default laptop limits. */
 const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, tools: [], skills: [] });
+/**
+ * What an edit sends: only the fields that differ from the bot as it was when the form opened. A field the form does not show
+ * (tools, skills, the laptop) is never in the request, and neither is one you did not touch, so a change made elsewhere meanwhile is kept.
+ */
+const botChanges = (stored, f) =>
+  Object.fromEntries(Object.entries({ name: f.name.trim(), instructions: f.instructions, providerId: f.providerId, model: f.model.trim() }).filter(([key, value]) => value !== stored[key]));
 // bot form model: end
 
 const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
@@ -1707,25 +1711,38 @@ async function loadBotModels(providerId) {
     $("bot-model-hint").textContent = "Could not load the model list (" + err.message + "). You can still type a model name.";
   }
 }
-/** Opens an empty form. The providers it offers are read fresh each time, so one added a minute ago is there. */
-async function openBotForm() {
+/** The bot the form is changing, as the server had it when the form opened. Null while it makes a new one. */
+let editing = null;
+/** Opens the form for a new bot, or for `bot` filled with its values. The providers it offers are read fresh each time, so one added a minute ago is there. */
+async function openBotForm(bot) {
+  editing = null;
   $("bot-form").reset();
+  $("bot-form-title").textContent = bot ? "Edit bot" : "New bot";
+  $("bot-submit").textContent = bot ? "Save" : "Create bot";
   setBotStatus("Loading…");
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();
   $("bot-name").focus();
   try {
-    const providers = await (await api("/api/providers")).json();
+    const [providers, stored] = await Promise.all(["/api/providers", bot && "/api/bots/" + bot.id].map(async (path) => path && (await api(path)).json()));
     $("bot-provider").replaceChildren(...providers.map((p) => new Option(p.name + " (" + (PROVIDER_LABEL[p.kind] || p.kind) + ")", p.id)));
+    if (stored) {
+      $("bot-name").value = stored.name;
+      $("bot-instructions").value = stored.instructions;
+      $("bot-provider").value = stored.providerId;
+      $("bot-model").value = stored.model;
+      if ($("bot-provider").value !== stored.providerId) throw new Error("its provider is not in your list");
+    }
     $("bot-provider").disabled = providers.length === 0;
     $("bot-submit").disabled = providers.length === 0;
     setBotStatus(providers.length === 0 ? ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })] : "");
+    editing = stored;
     loadBotModels($("bot-provider").value);
   } catch (err) {
     setBotStatus("Could not load the form: " + err.message, "error");
   }
 }
-$("new").addEventListener("click", openBotForm);
+$("new").addEventListener("click", () => openBotForm());
 $("bot-action").addEventListener("click", (e) => {
   if (e.currentTarget.getAttribute("aria-disabled") === "true") return;
   e.preventDefault();
@@ -1741,17 +1758,31 @@ for (const icon of document.querySelectorAll(".combo > .i")) {
     try { input.showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
   });
 }
+async function createBot(fields) {
+  setBotStatus("Creating…");
+  const bot = await (await postJson("/api/bots", botBody(fields))).json();
+  $("bot-dialog").close();
+  state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
+  await start();
+  toast("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".");
+}
+async function saveBot(fields) {
+  const changes = botChanges(editing, fields);
+  if (Object.keys(changes).length === 0) return $("bot-dialog").close();
+  setBotStatus("Saving…");
+  const bot = await (await patchJson("/api/bots/" + editing.id, changes)).json();
+  $("bot-dialog").close();
+  Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model });
+  renderBots(true);
+  renderHead();
+  toast("Saved " + bot.name + ".");
+}
 $("bot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const body = botBody({ name: $("bot-name").value, instructions: $("bot-instructions").value, providerId: $("bot-provider").value, model: $("bot-model").value });
+  const fields = { name: $("bot-name").value, instructions: $("bot-instructions").value, providerId: $("bot-provider").value, model: $("bot-model").value };
   $("bot-submit").disabled = true;
-  setBotStatus("Creating…");
   try {
-    const bot = await (await postJson("/api/bots", body)).json();
-    $("bot-dialog").close();
-    state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
-    await start();
-    toast("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".");
+    await (editing ? saveBot(fields) : createBot(fields));
   } catch (err) {
     setBotStatus(err.message, "error");
     $("bot-submit").disabled = false;

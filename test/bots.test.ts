@@ -189,3 +189,15 @@ test("the workspaces root must be absolute", () => {
   assert.throws(() => createBots(db, vault, { workspacesRoot: "relative/dir" }), /absolute/);
   mkdirSync(root);
 });
+
+test("a bot whose name is over the limit, from before it was enforced, can still be edited, but cannot be renamed to another long name", () => {
+  const { bots, db, input } = setup();
+  const bot = bots.create(LOCAL_OWNER, input());
+  const long = "L".repeat(150);
+  db.prepare("UPDATE bots SET name = ? WHERE id = ?").run(long, bot.id);
+  const edited = bots.update(LOCAL_OWNER, bot.id, { instructions: "Changed." });
+  assert.equal(edited?.name, long);
+  assert.equal(edited?.instructions, "Changed.");
+  assert.throws(() => bots.update(LOCAL_OWNER, bot.id, { name: "M".repeat(100) }), /at most 80/);
+  assert.equal(bots.update(LOCAL_OWNER, bot.id, { name: "Short" })?.name, "Short");
+});

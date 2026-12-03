@@ -66,11 +66,11 @@ type BotRow = {
 export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoot: string }) {
   if (!isAbsolute(opts.workspacesRoot)) throw new Error("workspacesRoot must be an absolute path");
 
-  /** Check a full bot definition. Throws InvalidBot; the database is untouched. */
-  function validate(owner: OwnerId, bot: NewBot, ownId?: BotId): { tools: ToolName[]; skills: string[]; name: string } {
+  /** Check a full bot definition. Throws InvalidBot; the database is untouched. A bot keeps a name that was saved before the length limit, until it is renamed. */
+  function validate(owner: OwnerId, bot: NewBot, own?: Pick<Bot, "id" | "name">): { tools: ToolName[]; skills: string[]; name: string } {
     const name = bot.name.trim();
     if (name === "") throw new InvalidBot("a bot needs a name");
-    if (name.length > MAX_NAME) throw new InvalidBot(`a bot name is at most ${MAX_NAME} characters`);
+    if (name.length > MAX_NAME && name !== own?.name) throw new InvalidBot(`a bot name is at most ${MAX_NAME} characters`);
     if (bot.selection.model.trim() === "") throw new InvalidBot("a bot needs a model");
     if (!vault.get(owner, bot.selection.providerId)) throw new InvalidBot("that provider is not in your vault");
     const unknown = bot.tools.filter((t) => !TOOLS.includes(t));
@@ -79,7 +79,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     const badSkill = (bot.skills ?? []).find((s) => !SKILL_NAME.test(s));
     if (badSkill !== undefined) throw new InvalidBot(`not a skill name: ${badSkill}`);
     const taken = db.prepare("SELECT id FROM bots WHERE owner_id = ? AND name = ?").get(owner, name) as { id: string } | undefined;
-    if (taken && taken.id !== ownId) throw new InvalidBot(`you already have a bot named "${name}"`);
+    if (taken && taken.id !== own?.id) throw new InvalidBot(`you already have a bot named "${name}"`);
     return { name, tools: TOOLS.filter((t) => bot.tools.includes(t)), skills: [...new Set(bot.skills ?? [])].sort() };
   }
 
@@ -193,7 +193,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         const current = get(owner, id);
         if (!current) return undefined;
         const next: NewBot = { ...current, ...patch, computer: patch.computer }; // a laptop revoked since is no reason to refuse an edit that leaves it alone
-        const { name, tools, skills } = validate(owner, next, id);
+        const { name, tools, skills } = validate(owner, next, current);
         db.prepare("UPDATE bots SET name = ?, instructions = ?, provider_id = ?, model = ? WHERE owner_id = ? AND id = ?").run(
           name,
           next.instructions,
