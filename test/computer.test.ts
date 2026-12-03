@@ -764,6 +764,56 @@ test("a block rule set while a click's card waits blocks the click, though the o
   assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot"]);
 });
 
+test("a block rule set while an action waits behind another run's on the laptop blocks it when its turn comes, card or not, and ends the pass", async () => {
+  const s = await setup(forever, { laptop: { hold: (a) => (a.type as string) === "busy" } });
+  /** Runs just before the run's next action (not a locate) goes to the link, then is cleared. */
+  let beforeAct: (() => void) | undefined;
+  const link: Pick<Link, "session"> = {
+    session(o, id) {
+      const real = s.link.session(o, id);
+      const watched = Object.create(real) as typeof real;
+      watched.act = (step, opts) => {
+        if ((step as Step).type === "act") beforeAct?.(), (beforeAct = undefined);
+        return real.act(step, opts);
+      };
+      return watched;
+    },
+  };
+  const toolbox = createToolbox(s.db, { approvalPollMs: 2, computer: { link, devices: s.devices, key: s.key, secrets: s.secrets } });
+  const tools = toolbox.forBot(LOCAL_OWNER, s.bot, undefined, { source: "chat" })!;
+  const call = async (args: Record<string, unknown>) => {
+    tools.screen!.stopReason({ rounds: 0, spent: undefined, last: undefined }); // a new round
+    return JSON.parse(await tools.call("computer", args)) as { result?: { ok: boolean; reason?: string } };
+  };
+  const person = owner(s.db);
+  await call({ action: "screenshot" });
+  await call({ action: "click", x: 100, y: 200 }); // grants a pass for keys in the editor
+  assert.equal(person.asked.length, 2);
+
+  const other = new AbortController();
+  let inLine: () => void = () => {};
+  const queued = new Promise<void>((r) => (inLine = r));
+  beforeAct = () => {
+    // Another run's action reaches the laptop first, so the key press waits in line behind it.
+    void s.link.session(LOCAL_OWNER, s.laptop.id).act({ type: "act", action: { type: "busy" } }, { signal: other.signal }).catch(() => {});
+    setImmediate(inLine);
+  };
+  const typed = call({ action: "key", key: "a" }); // covered by the pass, so no card
+  await queued;
+  setRule(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, tool: "computer", rule: "block" });
+  other.abort(); // the other run's action is over, and the key press's turn comes
+
+  assert.deepEqual((await typed).result, { ok: false, reason: "blocked", message: "your owner does not allow this tool" });
+  assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "click", "busy"], "the key press never reached the laptop");
+  const [entry] = listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, kind: "action" });
+  assert.equal((entry.detail as { outcome: string }).outcome, "blocked");
+
+  setRule(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, tool: "computer", rule: "allow" });
+  await call({ action: "key", key: "b" });
+  person.stop();
+  assert.deepEqual(asked(person).at(-1), "Press b", "the block ended the pass, so the next key press asks");
+});
+
 test("a pass never outlasts a block rule: typing is blocked, and lifting the rule does not bring the pass back", async () => {
   const steps = script(computerCall({ action: "screenshot" }), click, press("a"), press("b"));
   let s: Awaited<ReturnType<typeof setup>>;

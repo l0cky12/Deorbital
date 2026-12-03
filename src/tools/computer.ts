@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { listRules } from "../approvals/approvals.ts";
 import type { Bot } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { recordAction } from "../activity/log.ts";
@@ -248,15 +249,20 @@ export function createComputerTool(
   let pass: { window: WindowInfo; connection: number } | undefined;
   let withoutCard = 0;
 
+  /** False once the owner sets the `computer` rule to block. */
+  const stillAllowed = (): boolean => listRules(db, { ownerId: owner, botId: who.bot.id }).get(COMPUTER_TOOL) !== "block";
+
   /**
    * Send one step and wait for the laptop's answer. The run's time limit calls the step off even while it waits in the
-   * laptop's queue behind another run's, and so does `cancel`, the caller giving up on it.
+   * laptop's queue behind another run's, and so does `cancel`, the caller giving up on it. An action is refused as
+   * `blocked` if the `computer` rule is set to block while it waits.
    */
   async function send(step: Step, s: LinkSession, cancel?: AbortSignal): Promise<{ ok: true; raw: unknown } | ReturnType<typeof refuse>> {
     const timeout = AbortSignal.timeout(ACTION_TIMEOUT_MS);
     const deadline = AbortSignal.timeout(Math.max(0, started + settings.maxMinutes * 60_000 - now().getTime()));
     try {
-      return { ok: true, raw: await s.act(step, { signal: AbortSignal.any([timeout, deadline, ...[who.signal, cancel].filter((x) => x !== undefined)]) }) };
+      const signal = AbortSignal.any([timeout, deadline, ...[who.signal, cancel].filter((x) => x !== undefined)]);
+      return { ok: true, raw: await s.act(step, { signal, allowed: step.type === "act" ? stillAllowed : undefined }) };
     } catch (err) {
       if (!(err instanceof LinkError)) throw err;
       if (err.code === "aborted" && timeout.aborted) return refuse("timed_out", `the laptop did not answer in ${ACTION_TIMEOUT_MS / 1000} seconds`);
@@ -440,7 +446,7 @@ export function createComputerTool(
         };
         let after: number | undefined;
         let reached: Target | undefined = target;
-        let outcome: "failed" | "refused" | undefined;
+        let outcome: "failed" | "refused" | "blocked" | undefined;
         return {
           ok: true as const,
           summary: describe(action, laptopName),
@@ -460,6 +466,11 @@ export function createComputerTool(
               return refuse("unknown_secret", "that secret was deleted after it was approved");
             }
             const done = await act(sent, target, s, cancel);
+            if (!done.ok && done.reason === "blocked") {
+              outcome = "blocked"; // set while the action waited in the laptop's queue
+              pass = undefined;
+              return done;
+            }
             if (!done.ok) {
               if (done.target !== undefined) reached = done.target;
               outcome = done.target !== undefined && strayed(sent, target, done.target) ? "refused" : "failed";
