@@ -6,6 +6,7 @@ import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
 import { createAboutMe } from "../profile/about-me.ts";
 import type { Providers } from "../providers/providers.ts";
+import { spentBefore } from "../providers/types.ts";
 import type { Toolbox } from "../tools/toolbox.ts";
 import {
   DEFAULT_LIMITS,
@@ -198,6 +199,8 @@ export function createChat(
         recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         text = reply.text;
       } catch (err) {
+        const spent = spentBefore(err);
+        if (spent) recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: spent });
         if (!signal.aborted) throw err;
         text = partial;
       }
