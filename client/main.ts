@@ -15,7 +15,6 @@ import { openWindowsBackend } from "./windows.ts";
 import { createSteps, stepInWords } from "./steps.ts";
 import { connectX11 } from "./x11.ts";
 
-/** The platform this client claims to the server, before any backend is open. */
 const PLATFORM = process.platform === "win32" ? WINDOWS_PLATFORM : LINUX_PLATFORM;
 const USAGE = `Usage:
   node client/main.ts pair <server URL> <pairing code> [--name <laptop name>]

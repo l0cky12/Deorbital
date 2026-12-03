@@ -14,7 +14,6 @@ import { readPairing } from "../config.ts";
 import { preflight } from "../preflight.ts";
 import { inputStopped, pixel, startXev, startXvfb, until, xdotool, type Display, type Xev } from "./x.ts";
 
-// These suites need Xvfb and xdotool, so on any other platform they skip. Windows has its own: windows-*.test.ts.
 const LINUX = process.platform === "linux";
 const test = (name: string, fn: () => Promise<void> | void): Promise<void> => nodeTest(name, { skip: !LINUX && "needs Linux with X11" }, fn);
 

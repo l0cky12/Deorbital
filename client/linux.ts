@@ -1,10 +1,12 @@
 import { execFile, spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Button, Direction } from "../src/devices/actions.ts";
 import { LINUX_PLATFORM, type Backend, type Point, type Rect, type Size, type WindowId } from "./backend.ts";
 import { KEYBOARD_HELD } from "./desktop.ts";
 import type { X11 } from "./x11.ts";
 
 const JPEG_QUALITY = 70;
+const RELEASE_AFTER_MS = 50;
 const BUTTONS: Record<Button, string> = { left: "1", middle: "2", right: "3" };
 const WHEEL: Record<Direction, string> = { up: "4", down: "5", left: "6", right: "7" };
 
@@ -114,7 +116,10 @@ export function x11Backend(x: X11, env: NodeJS.ProcessEnv): Backend {
       await xdotool(["key", keys], signal);
     },
 
-    releaseHeld: () => x.releaseHeld(),
+    async releaseHeld() {
+      await sleep(RELEASE_AFTER_MS); // xdotool was killed mid-action; let the X server take what it sent before it died
+      await x.releaseHeld();
+    },
 
     async resized(): Promise<Size | undefined> {
       const now = await x.rectOf(x.root);

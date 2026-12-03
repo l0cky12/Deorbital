@@ -8,7 +8,6 @@ import type { Platform } from "./steps.ts";
 export const MAX_SHOT = { width: 1280, height: 800 };
 /** How long the screen gets to react to input before the screenshot that follows it. */
 const SETTLE_MS = 150;
-const RELEASE_AFTER_MS = 50;
 /** Why a keyboard action is refused while a grab holds the keyboard, as an open window-manager menu does. */
 export const KEYBOARD_HELD = "another program holds the keyboard, such as an open menu, so keys would not reach the window";
 
@@ -90,7 +89,6 @@ export function createDesktop(backend: Backend, opts: { home: string }) {
         return { ok: true as const, screenshot: await screenshot(signal) };
       } catch (err) {
         if (!signal.aborted) return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
-        await sleep(RELEASE_AFTER_MS); // the input program has exited; let the server take what it sent before it died
         await backend.releaseHeld();
         throw signal.reason;
       }

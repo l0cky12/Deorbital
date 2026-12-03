@@ -13,7 +13,7 @@ import { startLinkServer, type LinkServer } from "../../test/link-server.ts";
 import { readPairing } from "../config.ts";
 import { shotSize } from "../desktop.ts";
 import { preflight } from "../preflight.ts";
-import { heldKeys, pixels, poll, quiet, screenPointOf, startLogWindow, startOwner, until, type Helper, type LogWindow } from "./win.ts";
+import { clickLogWindow, heldKeys, pixels, poll, quiet, screenPointOf, startLogWindow, startOwner, until, VK, type Helper, type LogWindow } from "./win.ts";
 
 // The client as its owner runs it, `node client/main.ts`, on this laptop's real screen, against the server's real
 // pairing and link routes. Input is checked in the log of a window that covers the screen. Moves the real mouse.
@@ -89,10 +89,10 @@ const typedA = (): number => log.events("char").filter((e) => e.code === 0x61).l
 
 /** Starts a long run of typing through the link and waits until keys are arriving. The action is still running. */
 async function startTyping(id: DeviceId): Promise<{ typing: Promise<unknown> }> {
-  await owner.request("click", { x: 5, y: 5, button: "left", count: 1 }); // the log window holds the keyboard
+  await clickLogWindow(owner);
   await poll(() => (log.events("mousedown").length > 0 ? true : undefined), "the log window took the owner's click");
   const typing = server.link.session(LOCAL_OWNER, id).act(actStep({ type: "type", text: "a".repeat(500) }));
-  typing.catch(() => {}); // each test asserts how it ends
+  typing.catch(() => {});
   await until(() => typedA() >= 5, "keys arrive in the log window");
   return { typing }; // wrapped, so awaiting this function does not wait for the typing
 }
@@ -184,7 +184,7 @@ test("pair, connect with the platform, screen size and scale, show the banner, a
   assert.equal(outside.ok, false, "the laptop refuses an app the bot may not use, whatever the server asked");
   assert.equal(log.events("mousedown").length, 2);
 
-  await owner.request("click", { x: 5, y: 5, button: "left", count: 1 }); // the log window holds the keyboard
+  await clickLogWindow(owner);
   const secret = parseActionResult(await session.act(actStep({ type: "type_secret", text: "s3cret" })));
   assert.ok(secret.ok, JSON.stringify(secret));
   assert.deepEqual(log.events("char").map((e) => e.code), [0x73, 0x33, 0x63, 0x72, 0x65, 0x74], "the secret arrived as typed");
@@ -211,7 +211,7 @@ test("the stop hotkey calls off the running action, removes the banner and ends 
   const id = await pairAndRun();
   assert.equal((await bannerRects()).length, 1, "the banner is up");
   const { typing } = await startTyping(id);
-  await owner.request("keys", { vks: [0x11, 0x12, 0x10, 0x1b] }); // Ctrl+Alt+Shift+Esc, pressed by the owner
+  await owner.request("keys", { vks: [VK.ctrl, VK.alt, VK.shift, VK.escape] }); // the stop key, pressed by the owner
   assert.equal(await running!.exited, 0, running!.output());
   assert.match(running!.output(), /Stopped with Ctrl\+Alt\+Shift\+Esc\./);
   // The hotkey takes the Escape press for the client, so the window's presses and releases need not pair up. A key

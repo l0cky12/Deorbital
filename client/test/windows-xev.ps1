@@ -59,7 +59,7 @@ public class LogForm : Form {
   void Write(string line) { lock (gate) { log.WriteLine(line); } }
 
   // The test starts this process with its console hidden, and that hides the first window the process shows too.
-  // A borderless form made topmost before it is shown does not stay topmost, and SetWindowPos alone does not raise it.
+  // A borderless form made topmost before it is shown does not stay topmost.
   public void Foreground() {
     ShowWindow(Handle, 5);
     if ((GetWindowLong(Handle, -20) & 0x8) == 0) { TopMost = false; TopMost = true; }

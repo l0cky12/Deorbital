@@ -85,7 +85,6 @@ export async function startLogWindow(opts: { title: string; bounds?: Rect; color
   };
 }
 
-/** The keys the system reports as down, at the last sample the log window took. Empty when nothing is held. */
 export const heldKeys = (w: LogWindow): number[] => w.held();
 
 /** A second helper, used as the owner's hands: it clicks and types without the client's never-capture rules. */
@@ -93,6 +92,9 @@ export const startOwner = (): Promise<Helper> => startHelper(process.env);
 
 /** The key codes this suite sends itself. */
 export const VK = { ctrl: 0x11, alt: 0x12, shift: 0x10, escape: 0x1b, a: 0x41 };
+
+/** Clicks near the log window's top left corner as the owner would, so the window holds the keyboard. */
+export const clickLogWindow = (owner: Helper): Promise<unknown> => owner.request("click", { x: 5, y: 5, button: "left", count: 1 });
 
 /** Waits until the log window has no key down and no new event for a moment, for a test that stopped input. */
 export async function quiet(w: LogWindow, forMs = 400): Promise<void> {
@@ -138,7 +140,6 @@ export function jpegSize(jpeg: Buffer): { width: number; height: number } {
   throw new Error("no start-of-frame marker in the JPEG");
 }
 
-/** The screenshot pixel the screen pixel `at` falls under, as `toScreen` maps screenshot pixels to screen pixels. */
 export function screenPointOf(shotPoint: { x: number; y: number }, screen: { width: number; height: number }, shot: { width: number; height: number }): { x: number; y: number } {
   return {
     x: Math.min(screen.width - 1, Math.floor(((shotPoint.x + 0.5) * screen.width) / shot.width)),

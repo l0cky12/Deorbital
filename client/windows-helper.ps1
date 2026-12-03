@@ -122,7 +122,7 @@ public class BannerForm : Form {
   protected override void OnPaint(PaintEventArgs e) {
     TextRenderer.DrawText(e.Graphics, text, font, ClientRectangle, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
   }
-  /// <summary>Puts the banner above every other window. SetWindowPos alone does not make a borderless tool window topmost here, but WinForms' TopMost does.</summary>
+  /// <summary>Puts the banner above every other window. On this project's test laptop the NOACTIVATE call alone left it below other windows, and toggling TopMost first did not.</summary>
   public void KeepOnTop() {
     if ((Win.GetWindowLong(Handle, -20) & 0x8) == 0) { TopMost = false; TopMost = true; } // GWL_EXSTYLE, WS_EX_TOPMOST
     Win.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x2 | 0x1 | 0x10); // TOPMOST, NOMOVE, NOSIZE, NOACTIVATE
@@ -213,7 +213,6 @@ public static class Helper {
     } finally { Win.CloseHandle(token); }
   }
 
-  /// <summary>The refusal for a process whose windows this helper cannot send input to, or null when it may.</summary>
   static string CheckProcess(uint pid) {
     IntPtr process = Win.OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
     int level = -1;
@@ -315,7 +314,6 @@ public static class Helper {
   }
 
   static string WindowText(IntPtr hwnd, bool className) {
-    // a title can be any length, and a never-capture line may match its end, so it is read whole
     StringBuilder b = new StringBuilder(className ? 256 : Math.Max(Win.GetWindowTextLengthW(hwnd), 0) + 1);
     if (className) Win.GetClassNameW(hwnd, b, b.Capacity); else Win.GetWindowTextW(hwnd, b, b.Capacity);
     return b.ToString();
@@ -329,7 +327,6 @@ public static class Helper {
   static long IdOf(IntPtr hwnd) { return hwnd.ToInt64() & 0xFFFFFFFFL; }
   static IntPtr FromId(object id) { return new IntPtr(unchecked((int)Convert.ToUInt32(id))); }
 
-  /// <summary>The visible, unminimised, uncloaked top-level windows whose title, class or program name contains a rule.</summary>
   static ArrayList Windows(object[] rules) {
     ArrayList found = new ArrayList();
     if (rules.Length == 0) return found;
@@ -361,7 +358,6 @@ public static class Helper {
     return found;
   }
 
-  /// <summary>The top-level window on top at a screen point, or IntPtr.Zero over the shell desktop and over the banner.</summary>
   static IntPtr TopLevelAt(int x, int y) {
     Win.POINT p = new Win.POINT();
     p.X = x; p.Y = y;
@@ -521,7 +517,6 @@ public static class Helper {
     Win.SetProcessDpiAwarenessContext(new IntPtr(-4)); // per-monitor v2, so every coordinate is a physical pixel
     output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
     StreamReader input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
-    Console.CancelKeyPress += delegate(object s, ConsoleCancelEventArgs e) { e.Cancel = true; }; // only the client stops this helper, by closing stdin
     ownIntegrity = IntegrityOfOwnProcess();
     if (ownIntegrity < 0) ownIntegrity = 0x2000; // medium, what a signed-in user's programs run at
     StartUi();

@@ -13,7 +13,6 @@ import { createSteps, PRIVATE_WINDOW } from "../steps.ts";
 import { connectX11, type X11 } from "../x11.ts";
 import { inputStopped, pixel, startXev, startXvfb, xdotool, type Display, type Xev } from "./x.ts";
 
-// These suites need Xvfb and xdotool, so on any other platform they skip. Windows has its own: windows-*.test.ts.
 const LINUX = process.platform === "linux";
 const test = (name: string, fn: () => Promise<void> | void): Promise<void> => nodeTest(name, { skip: !LINUX && "needs Linux with X11" }, fn);
 

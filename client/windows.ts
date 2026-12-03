@@ -5,9 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { WindowInfo } from "../src/devices/actions.ts";
 import { WINDOWS_PLATFORM, type Backend, type Rect, type Size, type WindowId } from "./backend.ts";
 
-/** Pause between typed characters, as on Linux. */
 const TYPE_DELAY_MS = 12;
-/** Pause between wheel steps, as on Linux. */
 const WHEEL_DELAY_MS = 30;
 /** Compiling the helper's C# takes a few seconds on a slow laptop, and the first run after boot is slower. */
 const START_TIMEOUT_MS = 60_000;
@@ -21,7 +19,6 @@ export const powershellPath = (env: NodeJS.ProcessEnv): string => join(env.Syste
 
 const VK = { shift: 0x10, ctrl: 0x11, alt: 0x12, win: 0x5b, return: 0x0d, tab: 0x09 } as const;
 
-/** Keys by lower-cased X11 name. Names the server sends as `ctrl+s`, `Return`, `Page_Down`, `F5`, `minus`, `super`. */
 const NAMED: Record<string, number> = {
   ctrl: VK.ctrl, control: VK.ctrl, control_l: VK.ctrl, control_r: VK.ctrl,
   alt: VK.alt, alt_l: VK.alt, alt_r: VK.alt,
@@ -90,7 +87,6 @@ export type Helper = {
   request(op: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Reply>;
   /** Resolves once the request the helper is working on has finished. Input requests are atomic, so then nothing is held. */
   idle(): Promise<void>;
-  /** Called on each stop-key event. */
   onStopKey: (() => void) | undefined;
   /** Resolves, with a sentence for the owner, when the helper has exited. */
   gone: Promise<string>;
@@ -169,7 +165,6 @@ export async function startHelper(env: NodeJS.ProcessEnv): Promise<Helper> {
   clearTimeout(timeout);
   if (typeof first === "string") throw new Error(`The Windows helper did not start${timedOut ? ` within ${START_TIMEOUT_MS / 1000} seconds` : `: ${first.replace(/^the Windows helper /, "")}`}.`);
 
-  /** The turn after the request now on the wire. Resolves, whatever its answer, once that answer is in. */
   let tail: Promise<unknown> = Promise.resolve();
   helper = {
     ready: first,
@@ -177,8 +172,8 @@ export async function startHelper(env: NodeJS.ProcessEnv): Promise<Helper> {
     gone: exited,
     request(op, args, signal) {
       if (signal?.aborted) return Promise.reject(signal.reason);
-      const answered = tail.then(async (): Promise<Reply | undefined> => {
-        if (signal?.aborted) return undefined; // called off while waiting its turn: never sent
+      const answered = tail.then(async (): Promise<Reply> => {
+        if (signal?.aborted) throw signal.reason; // called off while waiting its turn: never sent
         if (gone !== undefined) throw new Error(gone);
         const id = ++nextId;
         const reply = new Promise<Reply>((resolve, reject) => waiting.set(id, { resolve, reject }));
@@ -189,7 +184,7 @@ export async function startHelper(env: NodeJS.ProcessEnv): Promise<Helper> {
         () => {},
         () => {},
       );
-      return rejectOnAbort(answered, signal).then((reply) => reply ?? Promise.reject(signal?.reason));
+      return rejectOnAbort(answered, signal);
     },
     idle: () => tail.then(() => {}),
     close() {
