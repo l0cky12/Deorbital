@@ -204,7 +204,7 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Tools.** A bot can search and browse the web, make HTTP and API calls, read and write files in its own workspace, save notes (Memory), ask you questions, hand tasks to other bots, use the tools of MCP servers, and use a paired laptop's screen. You switch each one on per bot. Skills come on top of these (see [Skills](#skills-v3)).
 
-**Memory.** Give a bot the Memory tool and it can save short notes (at most 500 characters each, 20,000 per bot) and look them up in later chats. Nothing is loaded into a chat until the bot asks. Settings lists every note so you can edit or forget it, and a checkbox on the Chat page turns memory off for one conversation.
+**Memory.** Give a bot the Memory tool and it can save short notes (at most 500 characters each, 20,000 per bot) and look them up in later chats. Nothing is loaded into a chat until the bot asks. Settings has no page for notes right now. `GET /api/bots/<bot id>/memories` lists a bot's notes, `PATCH /api/memories/<id>` with `{"content": "..."}` edits one, and `DELETE /api/memories/<id>` forgets one. A checkbox on the Chat page turns memory off for one conversation.
 
 **Untrusted content.** What the web, search and HTTP tools return, what MCP servers return, and the page text a watch starts a run with, reaches the model marked as untrusted content, with a notice to treat it as data and not as instructions.
 
@@ -226,19 +226,17 @@ v1 is done when you can do all of this from a browser: create a bot, give it pro
 
 ## Schedules (v2)
 
-Settings has a **Schedules** card. Pick a bot, give it a five-field cron time (`minute hour day-of-month month day-of-week`) and a prompt. Each time the schedule comes due, the prompt goes into that bot's queue as a job, and the bot runs it when it is free, one job at a time. A chat you start is not part of that line.
+A schedule is a five-field cron time (`minute hour day-of-month month day-of-week`) and a prompt, kept for one bot. Settings has no page for schedules right now, so the API makes and changes them. `POST /api/bots/<bot id>/schedules` adds one (`cron` and `prompt`), `GET /api/bots/<bot id>/schedules` lists a bot's, and `GET /api/schedules` lists every schedule on every bot. Schedules saved earlier keep running. Each time a schedule comes due, the prompt goes into that bot's queue as a job, and the bot runs it when it is free, one job at a time. A chat you start is not part of that line.
 
 - `0 9 * * 1-5` is 9:00 every weekday. `*/15 * * * *` is every 15 minutes.
 - Fields take `*`, numbers, ranges (`1-5`), steps (`*/5`, `10-30/5`) and comma lists. Day names such as `mon` are not supported. Sunday is `0` or `7`.
-- Times are read in the computer's time zone, and the card shows which one.
+- Times are read in the computer's time zone, and the list the API returns names it.
 - A schedule that came due while Deorbital was off adds one job when it starts, not one per missed time.
-- You can turn a schedule off or delete it. Deleting it leaves runs already in the queue.
-
-The Schedules section of Settings also has an **All schedules** card. It lists every schedule on every bot in one place: the bot, the time, the start of the prompt, whether it is on, the next run, the day it was made, and how its last run ended (succeeded, failed or cancelled, with the reason for a failure). Turn a schedule off there to pause it, or delete it. Delete asks you to click twice. A filter shows one bot, and **Hide schedules that are off** leaves them out. The card reads the list when the page opens and after you change a schedule, so a run that ends later shows after you reload. A schedule whose runs ended before Deorbital began tracking them reads "No run yet".
+- `PATCH /api/schedules/<id>` with `{"enabled": true}` or `false` turns a schedule on or off, and `DELETE /api/schedules/<id>` removes it. Deleting it leaves runs already in the queue.
 
 Each run gets a new chat, named after the schedule, such as "Scheduled (0 9 * * 1-5): Check the nightly build". The bell on the chat page lists each finished or failed run, and clicking it opens that chat.
 
-To try a schedule without waiting for its time, press **Run now** on its row. It adds one run to the bot's queue at once, the same run a due schedule adds, with the same rules, spend cap and new chat. It works on a schedule that is off, and it does not change when the schedule next runs. While the bot is busy the run waits its turn, and the row says **Queued**, then **Running**. Pressing Run now again while that run is still in line does not add a second one.
+To try a schedule without waiting for its time, send `POST /api/schedules/<id>/run`. It adds one run to the bot's queue at once, the same run a due schedule adds, with the same rules, spend cap and new chat. It works on a schedule that is off, and it does not change when the schedule next runs. While the bot is busy the run waits its turn. Sending it again while that run is still in line does not add a second one.
 
 Scheduled runs follow the same defaults as a chat you start. A tool that stays in the workspace runs without asking, and a web, HTTP, MCP or laptop action waits for you. A request nobody answers within 15 minutes is denied, and the bot finishes the run without that call, so the chat still has its answer. The prompt cannot change this. The rules apply because the run came from a schedule. Bots on the Claude or Codex CLI run their own tools under the CLI's own settings, so these approvals do not apply to them, in a scheduled run or in a chat. The bot's daily spend cap applies, and a bot over its cap does not run: the job fails with the reason. A run cut off by a restart or a crash runs again when Deorbital starts, in the same chat, without posting the prompt twice.
 
@@ -250,16 +248,16 @@ Backups hold the database only. Copy `vault.key` and your workspaces yourself. T
 
 ## Watches
 
-Settings has a **Watches** card for a web page or an API that has no trigger of its own. Pick a bot, give it an address, how often to look, and a prompt. Deorbital reads the page on that interval with one plain request, which makes no model call, and the bot runs the prompt only when the page's text changed. A schedule that polls a page runs the model on every tick. A watch pays for a run only when something changed.
+A watch is for a web page or an API that has no trigger of its own. It is an address, how often to look, and a prompt, kept for one bot. Settings has no page for watches right now, so the API makes and changes them (see the routes at the end of this section). Watches saved earlier keep running. Deorbital reads the page on that interval with one plain request, which makes no model call, and the bot runs the prompt only when the page's text changed. A schedule that polls a page runs the model on every tick. A watch pays for a run only when something changed.
 
-- The page as it is when you add the watch counts as already seen. Adding a watch reads the page once and starts no run. A page that cannot be read, or that its site asks bots not to read, is not saved, and the card says why.
+- The page as it is when you add the watch counts as already seen. Adding a watch reads the page once and starts no run. A page that cannot be read, or that its site asks bots not to read, is not saved, and the answer says why.
 - The interval is at least 5 minutes and at most a week. Each check is one request to the page (it follows up to 5 redirects within the same host), plus a read of the site's `robots.txt`, the same way the web tool reads it. You can have 10 watches in all.
 - The check reads HTML as text, JSON split into lines without changing a digit, and other text as it is. It follows a redirect only within the same host. A page built by scripts that has no text without them counts as a failed check.
-- The part of the address after `?` often holds a key. Settings shows it, but it is left out of the run's message, the chat name and the bell alert. A check that takes more than 90 seconds in all counts as failed.
+- The part of the address after `?` often holds a key. The API shows it, but it is left out of the run's message, the chat name and the bell alert. A check that takes more than 90 seconds in all counts as failed.
 - A change is a difference in the page's whole text, read up to 1 MB. A watch keeps the first 6,000 characters of the text, and a run is sent at most that much, plus the lines that were added and removed (up to 5 of each, found in the first 6,000 characters and cut to 200 characters a line).
 - **Must contain** is optional. With it set, a change starts a run only if the page has that text, in any letter case. A change without it is still seen, so the run starts when the text is there at a later change.
 - A change starts a job in the bot's queue, in a new chat named "Watch: " and the address, the way a wake does. Every tool call in the run waits for your approval, even for a tool set to allow, because the page's text is not yours. A tool set to block is blocked. The page's text and the changed lines reach the model marked as untrusted content. A page that changes at every check starts a run at every check, so pick an interval that suits it. The bot's daily spend cap still applies.
-- After 3 failed checks in a row the watch turns itself off, and the bell on the chat page says so with the reason. A good check starts the count over. Turn the watch on again from its row.
+- After 3 failed checks in a row the watch turns itself off, and the bell on the chat page says so with the reason. A good check starts the count over. Turn the watch on again with `PATCH`.
 - The Claude and Codex drivers run their own tools under their own safety model, so the approval step does not reach a watch's run on those bots, as with a wake. A watch's run is meant for OpenRouter bots.
 - A check can reach loopback and private addresses only when `DEORBITAL_ALLOW_PRIVATE_NETWORKS` is `1`. Otherwise the address is refused.
 - A watch that came due while Deorbital was off is checked once when it starts again. You can pause or delete a watch. Deleting it leaves runs it already started.
@@ -269,7 +267,7 @@ Settings has a **Watches** card for a web page or an API that has no trigger of 
 
 ## Triggers
 
-A trigger starts a bot when something happens, instead of on a schedule. Settings has a **Triggers** card. Pick a bot, name the trigger, choose where the events come from, set a filter and a prompt. The card shows the trigger's address and its secret **once**, when you add it. The secret is stored encrypted with the vault key and is never shown again. If you lose it, delete the trigger and add a new one.
+A trigger starts a bot when something happens, instead of on a schedule. Settings has no page for triggers right now, so the API makes and changes them (see the routes at the end of this section). Triggers saved earlier keep working. To add one, name it, choose where the events come from, and set a filter and a prompt. The answer shows the trigger's address and its secret **once**, when you add it. The secret is stored encrypted with the vault key and is never shown again. If you lose it, delete the trigger and add a new one.
 
 Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorbital checks the call in this order, and nothing before the signature check says anything about whether a trigger exists:
 
