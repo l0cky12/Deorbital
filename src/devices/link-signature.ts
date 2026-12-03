@@ -71,11 +71,13 @@ export function readFrame(secret: string, deviceId: string, frame: LinkFrame): u
   return JSON.parse(body);
 }
 
-/** What a laptop says about itself when it opens its stream. */
-export type Hello = { platform: string; screen: { width: number; height: number } };
+/** What a laptop says about itself when it opens its stream. `scale` is the display scale, 1.5 at 150%, for a laptop that has one. */
+export type Hello = { platform: string; screen: { width: number; height: number }; scale?: number };
 
 const MAX_PLATFORM = 40;
 const MAX_SIDE = 32_767; // the largest X11 screen side
+const MIN_SCALE = 0.5;
+const MAX_SCALE = 8;
 
 /** The hello a laptop sent, or a description of what is wrong with it. */
 export function parseHello(text: string): Hello | { invalid: string } {
@@ -87,7 +89,9 @@ export function parseHello(text: string): Hello | { invalid: string } {
   }
   const v = value as Partial<Hello> | null;
   const side = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= MAX_SIDE;
-  if (typeof v !== "object" || v === null || Object.keys(v).sort().join() !== "platform,screen") return { invalid: 'send {"platform", "screen"} and nothing else' };
+  if (typeof v !== "object" || v === null || !["platform,screen", "platform,scale,screen"].includes(Object.keys(v).sort().join())) {
+    return { invalid: 'send {"platform", "screen"}, and "scale" if the laptop has one, and nothing else' };
+  }
   if (typeof v.platform !== "string" || v.platform.trim() === "" || v.platform.length > MAX_PLATFORM || /\p{Cc}/u.test(v.platform)) {
     return { invalid: `the platform must be text of 1 to ${MAX_PLATFORM} characters` };
   }
@@ -95,5 +99,7 @@ export function parseHello(text: string): Hello | { invalid: string } {
   if (typeof s !== "object" || s === null || Object.keys(s).sort().join() !== "height,width" || !side(s.width) || !side(s.height)) {
     return { invalid: `the screen must be {"width", "height"}, whole numbers from 1 to ${MAX_SIDE}` };
   }
-  return { platform: v.platform, screen: { width: s.width, height: s.height } };
+  if (v.scale === undefined) return { platform: v.platform, screen: { width: s.width, height: s.height } };
+  if (typeof v.scale !== "number" || !Number.isFinite(v.scale) || v.scale < MIN_SCALE || v.scale > MAX_SCALE) return { invalid: `the scale must be a number from ${MIN_SCALE} to ${MAX_SCALE}` };
+  return { platform: v.platform, screen: { width: s.width, height: s.height }, scale: v.scale };
 }

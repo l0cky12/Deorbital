@@ -14,7 +14,7 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createDevices, type DeviceId, type Devices } from "../src/devices/devices.ts";
 import { COMPUTER_TOOL, createLink, LinkError, type Link, type LinkErrorCode, type LinkSession } from "../src/devices/link.ts";
-import { HELLO_HEADER, linkHeaders, readFrame, SEQUENCE_HEADER, SIGNATURE_HEADER, signLink, TIMESTAMP_HEADER, type LinkFrame } from "../src/devices/link-signature.ts";
+import { HELLO_HEADER, linkHeaders, parseHello, readFrame, SEQUENCE_HEADER, SIGNATURE_HEADER, signLink, TIMESTAMP_HEADER, type LinkFrame } from "../src/devices/link-signature.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
@@ -496,6 +496,26 @@ test("the stream needs a signed hello with the platform and screen size, and a b
   const res = await getLink(laptop.id, sign(laptop, HELLO_TEXT, 1));
   assert.equal(res.status, 200, "none of the refusals above took sequence number 1");
   assert.deepEqual(link.connection(laptop.id), HELLO);
+  await res.body!.cancel();
+});
+
+test("the hello may carry the display scale, from 0.5 to 8 and nothing else, and the server keeps it", async () => {
+  assert.deepEqual(parseHello(JSON.stringify({ ...HELLO, scale: 1.5 })), { ...HELLO, scale: 1.5 });
+  assert.deepEqual(parseHello(JSON.stringify({ ...HELLO, scale: 0.5 })), { ...HELLO, scale: 0.5 });
+  assert.deepEqual(parseHello(JSON.stringify({ ...HELLO, scale: 8 })), { ...HELLO, scale: 8 });
+  assert.deepEqual(parseHello(HELLO_TEXT), HELLO, "a laptop with no scale sends none, and none comes back");
+  for (const scale of [0.49, 8.01, 0, -1, "1.5", null, true, [1.5], { v: 1.5 }]) {
+    assert.match((parseHello(JSON.stringify({ ...HELLO, scale })) as { invalid: string }).invalid, /scale|platform|screen/, `scale ${JSON.stringify(scale)} is refused`);
+  }
+  assert.ok("invalid" in parseHello('{"platform":"Windows","screen":{"width":1920,"height":1200},"scale":NaN}'), "NaN is not JSON");
+  assert.ok("invalid" in parseHello(JSON.stringify({ ...HELLO, scale: 1.5, extra: 1 })), "nothing else comes with the scale");
+
+  const laptop = pair();
+  const windows = { platform: "Windows", screen: { width: 1920, height: 1200 }, scale: 1.25 };
+  const text = JSON.stringify(windows);
+  const res = await getLink(laptop.id, sign(laptop, text, 1), undefined, text);
+  assert.equal(res.status, 200);
+  assert.deepEqual(link.connection(laptop.id), windows);
   await res.body!.cancel();
 });
 
