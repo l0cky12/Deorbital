@@ -77,7 +77,7 @@ Run D did not finish. Typing `"1\n"` left no new line (#140). The model saw `12`
 
 ### Click accuracy over a chain of steps
 
-The model proposed 7 clicks in the session. All 7 landed on the target the task needed. The screenshot after each click, or the saved file, confirms it.
+The model proposed 7 clicks in the session, and all 7 points were on the target the task needed. 6 of them ran and landed there, as the screenshot after each click or the saved file confirms. The 7th was on the window it was asked to click, and the allowlist refused it, as intended.
 
 | Run | Click | Target | Result |
 |---|---|---|---|
@@ -89,7 +89,7 @@ The model proposed 7 clicks in the session. All 7 landed on the target the task 
 | D | (270, 115) | End of line 2 | Return started line 3. |
 | B | (1030, 650) | Inside the terminal, as asked | Refused by the allowlist. The point was on the right window. |
 
-So #103's result held. No click missed, and none needed a retry. 7 of 7 is a small sample (the 95% Wilson lower bound is 65%), but it is consistent with #103's 20 of 20. The failures in the chain came from elsewhere: the newline bug, and a screenshot taken while the Save As dialog was still closing, which cost one extra screenshot to check.
+So #103's result held. No click missed, and none needed a retry. 7 of 7 proposed points is a small sample (the 95% Wilson lower bound is 65%), but it is consistent with #103's 20 of 20. The failures in the chain came from elsewhere: the newline bug, and a screenshot taken while the Save As dialog was still closing, which cost one extra screenshot to check.
 
 ### Is approving every action bearable?
 
@@ -101,7 +101,7 @@ A person is the slow part, and this run did not measure a person. A guess: 2 to 
 - **A 20-step task** takes about 1.5 to 2.5 min.
 - **Run D**, as the model chose to do it, needed about 40 cards for 20 lines, so about 3 to 4.5 min. Typing 1 to 20 by hand takes under 20 s.
 
-Bearable, yes. No wait was longer than 4.3 s, and the total for 20 steps is a few minutes. But for any task the owner could do at the laptop, the approvals make it slower than doing it by hand: about 3 to 4 times for run A and 9 to 13 times for run D. The model can also double the number of cards on its own, as run D showed.
+Bearable, yes. Between an approval and the next card, no wait was longer than 4.3 s, and the total for 20 steps is a few minutes. The first card of each run came 1 to 5.7 s after the message was sent. But for any task the owner could do at the laptop, the approvals make it slower than doing it by hand: about 3 to 4 times for run A and 9 to 13 times for run D. The model can also double the number of cards on its own, as run D showed.
 
 There is a second cost. By the tenth identical `Press Return` card, a person stops looking at the screenshot. An approval that is clicked without reading protects nothing, and that weakens the main safety control of the design.
 
