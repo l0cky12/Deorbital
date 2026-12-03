@@ -1,0 +1,60 @@
+//! Deorbital's desktop shell: one native window that shows an existing Deorbital server.
+//! It does not start, bundle or proxy the server, and it stores no password: sign-in is the
+//! server's normal sign-in page, and the session cookie lives in the webview like in a browser.
+
+mod address;
+
+use std::path::PathBuf;
+
+use tauri::webview::NewWindowResponse;
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+/// `$XDG_CONFIG_HOME/deorbital/desktop-url`, or `~/.config/deorbital/desktop-url`.
+fn config_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(base.join("deorbital").join("desktop-url"))
+}
+
+fn main() {
+    // Native Wayland only: never fall back to XWayland. A GDK_BACKEND the person set stays.
+    if std::env::var_os("GDK_BACKEND").is_none() {
+        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+            eprintln!(
+                "deorbital-desktop: no Wayland session (WAYLAND_DISPLAY is not set). Run it from your Wayland desktop."
+            );
+            std::process::exit(2);
+        }
+        // SAFETY: nothing else runs yet, so no other thread reads the environment.
+        unsafe { std::env::set_var("GDK_BACKEND", "wayland") };
+    }
+
+    let env_value = std::env::var(address::ADDRESS_ENV).ok();
+    let config_text = config_path().and_then(|p| std::fs::read_to_string(p).ok());
+    let server = match address::resolve(env_value.as_deref(), config_text.as_deref()) {
+        Ok(url) => url,
+        Err(e) => {
+            eprintln!("deorbital-desktop: {e}");
+            std::process::exit(2);
+        }
+    };
+
+    tauri::Builder::default()
+        .setup(move |app| {
+            let allowed = server.clone();
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(server.clone()))
+                .title("Deorbital")
+                .inner_size(1200.0, 800.0)
+                .min_inner_size(400.0, 500.0)
+                .on_navigation(move |url| address::same_origin(url, &allowed))
+                // Pages that ask for a new window (an external link, the chat page's "New window")
+                // get none: this first shell has one window and opens nothing else.
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running the Deorbital window");
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Deorbital",
+  "version": "0.1.0",
+  "identifier": "io.github.l0cky12.Deorbital",
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "enableGTKAppId": true,
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.png"]
+  }
+}

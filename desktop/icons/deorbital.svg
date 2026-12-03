@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Drawn for this repo: a planet with one orbit, in the app's accent colour. Same licence as the repo. -->
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="#2f5bea"/>
+  <ellipse cx="128" cy="128" rx="92" ry="34" fill="none" stroke="#ffffff" stroke-width="12" transform="rotate(-24 128 128)"/>
+  <circle cx="128" cy="128" r="44" fill="#ffffff"/>
+  <circle cx="200" cy="82" r="14" fill="#ffffff"/>
+</svg>
