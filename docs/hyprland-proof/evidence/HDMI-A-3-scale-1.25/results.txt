@@ -27,7 +27,7 @@ PASS  non-ASCII text
 PASS  130 characters typed in chunks of 40 all reach wev
 PASS  hyprctl -j activewindow read
 PASS  wl-copy then wl-paste
-timing (HDMI-A-3, 20 runs, ms): {"screenshotMs":{"n":20,"min":32.3,"median":38.9,"max":65.9},"moveAndClickMs":{"n":20,"min":22,"median":24.5,"max":30.7}}
+timing (HDMI-A-3, 20 runs, ms): {"screenshotMs":{"n":20,"min":28.3,"median":29.7,"max":43.4},"moveAndClickMs":{"n":20,"min":21.3,"median":22.7,"max":24.6}}
 PASS  no top or overlay layer outside the allowed list is up (otherwise every input is refused)
 info: locate answered: {"ok":true,"target":{"id":"0x5631efc03180","title":"wev","class":"wev","program":"wev"}}
 PASS  locate says the keyboard goes to the wev window
@@ -35,7 +35,7 @@ PASS  a screenshot action returns a JPEG scaled to fit 1280x800 with the monitor
 PASS  a click action lands at the surface point 1010,392 of the wev window
 PASS  a double_click action is two presses at the same point
 PASS  a right click is one press of another button
-info: wev's button lines for the right click: [        15:      wl_pointer] button: serial: 5443; time: 20137302; button: 273 (right), state: 1 (pressed)|[        15:      wl_pointer] button: serial: 5444; time: 20137302; button: 273 (right), state: 0 (released)|
+info: wev's button lines for the right click: [        15:      wl_pointer] button: serial: 7020; time: 23769610; button: 273 (right), state: 1 (pressed)|[        15:      wl_pointer] button: serial: 7021; time: 23769610; button: 273 (right), state: 0 (released)|
 PASS  a move action puts the pointer on the mapped point
 PASS  a scroll action of 2 steps is two wheel notches
 PASS  a type action presses Return for a newline

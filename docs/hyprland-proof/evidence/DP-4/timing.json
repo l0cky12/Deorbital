@@ -2,14 +2,14 @@
   "monitor": "DP-4",
   "screenshotMs": {
     "n": 20,
-    "min": 18.2,
-    "median": 18.8,
+    "min": 18.3,
+    "median": 19.2,
     "max": 27
   },
   "moveAndClickMs": {
     "n": 20,
-    "min": 22.7,
-    "median": 24.1,
-    "max": 25.8
+    "min": 22,
+    "median": 23.1,
+    "max": 24.5
   }
 }

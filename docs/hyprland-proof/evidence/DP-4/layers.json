@@ -8,6 +8,10 @@
       "monitor": "DP-4",
       "level": 2,
       "namespace": "quickshell",
+      "at": {
+        "x": 0,
+        "y": 0
+      },
       "size": {
         "width": 1024,
         "height": 50
@@ -17,6 +21,10 @@
       "monitor": "DP-4",
       "level": 3,
       "namespace": "hyprland-desktop-notifications",
+      "at": {
+        "x": 0,
+        "y": 0
+      },
       "size": {
         "width": 1024,
         "height": 1280
@@ -26,6 +34,10 @@
       "monitor": "HDMI-A-3",
       "level": 2,
       "namespace": "quickshell",
+      "at": {
+        "x": 1024,
+        "y": 0
+      },
       "size": {
         "width": 2560,
         "height": 50
@@ -35,6 +47,10 @@
       "monitor": "HDMI-A-3",
       "level": 3,
       "namespace": "hyprland-desktop-notifications",
+      "at": {
+        "x": 1024,
+        "y": 0
+      },
       "size": {
         "width": 2560,
         "height": 1080

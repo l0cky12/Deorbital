@@ -68,7 +68,8 @@ ORIG_WIN=$(hyprctl -j activewindow | jq -r '.address // empty')
 ORIG_CURSOR=$(hyprctl cursorpos | tr -d ' ')
 CLIP_TYPE=$(wl-paste -l 2>/dev/null | head -1)
 CLIP_FILE=""
-if [ -n "$CLIP_TYPE" ]; then CLIP_FILE="$TMP/clipboard.saved"; wl-paste -t "$CLIP_TYPE" > "$CLIP_FILE" 2>/dev/null; chmod 600 "$CLIP_FILE"; fi
+CLIP_HASH=""
+if [ -n "$CLIP_TYPE" ]; then CLIP_FILE="$TMP/clipboard.saved"; wl-paste -t "$CLIP_TYPE" > "$CLIP_FILE" 2>/dev/null; chmod 600 "$CLIP_FILE"; CLIP_HASH=$(sha256sum < "$CLIP_FILE"); fi
 WEV_PIDS=()
 
 LAYER_OPEN=0
@@ -85,7 +86,11 @@ cleanup() {
   [ -n "$ORIG_MON" ] && dispatch "hl.dsp.focus({ monitor = \"$ORIG_MON\" })"
   [ -n "$ORIG_WIN" ] && dispatch "hl.dsp.focus({ window = \"address:$ORIG_WIN\" })"
   dispatch "hl.dsp.cursor.move({ x = ${ORIG_CURSOR%,*}, y = ${ORIG_CURSOR#*,} })"
-  if [ -n "$CLIP_FILE" ]; then wl-copy -t "$CLIP_TYPE" < "$CLIP_FILE" 2>/dev/null; fi
+  if [ -n "$CLIP_FILE" ]; then
+    wl-copy -t "$CLIP_TYPE" < "$CLIP_FILE" 2>/dev/null; sleep 0.3
+    # only the hash is compared and printed, never the clipboard's text
+    [ "$(wl-paste -t "$CLIP_TYPE" 2>/dev/null | sha256sum)" = "$CLIP_HASH" ] && echo "runbook: clipboard put back, same bytes" || echo "runbook: WARNING the clipboard could not be proven identical after the run" >&2
+  fi
   rm -rf "$TMP"
 }
 trap cleanup EXIT

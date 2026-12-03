@@ -2,14 +2,14 @@
   "monitor": "HDMI-A-3",
   "screenshotMs": {
     "n": 20,
-    "min": 32.3,
-    "median": 38.9,
-    "max": 65.9
+    "min": 28.3,
+    "median": 29.7,
+    "max": 43.4
   },
   "moveAndClickMs": {
     "n": 20,
-    "min": 22,
-    "median": 24.5,
-    "max": 30.7
+    "min": 21.3,
+    "median": 22.7,
+    "max": 24.6
   }
 }
