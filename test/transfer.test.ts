@@ -67,6 +67,7 @@ function populate(a: Install, opts: { withOpenRouter?: boolean } = {}): void {
   const router = opts.withOpenRouter ? a.vault.add(LOCAL_OWNER, { name: "Router", kind: "openrouter", apiKey: KEY_MARKER }) : undefined;
   const helper = a.bots.create(LOCAL_OWNER, {
     name: "Helper",
+    description: "Answers short questions.\nAsks before it browses.",
     instructions: "Be brief.\n```\nnot a fence\n```",
     selection: { providerId: claude.id, model: "opus" },
     tools: ["web_search", "workspace_files"],
@@ -354,4 +355,34 @@ test("over HTTP: a request from another site is refused", async () => {
   const base = await serve(a);
   const res = await fetch(`${base}/api/import`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://evil.example" }, body: "{}" });
   assert.equal(res.status, 403);
+});
+
+test("a bot's description is exported, comes back on import and in the readable export, and an older file without one imports as empty", () => {
+  const a = install("a");
+  populate(a);
+  const exported = a.transfer.export(LOCAL_OWNER);
+  assert.equal(exported.bots.find((b) => b.name === "Helper")!.description, "Answers short questions.\nAsks before it browses.");
+  assert.equal(exported.bots.find((b) => b.name === "Coder")!.description, "");
+  assert.match(exportToMarkdown(exported), /Description:\n\n```\nAnswers short questions\.\nAsks before it browses\.\n```/);
+
+  const b = install("b");
+  b.transfer.import(LOCAL_OWNER, JSON.parse(JSON.stringify(exported)));
+  assert.equal(b.bots.list(LOCAL_OWNER).find((x) => x.name === "Helper")!.description, "Answers short questions.\nAsks before it browses.");
+
+  const older = JSON.parse(JSON.stringify(exported)) as { bots: Record<string, unknown>[] };
+  for (const bot of older.bots) delete bot.description;
+  const c = install("c");
+  assert.deepEqual(c.transfer.import(LOCAL_OWNER, older).skipped, []);
+  assert.equal(c.bots.list(LOCAL_OWNER).find((x) => x.name === "Helper")!.description, "");
+});
+
+test("a description that is not text rejects the file, and one over 2,000 characters skips that bot with the reason", () => {
+  const file = (description: unknown) => ({ format: "deorbital-export", version: 1, providers: [{ name: "P", kind: "claude_cli" }], bots: [{ name: "B", description, instructions: "", provider: "P", model: "m", tools: [] }] });
+  const b = install("b");
+  assert.throws(() => b.transfer.import(LOCAL_OWNER, file(5)), ImportRejected);
+  assert.deepEqual(b.bots.list(LOCAL_OWNER), []);
+
+  const report = b.transfer.import(LOCAL_OWNER, file("x".repeat(2001)));
+  assert.equal(report.created.bots, 0);
+  assert.match(report.skipped.join("\n"), /Bot "B" was not imported: .*description is at most 2000 characters/);
 });

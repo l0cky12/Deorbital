@@ -1,5 +1,5 @@
 import { InvalidAction, parseAppRules, type AppRule } from "../devices/actions.ts";
-import { InvalidBot, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type ComputerSettings, type NewBot } from "../bots/bots.ts";
+import { InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type ComputerSettings, type NewBot } from "../bots/bots.ts";
 import { TOOLS, type ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { DeviceId } from "../devices/devices.ts";
@@ -16,6 +16,7 @@ export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; c
 export type BotView = {
   id: BotId;
   name: string;
+  description: string;
   instructions: string;
   providerId: ProviderId;
   model: string;
@@ -120,6 +121,7 @@ function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
   const backup = parseBackup(body);
   return {
     name: text(body.name, "name", 200),
+    description: text(body.description ?? "", "description", MAX_DESCRIPTION),
     instructions: text(body.instructions ?? "", "instructions", 20_000),
     selection: { providerId: text(body.providerId, "providerId", 100) as ProviderId, model: text(body.model, "model", 200) },
     tools: parseTools(body.tools ?? []),
@@ -133,6 +135,7 @@ function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
 const toBotView = (b: Bot): BotView => ({
   id: b.id,
   name: b.name,
+  description: b.description,
   instructions: b.instructions,
   providerId: b.selection.providerId,
   model: b.selection.model,
@@ -253,6 +256,7 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       if (!bots.get(owner, id)) throw new HttpError(404, "no such bot");
       const patch: BotPatch = {};
       if (body.name !== undefined) patch.name = text(body.name, "name", 200);
+      if (body.description !== undefined) patch.description = text(body.description, "description", MAX_DESCRIPTION);
       if (body.instructions !== undefined) patch.instructions = text(body.instructions, "instructions", 20_000);
       if (body.tools !== undefined) patch.tools = parseTools(body.tools);
       if (body.skills !== undefined) patch.skills = parseSkillNames(body.skills, knownSkills());

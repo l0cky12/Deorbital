@@ -31,6 +31,8 @@ export type BotColor = (typeof BOT_COLORS)[number];
 export type Bot = {
   id: BotId;
   name: string;
+  /** A note for the person on what the bot does. Never sent to the model. */
+  description: string;
   instructions: string;
   /** Pass straight to `providers.run`. */
   selection: ModelSelection;
@@ -49,6 +51,8 @@ export type Bot = {
 };
 
 export type NewBot = Pick<Bot, "name" | "instructions" | "selection"> & {
+  /** Left out, a new bot has none and an update keeps what the bot had. */
+  description?: string;
   tools: readonly ToolName[];
   skills?: readonly string[];
   /** Left out, a new bot has none and an update keeps what the bot had. Null clears it. */
@@ -64,10 +68,12 @@ export type BotPatch = Partial<NewBot>;
 export class InvalidBot extends Error {}
 
 const MAX_NAME = 80;
+export const MAX_DESCRIPTION = 2000;
 
 type BotRow = {
   id: string;
   name: string;
+  description: string;
   instructions: string;
   provider_id: string;
   model: string;
@@ -84,6 +90,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     const name = bot.name.trim();
     if (name === "") throw new InvalidBot("a bot needs a name");
     if (name.length > MAX_NAME && name !== own?.name) throw new InvalidBot(`a bot name is at most ${MAX_NAME} characters`);
+    if ((bot.description ?? "").length > MAX_DESCRIPTION) throw new InvalidBot("a description is at most 2000 characters");
     if (bot.selection.model.trim() === "") throw new InvalidBot("a bot needs a model");
     if (!vault.get(owner, bot.selection.providerId)) throw new InvalidBot("that provider is not in your vault");
     if (bot.backup) {
@@ -169,6 +176,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
       return {
         id: r.id as BotId,
         name: r.name,
+        description: r.description,
         instructions: r.instructions,
         selection: { providerId: r.provider_id as ProviderId, model: r.model },
         backup: backup ? { providerId: backup.provider_id as ProviderId, model: backup.model } : null,
@@ -190,7 +198,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     });
   }
 
-  const COLUMNS = "id, name, instructions, provider_id, model, workspace_path, color, created_at";
+  const COLUMNS = "id, name, description, instructions, provider_id, model, workspace_path, color, created_at";
 
   function get(owner: OwnerId, id: BotId): Bot | undefined {
     const row = db.prepare(`SELECT ${COLUMNS} FROM bots WHERE owner_id = ? AND id = ?`).get(owner, id) as BotRow | undefined;
@@ -211,8 +219,8 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         const id = randomUUID() as BotId;
         const workspacePath = join(opts.workspacesRoot, id);
         db.prepare(
-          "INSERT INTO bots (id, owner_id, name, instructions, provider_id, model, workspace_path, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(id, owner, name, input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath, input.color ?? null);
+          "INSERT INTO bots (id, owner_id, name, description, instructions, provider_id, model, workspace_path, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(id, owner, name, input.description ?? "", input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath, input.color ?? null);
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
         if (input.backup) setBackup(owner, id, input.backup);
@@ -223,7 +231,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     },
 
     /**
-     * Change any of name, instructions, provider and model, backup, tools, skills, computer settings, or color. Switching the model is an update of
+     * Change any of name, description, instructions, provider and model, backup, tools, skills, computer settings, or color. Switching the model is an update of
      * `selection`. The workspace cannot change. Returns undefined if `owner` has no such bot.
      */
     update(owner: OwnerId, id: BotId, patch: BotPatch): Bot | undefined {
@@ -232,8 +240,9 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         if (!current) return undefined;
         const next: NewBot = { ...current, ...patch, computer: patch.computer }; // a laptop revoked since is no reason to refuse an edit that leaves it alone
         const { name, tools, skills } = validate(owner, next, current);
-        db.prepare("UPDATE bots SET name = ?, instructions = ?, provider_id = ?, model = ?, color = ? WHERE owner_id = ? AND id = ?").run(
+        db.prepare("UPDATE bots SET name = ?, description = ?, instructions = ?, provider_id = ?, model = ?, color = ? WHERE owner_id = ? AND id = ?").run(
           name,
+          next.description ?? "",
           next.instructions,
           next.selection.providerId,
           next.selection.model.trim(),
