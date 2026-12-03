@@ -168,7 +168,14 @@ test("a model lookup that stalls is given up on, the provider is kept, and the n
   const { bots, vault, errors, openRouter } = setup(
     (signal) =>
       stall
-        ? new Promise<ModelInfo[]>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)))
+        ? new Promise<ModelInfo[]>((_, reject) => {
+            // AbortSignal.timeout's timer does not keep the process alive, and Node 22 would exit with this promise pending.
+            const keepAlive = setInterval(() => {}, 1000);
+            signal?.addEventListener("abort", () => {
+              clearInterval(keepAlive);
+              reject(signal.reason);
+            });
+          })
         : Promise.resolve(OPENROUTER),
     30,
   );
