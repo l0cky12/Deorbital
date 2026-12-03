@@ -23,6 +23,9 @@ export type ToolSet = {
   screenUnavailable?: string;
 };
 
+/** A CLI bot that may use a laptop's screen cannot reach its laptop now. Never a rate limit, whatever its words say. */
+export class ScreenUnavailable extends Error {}
+
 /** An image for the model, as base64. */
 export type Image = { mime: string; data: string };
 
@@ -46,7 +49,8 @@ export type ScreenLoop = {
   takeScreenshot(): Image | undefined;
   /**
    * The run is over: let go of the laptop. A command-line tool reports no usage per step, so a run on one passes how
-   * many steps it took, and the activity log gets that and the run's time instead.
+   * many steps it took, and the activity log gets that and the run's time instead. A CLI run calls this twice: without
+   * `cli` the moment it stops, and with it once its last call has settled.
    */
   end(cli?: { steps: number }): void;
 };

@@ -74,7 +74,7 @@ async function setup(kind: Kind, plan: Plan, o: { name?: string; computer?: Part
   const openRouterCalls: string[] = [];
   const openRouterFetch: typeof fetch = async (input) => {
     openRouterCalls.push(String(input));
-    return new Response("{}", { status: 500 });
+    return new Response("{}", { status: 429 });
   };
   const providers = createProviders(db, vault, { claudeCommand: command, codexCommand: command, retry: { maxRetries: 0 }, openRouter: { fetch: openRouterFetch } });
   const chat = createChat(db, bots, providers, toolbox);
@@ -202,6 +202,8 @@ for (const kind of KINDS) {
     assert.equal(await reply, "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.");
     person.stop();
     assert.equal(s.laptop.stops, 1, "the laptop was told to stop its action");
+    const run = listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id }).find((e) => e.action === CLI_RUN);
+    assert.match(String((run?.detail as { summary: string }).summary), /for 2 steps/, "the stopped action counts as a step");
     assert.equal(alive(s.cli()[0].pid!), false, "the CLI process is gone");
     await assert.rejects(fetch(s.cli().find((e) => e.kind === "relay")!.url!, { method: "POST" }), "the relay no longer listens");
   });
@@ -251,6 +253,47 @@ for (const kind of KINDS) {
     assert.equal(await reply, "Stopped: this run reached its limit of 5 minutes.");
     person.stop();
     assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot"]);
+  });
+
+  test(`${kind}: an approved action still waiting behind another run's when the time limit passes never reaches the laptop`, async () => {
+    const s = await setup(kind, { calls: [screenshot, click()], hang: true }, { computer: { maxMinutes: 5 }, laptop: { hold: (a) => a.type === "key" } });
+    let waiting: Approval | undefined;
+    const person = owner(s.db, (a) => {
+      if (!a.summary.startsWith("Click")) return "approved";
+      waiting = a;
+      return "wait";
+    });
+    const reply = s.ask();
+    await until(() => waiting !== undefined, "the click's card");
+    const other = s.link.session(LOCAL_OWNER, s.laptop.id);
+    void other.act({ type: "act", action: { type: "key", keys: "ctrl+s" }, allowed: [], approved: null }).catch(() => {});
+    s.clock.now = new Date(s.clock.now.getTime() + 5 * 60_000 - 200); // 200 ms left
+    resolveApproval(s.db, { ownerId: LOCAL_OWNER, id: waiting!.id, decision: "approved" });
+    await until(() => results(s.cli()).length === 2, "the click's result", 3000);
+    other.end(); // the laptop's slot is free again
+
+    assert.match(resultText(results(s.cli())[1]), /limit of 5 minutes/);
+    s.clock.now = new Date(s.clock.now.getTime() + 200);
+    assert.equal(await reply, "Stopped: this run reached its limit of 5 minutes.");
+    person.stop();
+    assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "key"]);
+  });
+
+  test(`${kind}: a run its caller stops during an action still counts that action as a step`, async () => {
+    const s = await setup(kind, { calls: [screenshot, { args: { action: "type", text: "a long text" } }], hang: true }, { laptop: { hold: (a) => a.type === "type" } });
+    const person = owner(s.db);
+    const tools = s.toolbox.forBot(LOCAL_OWNER, s.bot, undefined, { source: "chat" });
+    const driver = kind === "claude_cli" ? claudeDriver(s.command) : codexDriver(s.command);
+    const caller = new AbortController();
+    const run = driver.run({ model: "sonnet", prompt: "Type something.", tools, signal: caller.signal });
+    await until(() => s.laptop.actions.some((a) => a.type === "type"), "the laptop to start typing");
+    caller.abort();
+    await run.catch(() => {});
+    person.stop();
+
+    const record = listActivity(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id }).filter((e) => e.action === CLI_RUN);
+    assert.equal(record.length, 1);
+    assert.match(String((record[0].detail as { summary: string }).summary), /for 2 steps/);
   });
 
   test(`${kind}: the kill switch pressed the moment the run starts ends it before the CLI acts`, async () => {
@@ -434,4 +477,40 @@ test("the relay ends a call's wait when the CLI cancels it, by notice or by hang
   } finally {
     await relay.close();
   }
+});
+
+test("a call the caller gives up on is taken back even after it was approved and queued for the laptop", async () => {
+  const s = await setup("claude_cli", { calls: [] }, { laptop: { hold: (a) => a.type === "key" } });
+  let waiting: Approval | undefined;
+  const person = owner(s.db, (a) => {
+    if (!a.summary.startsWith("Click")) return "approved";
+    waiting = a;
+    return "wait";
+  });
+  const tools = s.toolbox.forBot(LOCAL_OWNER, s.bot, undefined, { source: "chat" })!;
+  await tools.call("computer", { action: "screenshot" });
+  tools.screen!.stopReason({ rounds: 1, spent: undefined, last: undefined }); // the next round, as the relay starts each call
+  const gaveUp = new AbortController();
+  const clicked = tools.call("computer", { action: "click", x: 100, y: 200 }, gaveUp.signal);
+  await until(() => waiting !== undefined, "the click's card");
+  const other = s.link.session(LOCAL_OWNER, s.laptop.id);
+  void other.act({ type: "act", action: { type: "key", keys: "ctrl+s" }, allowed: [], approved: null }).catch(() => {});
+  resolveApproval(s.db, { ownerId: LOCAL_OWNER, id: waiting!.id, decision: "approved" });
+  await new Promise((r) => setTimeout(r, 50)); // approved and queued behind the held key
+  gaveUp.abort();
+  other.end(); // the laptop's slot is free again
+  assert.match(await clicked, /"ok":false/);
+  await new Promise((r) => setTimeout(r, 50));
+  person.stop();
+  tools.screen!.end();
+  assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "key"]);
+});
+
+test("an OpenRouter bot whose laptop is gone keeps its OpenRouter fallback", async () => {
+  const s = await setup("claude_cli", { calls: [] });
+  const openRouter = s.vault.add(LOCAL_OWNER, { name: "OpenRouter", kind: "openrouter", apiKey: "sk-or-test" });
+  s.providers.setFallback(LOCAL_OWNER, { providerId: openRouter.id, model: "other/model" });
+  const tools = { definitions: [], call: async () => "", screenUnavailable: "its laptop is not picked or no longer paired" };
+  await assert.rejects(s.providers.run(LOCAL_OWNER, { providerId: openRouter.id, model: "some/model" }, { prompt: "hi", tools }, { botId: s.bot.id }));
+  assert.equal(s.openRouterCalls.length, 2, "the fallback model was tried after the rate limit");
 });

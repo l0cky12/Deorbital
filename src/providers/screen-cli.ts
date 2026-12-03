@@ -62,7 +62,7 @@ export async function runOnScreen(
     if (released) return;
     released = true;
     clearInterval(watch);
-    tools.screen.end(relay && { steps: relay.steps });
+    tools.screen.end();
   };
   signal.addEventListener("abort", release, { once: true });
   try {
@@ -88,7 +88,8 @@ export async function runOnScreen(
   } finally {
     signal.removeEventListener("abort", release);
     release();
-    await relay?.close();
+    await relay?.close(); // waits for the call in progress, so the record counts a step that reached the laptop
+    if (relay) tools.screen.end({ steps: relay.steps });
     if (dir) await rm(dir, { recursive: true, force: true });
   }
 }

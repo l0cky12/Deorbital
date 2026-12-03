@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { COMPUTER_TOOL } from "../devices/link.ts";
 import { signaturesMatch } from "../devices/link-signature.ts";
 import { SCREENSHOT_NOTE } from "./openrouter.ts";
-import { isRecord, type ScreenLoop, type ToolSet } from "./types.ts";
+import { isRecord, ScreenUnavailable, type ScreenLoop, type ToolSet } from "./types.ts";
 
 /** The MCP server name both CLIs see, so the computer tool reaches the model as `mcp__deorbital__computer`. */
 export const RELAY_SERVER = "deorbital";
@@ -21,7 +21,7 @@ export type ScreenTools = ToolSet & { screen: ScreenLoop };
  * is not started with its own tools in place of the locked-down screen route.
  */
 export function screenTools(tools: ToolSet | undefined): ScreenTools | undefined {
-  if (tools?.screenUnavailable) throw new Error(tools.screenUnavailable);
+  if (tools?.screenUnavailable) throw new ScreenUnavailable(tools.screenUnavailable);
   return tools?.screen ? { ...tools, screen: tools.screen } : undefined;
 }
 
@@ -31,6 +31,7 @@ export type Relay = {
   token: string;
   /** Calls the relay passed on to the computer tool that have finished. */
   readonly steps: number;
+  /** Stop listening, and wait for the call in progress to settle. */
   close(): Promise<void>;
 };
 
@@ -55,7 +56,8 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
   if (!computer) throw new Error("the relay needs the computer tool");
   const token = randomBytes(32).toString("base64url");
   let steps = 0;
-  let busy = false;
+  /** The call in progress, if any. Closing the relay waits for it, so `steps` counts it. */
+  let running: Promise<unknown> | undefined;
   /** Requests still waiting for their answer, by id, so a cancel notice can end one. */
   const open = new Map<RpcId, AbortController>();
 
@@ -86,16 +88,23 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
     ];
   }
 
-  async function useComputer(args: unknown, gone: AbortSignal): Promise<{ content: Content[]; isError?: boolean }> {
-    if (opts.signal.aborted) return { content: [text("this run has ended")], isError: true };
-    if (busy) return { content: [text("one action at a time: wait for the last result, look at its screenshot, then call again")], isError: true };
+  function useComputer(args: unknown, gone: AbortSignal): Promise<{ content: Content[]; isError?: boolean }> {
+    if (opts.signal.aborted) return Promise.resolve({ content: [text("this run has ended")], isError: true });
+    if (running) return Promise.resolve({ content: [text("one action at a time: wait for the last result, look at its screenshot, then call again")], isError: true });
     const limit = tools.screen.stopReason({ rounds: steps, spent: undefined, last: undefined });
     if (limit !== undefined) {
       opts.stop(limit);
-      return { content: [text(limit)], isError: true };
+      return Promise.resolve({ content: [text(limit)], isError: true });
     }
-    busy = true;
-    const cancel = AbortSignal.any([opts.signal, gone]);
+    const call = pass(args, AbortSignal.any([opts.signal, gone])).finally(() => {
+      steps += 1; // once done, as a round counts on OpenRouter, so the last allowed step is not cut off while it waits
+      running = undefined;
+    });
+    running = call;
+    return call;
+  }
+
+  async function pass(args: unknown, cancel: AbortSignal): Promise<{ content: Content[]; isError?: boolean }> {
     try {
       const result = await tools.call(COMPUTER_TOOL, args, cancel);
       const shot = tools.screen.takeScreenshot();
@@ -103,9 +112,6 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
     } catch (err) {
       if (cancel.aborted) return { content: [text("this call was cancelled before it ran")], isError: true };
       throw err;
-    } finally {
-      busy = false;
-      steps += 1; // once done, as a round counts on OpenRouter, so the last allowed step is not cut off while it waits
     }
   }
 
@@ -183,7 +189,6 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
       res.end();
     });
   });
-  server.requestTimeout = 0; // a call waits for the owner's approval, up to its 15 minutes
   await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", () => resolve()));
   const { port } = server.address() as AddressInfo;
 
@@ -193,10 +198,10 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
     get steps() {
       return steps;
     },
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    async close() {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await running?.catch(() => {});
+    },
   };
 }

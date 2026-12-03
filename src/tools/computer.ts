@@ -248,13 +248,19 @@ export function createComputerTool(
   let pass: { window: WindowInfo; connection: number } | undefined;
   let withoutCard = 0;
 
-  async function send(step: Step, s: LinkSession): Promise<{ ok: true; raw: unknown } | ReturnType<typeof refuse>> {
+  /**
+   * Send one step and wait for the laptop's answer. The run's time limit calls the step off even while it waits in the
+   * laptop's queue behind another run's, and so does `cancel`, the caller giving up on it.
+   */
+  async function send(step: Step, s: LinkSession, cancel?: AbortSignal): Promise<{ ok: true; raw: unknown } | ReturnType<typeof refuse>> {
     const timeout = AbortSignal.timeout(ACTION_TIMEOUT_MS);
+    const deadline = AbortSignal.timeout(Math.max(0, started + settings.maxMinutes * 60_000 - now().getTime()));
     try {
-      return { ok: true, raw: await s.act(step, { signal: who.signal ? AbortSignal.any([who.signal, timeout]) : timeout }) };
+      return { ok: true, raw: await s.act(step, { signal: AbortSignal.any([timeout, deadline, ...[who.signal, cancel].filter((x) => x !== undefined)]) }) };
     } catch (err) {
       if (!(err instanceof LinkError)) throw err;
       if (err.code === "aborted" && timeout.aborted) return refuse("timed_out", `the laptop did not answer in ${ACTION_TIMEOUT_MS / 1000} seconds`);
+      if (err.code === "aborted" && deadline.aborted) return refuse("time_limit", timeUp());
       return refuse(err.code, err.message);
     }
   }
@@ -280,8 +286,8 @@ export function createComputerTool(
   /** True when the laptop says it reached a window other than the one approved, or one outside the allowed apps. */
   const strayed = (action: LaptopAction, approved: Target, reached: Target): boolean => aimOf(action) !== undefined && (!allows(allowed, reached) || !sameWindow(reached, approved));
 
-  async function act(action: LaptopAction, approved: Target, s: LinkSession): Promise<Done> {
-    const sent = await send({ type: "act", action, allowed, approved }, s);
+  async function act(action: LaptopAction, approved: Target, s: LinkSession, cancel?: AbortSignal): Promise<Done> {
+    const sent = await send({ type: "act", action, allowed, approved }, s, cancel);
     if (!sent.ok) return sent;
     let result;
     try {
@@ -326,8 +332,8 @@ export function createComputerTool(
   const hold = (): LinkSession => (session ??= link.session(owner, laptop.id));
 
   /** Why the run is past its time limit, or undefined. Checked before each round and again as an approved action is sent. */
-  const overTime = (): string | undefined =>
-    now().getTime() - started >= settings.maxMinutes * 60_000 ? `Stopped: this run reached its limit of ${settings.maxMinutes} minutes.` : undefined;
+  const timeUp = (): string => `Stopped: this run reached its limit of ${settings.maxMinutes} minutes.`;
+  const overTime = (): string | undefined => (now().getTime() - started >= settings.maxMinutes * 60_000 ? timeUp() : undefined);
 
   const loop: ScreenLoop = {
     claim() {
@@ -440,7 +446,7 @@ export function createComputerTool(
           summary: describe(action, laptopName),
           approval,
           covered,
-          async run() {
+          async run(cancel?: AbortSignal) {
             const late = overTime(); // an approval can come after the deadline
             if (late) {
               outcome = "refused";
@@ -453,7 +459,7 @@ export function createComputerTool(
               outcome = "failed";
               return refuse("unknown_secret", "that secret was deleted after it was approved");
             }
-            const done = await act(sent, target, s);
+            const done = await act(sent, target, s, cancel);
             if (!done.ok) {
               if (done.target !== undefined) reached = done.target;
               outcome = done.target !== undefined && strayed(sent, target, done.target) ? "refused" : "failed";

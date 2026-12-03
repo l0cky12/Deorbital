@@ -60,7 +60,8 @@ type Prepared =
       approval?: unknown;
       /** The owner's earlier answer in this run covers this call, so no card is shown. A `block` rule still blocks. */
       covered?: boolean;
-      run(): unknown;
+      /** `cancel` is the caller giving up on the call; a tool that can stop part way listens to it. */
+      run(cancel?: AbortSignal): unknown;
       /** Fields the activity entry keeps besides the summary, read once the call ended. An `outcome` here replaces the toolbox's. */
       logged?(): Record<string, unknown>;
     };
@@ -357,7 +358,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         }
 
         try {
-          const result = await prepared.run();
+          const result = await prepared.run(cancel);
           log("ran");
           return JSON.stringify(tool.untrusted ? fromOutside(result) : result);
         } catch (err) {
