@@ -1,5 +1,4 @@
--- A bot's own backup model, tried before the owner's fallback when the bot's model runs out of retries. A bot with
--- no row has none. Like `provider_fallbacks` it is a preference: removing its provider clears it and keeps the bot,
+-- A bot's own backup model. A bot with no row has none. Like `provider_fallbacks` it is a preference: removing its provider clears it and keeps the bot,
 -- and the composite keys mean it can only name a provider from the bot's own owner.
 CREATE TABLE bot_backups (
   owner_id    TEXT NOT NULL REFERENCES users(id),

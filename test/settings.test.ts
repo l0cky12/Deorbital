@@ -353,6 +353,21 @@ test("a bot's backup model is saved with the bot, read back after a reload, and 
   assert.deepEqual([after.name, after.backupProviderId, after.backupModel], ["Scout", null, null]);
 });
 
+test("saving a backup does not undo a model change made while the model list loaded", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { provider, bot } = await withProvider(base);
+  const codex = (await api(base, "POST", "/api/providers", { name: "codex", kind: "codex_cli" })).json;
+  const listModels = stack.providers.listModels;
+  stack.providers.listModels = async (owner, id, signal) => {
+    const models = await listModels(owner, id, signal);
+    stack.bots.update(owner, bot.id, { selection: { providerId: provider.id, model: "opus" } }); // another tab, mid-save
+    return models;
+  };
+  const saved = await api(base, "PATCH", `/api/bots/${bot.id}`, { providerId: provider.id, backupProviderId: codex.id, backupModel: "gpt-6.2-sol" });
+  assert.equal(saved.status, 200);
+  assert.deepEqual([saved.json.model, saved.json.backupModel], ["opus", "gpt-6.2-sol"], "the model it did not send is the one that was just saved");
+});
+
 test("a backup on another owner's provider, a model the provider lacks, or half a pair is refused and changes nothing", async () => {
   const base = await serve(LOCAL_OWNER);
   const { provider, bot } = await withProvider(base);

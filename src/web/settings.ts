@@ -19,7 +19,7 @@ export type BotView = {
   instructions: string;
   providerId: ProviderId;
   model: string;
-  /** Tried first when the model runs out of retries. Both null, or both set. */
+  /** The bot's own backup model. Both null, or both set. */
   backupProviderId: ProviderId | null;
   backupModel: string | null;
   tools: ToolName[];
@@ -250,8 +250,7 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
 
     async updateBot(owner: OwnerId, id: BotId, body: unknown, signal?: AbortSignal): Promise<BotView> {
       if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
-      const current = bots.get(owner, id);
-      if (!current) throw new HttpError(404, "no such bot");
+      if (!bots.get(owner, id)) throw new HttpError(404, "no such bot");
       const patch: BotPatch = {};
       if (body.name !== undefined) patch.name = text(body.name, "name", 200);
       if (body.instructions !== undefined) patch.instructions = text(body.instructions, "instructions", 20_000);
@@ -260,13 +259,15 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       if (body.computer !== undefined) patch.computer = parseComputer(body.computer);
       const backup = parseBackup(body);
       if (backup !== undefined) patch.backup = backup;
-      if (body.providerId !== undefined || body.model !== undefined) {
-        patch.selection = {
-          providerId: body.providerId === undefined ? current.selection.providerId : (text(body.providerId, "providerId", 100) as ProviderId),
-          model: body.model === undefined ? current.selection.model : text(body.model, "model", 200),
-        };
-      }
+      const providerId = body.providerId === undefined ? undefined : (text(body.providerId, "providerId", 100) as ProviderId);
+      const model = body.model === undefined ? undefined : text(body.model, "model", 200);
       if (patch.backup) await assertListed(owner, patch.backup, "backup", signal);
+      if (providerId !== undefined || model !== undefined) {
+        // Read after the model list loads, so a field left out is the bot's current value, not one from before the wait.
+        const current = bots.get(owner, id);
+        if (!current) throw new HttpError(404, "no such bot");
+        patch.selection = { providerId: providerId ?? current.selection.providerId, model: model ?? current.selection.model };
+      }
       const updated = asRequest(() => bots.update(owner, id, patch));
       if (!updated) throw new HttpError(404, "no such bot");
       return toBotView(updated);

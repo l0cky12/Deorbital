@@ -30,7 +30,7 @@ export type Bot = {
   instructions: string;
   /** Pass straight to `providers.run`. */
   selection: ModelSelection;
-  /** Tried first when `selection` runs out of retries, or null for none. */
+  /** The bot's own backup model, or null for none. */
   backup: ModelSelection | null;
   tools: ToolName[];
   /** Names of the shared skills this bot has switched on, sorted. A name may no longer be on disk. */
