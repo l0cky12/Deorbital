@@ -560,6 +560,9 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   }
   assert.ok(got["/"]!.body.includes('href="/settings"'));
   assert.ok(got["/settings"]!.body.includes('href="/"'));
+  // The Tool permissions screen is gone, so no row, section or link points at it. The page script sends an unknown address to About me.
+  assert.doesNotMatch(got["/settings"]!.body, /Tool permissions|data-slug="permissions"|settings\/permissions|perm-rules/);
+  assert.match(got["/settings"]!.body, /href="#\/settings\/about" data-slug="about"/);
 
   const key = /<input id="provider-key"[^>]*>/.exec(got["/settings"]!.body)![0];
   assert.match(key, /type="password"/);

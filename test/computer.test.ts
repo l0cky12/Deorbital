@@ -365,21 +365,19 @@ test("the tool is offered only with a laptop picked, and never to a helper anoth
   assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, deviceId: "nope" as DeviceId } }), /not one of your paired laptops/);
 });
 
-test("the approvals API hands the card its screenshot and point, offers no Always allow, and the activity links each screenshot", async () => {
+test("the approvals API hands the card its screenshot and point, and the activity links each screenshot", async () => {
   const s = await setup(script(computerCall({ action: "screenshot" }), computerCall({ action: "click", x: 40, y: 30 })));
   const api = createApprovalsApi({ db: s.db, bots: s.bots, key: s.key });
-  let seenCard: (Approval & { alwaysAllow: string }) | undefined;
+  let seenCard: Approval | undefined;
   const person = owner(s.db, (a) => {
     if (a.summary.startsWith("Click")) {
       seenCard = api.pending(LOCAL_OWNER, s.bot.id)[0];
-      assert.throws(() => api.answer(LOCAL_OWNER, a.id, { decision: "always_allow" }), /Every action on a laptop asks you first/);
     }
     return "approved";
   });
   await ask(s);
   person.stop();
 
-  assert.equal(seenCard?.alwaysAllow, "every_action");
   const card = seenCard!.detail as ComputerApproval;
   assert.deepEqual(card.action, { type: "click", x: 40, y: 30 });
   const shot = api.screenshot(LOCAL_OWNER, card.screenshotId!);

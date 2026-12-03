@@ -34,7 +34,7 @@ Each feature file starts with an H1 and one paragraph on the user-visible behavi
 
 - [First-run setup](first-run-setup.md) covers the empty-app welcome steps, adding a provider (bad key, good key), creating a bot, and the first message.
 - [Chat](chat.md) covers sending, new chats, regenerate, edit, stop, search, the memory switch, and attachments.
-- [Approvals](approvals.md) covers the approval card for a risky tool call, Approve, Always allow and Deny, and the activity log.
+- [Approvals](approvals.md) covers the approval card for a risky tool call, Approve and Deny, and the activity log.
 - [Schedules](schedules.md) covers adding a schedule, a bad cron time, turning it off, Run now, delete, and the finished run in the bell.
 - [Usage and spend caps](usage-caps.md) covers per-bot spend, setting and clearing a daily cap, and the stopped bot.
 - [Settings controls](settings-controls.md) covers About me, the fallback model, tool rules, memories, and the removed Your data address.

@@ -88,7 +88,7 @@
 
   /* Lists inside cards: one row per item, quiet actions on the right. */
   .rows { list-style: none; margin: 0; padding: 0; }
-  .rows > li.rule, .rows > li.empty-note { align-items: center; }
+  .rows > li.empty-note { align-items: center; }
   .rows > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 48px; padding: 12px 16px; }
   .rows > li + li { border-top: 1px solid var(--line); }
   .row-main { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
@@ -114,11 +114,7 @@
   .reveal code { overflow-wrap: anywhere; }
   .pair-code { margin: 0; font-family: var(--mono); font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: .12em; }
   .row-actions .danger { margin-left: 12px; }
-  /* After the row rules above, so a narrow card stacks a rule's select under its name. */
   @container (max-width: 519.98px) {
-    .rows > li.rule { flex-direction: column; align-items: stretch; gap: 8px; }
-    .rows > li.rule > .row-main { flex-basis: auto; }
-    .rows > li.rule .select { width: 100%; margin-left: 0; }
     /* A provider or bot keeps its name and actions on one line, its details under both. */
     :is(#providers, #bots) > li:not(.empty-note, .editing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
     :is(#providers, #bots) > li > .row-main { display: contents; }
@@ -238,7 +234,6 @@
   <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 4v4M9 13v2M15 13v2"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M7 3h10a1 1 0 0 1 1 1v17l-6-4-6 4V4a1 1 0 0 1 1-1z"/></symbol>
-  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
@@ -268,9 +263,8 @@
       <li><a class="nav-row" href="#/settings/watches" data-slug="watches"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg>Watches</a></li>
       <li><a class="nav-row" href="#/settings/triggers" data-slug="triggers"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg>Triggers</a></li>
     </ul></div>
-    <div class="group"><p class="group-label" id="g-memory">Memory and tools</p><ul class="nav-list" aria-labelledby="g-memory">
+    <div class="group"><p class="group-label" id="g-memory">Memory</p><ul class="nav-list" aria-labelledby="g-memory">
       <li><a class="nav-row" href="#/settings/memories" data-slug="memories"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Memories</a></li>
-      <li><a class="nav-row" href="#/settings/permissions" data-slug="permissions"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Tool permissions</a></li>
     </ul></div>
   </div>
   <p id="nav-none" role="status" hidden></p>
@@ -689,22 +683,6 @@
     <p id="mem-status" class="status" role="status"></p>
     <p class="card-note">A bot's memory has a size limit. When it is full, the bot has to forget something before it saves more.</p>
   </section>
-
-  <section class="sec" data-slug="permissions" data-words="allow ask me first approval block default rules tools" aria-labelledby="perm-title" hidden>
-    <h1 id="perm-title" tabindex="-1">Tool permissions</h1>
-    <p class="intro">Choose what a bot may do with each tool. A rule is saved as soon as you pick it.</p>
-    <h2 class="card-label">Bot</h2>
-    <div class="card">
-      <div class="set">
-        <div class="set-name"><label for="perm-bot">Set rules for</label></div>
-        <span class="select"><select id="perm-bot"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-      </div>
-    </div>
-    <h2 class="card-label" id="perm-label">Rules</h2>
-    <div class="card"><ul id="perm-rules" class="rows" aria-labelledby="perm-label"><li class="empty-note">Loading…</li></ul></div>
-    <p id="perm-status" class="status" role="status"></p>
-    <p class="card-note">“Ask me first” holds the bot until you answer on the Chat page. “Block” refuses at once. “Default” is the tool’s built-in rule, shown in brackets: tools that stay in the bot’s workspace are allowed, and tools that reach the internet or an MCP server ask you first. A laptop’s screen asks you before every action, even under “Allow”.</p>
-  </section>
 </main>
 </div>
 <script>
@@ -712,12 +690,6 @@
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
 const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools", computer: "Use a laptop's screen" };
-const RULE_CHOICES = [["", "Default"], ["allow", "Allow"], ["approval", "Ask me first"], ["block", "Block"]];
-/**
- * What "Default" does for each tool: the rule that follows from the risk each tool declares in src/tools
- * (local: allow; internet and irreversible: ask first). Change it here when a tool's risk changes there.
- */
-const TOOL_DEFAULT = { web_search: "Ask me first", web_browse: "Ask me first", http_request: "Ask me first", workspace_files: "Allow", ask_user: "Allow", memory: "Allow", delegate: "Allow", mcp: "Ask me first", computer: "Ask me first" };
 const state = { providers: [], devices: [], editingId: null, fallback: null, aboutMe: "", skillsDir: "" };
 
 async function api(path, init) {
@@ -867,7 +839,7 @@ function filterNav() {
 /** Read once, before any list loads, so a bot's name in a list does not make every section match it. */
 for (const s of SECTIONS) s.words = (s.label + " " + s.section.dataset.words + " " + s.section.textContent).toLowerCase().replace(/\s+/g, " ");
 /** The tools are listed only after they load, so their names are added to the sections that list them. */
-for (const slug of ["bots", "permissions"]) bySlug.get(slug).words += " " + Object.values(TOOL_LABEL).join(" ").toLowerCase();
+bySlug.get("bots").words += " " + Object.values(TOOL_LABEL).join(" ").toLowerCase();
 $("nav-search").addEventListener("input", filterNav);
 $("nav-clear").addEventListener("click", () => { $("nav-search").value = ""; filterNav(); $("nav-search").focus(); });
 $("nav-search").addEventListener("keydown", (e) => {
@@ -1395,7 +1367,6 @@ async function loadBots() {
   fillWatchBots(bots);
   fillTriggerBots(bots);
   fillMemoryBots(bots);
-  fillPermissionBots(bots);
   const list = $("bots");
   if (bots.length === 0) return list.replaceChildren(empty("No bots yet. Create your first one below."));
   list.replaceChildren(...bots.map((b) => {
@@ -2089,48 +2060,6 @@ $("mem-bot").addEventListener("change", () => {
   });
 });
 
-// ---------- tool permissions
-
-function fillPermissionBots(bots) {
-  fillBotPicker($("perm-bot"), bots);
-  if (bots.length === 0) {
-    $("perm-rules").replaceChildren(empty("Create a bot to set its permissions."));
-    return;
-  }
-  loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error"));
-}
-
-let rulesRequest = 0;
-async function loadRules(botId) {
-  const mine = ++rulesRequest;
-  const rules = await (await api("/api/bots/" + botId + "/rules")).json();
-  if (mine !== rulesRequest) return;
-  $("perm-rules").replaceChildren(...rules.map((r) => {
-    const select = el("select", {}, ...RULE_CHOICES.map(([value, label]) => new Option(value === "" && TOOL_DEFAULT[r.tool] ? "Default (" + TOOL_DEFAULT[r.tool].toLowerCase() + ")" : label, value)));
-    select.setAttribute("aria-label", (TOOL_LABEL[r.tool] || r.tool) + " rule");
-    select.value = r.rule || "";
-    const note = el("span", { className: "row-note", role: "status" });
-    select.addEventListener("change", async () => {
-      select.disabled = true;
-      note.className = "row-note";
-      note.textContent = "Saving…";
-      try {
-        await (select.value === "" ? send("DELETE", "/api/bots/" + botId + "/rules/" + r.tool) : send("PUT", "/api/bots/" + botId + "/rules/" + r.tool, { rule: select.value }));
-        note.className = "row-note ok";
-        note.textContent = "Saved: now “" + select.selectedOptions[0].textContent + "”.";
-      } catch (err) {
-        say($("perm-status"), (TOOL_LABEL[r.tool] || r.tool) + ": " + err.message + " The rule shown is the one in use.", "error");
-        await loadRules(botId).catch(() => {}); // show what the server actually holds
-      } finally {
-        select.disabled = false;
-      }
-    });
-    const chevron = document.querySelector(".select > .i").cloneNode(true);
-    return el("li", { className: "rule" }, el("span", { className: "row-main" }, el("span", { textContent: TOOL_LABEL[r.tool] || r.tool }), note), el("span", { className: "select" }, select, chevron));
-  }));
-}
-$("perm-bot").addEventListener("change", () => { say($("perm-status"), ""); loadRules($("perm-bot").value).catch((err) => say($("perm-status"), err.message, "error")); });
-
 // ---------- devices
 
 const listDevices = async () => (await (await api("/api/devices")).json()).devices;
@@ -2350,7 +2279,7 @@ idle();
     else if (asked.get("new")) { $("bot-form").scrollIntoView({ block: "start" }); $("bot-name").focus(); }
   } catch (err) {
     say($("bot-status"), "Could not load settings: " + err.message, "error");
-    for (const id of ["providers", "bots", "sched-list", "allsched-list", "watch-list", "trig-list", "mem-list", "perm-rules", "dev-list"]) {
+    for (const id of ["providers", "bots", "sched-list", "allsched-list", "watch-list", "trig-list", "mem-list", "dev-list"]) {
       if ($(id).textContent === "Loading…") $(id).replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load this: " + err.message + ". Reload the page to try again." }));
     }
   }

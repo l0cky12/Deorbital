@@ -4,10 +4,8 @@ import { answerQuestion, listPendingQuestions, type Question } from "../approval
 import type { BotId, Bots } from "../bots/bots.ts";
 import { TOOLS } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
-import { COMPUTER_TOOL } from "../devices/link.ts";
 import { windowName, type WindowInfo } from "../devices/actions.ts";
 import { getScreenshot, storedScreenshots, type StoredScreenshot } from "../devices/screenshots.ts";
-import { inTransaction } from "../db/transaction.ts";
 import { listNotifications, type Notification } from "../notifications/notifications.ts";
 import { isRecord } from "../providers/types.ts";
 import type { DatabaseSync } from "node:sqlite";
@@ -46,27 +44,6 @@ function activityQuery(params: URLSearchParams): { before?: number; limit: numbe
   return { before: whole("before", 1, Number.MAX_SAFE_INTEGER), limit: whole("limit", 1, ACTIVITY_LIMIT.max) ?? ACTIVITY_LIMIT.default, kind: kind ?? undefined };
 }
 
-/**
- * Whether an approval card may offer Always allow. `shared_rule`: every MCP tool shares the one rule `mcp`, so
- * allowing one would allow them all. `every_tool_run`: the run asks before every tool, so a saved rule would not
- * have spared this request. `every_action`: the computer tool asks before every action, whatever its rule.
- * The chat page only switches on this value.
- */
-export type AlwaysAllow = "offered" | "shared_rule" | "every_tool_run" | "every_action";
-
-function alwaysAllow(a: Approval): AlwaysAllow {
-  if (a.tool === COMPUTER_TOOL) return "every_action";
-  if (a.tool === "mcp") return "shared_rule";
-  if (!a.followsRules) return "every_tool_run";
-  return "offered";
-}
-
-const NOT_OFFERED: Record<Exclude<AlwaysAllow, "offered">, string> = {
-  shared_rule: "All MCP tools share one rule. Change it in Settings.",
-  every_tool_run: "This run asks before every tool, so a saved rule would not change that. Approve or deny this request instead.",
-  every_action: "Every action on a laptop asks you first, whatever the rule says. Approve or deny this request instead.",
-};
-
 export type ApprovalsDeps = {
   db: DatabaseSync;
   bots: Pick<Bots, "get">;
@@ -93,21 +70,6 @@ export function createApprovalsApi({ db, bots, key }: ApprovalsDeps) {
     if (!current) throw new HttpError(404, "no such approval request");
     throw new HttpError(409, current.status === "timed_out" ? "this request expired before anyone answered it" : `this request was already ${current.status}`);
   }
-  /** Approve the request and save an allow rule for its bot and tool, both or neither. */
-  function approveAndAllow(owner: OwnerId, id: number): Approval {
-    const a = getApproval(db, { ownerId: owner, id });
-    if (!a) throw new HttpError(404, "no such approval request");
-    ownedBot(owner, a.botId as BotId);
-    knownTool(a.tool);
-    const offer = alwaysAllow(a);
-    if (offer !== "offered") throw new HttpError(409, NOT_OFFERED[offer]);
-    if (listRules(db, { ownerId: owner, botId: a.botId }).get(a.tool) === "block") {
-      throw new HttpError(409, "This tool is blocked in Settings, so nothing was approved or saved.");
-    }
-    if (!resolveApproval(db, { ownerId: owner, id, decision: "approved" })) refuseAnswer(owner, id);
-    setRule(db, { ownerId: owner, botId: a.botId, tool: a.tool, rule: "allow" });
-    return getApproval(db, { ownerId: owner, id })!;
-  }
   function knownTool(tool: string): string {
     if (!(TOOLS as readonly string[]).includes(tool)) throw new HttpError(404, `no such tool "${tool}"`);
     return tool;
@@ -115,29 +77,15 @@ export function createApprovalsApi({ db, bots, key }: ApprovalsDeps) {
 
   return {
     /** Requests from this bot still waiting for an answer, oldest first. */
-    pending(owner: OwnerId, botId: BotId): (Approval & { alwaysAllow: AlwaysAllow })[] {
+    pending(owner: OwnerId, botId: BotId): Approval[] {
       ownedBot(owner, botId);
-      return listPending(db, { ownerId: owner })
-        .filter((a) => a.botId === botId)
-        .map((a) => ({ ...a, alwaysAllow: alwaysAllow(a) }));
+      return listPending(db, { ownerId: owner }).filter((a) => a.botId === botId);
     },
 
-    /**
-     * Records the person's answer. A request that is already decided or past its deadline cannot be answered again.
-     * `always_allow` also saves an allow rule for the bot and tool, in one transaction with the approval.
-     */
+    /** Records the person's answer. A request that is already decided or past its deadline cannot be answered again. */
     answer(owner: OwnerId, id: number, body: unknown): Approval {
       const decision = isRecord(body) ? body.decision : undefined;
-      if (decision === "always_allow") {
-        try {
-          return inTransaction(db, () => approveAndAllow(owner, id));
-        } catch (err) {
-          if (err instanceof HttpError) throw err;
-          console.error("always allow: could not save the rule", err);
-          throw new HttpError(500, "Could not save the rule, so the request was not approved. Nothing changed.");
-        }
-      }
-      if (decision !== "approved" && decision !== "denied") throw new HttpError(400, 'decision must be "approved", "denied" or "always_allow"');
+      if (decision !== "approved" && decision !== "denied") throw new HttpError(400, 'decision must be "approved" or "denied"');
       if (!resolveApproval(db, { ownerId: owner, id, decision })) refuseAnswer(owner, id);
       return getApproval(db, { ownerId: owner, id })!;
     },

@@ -865,15 +865,12 @@ async function refreshWaiting() {
       ...questions.map((q) =>
         card("q" + q.id, botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("q" + q.id, "/api/questions/" + q.id, { answer: o })))),
       ),
-      // The server decides whether a card may offer Always allow; see alwaysAllow in src/web/approvals.ts.
       ...approvals.map((a) =>
         card("a" + a.id, botName(a.botId) + " is waiting for your approval to use", a.tool, a.summary, [
           button("Approve", "primary allow", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "approved" })),
-          ...(a.alwaysAllow === "offered" ? [button("Always allow", "", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "always_allow" }))] : []),
           button("Deny", "", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "denied" })),
           ...(a.tool === "computer" ? [button("Stop everything", "danger", stopAll)] : []),
         ],
-        ...(a.alwaysAllow === "shared_rule" ? [el("span", { textContent: "All MCP tools share one rule. Change it in Settings." })] : []),
         ...(a.tool === "computer" ? [...target(a.detail), ...screen(a.detail), el("span", { textContent: "Clicks and key presses cannot be undone. Stop everything ends this run and denies its waiting requests." })] : [])),
       ),
     );
