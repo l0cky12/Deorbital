@@ -58,6 +58,8 @@ type Prepared =
       summary: string;
       /** What the approval card shows besides the summary. */
       approval?: unknown;
+      /** The owner's earlier answer in this run covers this call, so no card is shown. A `block` rule still blocks. */
+      covered?: boolean;
       run(): unknown;
       /** Fields the activity entry keeps besides the summary, read once the call ended. An `outcome` here replaces the toolbox's. */
       logged?(): Record<string, unknown>;
@@ -316,6 +318,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
           summary: prepared.summary,
           detail: prepared.approval,
           requireApproval: asksForEveryTool(turn.source) || tool.alwaysAsk === true,
+          covered: prepared.covered,
         });
         if (verdict.outcome === "block") {
           log("blocked");

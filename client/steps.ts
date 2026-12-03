@@ -54,7 +54,7 @@ export function createSteps(platform: Platform, home: string) {
       return { refused: messageOf(err) };
     }
     if (found === "private" || (found && neverShown(readNeverCapture(home), found))) return { refused: PRIVATE_WINDOW };
-    return { target: found && { title: clip(found.title), class: clip(found.class), program: clip(found.program) } };
+    return { target: found && { id: found.id, title: clip(found.title), class: clip(found.class), program: clip(found.program) } };
   }
 
   async function locate(aim: Aim, signal: AbortSignal): Promise<LocateResult> {

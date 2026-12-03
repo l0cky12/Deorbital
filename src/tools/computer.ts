@@ -22,6 +22,7 @@ import {
   type Screenshot,
   type Step,
   type Target,
+  type WindowInfo,
 } from "../devices/actions.ts";
 import type { Devices } from "../devices/devices.ts";
 import { COMPUTER_TOOL, LinkError, type Link, type LinkSession } from "../devices/link.ts";
@@ -163,9 +164,24 @@ function describe(a: Action, laptop: string): string {
 
 /**
  * What an approval card for this tool shows: the action, the screenshot it was proposed on if one was taken, and the
- * window the laptop said it reaches (null for none, and for an action that reaches no window).
+ * window the laptop said it reaches (null for none, and for an action that reaches no window). On a click into a
+ * window, `withoutCard` is how many typing and key actions in that window approving it lets run without a card.
  */
-export type ComputerApproval = { action: Action; screenshotId: number | null; screen: Size | null; target: Target };
+export type ComputerApproval = { action: Action; screenshotId: number | null; screen: Size | null; target: Target; withoutCard?: number };
+
+/** How many typing and key actions a run may make without a card, in windows the owner approved a click into. */
+export const WITHOUT_CARD_PER_RUN = 20;
+
+/**
+ * Keys that act only on the window with the keyboard: a letter, a digit or an editing key, alone or with ctrl or shift.
+ * Alt, Super, Escape and function keys ask, since the desktop takes many of them, as alt+F4 and ctrl+alt+Delete.
+ */
+function staysInWindow(keys: string): boolean {
+  const parts = keys.toLowerCase().split("+");
+  const key = parts.pop()!;
+  return parts.every((m) => m === "ctrl" || m === "control" || m === "shift") && (/^[a-z0-9]$/.test(key) || EDITING_KEYS.has(key));
+}
+const EDITING_KEYS = new Set(["return", "tab", "backspace", "delete", "space", "home", "end", "page_up", "page_down", "prior", "next", "up", "down", "left", "right"]);
 
 const refuse = (reason: string, message: string) => ({ ok: false as const, reason, message });
 
@@ -210,6 +226,12 @@ export function createComputerTool(
   let fresh: Screenshot | undefined;
   /** One action per round: a second one would aim at a screen the model has not seen. */
   let actedThisRound = false;
+  /**
+   * The window the owner last approved a click into. Typing and keys there run without a card, `WITHOUT_CARD_PER_RUN`
+   * times a run. A card the owner does not approve takes it away.
+   */
+  let pass: WindowInfo | undefined;
+  let withoutCard = 0;
 
   async function send(step: Step, s: LinkSession): Promise<{ ok: true; raw: unknown } | ReturnType<typeof refuse>> {
     const timeout = AbortSignal.timeout(ACTION_TIMEOUT_MS);
@@ -351,7 +373,25 @@ export function createComputerTool(
             );
           }
         }
-        const approval: ComputerApproval = { action, screenshotId: latest?.id ?? null, screen: latest ? { width: latest.width, height: latest.height } : null, target };
+        const covered =
+          (action.type === "type" || (action.type === "key" && staysInWindow(action.keys))) &&
+          withoutCard < WITHOUT_CARD_PER_RUN &&
+          pass !== undefined &&
+          target !== null &&
+          target.id === pass.id &&
+          target.class === pass.class &&
+          target.program === pass.program;
+        const why = covered ? `No card: you approved a click into this window earlier in this run (${++withoutCard} of ${WITHOUT_CARD_PER_RUN} without a card)` : undefined;
+        const held = pass;
+        if (!covered) pass = undefined; // back once the owner approves, so a denial or a timeout takes it away
+        const clicks = action.type === "click" || action.type === "double_click";
+        const approval: ComputerApproval = {
+          action,
+          screenshotId: latest?.id ?? null,
+          screen: latest ? { width: latest.width, height: latest.height } : null,
+          target,
+          ...(clicks && target ? { withoutCard: WITHOUT_CARD_PER_RUN - withoutCard } : {}),
+        };
         let after: number | undefined;
         let reached: Target | undefined = target;
         let outcome: "failed" | "refused" | undefined;
@@ -359,7 +399,9 @@ export function createComputerTool(
           ok: true as const,
           summary: describe(action, laptopName),
           approval,
+          covered,
           async run() {
+            if (!covered) pass = clicks ? (target ?? undefined) : held;
             const sent = withSecretRevealed(action);
             if (!sent) {
               outcome = "failed";
@@ -375,7 +417,7 @@ export function createComputerTool(
             reached = done.target;
             return done.result;
           },
-          logged: () => ({ action, screenshotId: after ?? null, target: reached ?? null, ...(outcome ? { outcome } : {}) }),
+          logged: () => ({ action, screenshotId: after ?? null, target: reached ?? null, ...(outcome ? { outcome } : {}), ...(why ? { reason: why } : {}) }),
         };
       },
     },

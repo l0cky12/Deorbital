@@ -51,7 +51,8 @@ async function step(action: LaptopAction, allowed: AppRule[] = ALL): Promise<Act
   const located = aim && (await locate(aim));
   return actStep(action, allowed, located && located.ok ? located.target : null);
 }
-const EVENT_LOG = { title: "Event log", class: "Xev", program: "" };
+/** The xev window that covers the screen, as the laptop describes it. */
+const eventLog = () => ({ id: xev.id, title: "Event log", class: "Xev", program: "" });
 
 function ok<T extends Done | ActionResult>(result: T): Extract<T, { ok: true }> {
   assert.ok(result.ok, result.ok ? "" : result.error);
@@ -199,12 +200,12 @@ test("the laptop names the window at a point, and the window with the keyboard, 
   const editor = await startXev(display.env, "300x200+1500+100", "Notes - Editor", "Gedit");
   try {
     const inside = { x: Math.floor(1600 / 1.5), y: Math.floor(200 / 1.5) };
-    assert.deepEqual(await locate(inside), { ok: true, target: { title: "Notes - Editor", class: "Gedit", program: "" } });
-    assert.deepEqual(await locate({ x: 10, y: 10 }), { ok: true, target: { title: "Event log", class: "Xev", program: "" } }, "the window on top at that point");
+    assert.deepEqual(await locate(inside), { ok: true, target: { id: editor.id, title: "Notes - Editor", class: "Gedit", program: "" } });
+    assert.deepEqual(await locate({ x: 10, y: 10 }), { ok: true, target: eventLog() }, "the window on top at that point");
     await xdotool(display.env, "mousemove", "1600", "200");
-    assert.deepEqual(await locate("keyboard"), { ok: true, target: { title: "Notes - Editor", class: "Gedit", program: "" } }, "with no focus set, keys follow the mouse");
+    assert.deepEqual(await locate("keyboard"), { ok: true, target: { id: editor.id, title: "Notes - Editor", class: "Gedit", program: "" } }, "with no focus set, keys follow the mouse");
     await xdotool(display.env, "mousemove", "10", "10");
-    assert.deepEqual(await locate("keyboard"), { ok: true, target: { title: "Event log", class: "Xev", program: "" } });
+    assert.deepEqual(await locate("keyboard"), { ok: true, target: eventLog() });
   } finally {
     await editor.stop();
   }
@@ -213,15 +214,15 @@ test("the laptop names the window at a point, and the window with the keyboard, 
 test("an action on a window outside the allowed apps is refused on the laptop, and nothing reaches it", async () => {
   await xdotool(display.env, "mousemove", "500", "500");
   const refused = await step({ type: "click", x: 300, y: 300 }, [{ app: "firefox" }]);
-  assert.deepEqual(refused, { ok: false, error: "Xev is not one of the apps this bot may use", target: { title: "Event log", class: "Xev", program: "" } });
-  assert.deepEqual(await step({ type: "type", text: "x" }, []), { ok: false, error: "Xev is not one of the apps this bot may use", target: { title: "Event log", class: "Xev", program: "" } });
+  assert.deepEqual(refused, { ok: false, error: "Xev is not one of the apps this bot may use", target: eventLog() });
+  assert.deepEqual(await step({ type: "type", text: "x" }, []), { ok: false, error: "Xev is not one of the apps this bot may use", target: eventLog() });
   assert.deepEqual(await step({ type: "click", x: 300, y: 300 }, [{ app: "xev", title: "other" }]), { ...refused, error: "Xev is not one of the apps this bot may use" }, "a title rule narrows");
   assert.equal(xev.events("ButtonPress").length + xev.events("KeyPress").length, 0);
 
   const shot = ok(await step({ type: "screenshot" }, []));
   assert.equal(shot.target, null, "a screenshot touches no window, so it needs no allowed app");
   const clicked = ok(await step({ type: "click", x: 300, y: 300 }, [{ app: "xev", title: "event" }]));
-  assert.deepEqual(clicked.target, { title: "Event log", class: "Xev", program: "" });
+  assert.deepEqual(clicked.target, eventLog());
   assert.equal(xev.events("ButtonPress").length, 1);
 });
 
@@ -231,8 +232,8 @@ test("type_secret types the value, and a failure never echoes it", async () => {
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(xev.events("KeyPress").map((e) => e.key), ["p", "w"]);
   const failing = createSteps({ ...desktop, act: async () => ({ ok: false as const, error: "xdotool failed: could not type pw" }) }, home);
-  const result = await failing.handle({ type: "act", action: { type: "type_secret", text: "pw" }, allowed: ALL, approved: EVENT_LOG }, new AbortController().signal);
-  assert.deepEqual(result, { ok: false, error: "the secret could not be typed", target: EVENT_LOG });
+  const result = await failing.handle({ type: "act", action: { type: "type_secret", text: "pw" }, allowed: ALL, approved: eventLog() }, new AbortController().signal);
+  assert.deepEqual(result, { ok: false, error: "the secret could not be typed", target: eventLog() });
 });
 
 test("typed text goes to xdotool on its standard input, so no other program can read it in the process list", async () => {
@@ -258,12 +259,13 @@ test("typed text goes to xdotool on its standard input, so no other program can 
 
 test("an action is refused when its window is no longer the one the owner approved, even if that app is allowed", async () => {
   await xdotool(display.env, "mousemove", "500", "500");
-  const other = { title: "Other document", class: "Xev", program: "" };
+  const other = { ...eventLog(), title: "Other document" };
   const refused = await actStep({ type: "click", x: 300, y: 300 }, ALL, other);
-  assert.deepEqual(refused, { ok: false, error: "the window changed after the owner approved this action", target: EVENT_LOG });
+  assert.deepEqual(refused, { ok: false, error: "the window changed after the owner approved this action", target: eventLog() });
+  assert.deepEqual(await actStep({ type: "click", x: 300, y: 300 }, ALL, { ...eventLog(), id: "1" }), refused, "a window with the same title and app is another window");
   assert.deepEqual((await actStep({ type: "type_secret", text: "pw" }, ALL, other)).ok, false);
   assert.equal(xev.events("ButtonPress").length + xev.events("KeyPress").length, 0, "nothing reached the window");
-  ok(await actStep({ type: "click", x: 300, y: 300 }, ALL, EVENT_LOG));
+  ok(await actStep({ type: "click", x: 300, y: 300 }, ALL, eventLog()));
 });
 
 test("a window title longer than the server accepts is cut to fit", async () => {
@@ -283,7 +285,7 @@ test("a never-capture line that matches only a window's instance name is refused
     writeFileSync(neverCaptureFile(home), "vaultapp\n");
     const inside = { x: Math.floor(1600 / 1.5), y: Math.floor(200 / 1.5) };
     assert.deepEqual(await locate(inside), { ok: false, error: PRIVATE_WINDOW });
-    assert.deepEqual(await actStep({ type: "click", ...inside }, [{ app: "notes" }], { title: "Notes", class: "Notes", program: "" }), { ok: false, error: PRIVATE_WINDOW });
+    assert.deepEqual(await actStep({ type: "click", ...inside }, [{ app: "notes" }], { id: vault.id, title: "Notes", class: "Notes", program: "" }), { ok: false, error: PRIVATE_WINDOW });
     assert.equal(vault.events("ButtonPress").length, 0);
   } finally {
     await vault.stop();

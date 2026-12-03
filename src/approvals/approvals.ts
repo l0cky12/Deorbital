@@ -101,16 +101,18 @@ export function listRules(db: DatabaseSync, q: { ownerId: OwnerId; botId: string
  *
  * An explicit rule wins. Otherwise the default comes from `risk`, and no risk means approval.
  * `requireApproval` turns an `allow` into a request for a person, for a run whose source `asksForEveryTool`.
- * It never loosens a `block`.
+ * `covered` means the owner's earlier answer in this run already covers the call, so it runs without a new request.
+ * Neither ever loosens a `block`.
  * `pending` means the action must not run yet: wait for `getApproval` to say `approved`.
  */
 export function checkTool(
   db: DatabaseSync,
-  req: Subject & { risk?: Risk; summary: string; detail?: unknown; ttlMs?: number; now?: Date; requireApproval?: boolean },
+  req: Subject & { risk?: Risk; summary: string; detail?: unknown; ttlMs?: number; now?: Date; requireApproval?: boolean; covered?: boolean },
 ): Verdict {
   const configured = explicitRule(db, req) ?? (req.risk ? DEFAULT_RULE[req.risk] : "approval");
   const rule = configured === "allow" && req.requireApproval ? "approval" : configured;
   if (rule !== "approval") return { outcome: rule };
+  if (req.covered) return { outcome: "allow" };
 
   const ttl = req.ttlMs ?? DEFAULT_APPROVAL_TTL_MS;
   if (!Number.isFinite(ttl) || ttl <= 0) throw new RangeError(`ttlMs must be a positive number, got ${ttl}`);

@@ -398,7 +398,7 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
       return undefined;
     },
 
-    /** A top-level window's title, class and program, read from its application's window. Missing ones are empty. */
+    /** A top-level window's id, and its title, class and program, read from its application's window. Missing ones are empty. */
     async describe(top: WindowId): Promise<WindowInfo> {
       const w = await clientOf(top);
       const title = (await property(w, await atom("_NET_WM_NAME")))?.toString("utf8") ?? (await property(w, XA_WM_NAME))?.toString("latin1") ?? "";
@@ -412,7 +412,7 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
           // the program is gone, or runs where this client cannot see it
         }
       }
-      return { title, class: wmClass || instance, program };
+      return { id: String(top), title, class: wmClass || instance, program };
     },
 
     /** The top-level window that typed keys go to now, or undefined when they go nowhere. */

@@ -49,7 +49,7 @@ test("anything else is refused, with the field that is wrong", () => {
 
 test("a laptop's result is a screenshot or an error, and nothing else", () => {
   const shot = { mime: "image/jpeg", data: "AAAA", width: 1280, height: 800 };
-  const target = { title: "Notes", class: "Gedit", program: "gedit" };
+  const target = { id: "52428807", title: "Notes", class: "Gedit", program: "gedit" };
   assert.deepEqual(parseActionResult({ ok: true, screenshot: shot, target }), { ok: true, screenshot: shot, target });
   assert.deepEqual(parseActionResult({ ok: true, screenshot: shot, target: null }), { ok: true, screenshot: shot, target: null });
   assert.deepEqual(parseActionResult({ ok: false, error: "the screen is locked" }), { ok: false, error: "the screen is locked" });
@@ -58,7 +58,8 @@ test("a laptop's result is a screenshot or an error, and nothing else", () => {
   const bad: [unknown, RegExp][] = [
     [{ ok: true, target: null }, /needs a screenshot/],
     [{ ok: true, screenshot: shot }, /needs target/],
-    [{ ok: true, screenshot: shot, target: { title: "x", class: "y" } }, /program must be text/],
+    [{ ok: true, screenshot: shot, target: { id: "1", title: "x", class: "y" } }, /program must be text/],
+    [{ ok: true, screenshot: shot, target: { title: "x", class: "y", program: "z" } }, /id must be text/],
     [{ ok: true, screenshot: shot, target: { ...target, pid: 4 } }, /unknown fields: pid/],
     [{ ok: "yes", screenshot: shot }, /ok must be true or false/],
     [{ ok: true, screenshot: { ...shot, mime: "image/png" }, target: null }, /mime must be one of image\/jpeg/],
@@ -75,7 +76,7 @@ test("the server's steps are locate, with a point or the keyboard, and act, with
   const steps = [
     { type: "locate", aim: { x: 3, y: 4 } },
     { type: "locate", aim: "keyboard" },
-    { type: "act", action: { type: "click", x: 1, y: 2 }, allowed: [{ app: "firefox" }, { app: "firefox", title: "GitHub" }], approved: { title: "GitHub", class: "firefox", program: "firefox" } },
+    { type: "act", action: { type: "click", x: 1, y: 2 }, allowed: [{ app: "firefox" }, { app: "firefox", title: "GitHub" }], approved: { id: "52428807", title: "GitHub", class: "firefox", program: "firefox" } },
     { type: "act", action: { type: "type_secret", text: "hunter2" }, allowed: [], approved: null },
   ];
   for (const st of steps) assert.deepEqual(parseStep(st), st);
