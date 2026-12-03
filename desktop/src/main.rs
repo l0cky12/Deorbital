@@ -32,9 +32,15 @@ fn main() {
     }
 
     let env_value = std::env::var(address::ADDRESS_ENV).ok();
-    let config = config_path().and_then(|p| {
-        let text = std::fs::read_to_string(&p).ok()?;
-        Some((p.display().to_string(), text))
+    // No file means no config. A file that is there but cannot be read stops the program, so it
+    // never quietly opens the default instead of the address the person wrote down.
+    let config = config_path().and_then(|p| match std::fs::read_to_string(&p) {
+        Ok(text) => Some((p.display().to_string(), text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!("deorbital-desktop: cannot read {}: {e}", p.display());
+            std::process::exit(2);
+        }
     });
     let config = config.as_ref().map(|(p, t)| (p.as_str(), t.as_str()));
     let server = match address::resolve(env_value.as_deref(), config) {

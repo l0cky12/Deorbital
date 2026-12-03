@@ -36,7 +36,7 @@ Then pick Deorbital in your app launcher.
 2. Otherwise the first line of `~/.config/deorbital/desktop-url` (or `$XDG_CONFIG_HOME/deorbital/desktop-url`) that is not blank and not a `#` comment.
 3. Otherwise `http://127.0.0.1:3000`, which is where `npm start` listens when `HOST` and `PORT` are not set (`src/main.ts`).
 
-The address must start with `http://` or `https://` and must not hold a user name or password. A bad value stops the program with a message instead of opening the default.
+The address must start with `http://` or `https://` and must not hold a user name or password. A bad value stops the program with a message instead of opening the default, and so does a config file that is there but cannot be read.
 
 A server on another machine also needs that host name in its `DEORBITAL_ALLOWED_HOSTS`, the same as for a browser.
 
