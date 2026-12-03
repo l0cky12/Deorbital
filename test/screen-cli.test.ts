@@ -78,7 +78,8 @@ async function setup(kind: Kind, plan: Plan, o: { name?: string; computer?: Part
   };
   const providers = createProviders(db, vault, { claudeCommand: command, codexCommand: command, retry: { maxRetries: 0 }, openRouter: { fetch: openRouterFetch } });
   const chat = createChat(db, bots, providers, toolbox);
-  const cli = (): LogEntry[] => (existsSync(cliLog) ? readFileSync(cliLog, "utf8").trim().split("\n").map((l) => JSON.parse(l) as LogEntry) : []);
+  // Only the lines the fake CLI has finished: it may be partway through writing the last one.
+  const cli = (): LogEntry[] => (existsSync(cliLog) ? readFileSync(cliLog, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l) as LogEntry) : []);
   const ask = async (text = "Open the editor and click Save."): Promise<string> => (await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, text)).assistant.content;
   const stopAll = () => createLinkApi({ db, devices, link }).stop(LOCAL_OWNER);
   return { db, vault, providers, openRouterCalls, link, devices, laptop, clock, bot, cli, cliLog, ask, toolbox, command, stopAll };
@@ -367,7 +368,14 @@ for (const kind of KINDS) {
 
   test(`${kind}: a second call made while one is still running is refused`, async () => {
     const s = await setup(kind, { calls: [screenshot, { ...click(10, 10), parallel: true }, click(20, 20)] });
-    const person = owner(s.db);
+    const clicks = new Set<number>();
+    const person = owner(s.db, (a) => {
+      if (!a.summary.startsWith("Click")) return "approved";
+      clicks.add(a.id);
+      // Hold the first click until the second call comes back, so the two overlap however slowly the CLI sends them.
+      // A server that wrongly runs both asks about the second click too, and then both go ahead.
+      return results(s.cli()).some((e) => e.result?.isError) || clicks.size > 1 ? "approved" : "wait";
+    });
     await s.ask();
     person.stop();
 
