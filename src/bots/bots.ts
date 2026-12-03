@@ -30,6 +30,8 @@ export type Bot = {
   instructions: string;
   /** Pass straight to `providers.run`. */
   selection: ModelSelection;
+  /** The bot's own backup model, or null for none. */
+  backup: ModelSelection | null;
   tools: ToolName[];
   /** Names of the shared skills this bot has switched on, sorted. A name may no longer be on disk. */
   skills: string[];
@@ -43,6 +45,8 @@ export type Bot = {
 export type NewBot = Pick<Bot, "name" | "instructions" | "selection"> & {
   tools: readonly ToolName[];
   skills?: readonly string[];
+  /** Left out, a new bot has none and an update keeps what the bot had. Null clears it. */
+  backup?: ModelSelection | null;
   /** Left out, a new bot gets `DEFAULT_COMPUTER` and an update keeps what the bot had. */
   computer?: ComputerSettings;
 };
@@ -73,6 +77,10 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     if (name.length > MAX_NAME && name !== own?.name) throw new InvalidBot(`a bot name is at most ${MAX_NAME} characters`);
     if (bot.selection.model.trim() === "") throw new InvalidBot("a bot needs a model");
     if (!vault.get(owner, bot.selection.providerId)) throw new InvalidBot("that provider is not in your vault");
+    if (bot.backup) {
+      if (bot.backup.model.trim() === "") throw new InvalidBot("a backup needs a model");
+      if (!vault.get(owner, bot.backup.providerId)) throw new InvalidBot("the backup provider is not in your vault");
+    }
     const unknown = bot.tools.filter((t) => !TOOLS.includes(t));
     if (unknown.length > 0) throw new InvalidBot(`unknown tool: ${unknown.join(", ")}`);
     if (bot.computer) validComputer(owner, bot.computer);
@@ -110,6 +118,17 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     ).run(owner, id, c.deviceId, c.maxSteps, c.maxMinutes, c.maxSpendUsd, JSON.stringify(parseAppRules(c.allowedApps)));
   }
 
+  function setBackup(owner: OwnerId, id: BotId, backup: ModelSelection | null): void {
+    if (backup === null) {
+      db.prepare("DELETE FROM bot_backups WHERE owner_id = ? AND bot_id = ?").run(owner, id);
+      return;
+    }
+    db.prepare(
+      `INSERT INTO bot_backups (owner_id, bot_id, provider_id, model) VALUES (?, ?, ?, ?)
+       ON CONFLICT (bot_id) DO UPDATE SET provider_id = excluded.provider_id, model = excluded.model`,
+    ).run(owner, id, backup.providerId, backup.model.trim());
+  }
+
   function setTools(owner: OwnerId, id: BotId, tools: ToolName[]): void {
     db.prepare("DELETE FROM bot_tools WHERE owner_id = ? AND bot_id = ?").run(owner, id);
     const insert = db.prepare("INSERT INTO bot_tools (owner_id, bot_id, tool) VALUES (?, ?, ?)");
@@ -128,7 +147,13 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     const computerRows = db
       .prepare("SELECT bot_id, device_id, max_steps, max_minutes, max_spend_usd, allowed_apps FROM bot_computer WHERE owner_id = ?")
       .all(owner) as { bot_id: string; device_id: string | null; max_steps: number; max_minutes: number; max_spend_usd: number; allowed_apps: string }[];
+    const backupRows = db.prepare("SELECT bot_id, provider_id, model FROM bot_backups WHERE owner_id = ?").all(owner) as {
+      bot_id: string;
+      provider_id: string;
+      model: string;
+    }[];
     return rows.map((r) => {
+      const backup = backupRows.find((b) => b.bot_id === r.id);
       const granted = toolRows.filter((t) => t.bot_id === r.id).map((t) => t.tool);
       const c = computerRows.find((k) => k.bot_id === r.id);
       return {
@@ -136,6 +161,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         name: r.name,
         instructions: r.instructions,
         selection: { providerId: r.provider_id as ProviderId, model: r.model },
+        backup: backup ? { providerId: backup.provider_id as ProviderId, model: backup.model } : null,
         tools: TOOLS.filter((t) => granted.includes(t)),
         skills: skillRows.filter((k) => k.bot_id === r.id).map((k) => k.skill),
         workspacePath: r.workspace_path,
@@ -178,6 +204,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         ).run(id, owner, name, input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath);
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
+        if (input.backup) setBackup(owner, id, input.backup);
         if (input.computer) setComputer(owner, id, input.computer);
         mkdirSync(workspacePath, { recursive: true });
         return get(owner, id)!;
@@ -185,7 +212,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     },
 
     /**
-     * Change any of name, instructions, provider and model, tools, skills, or computer settings. Switching the model is an update of
+     * Change any of name, instructions, provider and model, backup, tools, skills, or computer settings. Switching the model is an update of
      * `selection`. The workspace cannot change. Returns undefined if `owner` has no such bot.
      */
     update(owner: OwnerId, id: BotId, patch: BotPatch): Bot | undefined {
@@ -204,6 +231,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         );
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
+        if (patch.backup !== undefined) setBackup(owner, id, patch.backup);
         if (patch.computer) setComputer(owner, id, patch.computer);
         return get(owner, id);
       });

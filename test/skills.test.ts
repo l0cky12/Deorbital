@@ -139,7 +139,7 @@ test("skills sit next to the bot's other tools", () => {
 
 // ---- settings API --------------------------------------------------------------------------------------
 
-test("settings lists skills without bodies, and rejects a skill that is not in the folder", () => {
+test("settings lists skills without bodies, and rejects a skill that is not in the folder", async () => {
   writeSkill("real", skill("real", "A real one.", "SECRET-BODY"));
   const { vault, bots, provider, skills } = setup();
   const settings = createSettingsApi({ vault, bots, providers: undefined as never, skills });
@@ -149,11 +149,11 @@ test("settings lists skills without bodies, and rejects a skill that is not in t
   assert.doesNotMatch(JSON.stringify(listed), /SECRET-BODY/);
 
   const body = { name: "B", providerId: provider.id, model: "m" };
-  assert.deepEqual(settings.createBot(LOCAL_OWNER, { ...body, skills: ["real"] }).skills, ["real"]);
-  assert.throws(() => settings.createBot(LOCAL_OWNER, { ...body, name: "C", skills: ["fake"] }), (e) => e instanceof HttpError && e.status === 400 && /fake/.test(e.message));
-  const id = settings.createBot(LOCAL_OWNER, { ...body, name: "D" }).id;
-  assert.throws(() => settings.updateBot(LOCAL_OWNER, id, { skills: "real" }), HttpError);
-  assert.deepEqual(settings.updateBot(LOCAL_OWNER, id, { skills: ["real"] }).skills, ["real"]);
+  assert.deepEqual((await settings.createBot(LOCAL_OWNER, { ...body, skills: ["real"] })).skills, ["real"]);
+  await assert.rejects(() => settings.createBot(LOCAL_OWNER, { ...body, name: "C", skills: ["fake"] }), (e) => e instanceof HttpError && e.status === 400 && /fake/.test(e.message));
+  const id = (await settings.createBot(LOCAL_OWNER, { ...body, name: "D" })).id;
+  await assert.rejects(() => settings.updateBot(LOCAL_OWNER, id, { skills: "real" }), HttpError);
+  assert.deepEqual((await settings.updateBot(LOCAL_OWNER, id, { skills: ["real"] })).skills, ["real"]);
 });
 
 // ---- the whole loop, through chat and a stub OpenRouter ------------------------------------------------

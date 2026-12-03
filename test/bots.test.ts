@@ -201,3 +201,43 @@ test("a bot whose name is over the limit, from before it was enforced, can still
   assert.throws(() => bots.update(LOCAL_OWNER, bot.id, { name: "M".repeat(100) }), /at most 80/);
   assert.equal(bots.update(LOCAL_OWNER, bot.id, { name: "Short" })?.name, "Short");
 });
+
+test("a bot can store a backup model, a bot without one has none, and a bot save that leaves it out keeps it", () => {
+  const { bots, claude, codex, input } = setup();
+  const plain = bots.create(LOCAL_OWNER, input({ name: "Plain" }));
+  assert.equal(plain.backup, null);
+
+  const bot = bots.create(LOCAL_OWNER, input({ backup: { providerId: codex.id, model: " gpt-6.2-sol " } }));
+  assert.deepEqual(bot.backup, { providerId: codex.id, model: "gpt-6.2-sol" });
+  assert.deepEqual(bots.get(LOCAL_OWNER, bot.id)?.backup, bot.backup);
+  assert.equal(bots.get(LOCAL_OWNER, plain.id)?.backup, null, "another bot is unaffected");
+
+  assert.deepEqual(bots.update(LOCAL_OWNER, bot.id, { name: "Renamed" })!.backup, bot.backup, "left out, it stays");
+  const moved = bots.update(LOCAL_OWNER, bot.id, { backup: { providerId: claude.id, model: "opus" } })!;
+  assert.deepEqual(moved.backup, { providerId: claude.id, model: "opus" });
+  assert.equal(bots.update(LOCAL_OWNER, bot.id, { backup: null })!.backup, null, "null clears it");
+  assert.equal(bots.get(LOCAL_OWNER, bot.id)?.backup, null);
+});
+
+test("a backup must name a model and a provider in the owner's own vault, and a refused one changes nothing", () => {
+  const { bots, bobsClaude, codex, input } = setup();
+  const bot = bots.create(LOCAL_OWNER, input({ backup: { providerId: codex.id, model: "gpt-6.2-sol" } }));
+  const bad = { providerId: bobsClaude.id, model: "sonnet" };
+  assert.throws(() => bots.update(LOCAL_OWNER, bot.id, { name: "New", backup: bad }), (e) => e instanceof InvalidBot && /backup provider is not in your vault/.test(e.message));
+  assert.throws(() => bots.update(LOCAL_OWNER, bot.id, { backup: { providerId: codex.id, model: "  " } }), (e) => e instanceof InvalidBot && /backup needs a model/.test(e.message));
+  assert.throws(() => bots.create(LOCAL_OWNER, input({ name: "Other", backup: bad })), InvalidBot);
+  assert.deepEqual(bots.get(LOCAL_OWNER, bot.id)?.backup, { providerId: codex.id, model: "gpt-6.2-sol" });
+  assert.equal(bots.get(LOCAL_OWNER, bot.id)?.name, "Researcher");
+});
+
+test("removing the backup's provider clears the backup and keeps the bot; deleting the bot deletes its backup", () => {
+  const { bots, vault, db, codex, input } = setup();
+  const bot = bots.create(LOCAL_OWNER, input({ backup: { providerId: codex.id, model: "gpt-6.2-sol" } }));
+  assert.equal(vault.remove(LOCAL_OWNER, codex.id), true);
+  const kept = bots.get(LOCAL_OWNER, bot.id)!;
+  assert.deepEqual([kept.name, kept.backup], ["Researcher", null]);
+
+  const second = bots.create(LOCAL_OWNER, input({ name: "Second", backup: { providerId: bot.selection.providerId, model: "opus" } }));
+  bots.remove(LOCAL_OWNER, second.id);
+  assert.equal((db.prepare("SELECT count(*) AS n FROM bot_backups").get() as { n: number }).n, 0);
+});

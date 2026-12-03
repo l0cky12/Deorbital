@@ -19,6 +19,9 @@ export type BotView = {
   instructions: string;
   providerId: ProviderId;
   model: string;
+  /** The bot's own backup model. Both null, or both set. */
+  backupProviderId: ProviderId | null;
+  backupModel: string | null;
   tools: ToolName[];
   skills: string[];
   workspacePath: string;
@@ -92,14 +95,29 @@ function parseComputer(value: unknown): ComputerSettings {
   return { deviceId: deviceId as DeviceId | null, maxSteps: maxSteps as number, maxMinutes: maxMinutes as number, maxSpendUsd: maxSpendUsd as number, allowedApps: apps };
 }
 
+/** `backupProviderId` and `backupModel` go together: both text, or both null. Undefined when neither is sent. */
+function parseBackup(body: Record<string, unknown>): ModelSelection | null | undefined {
+  const { backupProviderId: id, backupModel: model } = body;
+  if (id === undefined && model === undefined) return undefined;
+  if (id === null && model === null) return null;
+  if (id === undefined || model === undefined || id === null || model === null) {
+    throw new HttpError(400, "backupProviderId and backupModel go together: send both, or both null to clear the backup");
+  }
+  const backup = { providerId: text(id, "backupProviderId", 100) as ProviderId, model: text(model, "backupModel", 200).trim() };
+  if (backup.model === "") throw new HttpError(400, "a backup needs a model");
+  return backup;
+}
+
 function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
   if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+  const backup = parseBackup(body);
   return {
     name: text(body.name, "name", 200),
     instructions: text(body.instructions ?? "", "instructions", 20_000),
     selection: { providerId: text(body.providerId, "providerId", 100) as ProviderId, model: text(body.model, "model", 200) },
     tools: parseTools(body.tools ?? []),
     skills: parseSkillNames(body.skills ?? [], known),
+    ...(backup === undefined ? {} : { backup }),
     ...(body.computer === undefined ? {} : { computer: parseComputer(body.computer) }),
   };
 }
@@ -110,6 +128,8 @@ const toBotView = (b: Bot): BotView => ({
   instructions: b.instructions,
   providerId: b.selection.providerId,
   model: b.selection.model,
+  backupProviderId: b.backup?.providerId ?? null,
+  backupModel: b.backup?.model ?? null,
   tools: b.tools,
   skills: b.skills,
   workspacePath: b.workspacePath,
@@ -143,6 +163,19 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
     const provider = vault.get(owner, id);
     if (!provider) throw new HttpError(404, "no such provider");
     return provider;
+  }
+
+  /** Only a model the provider lists is taken, so a typo cannot sit unnoticed until the day it is needed. */
+  async function assertListed(owner: OwnerId, { providerId, model }: ModelSelection, what: string, signal?: AbortSignal): Promise<void> {
+    const provider = ownedProvider(owner, providerId);
+    let models: ModelInfo[];
+    try {
+      models = await providers.listModels(owner, providerId, signal);
+    } catch (err) {
+      throw new HttpError(502, `Could not load the model list, so the ${what} was not changed. ${err instanceof Error ? err.message : ""}`.trim());
+    }
+    if (!models.some((m) => m.id === model)) throw new HttpError(400, `${provider.name} has no model named "${model}"`);
+    ownedProvider(owner, providerId); // it may have been removed while the model list loaded
   }
 
   return {
@@ -179,21 +212,12 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
 
     getFallback: (owner: OwnerId): FallbackView => ({ fallback: providers.getFallback(owner) ?? null }),
 
-    /** Only a model the provider lists is taken, so a typo cannot sit unnoticed until the day it is needed. */
     async setFallback(owner: OwnerId, body: unknown, signal?: AbortSignal): Promise<FallbackView> {
       if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
       const providerId = text(body.providerId, "providerId", 100) as ProviderId;
       const model = text(body.model, "model", 200).trim();
       if (model === "") throw new HttpError(400, "a fallback needs a model");
-      const provider = ownedProvider(owner, providerId);
-      let models: ModelInfo[];
-      try {
-        models = await providers.listModels(owner, providerId, signal);
-      } catch (err) {
-        throw new HttpError(502, `Could not load the model list, so the fallback was not changed. ${err instanceof Error ? err.message : ""}`.trim());
-      }
-      if (!models.some((m) => m.id === model)) throw new HttpError(400, `${provider.name} has no model named "${model}"`);
-      ownedProvider(owner, providerId); // it may have been removed while the model list loaded
+      await assertListed(owner, { providerId, model }, "fallback", signal);
       providers.setFallback(owner, { providerId, model });
       return { fallback: { providerId, model } };
     },
@@ -209,23 +233,31 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       return toBotView(bot);
     },
 
-    createBot: (owner: OwnerId, body: unknown): BotView => toBotView(asRequest(() => bots.create(owner, parseNewBot(body, knownSkills())))),
+    async createBot(owner: OwnerId, body: unknown, signal?: AbortSignal): Promise<BotView> {
+      const input = parseNewBot(body, knownSkills());
+      if (input.backup) await assertListed(owner, input.backup, "backup", signal);
+      return toBotView(asRequest(() => bots.create(owner, input)));
+    },
 
-    updateBot(owner: OwnerId, id: BotId, body: unknown): BotView {
+    async updateBot(owner: OwnerId, id: BotId, body: unknown, signal?: AbortSignal): Promise<BotView> {
       if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
-      const current = bots.get(owner, id);
-      if (!current) throw new HttpError(404, "no such bot");
+      if (!bots.get(owner, id)) throw new HttpError(404, "no such bot");
       const patch: BotPatch = {};
       if (body.name !== undefined) patch.name = text(body.name, "name", 200);
       if (body.instructions !== undefined) patch.instructions = text(body.instructions, "instructions", 20_000);
       if (body.tools !== undefined) patch.tools = parseTools(body.tools);
       if (body.skills !== undefined) patch.skills = parseSkillNames(body.skills, knownSkills());
       if (body.computer !== undefined) patch.computer = parseComputer(body.computer);
-      if (body.providerId !== undefined || body.model !== undefined) {
-        patch.selection = {
-          providerId: body.providerId === undefined ? current.selection.providerId : (text(body.providerId, "providerId", 100) as ProviderId),
-          model: body.model === undefined ? current.selection.model : text(body.model, "model", 200),
-        };
+      const backup = parseBackup(body);
+      if (backup !== undefined) patch.backup = backup;
+      const providerId = body.providerId === undefined ? undefined : (text(body.providerId, "providerId", 100) as ProviderId);
+      const model = body.model === undefined ? undefined : text(body.model, "model", 200);
+      if (patch.backup) await assertListed(owner, patch.backup, "backup", signal);
+      if (providerId !== undefined || model !== undefined) {
+        // Read after the model list loads, so a field left out is the bot's current value, not one from before the wait.
+        const current = bots.get(owner, id);
+        if (!current) throw new HttpError(404, "no such bot");
+        patch.selection = { providerId: providerId ?? current.selection.providerId, model: model ?? current.selection.model };
       }
       const updated = asRequest(() => bots.update(owner, id, patch));
       if (!updated) throw new HttpError(404, "no such bot");
