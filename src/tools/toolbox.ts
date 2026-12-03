@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { asksForEveryTool, checkTool, getApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
+import { asksForEveryTool, checkTool, getApproval, listRules, type Risk, type RunSource } from "../approvals/approvals.ts";
 import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
 import type { ToolName } from "../bots/tools.ts";
@@ -279,7 +279,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
       const computer =
         opts.computer && bot.tools.includes(COMPUTER_TOOL) && (!helper || HELPER_ALLOWED.computer)
-          ? createComputerTool({ db, ...opts.computer }, { owner, bot, signal })
+          ? createComputerTool({ db, ...opts.computer }, { owner, bot, signal, typingPass: !asksForEveryTool(turn.source) })
           : undefined;
       const tools = bot.tools.filter(
         (name): name is BuiltinTool =>
@@ -342,6 +342,10 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
           if (decision === "denied") {
             log("denied");
             return refused("denied", "your owner denied this call");
+          }
+          if (listRules(db, { ownerId: owner, botId: bot.id }).get(subject.tool) === "block") {
+            log("blocked"); // set while the card waited
+            return refused("blocked", "your owner does not allow this tool");
           }
         }
 

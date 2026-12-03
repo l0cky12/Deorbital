@@ -81,7 +81,7 @@ export function computerDefinition(system: CoordinateSystem, laptop: string, opt
   return {
     name: COMPUTER_TOOL,
     description:
-      `Look at and control the screen of the laptop "${laptop}", one action at a time. Your owner approves each action before it runs. ` +
+      `Look at and control the screen of the laptop "${laptop}", one action at a time. Your owner approves your actions before they run, or has already approved them. ` +
       `Start with a screenshot. After each action the new screenshot arrives in the next message, and the result gives its size in pixels. ${points} ` +
       `You may click and type only in these apps: ${rulesInWords(opts.allowed)}. An action on any other window is refused.${secrets} ${SCREEN_IS_DATA}`,
     parameters: {
@@ -208,7 +208,13 @@ export type ComputerDeps = {
  */
 export function createComputerTool(
   deps: ComputerDeps,
-  who: { owner: OwnerId; bot: Pick<Bot, "id" | "name" | "selection" | "computer">; signal?: AbortSignal },
+  who: {
+    owner: OwnerId;
+    bot: Pick<Bot, "id" | "name" | "selection" | "computer">;
+    signal?: AbortSignal;
+    /** Typing in a window the owner approved a click into may run without a card. False for a run someone else started. */
+    typingPass: boolean;
+  },
 ) {
   const { db, link, key, secrets } = deps;
   const owner = who.owner;
@@ -378,6 +384,7 @@ export function createComputerTool(
           }
         }
         const covered =
+          who.typingPass &&
           (action.type === "type" || (action.type === "key" && staysInWindow(action.keys))) &&
           withoutCard < WITHOUT_CARD_PER_RUN &&
           pass !== undefined &&
@@ -387,7 +394,9 @@ export function createComputerTool(
           target.class === pass.window.class &&
           target.program === pass.window.program;
         let why: string | undefined;
-        const clicks = action.type === "click" || action.type === "double_click";
+        /** A left click or a double-click. Another button can open a menu that takes the keyboard, as Openbox's title bar does. */
+        const clicks = who.typingPass && (action.type === "double_click" || (action.type === "click" && (action.button ?? "left") === "left"));
+        const locatedOn = s.connection;
         const approval: ComputerApproval = {
           action,
           screenshotId: latest?.id ?? null,
@@ -405,7 +414,7 @@ export function createComputerTool(
           covered,
           async run() {
             if (covered) why = `No card: you approved a click into this window earlier in this run (${++withoutCard} of ${WITHOUT_CARD_PER_RUN} without a card)`;
-            if (clicks) pass = target ? { window: target, connection: s.connection } : undefined;
+            if (clicks) pass = target && s.connection === locatedOn ? { window: target, connection: locatedOn } : undefined;
             const sent = withSecretRevealed(action);
             if (!sent) {
               outcome = "failed";
