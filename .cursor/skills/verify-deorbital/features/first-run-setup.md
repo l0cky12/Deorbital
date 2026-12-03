@@ -36,6 +36,6 @@ Preconditions:
 ## Gotchas
 
 - `--label Name` matches two fields on `/settings` (provider and secret). Use the ids above.
-- The model list comes from the fake (`fake/alpha`, `fake/beta`, `fake/fallback`); `#model-hint` reads `4 models available. Pick one or type a name.` The fourth, `z-ai/glm-5.3-flash`, is the model Milo prefers on OpenRouter; without it in the list Milo is skipped.
+- The model list comes from the fake (`fake/alpha`, `fake/beta`, `fake/fallback`); `#bot-model-hint` reads `4 models show. Pick one or type a name.` The fourth, `z-ai/glm-5.3-flash`, is the model Milo prefers on OpenRouter; without it in the list Milo is skipped.
 - A duplicate provider name or bot name is refused; start from a fresh run to repeat the journey.
 - Seeding first (`vd.mjs seed`) hides the welcome state. Run this feature before seeding, or relaunch.
