@@ -15,8 +15,10 @@ import { createLink } from "./devices/link.ts";
 import { DEFAULT_SCREENSHOT_DAYS, startScreenshotSweep } from "./devices/screenshots.ts";
 import { createComputerSecrets } from "./devices/secrets.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
+import { createMcpClients } from "./mcp/clients.ts";
 import { loadMcpConfig, startMcp } from "./mcp/mcp.ts";
 import { createMcpServers, restoreMcpServers } from "./mcp/servers.ts";
+import { createSignIn } from "./mcp/signin.ts";
 import { createHandoffs } from "./handoff/handoff.ts";
 import { createMemories } from "./memory/memory.ts";
 import { createAboutMe } from "./profile/about-me.ts";
@@ -33,6 +35,7 @@ import { createTransfer } from "./transfer/transfer.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createCheck } from "./watches/check.ts";
 import { createWatches } from "./watches/watches.ts";
+import { createMcpTokens } from "./vault/mcp-tokens.ts";
 import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
 import { createAuthApi, newSetupCode } from "./web/auth.ts";
@@ -44,6 +47,7 @@ import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
 import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
 import { createMcpServersApi } from "./web/mcp-servers.ts";
+import { createMcpSignInApi } from "./web/mcp-sign-in.ts";
 import { createModelsApi } from "./web/models.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUpdatesApi } from "./web/updates.ts";
@@ -126,6 +130,14 @@ const mcp = await startMcp(loadMcpConfig(join(dataDir, "mcp.json")), {
 // Servers owners added from Settings connect now too, with the same rule: one that is down is logged and the rest go on.
 const mcpServers = createMcpServers(db);
 await restoreMcpServers(mcpServers, mcp, (server, message) => console.error(`Deorbital: MCP server "${server}": ${message}`));
+// Signing in to remote MCP servers from the owner's browser. The callback is at DEORBITAL_PUBLIC_URL when it is set (behind a proxy),
+// else at the address the browser used to reach Deorbital.
+const publicUrl = env.DEORBITAL_PUBLIC_URL ? new URL(env.DEORBITAL_PUBLIC_URL).origin : undefined;
+const mcpSignIn = createSignIn({
+  tokens: createMcpTokens(db, vaultKey),
+  clientsFor: (redirectUri) => createMcpClients(db, { redirectUri, allowPrivateNetworks: privateNetworks }),
+  allowPrivateNetworks: privateNetworks,
+});
 const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });
 const handoffs = createHandoffs(db, {
   queue,
@@ -185,6 +197,7 @@ const server = createWebServer({
     latest: () => fetchLatestRelease(releasesUrl),
     onError: (message) => console.error(`Deorbital: could not check for a new version: ${message}`),
   }),
+  mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, publicUrl }),
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),
