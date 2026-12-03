@@ -405,34 +405,57 @@ public static class Helper {
   static long IdOf(IntPtr hwnd) { return hwnd.ToInt64() & 0xFFFFFFFFL; }
   static IntPtr FromId(object id) { return new IntPtr(unchecked((int)Convert.ToUInt32(id))); }
 
+  /// <summary>
+  /// The shell windows that draw live thumbnails of other windows, minimised ones and ones on other desktops included:
+  /// Task View and Alt+Tab (MultitaskingViewFrame on Windows 10, XamlExplorerHostIslandWindow on Windows 11, and
+  /// TaskSwitcherWnd before them) and the taskbar's hover preview (TaskListThumbnailWnd).
+  /// </summary>
+  static readonly string[] PreviewClasses = { "MultitaskingViewFrame", "XamlExplorerHostIslandWindow", "TaskSwitcherWnd", "TaskListThumbnailWnd" };
+
+  /// <summary>A window's id and where it is on the captured screen, or null when it has no area.</summary>
+  static Dictionary<string, object> Placed(IntPtr hwnd, Rectangle screen) {
+    Win.RECT box;
+    if (Win.DwmGetWindowAttribute(hwnd, 9, out box, Marshal.SizeOf(typeof(Win.RECT))) != 0 && !Win.GetWindowRect(hwnd, out box)) return null; // DWMWA_EXTENDED_FRAME_BOUNDS
+    if (box.Right <= box.Left || box.Bottom <= box.Top) return null;
+    Dictionary<string, object> entry = RectOf(new Rectangle(box.Left - screen.X, box.Top - screen.Y, box.Right - box.Left, box.Bottom - box.Top));
+    entry["id"] = IdOf(hwnd);
+    return entry;
+  }
+
+  /// <summary>
+  /// The never-capture windows on screen. While any window matches, minimised or on another desktop too, the open
+  /// shell windows that draw thumbnails of it count as never-capture as well, so they are blacked out with it.
+  /// </summary>
   static ArrayList Windows(object[] rules) {
     ArrayList found = new ArrayList();
     if (rules.Length == 0) return found;
     Rectangle screen = VirtualScreen();
     IntPtr own = banner == null ? IntPtr.Zero : (IntPtr)OnUi(delegate() { return banner.WindowHandle; });
+    ArrayList previews = new ArrayList();
+    bool any = false;
     Win.EnumWindows(delegate(IntPtr hwnd, IntPtr lParam) {
-      if (hwnd == own || !Win.IsWindowVisible(hwnd) || Win.IsIconic(hwnd)) return true;
+      if (hwnd == own || !Win.IsWindowVisible(hwnd)) return true;
       int cloaked;
-      if (Win.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0) return true; // DWMWA_CLOAKED
+      bool hidden = Win.IsIconic(hwnd) || (Win.DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0); // DWMWA_CLOAKED
+      if (hidden && any) return true; // a hidden window is never blacked out, and one match already turns on the previews
       string title = WindowText(hwnd, false), cls = WindowText(hwnd, true), program = null;
+      bool match = false;
       foreach (object rule in rules) {
         string r = (string)rule;
-        bool match = Contains(title, r) || Contains(cls, r);
+        match = Contains(title, r) || Contains(cls, r);
         if (!match) {
           if (program == null) program = ProgramOf(hwnd);
           match = Contains(program, r);
         }
-        if (!match) continue;
-        Win.RECT box;
-        if (Win.DwmGetWindowAttribute(hwnd, 9, out box, Marshal.SizeOf(typeof(Win.RECT))) != 0 && !Win.GetWindowRect(hwnd, out box)) return true; // DWMWA_EXTENDED_FRAME_BOUNDS
-        if (box.Right <= box.Left || box.Bottom <= box.Top) return true;
-        Dictionary<string, object> entry = RectOf(new Rectangle(box.Left - screen.X, box.Top - screen.Y, box.Right - box.Left, box.Bottom - box.Top));
-        entry["id"] = IdOf(hwnd);
-        found.Add(entry);
-        return true;
+        if (match) break;
       }
+      if (match) any = true;
+      if (hidden || (!match && Array.IndexOf(PreviewClasses, cls) < 0)) return true;
+      Dictionary<string, object> entry = Placed(hwnd, screen);
+      if (entry != null) (match ? found : previews).Add(entry);
       return true;
     }, IntPtr.Zero);
+    if (any) found.AddRange(previews);
     return found;
   }
 

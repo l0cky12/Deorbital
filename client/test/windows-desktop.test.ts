@@ -10,8 +10,8 @@ import type { Backend, WindowId } from "../backend.ts";
 import { neverCaptureFile } from "../config.ts";
 import { createDesktop, shotSize, type Desktop } from "../desktop.ts";
 import { createSteps, PRIVATE_WINDOW } from "../steps.ts";
-import { heldKeys, jpegSize, pixels, poll, quiet, screenPointOf, startLogWindow, startOwner, type Helper, type LogWindow } from "./win.ts";
-import { keyCodes, openWindowsBackend, startHelper, windowsBackend } from "../windows.ts";
+import { heldKeys, jpegSize, pixels, poll, quiet, screenPointOf, startLogWindow, startOwner, until, type Helper, type LogWindow } from "./win.ts";
+import { keyCodes, openWindowsBackend, powershellPath, startHelper, windowsBackend } from "../windows.ts";
 
 // Each action on this laptop's real screen, checked where it lands: in the log of a window that covers the screen.
 // The screen is whatever size and scale this laptop has, so every expected point is computed from the size the
@@ -457,4 +457,35 @@ test("a never-capture line that matches only a window's program is refused, as i
   assert.deepEqual(await locate({ x: 10, y: 10 }), { ok: false, error: PRIVATE_WINDOW });
   assert.deepEqual(await actStep({ type: "click", x: 300, y: 300 }, ALL, eventLog), { ok: false, error: PRIVATE_WINDOW });
   assert.equal(log.events("mousedown").length, 0);
+});
+
+/** Minimises a window, as its owner would, through ShowWindow. Not through the client. */
+async function minimize(hwnd: number): Promise<void> {
+  const script = `Add-Type -Namespace Deorbital -Name Show -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);'; [void][Deorbital.Show]::ShowWindow([System.IntPtr]${hwnd}, 6)`;
+  await promisify(execFile)(powershellPath(process.env), ["-NoProfile", "-NonInteractive", "-Command", script]);
+}
+
+test("while a never-capture window is open, even minimised, Task View is black in screenshots", async () => {
+  const box = { x: log.bounds.x + 100, y: log.bounds.y + 100, width: 300, height: 200 };
+  const bank = await startLogWindow({ title: "My Bank - Login", bounds: box, color: [200, 220, 255] });
+  try {
+    writeFileSync(neverCaptureFile(home), "Login\n");
+    await minimize(bank.hwnd);
+    const middle = { x: Math.floor(shot.width / 2), y: Math.floor(shot.height / 2) };
+    const [before] = await pixels(ok(await act({ type: "screenshot" })).screenshot.data, [middle]);
+    assert.ok(before!.r > 235, `with no thumbnail view open, the screen still shows: ${JSON.stringify(before)}`);
+    // The owner opens Task View, which draws a live thumbnail of every window, the minimised bank window too.
+    await owner.request("keys", { keys: keyCodes("win+Tab") });
+    // Task View covers the whole screen, the log window included, so the middle is black only when it is blanked.
+    let seen = { r: -1, g: -1, b: -1 };
+    await until(async () => {
+      const result = await act({ type: "screenshot" });
+      if (!result.ok) return false;
+      [seen] = (await pixels(result.screenshot.data, [middle])) as [typeof seen];
+      return seen.r < 30 && seen.g < 30 && seen.b < 30;
+    }, "Task View is black in the screenshot", 10_000).catch((err: Error) => assert.fail(`${err.message}; the middle pixel is ${JSON.stringify(seen)}`));
+  } finally {
+    await owner.request("keys", { keys: keyCodes("Escape") }); // the owner closes Task View
+    await bank.stop();
+  }
 });
