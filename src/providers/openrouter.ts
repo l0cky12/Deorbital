@@ -194,8 +194,8 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
 
   /**
    * Ask, run the calls the model made, ask again with the results, until it answers. Rounds are not streamed:
-   * a streamed call arrives in fragments, and the user waits on the tools anyway. The last round sets
-   * `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer.
+   * a streamed call arrives in fragments, and the user waits on the tools anyway. Without the computer tool, the last
+   * round sets `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer.
    *
    * With the computer tool (`tools.screen`) the run asks before every round whether a limit ends it, which ends it with
    * the reason as the reply, and only the newest screenshot stays in the conversation. The tool results stay as the
@@ -205,14 +205,13 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
     const functions = tools.definitions.map((d) => ({ type: "function", function: d }));
     const zdr = tools.screen ? ((await zdrModels(baseUrl, doFetch, signal))?.has(model) ?? true) : false;
     const messages: WireMessage[] = [{ role: "user", content: prompt }];
-    const maxRounds = tools.screen?.maxRounds ?? MAX_TOOL_ROUNDS;
     let usage: Usage | undefined;
     let last: Usage | null | undefined;
     try {
       for (let round = 0; ; round++) {
-        const stop = tools.screen?.stopReason({ spent: usage, last });
+        const stop = tools.screen?.stopReason({ rounds: round, spent: usage, last });
         if (stop !== undefined) return { text: stop, usage };
-        const final = round === maxRounds;
+        const final = !tools.screen && round === MAX_TOOL_ROUNDS;
         const body = JSON.stringify({ model, messages, tools: functions, ...(final ? { tool_choice: "none" } : {}), ...(zdr ? { provider: { zdr: true } } : {}) });
         const turn = parseTurn(await call("/chat/completions", { method: "POST", body, signal }));
         usage = addUsage(usage, turn.usage);
@@ -221,7 +220,7 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
           if (turn.text === "") throw new Error("OpenRouter reply has no text");
           return { text: turn.text, usage };
         }
-        if (final) throw new Error(`the model was still calling tools after ${maxRounds} rounds`);
+        if (final) throw new Error(`the model was still calling tools after ${MAX_TOOL_ROUNDS} rounds`);
         messages.push(turn.message);
         for (const c of turn.calls) messages.push({ role: "tool", tool_call_id: c.id, content: await runCall(tools, c) });
         const shot = tools.screen?.takeScreenshot();

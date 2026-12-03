@@ -25,14 +25,12 @@ export type Image = { mime: string; data: string };
  * round, sends the screenshot `takeScreenshot` hands it as the next user message, and calls `end` when the run ends.
  */
 export type ScreenLoop = {
-  /** Rounds in which the model may call tools, in place of the usual limit. */
-  maxRounds: number;
   /**
-   * Why the run must end before the next round, in words for the owner, or undefined to go on. `spent` is the run's
-   * usage so far, and `last` the usage the latest round reported, undefined before the first round and null when that
-   * round reported none.
+   * Why the run must end before the next round, in words for the owner, or undefined to go on. It replaces the usual
+   * round limit. `rounds` is the number of rounds done, `spent` the run's usage so far, and `last` the usage the
+   * latest round reported, undefined before the first round and null when that round reported none.
    */
-  stopReason(run: { spent: Usage | undefined; last: Usage | null | undefined }): string | undefined;
+  stopReason(run: { rounds: number; spent: Usage | undefined; last: Usage | null | undefined }): string | undefined;
   /** The newest screenshot the calls since the last take produced, once. */
   takeScreenshot(): Image | undefined;
   /** The run is over: let go of the laptop. */

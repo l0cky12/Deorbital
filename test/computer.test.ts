@@ -292,13 +292,14 @@ test("only the newest screenshot is sent; older ones become a note, and the tool
 
 const forever = () => computerCall({ action: "screenshot" });
 
-test("the step limit replaces the usual 8 rounds: the model gets maxSteps rounds of actions, then must answer", async () => {
-  const s = await setup((w) => (w.tool_choice === "none" ? say("Out of steps.") : forever()), { computer: { maxSteps: 12 } });
+test("the step limit replaces the usual 8 rounds, and reaching it ends the run with a Stopped reply", async () => {
+  const s = await setup((w) => (w.tool_choice === "none" ? say("<tool_call>computer</tool_call>") : forever()), { computer: { maxSteps: 12 } });
   const person = owner(s.db);
-  assert.equal(await ask(s), "Out of steps.");
+  assert.equal(await ask(s), "Stopped: this run reached its limit of 12 steps.");
   person.stop();
   assert.equal(s.laptop.actions.length, 12, "more than the 8 rounds other tools get");
-  assert.equal(s.seen.length, 13);
+  assert.equal(s.seen.length, 12, "one model call per step, and none after the last");
+  assert.ok(s.seen.every((w) => w.tool_choice === undefined), "the model is never asked to answer with tools turned off");
 });
 
 test("the time limit ends the run before the next step", async () => {
