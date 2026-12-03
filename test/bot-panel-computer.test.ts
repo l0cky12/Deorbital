@@ -83,7 +83,7 @@ test("a laptop that was revoked shows as no laptop and is no change, until anoth
   assert.deepEqual(changes, { computer: { ...DEFAULT_COMPUTER, maxMinutes: 20 } });
 });
 
-test("a limit changed in Settings while the panel was open is kept when another limit is saved from the panel", () => {
+test("a limit changed in another tab while the panel was open is kept when another limit is saved from the panel", () => {
   const fields = asked(DEFAULT_COMPUTER);
   const now = { ...stored(DEFAULT_COMPUTER), computer: { ...DEFAULT_COMPUTER, maxMinutes: 99, allowedApps: [{ app: "firefox" }] } };
   const changes = local(m.botChanges(stored(DEFAULT_COMPUTER), { ...fields, computer: { ...fields.computer!, steps: "10" } }, [LAPTOP], { computer: now.computer, laptops: [LAPTOP] }));

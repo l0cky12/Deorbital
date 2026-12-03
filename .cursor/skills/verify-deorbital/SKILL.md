@@ -93,7 +93,7 @@ Proof standards:
 
 `features/README.md` indexes one file per user-facing feature with its recipe. Keep it current with `$pstack-maintain-verification-skill`. Open source files (`src/web/*.html`, `src/web/server.ts`) when a recipe and the app disagree: that is drift to fix, or a product bug to report.
 
-Features covered: first-run setup, chat (including the bot panel and the bot menu), approvals, schedules (through the API), usage caps, settings controls (About me, fallback, memories through the API, the removed Tool permissions and Your data addresses), the wake webhook and computer use. Skills (`<data dir>/skills`) and the per-bot skill switches have no recipe yet.
+Features covered: first-run setup, chat (including the bot panel and the bot menu), approvals, schedules (through the API), usage caps, settings controls (About me, fallback, memories through the API, the removed Tool permissions, Your data and Bots addresses), the wake webhook and computer use. Skills (`<data dir>/skills`) and the per-bot skill switches have no recipe yet.
 
 The chat page shows one chat per bot: a bot opens its newest chat, there is no `New chat` button, and older chats are reached through search. A new conversation starts on a bot's first message, or from a wake, a trigger or a schedule, named after its source.
 

@@ -281,7 +281,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const wantsScreen = opts.computer !== undefined && bot.tools.includes(COMPUTER_TOOL) && (!helper || HELPER_ALLOWED.computer);
       const computer = wantsScreen ? createComputerTool({ db, ...opts.computer! }, { owner, bot, signal, keyPass: !asksForEveryTool(turn.source) }) : undefined;
       const screenUnavailable =
-        wantsScreen && !computer ? `${bot.name} may use a laptop's screen, but its laptop is not picked or no longer paired. Pick one in Settings, under Bots.` : undefined;
+        wantsScreen && !computer ? `${bot.name} may use a laptop's screen, but its laptop is not picked or no longer paired. Pick one in its Bot panel on the chat page.` : undefined;
       const tools = bot.tools.filter(
         (name): name is BuiltinTool =>
           name !== "mcp" && name !== COMPUTER_TOOL && (name !== "memory" || turn.memory !== false) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),

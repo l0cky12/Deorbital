@@ -694,12 +694,23 @@ test("Settings has no Your data page, so #/settings/data is an unknown address a
 test("Settings has no Schedules, Watches, Triggers or Memories page, so their old addresses open About me", () => {
   const html = loadAssets()["/settings"]!.body;
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["about", "account", "devices", "providers", "fallback", "bots"]);
+  assert.deepEqual(rows, ["about", "account", "devices", "providers", "fallback"]);
   for (const slug of ["schedules", "watches", "triggers", "memories"]) {
     assert.ok(!rows.includes(slug), `no row opens #/settings/${slug}`);
     assert.doesNotMatch(html, new RegExp(`data-slug="${slug}"|settings/${slug}`), `no section or link answers #/settings/${slug}`);
   }
   assert.doesNotMatch(html, /id="(sched|allsched|watch|trig|mem)-|id="g-memory"/, "no field, list or group of the removed pages is left");
+});
+
+test("Settings has no Bots section, and no page links to Settings to create or edit a bot", () => {
+  const assets = loadAssets();
+  const html = assets["/settings"]!.body;
+  assert.doesNotMatch(html, /data-slug="bots"|settings\/bots/, "no row, section or link answers #/settings/bots");
+  assert.doesNotMatch(html, /id="(bots|bot-form|bots-label|bots-title|g-bots)"/, "no bot list, bot form or Bots group is left");
+  assert.doesNotMatch(html, /\.get\("(edit|new)"\)/, "Settings does not read ?edit= or ?new= to open a bot");
+  for (const [path, { body }] of Object.entries(assets)) {
+    assert.doesNotMatch(body, /\/settings\?(new=1|edit=)/, `${path} has no link that creates or edits a bot in Settings`);
+  }
 });
 
 test("the about-me text is saved and read back, cleared by blank text, kept per owner, and refused when too long or not text", async () => {
