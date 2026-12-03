@@ -570,6 +570,16 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   for (const kind of ["openrouter", "claude_cli", "codex_cli"]) assert.ok(got["/settings"]!.body.includes(`value="${kind}"`), kind);
 });
 
+test("Settings has no Your data page, so #/settings/data is an unknown address and opens About me", () => {
+  const html = loadAssets()["/settings"]!.body;
+  const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
+  const sections = [...html.matchAll(/<section class="sec"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
+  assert.equal(rows[0], "about", "the first row is the page an unknown address opens");
+  assert.deepEqual([...rows].sort(), [...sections].sort(), "every row opens a section and every section has a row");
+  assert.ok(!rows.includes("data"), "no row or section answers #/settings/data");
+  assert.doesNotMatch(html, /Your data|\/api\/export|\/api\/import|import-file|export-json/, "the page offers no export or import");
+});
+
 test("the about-me text is saved and read back, cleared by blank text, kept per owner, and refused when too long or not text", async () => {
   const mine = await serve(LOCAL_OWNER);
   const bobs = await serve(BOB);

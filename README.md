@@ -489,7 +489,7 @@ The server answers `202` with `{"conversationId": "..."}` at once and adds the m
 
 ## Export and import (v3)
 
-Settings has a **Your data** card. **Download JSON** saves your providers (name and type only), bots, tool rules, fallback model and conversations. **Download Markdown** saves the same data to read. Import takes the JSON file.
+There is no Settings page for this. Two routes do the work, and they need the same sign-in as the rest of the app. `GET /api/export?format=json` saves your providers (name and type only), bots, tool rules, fallback model and conversations. `GET /api/export?format=markdown` saves the same data to read. `POST /api/import` takes the JSON file.
 
 Provider API keys and the vault key are never exported. The file names a provider but cannot hold its key, so on a new install add each OpenRouter provider in Settings with the same name, then import. Importing only adds what is missing and leaves what is already there as it is, so it is safe to run twice. Bots are matched by name, and a conversation keeps its id. Memories, schedules, watches, triggers, each bot's skill switches, daily caps, paired laptops and workspace files are not in the export.
 
