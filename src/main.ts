@@ -5,6 +5,7 @@ import { createAuth, signInMode } from "./auth/auth.ts";
 import { expireAllPending } from "./approvals/approvals.ts";
 import { cancelAllPending } from "./approvals/questions.ts";
 import { createBots } from "./bots/bots.ts";
+import { createStarter } from "./bots/starter.ts";
 import { DEFAULT_EXTENSIONS } from "./chat/attachments.ts";
 import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
@@ -157,7 +158,13 @@ const server = createWebServer({
   bots,
   chat,
   search: createSearch(db),
-  settings: createSettingsApi({ vault, bots, providers, skills }),
+  settings: createSettingsApi({
+    vault,
+    bots,
+    providers,
+    skills,
+    starter: createStarter({ db, bots, providers, onError: (message) => console.error(`Deorbital: could not set up the starter bot: ${message}`) }),
+  }),
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),

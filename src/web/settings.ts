@@ -7,6 +7,7 @@ import { KeyRejected } from "../providers/openrouter.ts";
 import type { Providers } from "../providers/providers.ts";
 import { isRecord, type ModelInfo, type ModelSelection } from "../providers/types.ts";
 import type { Skills, SkillSummary } from "../skills/skills.ts";
+import type { Starter } from "../bots/starter.ts";
 import { PROVIDER_KINDS, type NewProvider, type Provider, type ProviderId, type ProviderKind, type Vault } from "../vault/vault.ts";
 import { HttpError } from "./http.ts";
 
@@ -25,6 +26,8 @@ export type BotView = {
   computer: ComputerSettings;
   createdAt: string;
 };
+/** A provider just added, and the name of the starter bot made with it, if one was. */
+export type AddedProviderView = ProviderView & { starterBot: string | null };
 /** The owner's fallback, or null when it is off. */
 export type FallbackView = { fallback: ModelSelection | null };
 
@@ -34,6 +37,8 @@ export type SettingsDeps = {
   providers: Pick<Providers, "listModels" | "verifyKey" | "getFallback" | "setFallback">;
   /** The shared skills folder. Left out, there are no skills to switch on. */
   skills?: Pick<Skills, "dir" | "list">;
+  /** Makes the owner's starter bot when they add their first provider. Left out, none is made. */
+  starter?: Pick<Starter, "offer">;
 };
 
 const text = (value: unknown, what: string, max: number): string => {
@@ -126,7 +131,7 @@ function asRequest<T>(fn: () => T): T {
  * The calls behind the settings page. Every one takes the owner and only ever touches that owner's records.
  * No call returns a secret: the vault has no way to hand one out except to a driver.
  */
-export function createSettingsApi({ vault, bots, providers, skills }: SettingsDeps) {
+export function createSettingsApi({ vault, bots, providers, skills, starter }: SettingsDeps) {
   const knownSkills = (): SkillSummary[] => skills?.list() ?? [];
 
   const usedBy = (owner: OwnerId, id: ProviderId): string[] =>
@@ -149,7 +154,7 @@ export function createSettingsApi({ vault, bots, providers, skills }: SettingsDe
     listProviders: (owner: OwnerId): ProviderView[] => vault.list(owner).map((p) => toProviderView(owner, p)),
 
     /** Checks an OpenRouter key with OpenRouter first, so a typo never reaches the vault. */
-    async addProvider(owner: OwnerId, body: unknown, signal?: AbortSignal): Promise<ProviderView> {
+    async addProvider(owner: OwnerId, body: unknown, signal?: AbortSignal): Promise<AddedProviderView> {
       const input = parseNewProvider(body);
       if (vault.list(owner).some((p) => p.name === input.name)) throw new HttpError(409, `you already have a provider named "${input.name}"`);
       if (input.kind === "openrouter") {
@@ -160,7 +165,9 @@ export function createSettingsApi({ vault, bots, providers, skills }: SettingsDe
           throw new HttpError(502, `Could not check the key with OpenRouter, so nothing was saved. ${err instanceof Error ? err.message : ""}`.trim());
         }
       }
-      return toProviderView(owner, vault.add(owner, input));
+      const added = vault.add(owner, input);
+      const starterBot = (await starter?.offer(owner, added, signal)) ?? null;
+      return { ...toProviderView(owner, added), starterBot: starterBot?.name ?? null };
     },
 
     removeProvider(owner: OwnerId, id: ProviderId): void {

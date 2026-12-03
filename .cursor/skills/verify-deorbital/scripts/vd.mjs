@@ -157,6 +157,14 @@ async function seed() {
   const app = (m, p, b) => http(S.APP_URL, m, p, b === undefined ? undefined : JSON.stringify(b));
   const prov = JSON.parse((await app("POST", "/api/providers", { name: "Fake OR", kind: "openrouter", apiKey: "good-key" })).text);
   if (!prov.id) die("provider was not created: " + JSON.stringify(prov));
+  // The first provider makes the starter bot Milo (src/bots/starter.ts). Other checks expect only Alpha and Tooly, and the first-run check covers Milo.
+  if (prov.starterBot) {
+    for (const b of JSON.parse((await app("GET", "/api/bots")).text)) {
+      if (b.name !== prov.starterBot) continue;
+      const gone = await app("DELETE", `/api/bots/${b.id}`);
+      if (gone.status !== 200) die(`could not delete the starter bot ${b.name}: HTTP ${gone.status} ${gone.text}`);
+    }
+  }
   const mk = async (name, tools) => JSON.parse((await app("POST", "/api/bots", { name, instructions: `You are ${name}.`, providerId: prov.id, model: "fake/alpha", tools })).text);
   const alpha = await mk("Alpha", []);
   const tooly = await mk("Tooly", ["http_request", "ask_user", "memory"]);
@@ -187,7 +195,7 @@ const HELP = `commands:
   api <METHOD> <path> [json]                  call the app's HTTP API with the run's session and print status and body
   fake script <json-array> | log | queue | reset | default <json>   script and inspect the fake OpenRouter
   wake <botId> <message> [--unsigned]         send a correctly signed wake webhook (the run launched with a wake secret)
-  seed                                        add provider "Fake OR" and bots Alpha (no tools) and Tooly (http_request, ask_user, memory) through the API
+  seed                                        add provider "Fake OR" and bots Alpha (no tools) and Tooly (http_request, ask_user, memory) through the API; it deletes the starter bot Milo the provider makes
   env                                         print the run's state`;
 
 switch (cmd) {

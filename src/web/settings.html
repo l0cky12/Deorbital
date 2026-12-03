@@ -1143,7 +1143,8 @@ $("provider-form").addEventListener("submit", async (e) => {
     $("provider-name").value = "";
     $("provider-key").value = ""; // the key is not kept on the page once it is stored
     clean("provider-form");
-    say(status, "Added " + added.name + ".", "ok");
+    say(status, "Added " + added.name + "." + (added.starterBot ? " " + added.starterBot + " is ready to chat." : ""), "ok");
+    if (added.starterBot) loadBots().catch((err) => say($("bots-list-status"), "Could not refresh the list of bots: " + err.message, "error"));
     await loadProviders();
   } catch (err) {
     fieldError(/key/i.test(err.message) && kind === "openrouter" ? $("provider-key") : /name/i.test(err.message) ? $("provider-name") : null, status, err.message);

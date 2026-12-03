@@ -8,7 +8,7 @@ This directory is the maintained source for verifying what a person can do in De
 - `S=.cursor/skills/verify-deorbital/scripts`. Every command below is `$S/vd.mjs <command>`.
 - Run `$S/doctor.sh` and require every line to PASS.
 - Approving a call (`approvals.md`) needs `launch.sh <id> DEORBITAL_ALLOW_PRIVATE_NETWORKS=1`. Other features run on a plain launch.
-- Features other than `first-run-setup` assume a seeded app: run `vd.mjs seed` once (provider `Fake OR`, bots `Alpha` and `Tooly`).
+- Features other than `first-run-setup` assume a seeded app: run `vd.mjs seed` once (provider `Fake OR`, bots `Alpha` and `Tooly`; the seed deletes `Milo`, the starter bot the provider makes, so these two stay the whole fixture).
 - Never drive an instance this verification run did not start.
 
 ## Driving conventions
