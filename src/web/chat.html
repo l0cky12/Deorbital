@@ -1965,7 +1965,10 @@ async function loadBotModels(f) {
     const models = await (await api("/api/providers/" + providerId + "/models")).json();
     if (mine !== f.asked) return;
     f.models.replaceChildren(...models.map((m) => el("option", { value: m.id, label: m.name })));
-    f.hint.textContent = models.length + " models available. Pick one or type a name.";
+    // These are the models the person chose to show in Settings. A model that is hidden there is not listed, but typing its id still works.
+    f.hint.textContent = models.length === 0
+      ? "This provider shows no models. Type a model name, or turn some on in Settings."
+      : models.length + (models.length === 1 ? " model shows" : " models show") + ". Pick one or type a name.";
   } catch (err) {
     if (mine !== f.asked) return;
     f.hint.textContent = "Could not load the model list (" + err.message + "). You can still type a model name.";
@@ -2050,10 +2053,15 @@ async function openBotForm() {
   $("bot-dialog").showModal();
   dialogForm.name.focus();
   try {
-    const providers = await (await api("/api/providers")).json();
+    const all = await (await api("/api/providers")).json();
+    const providers = all.filter((p) => p.enabled); // a provider turned off in Settings is not offered to a new bot
     fillForm(dialogForm, providers);
+    const start = providers.find((p) => p.isDefault);
+    if (start) dialogForm.provider.value = start.id; // new bots start on the default provider
     $("bot-submit").disabled = providers.length === 0;
-    setStatus(dialogForm, providers.length === 0 ? ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })] : "");
+    setStatus(dialogForm, all.length === 0 ? ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })]
+      : providers.length === 0 ? ["Every provider is turned off. Turn one on, then you can create a bot. ", el("a", { href: "/settings#/settings/providers", textContent: "Open Providers" })]
+      : "");
     loadBotModels(dialogForm);
   } catch (err) {
     setStatus(dialogForm, "Could not load the form: " + err.message, "error");
