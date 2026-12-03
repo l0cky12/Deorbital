@@ -64,6 +64,9 @@ test("the order the switches were turned on in is no change", () => {
   assert.deepEqual(local(botChanges(two, { ...two, tools: ["web_search", "memory"], skills: ["triage", "summarise"] })), {});
 });
 
+/** The panel form carries laptop fields as typed, not the bot's stored settings that `{ ...bot }` brings along. */
+const noLaptop = <T extends object>(fields: T): T => ({ ...fields, computer: undefined });
+
 test("what the panel sends for tools and skills is what the server stores, and the rest of the bot stays as it was", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-panel-tools-"));
   const db = openDb(join(tmp, "app.db"));
@@ -98,11 +101,11 @@ test("what the panel sends for tools and skills is what the server stores, and t
     settings.updateBot(LOCAL_OWNER, made.id, { tools: ["web_search"] }); // revoked in another tab after the panel loaded
     const loaded: Fields = { ...stored, ...after };
     const nowBot = local(settings.getBot(LOCAL_OWNER, made.id));
-    const kept = local(await settings.updateBot(LOCAL_OWNER, made.id, model().botChanges(loaded, { ...loaded, tools: ["web_search", "memory", "http_request"] }, nowBot)));
+    const kept = local(await settings.updateBot(LOCAL_OWNER, made.id, model().botChanges(loaded, noLaptop({ ...loaded, tools: ["web_search", "memory", "http_request"] }), nowBot)));
     assert.deepEqual(kept.tools, ["web_search", "http_request"], "saving one more switch leaves the revoked grant revoked");
 
     const was: Fields = { ...stored, ...kept };
-    const off = local(await settings.updateBot(LOCAL_OWNER, made.id, model().botChanges(was, { ...was, tools: ["web_search"], skills: [] }, local(settings.getBot(LOCAL_OWNER, made.id)))));
+    const off = local(await settings.updateBot(LOCAL_OWNER, made.id, model().botChanges(was, noLaptop({ ...was, tools: ["web_search"], skills: [] }), local(settings.getBot(LOCAL_OWNER, made.id)))));
     assert.deepEqual([off.tools, off.skills], [["web_search"], []], "switching a tool and the skill off is stored too");
   } finally {
     db.close();

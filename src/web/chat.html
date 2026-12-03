@@ -410,6 +410,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bf-row :is(input, select, textarea) { width: 100%; min-height: 36px; padding: 5px 12px; }
   .bf-row textarea { min-height: 4lh; resize: vertical; }
   .bf-count { text-align: right; font-variant-numeric: tabular-nums; }
+  .bf-unit { display: flex; align-items: center; gap: 8px; }
+  .bf-row .bf-unit input { width: 8rem; flex: none; }
+  .bf-unit span { font-size: 13px; line-height: 20px; color: var(--muted); }
+  #panel-computer { min-width: 0; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--line); }
   .bf-select { position: relative; display: block; min-width: 0; }
   .bf-select > select { appearance: none; padding-right: 36px; cursor: pointer; }
   .bf-select > .i { position: absolute; top: 50%; right: 12px; translate: 0 -50%; pointer-events: none; color: var(--muted); }
@@ -628,6 +632,28 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
               <label class="swatch" title="Pink"><input type="radio" name="panel-color" value="pink" aria-label="Pink"><span class="chip"></span></label>
             </fieldset>
           </div>
+          <fieldset id="panel-computer" hidden disabled>
+            <div class="bf-row">
+              <div class="bf-name"><label for="panel-computer-device">Laptop it uses</label><p id="panel-computer-device-help" class="bf-help"></p><p id="panel-computer-cli-note" class="bf-help" hidden></p></div>
+              <span class="bf-select"><select id="panel-computer-device"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+            </div>
+            <div class="bf-row">
+              <div class="bf-name"><label for="panel-computer-steps">Steps in one run</label><p id="panel-computer-steps-help" class="bf-help"></p></div>
+              <span class="bf-unit"><input id="panel-computer-steps" type="number" required min="1" max="200" step="1"><span aria-hidden="true">steps</span></span>
+            </div>
+            <div class="bf-row">
+              <div class="bf-name"><label for="panel-computer-minutes">Time for one run</label></div>
+              <span class="bf-unit"><input id="panel-computer-minutes" type="number" required min="1" max="240" step="1"><span aria-hidden="true">minutes</span></span>
+            </div>
+            <div class="bf-row">
+              <div class="bf-name"><label for="panel-computer-spend">Spend on one run</label><p id="panel-computer-spend-help" class="bf-help"></p></div>
+              <span class="bf-unit"><input id="panel-computer-spend" type="number" required min="0.01" max="100" step="0.01"><span aria-hidden="true">US dollars</span></span>
+            </div>
+            <div class="bf-row">
+              <div class="bf-name"><label for="panel-computer-apps">Apps it may click and type in</label><p class="bf-help">One per line: the program or window class, such as <code>firefox</code>. Add a colon and words to allow only its windows whose title has them, such as <code>firefox: GitHub</code>. A web page picks its own title, so a title rule stops mistakes but not a hostile page. With no apps the bot can look at the screen but not act on it.</p></div>
+              <textarea id="panel-computer-apps" spellcheck="false" placeholder="firefox"></textarea>
+            </div>
+          </fieldset>
         </div>
         <button id="panel-tables" class="panel-row" type="button" disabled><span>Tables</span><small>Not available yet: it is not defined.</small></button>
         <button class="panel-row" type="button" disabled><span>Apps</span><small>Not available yet. What Apps does has not been decided.</small></button>
@@ -1839,18 +1865,48 @@ const applySwitches = (current, stored, wanted) => [
 ];
 /** What the server takes for a new bot. A new bot starts with no tools and no skills, and the default laptop limits. */
 const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, tools: [], skills: [] });
+/** The laptop limits as the server stores them, and as the panel's fields show them (all text, as typed). */
+const appLines = (rules) => rules.map((r) => (r.title === undefined ? r.app : r.app + ": " + r.title)).join("\n");
+const appRules = (text) =>
+  text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const colon = line.indexOf(":");
+    if (colon < 0) return { app: line };
+    const title = line.slice(colon + 1).trim();
+    return title ? { app: line.slice(0, colon).trim(), title } : { app: line.slice(0, colon).trim() };
+  });
+/** A laptop that is no longer paired shows as no laptop, so saving does not pick it again. */
+const computerFields = (c, activeLaptops) => ({
+  deviceId: c.deviceId && activeLaptops.includes(c.deviceId) ? c.deviceId : "",
+  steps: String(c.maxSteps), minutes: String(c.maxMinutes), spend: String(c.maxSpendUsd), apps: appLines(c.allowedApps).replace(/\r\n?/g, "\n"), // a textarea keeps no carriage return
+});
+const computerOf = (v) => ({ deviceId: v.deviceId || null, maxSteps: Number(v.steps), maxMinutes: Number(v.minutes), maxSpendUsd: Number(v.spend), allowedApps: appRules(v.apps) });
+/** The computer settings the person changed in the panel, each by its name on the server. */
+const computerEdits = (stored, f, activeLaptops) => {
+  const shown = computerOf(computerFields(stored.computer, activeLaptops));
+  return Object.fromEntries(Object.entries(computerOf(f)).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(shown[key])));
+};
 /**
  * What an edit sends: only the fields that differ from the bot as it was when the form opened. A field the form does not show
- * (the laptop) is never in the request, and neither is one you did not touch, so a change made elsewhere meanwhile is kept.
+ * (the laptop's device, if it is not shown) is never in the request, and neither is one you did not touch, so a change made elsewhere meanwhile is kept.
  * A tool or skill list goes whole, as Settings sends it, but built from `current`, the bot as the server has it now: a grant revoked
  * elsewhere since the panel loaded stays revoked. The order the switches were turned on in is no change.
+ * The laptop limits are one setting on the server, so a change to any of them sends all five: the ones you changed over what
+ * `latest` (the bot and the paired laptops, read just before saving) holds, so a limit changed in Settings meanwhile is kept too,
+ * as it was stored. A laptop that is no longer paired goes as none.
  */
-const botChanges = (stored, f, current = stored) => {
+const botChanges = (stored, f, current = stored, activeLaptops = [], latest = { computer: stored.computer, laptops: activeLaptops }) => {
   const was = { ...stored, description: stored.description?.replace(/\r\n?/g, "\n") }; // a textarea shows a line break as \n, so a stored CRLF is no edit
-  return Object.fromEntries([
+  const changes = Object.fromEntries([
     ...Object.entries({ name: f.name.trim(), description: f.description, instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color }).filter(([key, value]) => value !== was[key]),
     ...["tools", "skills"].filter((key) => f[key] !== undefined && !sameSet(f[key], stored[key])).map((key) => [key, applySwitches(current[key], stored[key], f[key])]),
   ]);
+  const edits = f.computer ? computerEdits(stored, f.computer, activeLaptops) : {};
+  if (Object.keys(edits).length > 0) {
+    const computer = { ...latest.computer, ...edits };
+    if (computer.deviceId !== null && !latest.laptops.includes(computer.deviceId)) computer.deviceId = null;
+    changes.computer = computer;
+  }
+  return changes;
 };
 // bot form model: end
 
@@ -1878,9 +1934,17 @@ const formOf = (prefix, status) => ({
 });
 const dialogForm = formOf("bot", "bot-form-status");
 const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description") };
+/** The panel's laptop rows. They show only while the open bot has the computer tool on. */
+const computerRows = {
+  group: $("panel-computer"), device: $("panel-computer-device"), steps: $("panel-computer-steps"), minutes: $("panel-computer-minutes"),
+  spend: $("panel-computer-spend"), apps: $("panel-computer-apps"),
+};
 const fieldsOf = (f) => ({
   name: f.name.value, ...(f.description && { description: f.description.value }), instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value,
   color: f.colors?.querySelector("input:checked")?.value || null,
+  ...(f === panelForm && !computerRows.group.hidden
+    ? { computer: { deviceId: computerRows.device.value, steps: computerRows.steps.value, minutes: computerRows.minutes.value, spend: computerRows.spend.value, apps: computerRows.apps.value } }
+    : {}),
 });
 /** Checks the radio for `color`; a value this page does not offer shows as None. */
 function showColor(f, color) {
@@ -1921,6 +1985,63 @@ function fillForm(f, providers, stored) {
   }
   f.provider.disabled = providers.length === 0;
 }
+const CLI_NAME = { claude_cli: { tool: "Claude Code", company: "Anthropic" }, codex_cli: { tool: "Codex", company: "OpenAI" } };
+/** The panel's providers and paired laptops as the last load read them: the notes name the picked provider's tool, and the picker lists the laptops. */
+let panelProviders = [];
+let panelLaptops = null; // null until read: an empty list means no laptop is paired
+/** On a command-line tool, turning the computer tool on turns on the CLI screen route, so the rows say what that route sends where. */
+function syncPanelComputerNotes() {
+  const cli = CLI_NAME[panelProviders.find((p) => p.id === panelForm.provider.value)?.kind];
+  $("panel-computer-cli-note").hidden = !cli;
+  if (cli) {
+    $("panel-computer-cli-note").textContent =
+      cli.tool + " drives this laptop on your own " + cli.company + " login, for you alone: do not share this bot or host it for others. " +
+      "Deorbital locks the tool's own tools away and asks you before each action. Screenshots go to " + cli.company + " under your plan's terms. " +
+      "Zero-retention routing is for OpenRouter models only.";
+  }
+  $("panel-computer-steps-help").textContent = cli ? "Each step is one action the tool asks for." : "Each step is one call to the model.";
+  $("panel-computer-spend-help").textContent = cli
+    ? cli.tool + " reports no cost per step, so this limit is not checked. Steps and time are, and the activity log shows each run's steps and time."
+    : "Checked before every step, together with the bot's daily cap.";
+}
+/** Shows the open bot's laptop limits as the server has them, or hides the rows when the bot does not have the computer tool. */
+function fillPanelComputer(bot) {
+  const on = bot.tools.includes("computer") && panelLaptops !== null;
+  computerRows.group.hidden = !on;
+  computerRows.group.disabled = !on;
+  if (!on) return;
+  computerRows.device.replaceChildren(new Option(panelLaptops.length ? "Pick a laptop" : "No laptop paired yet", ""), ...panelLaptops.map((d) => new Option(d.name, d.id)));
+  const v = computerFields(bot.computer, laptopIds());
+  computerRows.device.value = v.deviceId;
+  computerRows.steps.value = v.steps;
+  computerRows.minutes.value = v.minutes;
+  computerRows.spend.value = v.spend;
+  computerRows.apps.value = v.apps;
+  $("panel-computer-device-help").replaceChildren(
+    ...(panelLaptops.length ? [] : ["Pair one in ", el("a", { href: "/settings#/settings/devices", textContent: "Devices" }), ". "]),
+    "Every action on it waits for your approval. Clicks and key presses cannot be undone.",
+  );
+  syncPanelComputerNotes();
+}
+const readLaptops = async () => (await (await api("/api/devices")).json()).devices.filter((d) => d.status === "active");
+let panelLaptopsAsked = false;
+/** Reads the paired laptops once for the open bot, without holding the form: the laptop rows show when the list arrives, for the bot as it is by then. */
+function showLaptopsWhenRead() {
+  if (panelLaptops !== null || panelLaptopsAsked || !panelBot?.tools.includes("computer")) return;
+  panelLaptopsAsked = true;
+  const mine = panelLoads;
+  readLaptops().then((laptops) => {
+    if (mine !== panelLoads) return;
+    panelLaptops = laptops;
+    if (panelBot) fillPanelComputer(panelBot);
+    syncPanelSave();
+  }, (err) => {
+    if (mine === panelLoads) laptopsFailed(err);
+  });
+}
+const laptopIds = () => (panelLaptops ?? []).map((d) => d.id);
+/** The laptop list could not be read: the other fields work, and the laptop rows wait for the next load. */
+const laptopsFailed = (err) => setStatus(panelForm, "Could not load your laptops: " + err.message + ". The laptop settings show again when they load.", "error");
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
 async function openBotForm() {
   $("bot-form").reset();
@@ -1947,6 +2068,7 @@ $("bot-action").addEventListener("click", (e) => {
 $("bot-close").addEventListener("click", () => $("bot-dialog").close());
 $("bot-cancel").addEventListener("click", () => $("bot-dialog").close());
 for (const f of [dialogForm, panelForm]) f.provider.addEventListener("change", () => loadBotModels(f));
+panelForm.provider.addEventListener("change", syncPanelComputerNotes);
 for (const icon of document.querySelectorAll(".combo > .i")) {
   const input = icon.previousElementSibling;
   icon.addEventListener("click", () => {
@@ -1983,7 +2105,7 @@ const showDescriptionCount = () => {
 };
 /** Save wakes with the first edit and sleeps again when the fields match the bot, as Settings' Save does. */
 const syncPanelSave = () => {
-  $("panel-save").disabled = !panelBot || Object.keys(botChanges(panelBot, panelFields())).length === 0;
+  $("panel-save").disabled = !panelBot || Object.keys(botChanges(panelBot, panelFields(), panelBot, laptopIds())).length === 0;
 };
 const TOOL_HELP = { computer: "Every action waits for your approval, on any provider, except key presses in a window you approved a click into." };
 /** What the server offers to switch on: the tool names, and the skills in its folder. Read with the bot, so a skill added a minute ago is there. */
@@ -2030,6 +2152,9 @@ async function loadPanel() {
   panelForm.models.replaceChildren();
   panelForm.hint.textContent = "";
   panelSave = null;
+  panelLaptopsAsked = false;
+  computerRows.group.hidden = true; // the last bot's laptop limits do not stay up while this one loads
+  computerRows.group.disabled = true;
   $("panel-fields").disabled = true;
   renderPanelChoices(null);
   syncPanelSave();
@@ -2040,10 +2165,14 @@ async function loadPanel() {
     fillForm(panelForm, providers, stored);
     panelOffer = { tools, skills: found.skills, skillsDir: found.dir ?? "" };
     renderPanelChoices(stored);
+    panelProviders = providers;
+    panelLaptops = null; // the laptop rows show when the list arrives; the other fields do not wait for it
+    fillPanelComputer(stored);
     panelBot = stored;
     showDescriptionCount();
     $("panel-fields").disabled = false;
     setStatus(panelForm, "");
+    showLaptopsWhenRead();
     if (panelIsOpen()) loadBotModels(panelForm); // a model list can cost a request or a process, so a hidden panel waits until it shows
   } catch (err) {
     if (mine === panelLoads) setStatus(panelForm, "Could not load this bot: " + err.message, "error");
@@ -2055,15 +2184,21 @@ $("panel-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const stored = panelBot;
   const wanted = panelFields();
-  const asked = stored && botChanges(stored, wanted);
+  const asked = stored && botChanges(stored, wanted, stored, laptopIds());
   if (!asked || Object.keys(asked).length === 0) return;
   const mineSave = (panelSave = {});
   $("panel-save").disabled = true;
   $("panel-fields").disabled = true; // an edit made while this saves would be overwritten by its answer
   setStatus(panelForm, "Saving…");
   try {
-    // A list goes out built from the bot as it is now, not as the panel loaded it. Edits to the other fields need no fresh read.
-    const changes = "tools" in asked || "skills" in asked ? botChanges(stored, wanted, await (await api("/api/bots/" + stored.id)).json()) : asked;
+    // A list or the laptop limits go out built from the bot as it is now, not as the panel loaded it. Edits to the other fields need no fresh read.
+    let fresh = null;
+    let changes = asked;
+    if ("tools" in asked || "skills" in asked || "computer" in asked) {
+      const [current, laptops] = await Promise.all([api("/api/bots/" + stored.id).then((r) => r.json()), "computer" in asked ? readLaptops() : null]);
+      fresh = laptops;
+      changes = botChanges(stored, wanted, current, laptopIds(), { computer: current.computer, laptops: (laptops ?? []).map((d) => d.id) });
+    }
     const bot = await (await patchJson("/api/bots/" + stored.id, changes)).json();
     Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model, color: bot.color });
     renderBots(true);
@@ -2080,6 +2215,9 @@ $("panel-form").addEventListener("submit", async (e) => {
     panelForm.model.value = bot.model;
     showColor(panelForm, bot.color);
     renderPanelChoices(bot);
+    if (fresh) panelLaptops = fresh; // the list the save was checked against is the one the picker shows now
+    fillPanelComputer(bot);
+    showLaptopsWhenRead(); // the computer tool was turned on elsewhere since the panel loaded
     if (panelForm.provider.value !== bot.providerId) await loadPanel(); // a provider added elsewhere since the panel loaded
     else if (bot.providerId !== shown) loadBotModels(panelForm); // and one changed elsewhere brings its own models
     if (panelBot?.id !== stored.id) return; // another bot was picked while this reloaded
