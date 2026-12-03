@@ -85,6 +85,9 @@ export interface Desk {
   clipboard: string;
 }
 
+/** Hyprland's JSON for a workspace: a named one has no numeric id there, as seen on a real desktop. */
+const workspaceJson = (w: { id: number; name: string }): { id?: number; name: string } => (w.name === String(w.id) ? { id: w.id, name: w.name } : { name: w.name });
+
 const ppm = (width: number, height: number): Buffer => {
   const body = Buffer.alloc(width * height * 3);
   for (let i = 0; i < width * height; i++) body.set([200, 100, 50], i * 3);
@@ -166,7 +169,7 @@ export function fakeDesktop(over: Partial<Desk> = {}): { exec: Exec; calls: Call
                 x: m.x,
                 y: m.y,
                 transform: m.transform ?? 0,
-                activeWorkspace: { id: m.workspace.id, name: m.workspace.name },
+                activeWorkspace: workspaceJson(m.workspace),
                 specialWorkspace: m.special ? { id: -98, name: m.special } : { id: 0, name: "" },
                 focused: m.focused === true,
                 disabled: false,
@@ -182,7 +185,7 @@ export function fakeDesktop(over: Partial<Desk> = {}): { exec: Exec; calls: Call
           hidden: c.hidden ?? false,
           at: c.at,
           size: c.size,
-          workspace: c.workspace,
+          workspace: workspaceJson(c.workspace),
           floating: c.floating ?? false,
           monitor: id(c.monitor),
           class: c.class,

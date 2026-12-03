@@ -523,8 +523,8 @@ test("only the six allowed tools run through the Backend, and no tool is named b
 
 test("nothing about a particular desktop is built into the Hyprland client's source", () => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const files = readdirSync(dir).filter((f) => /^(hyprland|image).*\.ts$/.test(f) && f !== "hyprland-probe.ts");
-  assert.ok(files.includes("hyprland.ts") && files.includes("hyprland-backend.ts") && files.includes("hyprland-keys.ts") && files.includes("image.ts"));
+  const files = readdirSync(dir).filter((f) => /^(hyprland|image).*\.ts$/.test(f));
+  assert.ok(files.includes("hyprland.ts") && files.includes("hyprland-backend.ts") && files.includes("hyprland-keys.ts") && files.includes("hyprland-probe.ts") && files.includes("image.ts"));
   const named = /\b(eDP-\d|DP-\d|HDMI-A-\d|quickshell|herdr|hyprland-desktop-notifications|waybar|eww|\.config\/hypr)/i;
   for (const f of files) {
     const text = readFileSync(join(dir, f), "utf8");

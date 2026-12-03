@@ -49,10 +49,11 @@ function standard(over: Partial<Desk> = {}) {
 const ALLOWED = ["bar", "notify"];
 const mine = (d: ReturnType<typeof standard>, allowed: readonly string[] | undefined = ALLOWED) => hyprland(d.exec, SANDBOX, allowed);
 
-const mon = (over: Partial<Monitor> & { name: string }): Monitor => ({ id: 0, width: 1920, height: 1080, scale: 1, x: 0, y: 0, transform: 0, workspace: SANDBOX, workspaceId: 1, special: "", focused: false, disabled: false, mirrored: false, ...over });
-// A rotated monitor with a wide one to its right, at the x its turned width gives: the layout a person with a tall monitor has.
+const mon = (over: Partial<Monitor> & { name: string }): Monitor => ({ id: 0, width: 1920, height: 1080, scale: 1, x: 0, y: 0, transform: 0, workspace: SANDBOX, special: "", focused: false, disabled: false, mirrored: false, ...over });
+// A rotated monitor with a wide one to its right, at the x its turned width gives. This is the layout of the machine the
+// client was first tried on, kept as one example among the many layouts that hyprland-backend.test.ts goes through.
 const TALL = mon({ name: "M1", width: 1280, height: 1024, transform: 1, focused: true });
-const WIDE = mon({ name: "M2", id: 1, width: 2560, height: 1080, x: 1024, workspace: "5", workspaceId: 5 });
+const WIDE = mon({ name: "M2", id: 1, width: 2560, height: 1080, x: 1024, workspace: "5" });
 
 // ---- the pixel to pointer maths
 
@@ -118,7 +119,7 @@ test("monitors are read from hyprctl's JSON, with the scratchpad, the id, and di
     { id: 0, name: "A", width: 1920, height: 1080, scale: 1.25, x: -5, y: 6, transform: 3, activeWorkspace: { id: 1, name: "one" }, specialWorkspace: { id: -98, name: "special:pad" }, focused: true, disabled: false, mirrorOf: "none" },
     { id: 1, name: "B", width: 1920, height: 1080, scale: 1, x: 0, y: 0, transform: 0, activeWorkspace: { id: 2, name: "two" }, specialWorkspace: { id: 0, name: "" }, focused: false, disabled: true, mirrorOf: "A" },
   ]));
-  assert.deepEqual(a, { id: 0, name: "A", width: 1920, height: 1080, scale: 1.25, x: -5, y: 6, transform: 3, workspace: "one", workspaceId: 1, special: "special:pad", focused: true, disabled: false, mirrored: false });
+  assert.deepEqual(a, { id: 0, name: "A", width: 1920, height: 1080, scale: 1.25, x: -5, y: 6, transform: 3, workspace: "one", special: "special:pad", focused: true, disabled: false, mirrored: false });
   assert.equal(b!.special, "");
   assert.equal(b!.disabled, true);
   assert.equal(b!.mirrored, true);
@@ -130,7 +131,7 @@ test("monitors are read from hyprctl's JSON, with the scratchpad, the id, and di
 
 test("windows are read with their address, workspace, monitor and stacking, and one without a position is refused", () => {
   const [w] = parseClients(JSON.stringify([{ address: W1, mapped: true, hidden: false, at: [100, 100], size: [800, 600], workspace: { id: 1, name: SANDBOX }, floating: true, monitor: 0, class: "editor", title: "t", initialClass: "editor", initialTitle: "i", pid: 7, pinned: false, fullscreen: 0, focusHistoryID: 3 }]));
-  assert.deepEqual(w, { address: W1, class: "editor", title: "t", initialClass: "editor", initialTitle: "i", pid: 7, at: { x: 100, y: 100 }, size: { width: 800, height: 600 }, workspace: SANDBOX, workspaceId: 1, monitor: 0, floating: true, pinned: false, fullscreen: 0, focusHistoryId: 3, mapped: true, hidden: false });
+  assert.deepEqual(w, { address: W1, class: "editor", title: "t", initialClass: "editor", initialTitle: "i", pid: 7, at: { x: 100, y: 100 }, size: { width: 800, height: 600 }, workspace: SANDBOX, monitor: 0, floating: true, pinned: false, fullscreen: 0, focusHistoryId: 3, mapped: true, hidden: false });
   assert.throws(() => parseClients(JSON.stringify([{ address: W1 }])), HyprlandError);
   assert.throws(() => parseClients("{}"), HyprlandError);
 });
@@ -176,7 +177,7 @@ test("the window on top at a point is the fullscreen one, then the floating one,
 });
 
 test("visible windows are mapped, not hidden, on the monitor's workspace or pinned to the monitor, and their rectangles are cut to the monitor", () => {
-  const m = mon({ id: 0, name: "M1", x: -500, y: 0, width: 1000, height: 600, workspaceId: 1 });
+  const m = mon({ id: 0, name: "M1", x: -500, y: 0, width: 1000, height: 600 });
   const list = parseClients(
     JSON.stringify([
       { address: "0x1", at: [-600, 10], size: [300, 100], workspace: { id: 1, name: SANDBOX }, monitor: 0, class: "a", title: "" },
@@ -189,6 +190,15 @@ test("visible windows are mapped, not hidden, on the monitor's workspace or pinn
   assert.deepEqual(visibleOn(m, list).map((c) => c.address), ["0x1", "0x3"]);
   assert.deepEqual(rectOnMonitor(m, { x: -600, y: 10 }, { width: 300, height: 100 }), { x: 0, y: 10, width: 200, height: 100 }, "100 pixels hang off the left edge");
   assert.equal(rectOnMonitor(m, { x: 600, y: 10 }, { width: 50, height: 10 }), undefined, "wholly off the monitor");
+});
+
+test("a named workspace has no numeric id in hyprctl's JSON, and its windows are still the visible ones on its monitor", () => {
+  const [m] = parseMonitors(JSON.stringify([{ id: 0, name: "M1", width: 1920, height: 1080, scale: 1, x: 0, y: 0, transform: 0, activeWorkspace: { name: SANDBOX }, specialWorkspace: { id: 0, name: "" }, focused: true }]));
+  const list = parseClients(JSON.stringify([
+    { address: "0x1", at: [0, 0], size: [10, 10], workspace: { name: SANDBOX }, monitor: 0, class: "a", title: "" },
+    { address: "0x2", at: [0, 0], size: [10, 10], workspace: { id: 3, name: "3" }, monitor: 0, class: "b", title: "" },
+  ]));
+  assert.deepEqual(visibleOn(m!, list).map((c) => c.address), ["0x1"]);
 });
 
 test("image size comes from the PNG or JPEG header", () => {
@@ -635,6 +645,15 @@ test("releasing modifiers sends no key, only -m for each modifier, and works whi
 });
 
 // ---- the window and the clipboard
+
+test("an answer from hyprctl that is not JSON is an error for the owner, not a crash", async () => {
+  const d = standard();
+  const real = d.exec;
+  const h = hyprland(async (c, a, i, s) => (c === "hyprctl" && a.join(" ") === "-j activewindow" ? Buffer.from("") : real(c, a, i, s)), SANDBOX, ALLOWED);
+  await assert.rejects(h.activeWindow(), /did not return readable JSON/);
+  await assert.rejects(h.type("M1", "x"), HyprlandError);
+  assert.deepEqual(inputCalls(d.calls), []);
+});
 
 test("the focused window carries its address, and nothing focused is undefined", async () => {
   const d = standard();

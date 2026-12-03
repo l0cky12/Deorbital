@@ -101,7 +101,6 @@ export interface Monitor {
   transform: number;
   /** The workspace showing on this monitor. */
   workspace: string;
-  workspaceId: number;
   /** The scratchpad (special workspace) drawn over it, or "" when none is. */
   special: string;
   focused: boolean;
@@ -122,7 +121,6 @@ export interface Client {
   at: Point;
   size: Size;
   workspace: string;
-  workspaceId: number;
   /** The id of the monitor the window is on. */
   monitor: number;
   floating: boolean;
@@ -179,7 +177,6 @@ export function parseMonitors(json: string): Monitor[] {
       y: num(r.y, "a monitor position"),
       transform: num(r.transform, "a monitor rotation"),
       workspace: String(r.activeWorkspace?.name ?? ""),
-      workspaceId: Number(r.activeWorkspace?.id ?? Number.NaN),
       special: r.specialWorkspace && (r.specialWorkspace.name || Number(r.specialWorkspace.id)) ? String(r.specialWorkspace.name || r.specialWorkspace.id) : "",
       focused: r.focused === true,
       disabled: r.disabled === true,
@@ -201,7 +198,6 @@ export function parseClient(r: Record<string, any>): Client {
     at: { x: num(r.at[0], "a window position"), y: num(r.at[1], "a window position") },
     size: { width: num(r.size[0], "a window size"), height: num(r.size[1], "a window size") },
     workspace: String(r.workspace?.name ?? ""),
-    workspaceId: Number(r.workspace?.id ?? Number.NaN),
     monitor: Number(r.monitor ?? -1),
     floating: r.floating === true,
     pinned: r.pinned === true,
@@ -290,9 +286,12 @@ export function sandboxRefusal(m: Monitor | undefined, sandbox: string): string 
   return undefined;
 }
 
-/** The windows drawn on `m` now: mapped, not hidden, on the workspace showing there, or pinned to the monitor. */
+/**
+ * The windows drawn on `m` now: mapped, not hidden, on the workspace showing there, or pinned to the monitor. The
+ * workspace is matched by name: a named workspace such as the sandbox has no numeric id in hyprctl's JSON.
+ */
 export const visibleOn = (m: Monitor, clients: Client[]): Client[] =>
-  clients.filter((c) => c.mapped && !c.hidden && c.monitor === m.id && (c.workspaceId === m.workspaceId || c.pinned));
+  clients.filter((c) => c.mapped && !c.hidden && c.monitor === m.id && (c.workspace === m.workspace || c.pinned));
 
 /** `c`'s rectangle in the pixels of `m`'s screenshot, cut to the screenshot. Undefined when none of it is on `m`. */
 export function rectOnMonitor(m: Monitor, at: Point, size: Size): Rect | undefined {
@@ -425,7 +424,13 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
   };
 
   const activeWindow = async (): Promise<Client | undefined> => {
-    const w: unknown = JSON.parse(await text("hyprctl", ["-j", "activewindow"]));
+    let w: unknown;
+    try {
+      w = JSON.parse(await text("hyprctl", ["-j", "activewindow"]));
+    } catch (err) {
+      if (err instanceof SyntaxError) throw new HyprlandError("hyprctl activewindow did not return readable JSON");
+      throw err;
+    }
     if (typeof w !== "object" || w === null || (w as Record<string, unknown>).class === undefined) return undefined; // hyprctl prints {} when nothing has focus
     return parseClient(w as Record<string, any>);
   };
@@ -509,7 +514,7 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
     cursor,
     check,
 
-    async showing(name, expect, what = "not the sandbox") {
+    async showing(name, expect, what = "no read") {
       const found = (await monitors()).find((m) => m.name === name);
       requireSame(found, expect, what);
       return requireSandbox(found, what);
