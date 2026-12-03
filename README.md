@@ -8,7 +8,7 @@ Deorbital is a self-hosted, web-first personal agent app. You run it on your own
 
 ## Status
 
-Deorbital runs. You can start it, sign in, add a provider, create bots, chat with them and attach files, run them on a schedule, when a web page changes, or when a webhook or GitHub event arrives, give them skills and MCP tools, hand tasks between bots, let a bot use a paired Linux laptop, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
+Deorbital runs. You can start it, sign in, add a provider, create bots, chat with them and attach files, run them on a schedule, when a web page changes, or when a webhook or GitHub event arrives, give them skills and MCP tools, hand tasks between bots, let a bot use a paired Linux or Windows laptop, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
 
 The original v1 plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), which is now closed. Open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
 
@@ -165,7 +165,7 @@ All are optional.
 | `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. The [stand-in provider](#try-it-with-no-api-key) uses it. |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
 
-The laptop client reads one more, `DEORBITAL_CLIENT_HOME`. See [The Linux laptop client](#the-linux-laptop-client).
+The laptop client reads one more, `DEORBITAL_CLIENT_HOME`. See [The laptop client](#the-laptop-client).
 
 **Working on Deorbital.** Run `npm install` once, then `npm test` and `npm run typecheck`.
 
@@ -328,18 +328,22 @@ A paired laptop keeps one stream open to Deorbital. The server sends it one acti
 
   The direction is `to-server` or `to-laptop`, so a message cannot be sent back to its sender. The laptop id stops a message being used on another laptop. The timestamp is whole seconds since 1970 and must be within 5 minutes of the server's clock.
 - **Sequence numbers** stop replays and reordering. Each direction counts on its own, from 1. The server refuses a number that is not above the last one it accepted from that laptop, with `409` and a message that names that last number. Gaps are fine. The last numbers are kept in the database, so a replay after a restart is refused too. The laptop must check the server's numbers the same way.
-- **The stream.** `GET /api/devices/<id>/link` opens it, as server-sent events. The laptop says what it is in an `X-Deorbital-Hello` header, `{"platform": "Linux X11", "screen": {"width": 1920, "height": 1080}}`, signs that header's text as the body, and sends three more headers: `X-Deorbital-Timestamp`, `X-Deorbital-Sequence` and `X-Deorbital-Signature`. A missing or malformed hello gets `400` and leaves the sequence number unused. A laptop has one stream: opening a new one closes the old one. Each event's data is `{"seq", "timestamp", "body", "signature"}`, where `body` is JSON text, either `{"type": "action", "id": "...", "action": {...}}` or `{"type": "stop"}`. A `: ping` comment arrives every 20 seconds to keep proxies from closing the stream.
+- **The stream.** `GET /api/devices/<id>/link` opens it, as server-sent events. The laptop says what it is in an `X-Deorbital-Hello` header, `{"platform": "Linux X11", "screen": {"width": 1920, "height": 1080}}`, plus `"scale": 1.5` for a laptop with a display scale (a number from 0.5 to 8, which the Windows client sends), signs that header's text as the body, and sends three more headers: `X-Deorbital-Timestamp`, `X-Deorbital-Sequence` and `X-Deorbital-Signature`. A missing or malformed hello gets `400` and leaves the sequence number unused. A laptop has one stream: opening a new one closes the old one. Each event's data is `{"seq", "timestamp", "body", "signature"}`, where `body` is JSON text, either `{"type": "action", "id": "...", "action": {...}}` or `{"type": "stop"}`. A `: ping` comment arrives every 20 seconds to keep proxies from closing the stream.
 - **A result.** `POST /api/devices/<id>/link` with the three signature headers and a JSON body, `{"id": "<action id>", "result": ...}` or `{"id": "<action id>", "error": "..."}`, up to 8 MiB. A result for an action the server is not waiting for gets `409`. A bad signature, a stale timestamp, or an unknown or revoked laptop gets `401`.
 - **When the stream drops**, the server gives up on that laptop's actions, and the laptop must stop what it is doing. On `{"type": "stop"}` it must stop too.
 - **Stop everything** in the Devices card, or `POST /api/devices/stop`, is the kill switch. It works on the first click. It ends every run's hold on the laptops, drops the actions in flight and waiting, denies every request to use the `computer` tool that waits for your approval, and tells each connected laptop to stop. It answers `{"stoppedActions", "deniedApprovals", "laptopsTold"}` and is written to the activity log.
 - **Check** in the Devices card, or `POST /api/devices/<id>/ping`, sends the laptop one `{"type": "ping"}` action and waits up to 15 seconds. It answers `{"result", "ms"}`, `409` when the laptop is not connected or answers with an error, and `504` when it does not answer in time.
 - **Revoke** rejects the laptop's actions, tells it to stop, closes its stream, and refuses its next request.
 
-The kill switch and the check need a session. `GET /api/devices` also gives each laptop's `connection`: the hello it sent when its stream opened, or `null` when it is not connected. The Devices card shows the screen size.
+The kill switch and the check need a session. `GET /api/devices` also gives each laptop's `connection`: the hello it sent when its stream opened, or `null` when it is not connected. The Devices card shows the screen size, and the scale when the laptop sent one.
 
-## The Linux laptop client
+## The laptop client
 
-`client/` is the program that runs on a laptop and carries out the [computer tool's](#computer-use) actions. It runs on Linux with an X11 desktop, with Node 22.18 or newer and no npm packages. It does not run on Wayland, which lets no program read the screen or send input to other programs without a portal, or on macOS or Windows.
+`client/` is the program that runs on a laptop and carries out the [computer tool's](#computer-use) actions. It needs Node 22.18 or newer and no npm packages, and it runs on Linux with an X11 desktop and on Windows 10 and 11. It does not run on Wayland, which lets no program read the screen or send input to other programs without a portal, or on macOS.
+
+Both platforms run the same `node client/main.ts pair` and `node client/main.ts run`, send the same link messages and keep the same never-capture list. Only the way the client reads the screen and sends input differs.
+
+### On Linux
 
 **Install.** Copy this repository to the laptop, and install xdotool and ImageMagick:
 
@@ -362,12 +366,37 @@ The name defaults to the laptop's host name. The laptop's key goes in `device.js
 node client/main.ts run
 ```
 
-The client checks for xdotool and ImageMagick, X11 and a non-root user, and says what to fix if one is missing. It then opens the link and sends the platform and screen size. While it runs, a red bar at the top middle of the screen says the laptop is under remote control. Where the X server supports it, which nearly all do, the bar lets clicks through. The terminal prints each action as it is carried out.
+The client checks for xdotool and ImageMagick, X11 and a non-root user, and says what to fix if one is missing. It then opens the link and sends the platform and screen size. While it runs, a red bar at the top middle of the screen says the laptop is under remote control. Where the X server supports it, which nearly all do, the bar lets clicks through. The terminal prints each action as it is carried out. Screenshots are JPEG, scaled down to fit 1280 by 800, after each action, and input goes through xdotool at the screen point under the screenshot point.
 
-- **Screenshots** are JPEG, scaled down to fit 1280 by 800, after each action.
-- **Input** goes through xdotool, at the screen point under the screenshot point.
-- **Never-capture list.** `never-capture.txt`, in the same folder as `device.json`, lists windows the bot must never see, one per line, such as `KeePassXC` or `My Bank`. A line matches a window whose title, class or program name contains it, ignoring case. The client paints the whole of a matching window black in every screenshot, refuses any click, double-click, move or scroll on it, and refuses typing and key presses while it has the keyboard. It never tells the server that window's title. Changes apply to the next action.
-- **Allowed apps.** Before each action the client looks up the window it reaches: the one on top at the point, or the one with the keyboard. It refuses the action when that window is not one of the bot's allowed apps, which the server sends with each action. This check is in shared client code (`client/steps.ts`), so a client for another platform gets it unchanged.
+### On Windows
+
+**Install.** Install Node 22.18 or newer and copy this repository to the laptop. Nothing else is needed: the client uses Windows PowerShell 5.1, which every Windows 10 and 11 has. It runs one PowerShell script, `client/windows-helper.ps1`, for screenshots and input, with the execution policy bypassed for that one process only. It changes no setting on the laptop.
+
+**Pair.** In Settings, under **Devices**, press **Pair a laptop**. In a terminal on the laptop, run:
+
+```
+node client\main.ts pair https://deorbital.example.ts.net BCDF-GHJK --name "Work laptop"
+```
+
+The laptop's key goes in `device.json` in `%APPDATA%\deorbital-client\` (or in the folder named by `DEORBITAL_CLIENT_HOME`). Pairing again replaces it; revoke the old entry in the Devices card.
+
+**Run.** From a terminal in your signed-in desktop session, as yourself and not as an administrator:
+
+```
+node client\main.ts run
+```
+
+The client checks for Windows PowerShell, then starts the helper, which takes a few seconds the first time because it compiles a small program. It then opens the link and sends the platform, the screen size in real pixels, and the display scale. The Devices card shows them as, for example, "Screen 1920 × 1200 at 150%", and the terminal says the same. Screenshots and clicks use real pixels at any display scale, so the screenshot is scaled to fit 1280 by 800 as on Linux. A red bar at the top middle of the primary screen says the laptop is under remote control. It stays on top, never takes the keyboard focus, and lets clicks through.
+
+Some things the client will not do, and says so instead of pretending the input arrived:
+
+- **An administrator.** The client refuses to start when run as administrator, and refuses to click or type into a window that runs as administrator, because Windows blocks that input from a normal program. A terminal you opened as administrator is one.
+- **The lock screen and permission prompts.** While the laptop is locked or a Windows permission prompt (UAC) is open, every action is refused, screenshots included. Unlock the laptop or answer the prompt.
+
+### Both platforms
+
+- **Never-capture list.** `never-capture.txt`, in the same folder as `device.json`, lists windows the bot must never see, one per line, such as `KeePassXC` or `My Bank`. A line matches a window whose title, class or program name contains it, ignoring case. On Windows the program name is the program's file name without `.exe`, such as `chrome`. The client paints the whole of a matching window black in every screenshot, refuses any click, double-click, move or scroll on it, and refuses typing and key presses while it has the keyboard. It never tells the server that window's title. Minimised windows and windows on another virtual desktop are not on screen, so they are not painted. Changes apply to the next action. Pairing creates the file with a short explanation.
+- **Allowed apps.** Before each action the client looks up the window it reaches: the one on top at the point, or the one with the keyboard. It refuses the action when that window is not one of the bot's allowed apps, which the server sends with each action. This check is in shared client code (`client/steps.ts`), so Linux and Windows get the same check. On Windows the program is the program's file name without `.exe`, such as `chrome`.
 
 **Stop.** Any of these stops the action that is running, at once, and lets go of any key or button it held down:
 
@@ -376,7 +405,7 @@ The client checks for xdotool and ImageMagick, X11 and a non-root user, and says
 - **Stop everything** in the Devices card stops the action, and the client stays connected for the next one.
 - **The link dropping**, or the server going away, stops the client. Run it again to reconnect.
 
-**Tests.** `npm run test:client` runs the client on a throwaway Xvfb display, at a free display number, and checks in an `xev` window's own log that each click, key and scroll arrived where it should. It needs `sudo apt install xvfb x11-utils xdotool imagemagick`.
+**Tests.** `npm run test:client` runs the suites for the platform it is on. On Linux it runs the client on a throwaway Xvfb display, at a free display number, and checks in an `xev` window's own log that each click, key and scroll arrived where it should. It needs `sudo apt install xvfb x11-utils xdotool imagemagick`. On Windows it does the same on the real desktop, in a window that logs the input it gets, so it moves the real mouse and types on the real keyboard: leave the laptop alone while it runs, and run it as a normal user, not as an administrator. The suites for the other platform skip themselves. A locked screen, a permission prompt and a window running as administrator cannot be made by a test, so those refusals are not covered by it.
 
 ## Computer use
 
@@ -529,7 +558,7 @@ Use the paperclip button (**Attach files**) next to the message box to attach fi
 ## What Deorbital does not do
 
 - A shell tool. None of Deorbital's own tools runs commands. A bot on the Claude or Codex CLI can run whatever that tool's own settings allow, an MCP server can offer anything its program can do, and a bot with the computer tool can type into a terminal on a paired laptop.
-- Computer use on Wayland, macOS or Windows, or on a Claude or Codex CLI shared by more than one person. See [Computer use](#computer-use).
+- Computer use on Wayland or macOS, or on a Claude or Codex CLI shared by more than one person. See [Computer use](#computer-use).
 - Accounts for more than one person. It is built for one person on their own machine, with one password. See [Sign-in](#sign-in).
 
 A hosted version of Deorbital is possible later. For now it is self-hosted only.
