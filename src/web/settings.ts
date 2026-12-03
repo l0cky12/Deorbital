@@ -1,5 +1,5 @@
 import { InvalidAction, parseAppRules, type AppRule } from "../devices/actions.ts";
-import { InvalidBot, type Bot, type BotId, type BotPatch, type Bots, type ComputerSettings, type NewBot } from "../bots/bots.ts";
+import { InvalidBot, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type ComputerSettings, type NewBot } from "../bots/bots.ts";
 import { TOOLS, type ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { DeviceId } from "../devices/devices.ts";
@@ -27,6 +27,8 @@ export type BotView = {
   workspacePath: string;
   /** The laptop it drives with the computer tool, and the limits on one run. */
   computer: ComputerSettings;
+  /** The bot's chat color, or null for None. */
+  color: BotColor | null;
   createdAt: string;
 };
 /** A provider just added, and the name of the starter bot made with it, if one was. */
@@ -68,6 +70,11 @@ function parseNewProvider(body: unknown): NewProvider {
 function parseTools(value: unknown): ToolName[] {
   if (!Array.isArray(value) || !value.every((t) => typeof t === "string")) throw new HttpError(400, "tools must be a list of names");
   return value as ToolName[]; // the bots module rejects names it does not know
+}
+
+function parseColor(value: unknown): BotColor | null {
+  if (value !== null && typeof value !== "string") throw new HttpError(400, "color must be a color name or null");
+  return value as BotColor | null; // the bots module rejects names it does not know
 }
 
 function parseSkillNames(value: unknown, known: readonly SkillSummary[]): string[] {
@@ -119,6 +126,7 @@ function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
     skills: parseSkillNames(body.skills ?? [], known),
     ...(backup === undefined ? {} : { backup }),
     ...(body.computer === undefined ? {} : { computer: parseComputer(body.computer) }),
+    ...(body.color === undefined ? {} : { color: parseColor(body.color) }),
   };
 }
 
@@ -134,6 +142,7 @@ const toBotView = (b: Bot): BotView => ({
   skills: b.skills,
   workspacePath: b.workspacePath,
   computer: b.computer,
+  color: b.color,
   createdAt: b.createdAt,
 });
 
@@ -248,6 +257,7 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       if (body.tools !== undefined) patch.tools = parseTools(body.tools);
       if (body.skills !== undefined) patch.skills = parseSkillNames(body.skills, knownSkills());
       if (body.computer !== undefined) patch.computer = parseComputer(body.computer);
+      if (body.color !== undefined) patch.color = parseColor(body.color);
       const backup = parseBackup(body);
       if (backup !== undefined) patch.backup = backup;
       const providerId = body.providerId === undefined ? undefined : (text(body.providerId, "providerId", 100) as ProviderId);

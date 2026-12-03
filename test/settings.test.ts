@@ -318,7 +318,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const made = await api(base, "POST", "/api/bots", { name: " Coder ", instructions: "Be careful.", providerId: provider.id, model: "sonnet", tools: ["workspace_files", "web_search", "web_search"] });
 
   assert.equal(made.status, 201);
-  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "computer", "createdAt", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
+  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "computer", "createdAt", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
   assert.deepEqual([made.json.name, made.json.instructions, made.json.model, made.json.tools], ["Coder", "Be careful.", "sonnet", ["web_search", "workspace_files"]]);
   assert.equal(made.json.workspacePath, join(tmp, "workspaces", made.json.id));
   assert.ok(statSync(made.json.workspacePath).isDirectory());
@@ -326,7 +326,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
 
   assert.deepEqual((await api(base, "GET", `/api/bots/${made.json.id}`)).json, made.json);
   const list = (await api(base, "GET", "/api/bots")).json;
-  assert.deepEqual(list, [{ id: made.json.id, name: "Coder", model: "sonnet" }], "the list stays short and shows no instructions");
+  assert.deepEqual(list, [{ id: made.json.id, name: "Coder", model: "sonnet", color: null }], "the list stays short and shows no instructions");
   assert.deepEqual((await api(base, "GET", "/api/providers")).json[0].usedBy, ["Coder"]);
   assert.deepEqual((await api(base, "GET", "/api/tools")).json, ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate", "mcp", "computer"]);
 
@@ -410,6 +410,27 @@ test("a backup on another owner's provider, a model the provider lacks, or half 
   };
   const down = await api(base, "PATCH", `/api/bots/${bot.id}`, { backupProviderId: codex.id, backupModel: "gpt-6.2-sol" });
   assert.deepEqual([down.status, down.json.error], [502, "Could not load the model list, so the backup was not changed. codex is not installed"]);
+});
+
+test("a bot's chat color is set and cleared over HTTP, shows in the bot and in the list, and only a listed color is accepted", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const provider = (await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" })).json;
+  const made = (await api(base, "POST", "/api/bots", { name: "Coder", providerId: provider.id, model: "sonnet" })).json;
+  assert.equal(made.color, null);
+
+  const set = await api(base, "PATCH", `/api/bots/${made.id}`, { color: "teal" });
+  assert.deepEqual([set.status, set.json.color], [200, "teal"]);
+  assert.equal((await api(base, "GET", `/api/bots/${made.id}`)).json.color, "teal");
+  assert.deepEqual((await api(base, "GET", "/api/bots")).json, [{ id: made.id, name: "Coder", model: "sonnet", color: "teal" }]);
+
+  for (const bad of ["magenta", "#12a594", 7]) {
+    assert.equal((await api(base, "PATCH", `/api/bots/${made.id}`, { color: bad })).status, 400, `refuses ${JSON.stringify(bad)}`);
+  }
+  assert.equal((await api(base, "GET", `/api/bots/${made.id}`)).json.color, "teal", "a refused color changes nothing");
+
+  const cleared = await api(base, "PATCH", `/api/bots/${made.id}`, { color: null });
+  assert.deepEqual([cleared.status, cleared.json.color], [200, null]);
+  assert.equal((await api(base, "GET", "/api/bots")).json[0].color, null);
 });
 
 test("invalid bots are refused with a message and leave no bot and no folder", async () => {
