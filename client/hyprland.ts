@@ -86,7 +86,8 @@ export const realExec: Exec = (command, args, input, signal) =>
           if (!err) return resolve(stdout);
           if (signal?.aborted) return reject(signal.reason);
           // A command given text on its input says nothing about that text when it fails: only that it did.
-          const why = input !== undefined ? `exit code ${(err as { code?: unknown }).code ?? "unknown"}` : stderr.toString().trim() || stdout.toString().trim() || err.message;
+          const said = stderr.toString().trim() || (stdout.length <= 200 ? stdout.toString().trim() : ""); // a killed grim leaves a partial image on stdout
+          const why = input !== undefined ? `exit code ${(err as { code?: unknown }).code ?? "unknown"}` : said || err.message;
           reject(new HyprlandError(`${command} failed: ${why}`));
         });
         child.stdin?.on("error", () => {}); // a command that exits before reading its input is reported by its exit code
@@ -214,7 +215,7 @@ export function parseClient(r: Record<string, any>): Client {
     monitor: Number(r.monitor ?? -1),
     floating: r.floating === true,
     pinned: r.pinned === true,
-    fullscreen: Number(r.fullscreen ?? 0),
+    fullscreen: r.fullscreen === true ? 2 : Number(r.fullscreen ?? 0), // older Hyprland says true for fullscreen
     focusHistoryId: Number(r.focusHistoryID ?? 0),
     mapped: r.mapped !== false,
     hidden: r.hidden === true,
@@ -620,6 +621,14 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
     async type(name, value, expect, signal) {
       const all = [...value.replace(/\r\n?/g, "\n")];
       if (all.length === 0) return;
+      // The whole text is checked against the owner's binds before any of it is typed, so a bound character late in a long
+      // text cannot leave the first part typed into the field. Each chunk is checked again, since binds and submaps change.
+      const [firstBinds, firstSubmap] = await Promise.all([binds(), text("hyprctl", ["submap"])]);
+      try {
+        checkText(all.join(""), firstBinds, submapName(firstSubmap));
+      } catch (err) {
+        throw err instanceof KeyRefused ? new HyprlandError(`no typing: ${err.message}`) : err;
+      }
       let start: Client | undefined;
       for (let from = 0; from < all.length; from += TYPE_CHUNK) {
         const chunk = all.slice(from, from + TYPE_CHUNK).join("");

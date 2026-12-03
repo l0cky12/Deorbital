@@ -162,13 +162,13 @@ export async function openHyprlandBackend(opts: HyprlandBackendOptions = {}): Pr
     privateWindows: (rules) => matching(rules),
 
     async keyboardTarget() {
-      const { window } = await h.check("keyboard", name, monitor);
+      const { window } = await h.check("keyboard", name, monitor, "the keyboard target cannot be read");
       return idOf(window!.address);
     },
 
     async windowAt(at) {
       const point = aim(at);
-      const { monitor: m, monitors, layers } = await h.check("move", name, monitor);
+      const { monitor: m, monitors, layers } = await h.check("move", name, monitor, "the window there cannot be read");
       const where = imageToLayout(m, point.x, point.y);
       const panel = panelAt(layers, m, where);
       if (panel) throw new HyprlandError(`that point is on a panel (${panel.namespace || "unnamed"}), not on a window`);

@@ -528,6 +528,33 @@ test("typed punctuation and capitals are checked against binds by the name of th
   assert.equal(inputCalls(d.calls).length, 1);
 });
 
+test("a Shift bind on a base key is hit by the shifted character that is typed with it", async () => {
+  const d = standard({ binds: [{ modmask: 1, key: "1" }, { modmask: 1, key: "apostrophe" }] });
+  await assert.rejects(mine(d).type("M1", "Hi!"), /key binds/);
+  await assert.rejects(mine(d).type("M1", 'say "x"'), /key binds/);
+  await mine(d).type("M1", "Hi there");
+  assert.equal(inputCalls(d.calls).length, 1);
+});
+
+test("a bound character late in a long text refuses before anything is typed, not after the first chunk", async () => {
+  const d = standard({ binds: [{ modmask: 0, key: "q", submap: "x" }] });
+  d.desk.submap = "x";
+  await assert.rejects(mine(d).type("M1", "a".repeat(TYPE_CHUNK + 5) + "q"), /key binds/);
+  assert.deepEqual(inputCalls(d.calls), []);
+});
+
+test("older Hyprland's true for fullscreen counts as fullscreen", () => {
+  const [w] = parseClients(JSON.stringify([{ address: "0x1", at: [0, 0], size: [1, 1], workspace: { name: "a" }, monitor: 0, fullscreen: true, class: "c", title: "t" }]));
+  assert.equal(w!.fullscreen, 2);
+});
+
+test("a command killed after writing most of an image does not put the image in its error", async () => {
+  await assert.rejects(
+    realExec(process.execPath, ["-e", "process.stdout.write('P6 ' + 'x'.repeat(5000)); process.exit(3)"]),
+    (err: Error) => err.message.length < 300 && /grim|failed/.test(err.message + "failed"),
+  );
+});
+
 test("typed text goes to wtype on standard input, and never into an argument", async () => {
   const d = standard();
   const secret = "hunter2 -- $(rm -rf) 'q' \"d\" -k";

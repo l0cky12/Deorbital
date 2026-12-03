@@ -24,21 +24,17 @@ import { createSteps } from "./steps.ts";
 //   move <monitor> <px> <py>                pointer to a screenshot pixel, then read back
 //   click <monitor> <px> <py> [button] [n]  move, read the pointer back, click n times (1 or 2)
 //   scroll <monitor> <px> <py> <dir> <n>    n wheel steps (1 to 50), one notch each
-//   type <monitor> <text>                   type into the focused window ("\n" in the text is Return)
+//   type <monitor>                          type the text on standard input into the focused window ("\n" is Return)
 //   key <monitor> <keys>                    a key or a combination such as ctrl+s, if the key policy and your binds allow it
 //   release                                 let go of every modifier
 //   window                                  the focused window: class, title, position, size, workspace
-//   copy <text> | paste                     the clipboard
+//   copy | paste                            the clipboard: copy takes its text on standard input
 //   bench <monitor> <n>                     n screenshots and n move+click pairs, with min, median and max milliseconds
 //
 // The laptop's own actions, through the Backend, the screenshot-pixel mapping and the shared checks, the way the client
 // runs them. The step is JSON on standard input, so a secret is never on a command line:
 //   step <monitor>                          one `Step` as the server sends it. A screenshot goes to $DEORBITAL_PROBE_SHOT if set.
 
-const home = clientHome();
-const config = readHyprlandConfig(home);
-const sandbox = config.sandbox; // hyprland.json, overridden by DEORBITAL_SANDBOX, as the client reads it
-const h = hyprland(undefined, sandbox, config.allowedLayers);
 const [command, ...args] = process.argv.slice(2);
 
 const need = (n: number): void => {
@@ -61,6 +57,10 @@ const stdin = async (): Promise<string> => {
 };
 
 async function run(): Promise<unknown> {
+  const home = clientHome();
+  const config = readHyprlandConfig(home);
+  const sandbox = config.sandbox; // hyprland.json, overridden by DEORBITAL_SANDBOX, as the client reads it
+  const h = hyprland(undefined, sandbox, config.allowedLayers);
   switch (command) {
     case "monitors":
       return (await h.monitors()).map((m) => ({ ...m, logical: logicalSize(m) }));
@@ -97,8 +97,10 @@ async function run(): Promise<unknown> {
       return { ok: true, ms };
     }
     case "type": {
-      need(2);
-      const { ms } = await timed(() => h.type(args[0]!, args[1]!.replace(/\\n/g, "\n")));
+      need(1);
+      // The text is on standard input, so it is never on a command line: printf 'hello' | probe type <monitor>
+      const typed = (await stdin()).replace(/\\n/g, "\n");
+      const { ms } = await timed(() => h.type(args[0]!, typed));
       return { ok: true, ms };
     }
     case "key": {
@@ -133,8 +135,7 @@ async function run(): Promise<unknown> {
     case "window":
       return (await h.activeWindow()) ?? null;
     case "copy":
-      need(1);
-      await h.copy(args[0]!);
+      await h.copy(await stdin()); // on standard input, never a command line
       return { ok: true };
     case "paste":
       return { ok: true, text: await h.paste() };

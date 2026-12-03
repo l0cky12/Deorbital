@@ -73,9 +73,10 @@ if [ -n "$CLIP_TYPE" ]; then CLIP_FILE="$TMP/clipboard.saved"; wl-paste -t "$CLI
 WEV_PIDS=()
 
 LAYER_OPEN=0
+F9_BOUND=0 # set only when this run added the F9 bind, so the owner's own is never removed
 cleanup() {
   if [ "$LAYER_OPEN" = 1 ] && [ -n "${DEORBITAL_EXCLUSIVE_LAYER_CLOSE:-}" ]; then sh -c "$DEORBITAL_EXCLUSIVE_LAYER_CLOSE" >/dev/null 2>&1; fi
-  hyprctl eval 'hl.unbind("F9")' >/dev/null 2>&1
+  [ "$F9_BOUND" = 1 ] && hyprctl eval 'hl.unbind("F9")' >/dev/null 2>&1
   for p in "${WEV_PIDS[@]}"; do kill "$p" 2>/dev/null; done
   sleep 0.3
   # each monitor gets its own workspace back: named ones need "name:", and the monitor is focused first so that it is the one that switches
@@ -198,20 +199,20 @@ probe scroll "$MON" "$SX" "$SY" down 3 >/dev/null; probe scroll "$MON" "$SX" "$S
 check "scroll down 3, up 2, right 1 reach wev as wheel notches (value120 = 120 per step)" "$(axis_after "$LOG1" "$n")" "vertical:360 vertical:-240 horizontal:120"
 
 # ---- 4. typing
-n=$(lines "$LOG1"); probe type "$MON" "hello from wtype" >/dev/null; sleep 0.3
+n=$(lines "$LOG1"); printf '%s' "hello from wtype" | probe type "$MON" >/dev/null; sleep 0.3
 check "wtype types ASCII" "$(keys_after "$LOG1" "$n")" "h e l l o space f r o m space w t y p e"
-n=$(lines "$LOG1"); probe type "$MON" 'one\ntwo' >/dev/null; sleep 0.3
+n=$(lines "$LOG1"); printf '%s' 'one\ntwo' | probe type "$MON" >/dev/null; sleep 0.3
 check "a newline in typed text presses Return (#146)" "$(keys_after "$LOG1" "$n")" "o n e Return t w o"
 n=$(lines "$LOG1"); for k in Return Tab Escape Left; do probe key "$MON" "$k" >/dev/null; done; sleep 0.3
 check "plain keys Return, Tab, Escape, Left" "$(keys_after "$LOG1" "$n")" "Return Tab Escape Left"
-n=$(lines "$LOG1"); probe type "$MON" 'héllo ✓' >/dev/null; sleep 0.3
+n=$(lines "$LOG1"); printf '%s' 'héllo ✓' | probe type "$MON" >/dev/null; sleep 0.3
 check "non-ASCII text" "$(keys_after "$LOG1" "$n")" "h eacute l l o space checkmark"
-n=$(lines "$LOG1"); probe type "$MON" "$(printf 'x%.0s' $(seq 1 130))" >/dev/null; sleep 0.5
+n=$(lines "$LOG1"); printf 'x%.0s' $(seq 1 130) | probe type "$MON" >/dev/null; sleep 0.5
 check "130 characters typed in chunks of 40 all reach wev" "$(keys_after "$LOG1" "$n" | wc -w)" "130"
 
 # ---- 5. window read, clipboard
 probe window | jq -e '.class == "wev" and .workspace == "'"$SB"'"' >/dev/null; check "hyprctl -j activewindow read" "$?" "0"
-probe copy "clipboard test" >/dev/null
+printf '%s' "clipboard test" | probe copy >/dev/null
 check "wl-copy then wl-paste" "$(probe paste | jq -r .text)" "clipboard test"
 
 # ---- 6. timing
@@ -280,10 +281,10 @@ unset SECRET
 
 # ---- 8. a key that is one of the owner's own binds is refused (a bind added for this session only, then removed)
 if hyprctl -j binds | jq -e '[.[] | select(.modmask == 0 and .key == "F9")] | length == 0' >/dev/null; then
-  hyprctl eval 'hl.bind("F9", hl.dsp.exec_cmd("true"))' >/dev/null
+  hyprctl eval 'hl.bind("F9", hl.dsp.exec_cmd("true"))' >/dev/null && F9_BOUND=1
   n=$(lines "$LOG1"); R=$(probe key "$MON" F9); sleep 0.3
   check "F9, bound for this session, is refused as one of the owner's binds" "$(err_of "$R" | grep -c 'key binds')/$(count_after "$LOG1" "$n" 'key:')" "1/0"
-  hyprctl eval 'hl.unbind("F9")' >/dev/null
+  hyprctl eval 'hl.unbind("F9")' >/dev/null; F9_BOUND=0
   n=$(lines "$LOG1"); probe key "$MON" F9 >/dev/null; sleep 0.3
   check "F9, once unbound, is pressed" "$(keys_after "$LOG1" "$n")" "F9"
 else

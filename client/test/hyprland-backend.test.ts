@@ -522,6 +522,14 @@ test("an aborted action rejects with the signal's reason and releaseHeld lets go
   b.close();
 });
 
+test("a refused locate names what it could not read, not typing or a pointer move", async () => {
+  const d = desk({ layers: [{ monitor: "M1", level: 3, namespace: "menu", x: 0, y: 0, w: 10, h: 10 }] });
+  const b = await open(d);
+  await assert.rejects(b.keyboardTarget(signal), /^Error: the keyboard target cannot be read: menu is open/);
+  await assert.rejects(b.windowAt({ x: 100, y: 100 }, signal), /^Error: the window there cannot be read: menu is open/);
+  b.close();
+});
+
 test("a scroll and a key press are named in their own refusals, not as a click or typing", async () => {
   const d = desk();
   const b = await open(d);

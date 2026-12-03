@@ -277,6 +277,16 @@ Not done:
 
 - **The physical kill key.** See above. One press by the owner, in phase 3.
 - **The real `deorbital-client.service`.** Phase 3 writes it. A dummy unit stood in.
+- **Animations.** Found by the last review and not tested. `hyprctl` is believed to report where a window is going, not
+  where it is drawn now, so during an open, move, resize or workspace slide (about 300 ms by default) a never-capture
+  window could be drawn partly outside its blank rectangle, and a closing window's fade has no rectangle. A fix is a
+  settle delay and a refusal while anything changed a moment ago. Not done, and not proven either way.
+- **Bottom and background layers** are assumed unable to take the keyboard. A layer-shell surface with on-demand
+  interactivity can take it when clicked, at any level. Unverified.
+- **Monitor ids.** A monitor that does not move but is renumbered by a hotplug ends the session as "changed".
+- **The first click needs a window already focused on the sandbox**, so with `follow_mouse` 0 or 2, or the focus on another
+  monitor, the first click is refused and the owner must focus the sandbox window.
+- **`wlrctl` killed between press and release** might leave a button down. `releaseHeld` lets go of modifiers only.
 - **The lock screen. This fails open.** A session lock is not a layer and nothing in `hyprctl` says the session is locked,
   so the client cannot tell. `hyprctl -j activewindow` goes stale and the checks pass, so a bot could type into the lock
   screen, which means guessing a password. Do not leave the client running while the screen can lock. This needs an owner

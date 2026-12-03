@@ -193,9 +193,18 @@ const PUNCTUATION: Record<string, string> = {
   _: "underscore", "`": "grave", "{": "braceleft", "|": "bar", "}": "braceright", "~": "asciitilde",
 };
 
-function keyNameOf(ch: string): string | undefined {
-  if (/^[A-Za-z0-9]$/.test(ch)) return ch.toLowerCase();
-  return PUNCTUATION[ch];
+/** A shifted character is typed as Shift plus its base key (US layout), and a bind is written for the base key: `SHIFT, 1` fires on `!`. */
+const SHIFTED_FROM: Record<string, string> = {
+  "!": "1", "@": "2", "#": "3", $: "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0", _: "minus", "+": "equal",
+  "{": "bracketleft", "}": "bracketright", "|": "backslash", ":": "semicolon", '"': "apostrophe", "<": "comma", ">": "period", "?": "slash", "~": "grave",
+};
+
+/** The names a bind could use for the key that types `ch`: its own, and the base key when Shift types it. */
+function keyNamesOf(ch: string): string[] {
+  if (/^[A-Za-z0-9]$/.test(ch)) return [ch.toLowerCase()];
+  const own = PUNCTUATION[ch];
+  const base = SHIFTED_FROM[ch];
+  return [own, base].filter((k): k is string => k !== undefined);
 }
 
 /**
@@ -209,6 +218,6 @@ export function checkText(text: string, binds: readonly Bind[], submap = ""): vo
   if (active.length === 0) return;
   const refusal = new KeyRefused("some of the text would press keys that are one of your Hyprland key binds, so nothing was typed");
   if (active.some((b) => b.catchAll || b.keycode > 0)) throw refusal;
-  const typed = new Set([...text].map(keyNameOf).filter((k): k is string => k !== undefined));
+  const typed = new Set([...text].flatMap(keyNamesOf));
   if (active.some((b) => [...typed].some((k) => sameKey(b.key, k)))) throw refusal;
 }
