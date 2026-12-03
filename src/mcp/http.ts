@@ -12,6 +12,8 @@ import { handshake, rpcError, type ConnectOptions, type McpClient, type McpRemot
 
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 class TimedOut extends Error {}
+/** The server wants a sign-in before it will talk: HTTP 401. The owner can fix it, so it is not a failure of the server. */
+export class SignInRequired extends Error {}
 const SESSION_ENDED = "the server ended the session. Restart Deorbital to reconnect";
 
 /** The address of a remote server, or an Error saying what is wrong with it. Only http and https, and no username or password. */
@@ -150,6 +152,7 @@ export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions 
       sessionEnded = true;
       throw new Error(SESSION_ENDED);
     }
+    if (got.status === 401) throw new SignInRequired("the server asks for a sign-in (HTTP 401)");
     if (got.status < 200 || got.status >= 300) throw new Error(`the server answered HTTP ${got.status}`);
     if (got.truncated) throw new Error("the server sent a reply that is too large");
     return got;

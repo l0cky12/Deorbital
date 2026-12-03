@@ -28,7 +28,7 @@ export type ToolboxOptions = {
   /** Where the `memory` tool keeps its entries. Without it a bot cannot be given that tool. */
   memories?: Memories;
   /** The MCP servers' tools. A bot is offered them only when it has the `mcp` tool. */
-  mcp?: Pick<Mcp, "tools">;
+  mcp?: Pick<Mcp, "tools"> & { toolsFor?(owner: OwnerId): readonly McpTool[] };
   /** Where the `delegate` tool hands tasks. Without it no bot is offered that tool. */
   handoffs?: Pick<Handoffs, "helpers" | "delegate">;
   /** How often a call waiting for a person's answer rechecks it. */
@@ -286,7 +286,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         (name): name is BuiltinTool =>
           name !== "mcp" && name !== COMPUTER_TOOL && (name !== "memory" || turn.memory !== false) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),
       );
-      const mcpTools = bot.tools.includes("mcp") && (!helper || HELPER_ALLOWED.mcp) ? (opts.mcp?.tools ?? []) : [];
+      const mcpTools = bot.tools.includes("mcp") && (!helper || HELPER_ALLOWED.mcp) ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
       const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
       if (tools.length === 0 && enabled.length === 0 && mcpTools.length === 0 && !computer && !screenUnavailable) return undefined;
       const granted = new Map(

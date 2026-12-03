@@ -18,6 +18,7 @@ import type { DevicesApi } from "./devices.ts";
 import { HttpError, json, readBody, readJson } from "./http.ts";
 import type { LinkApi } from "./link.ts";
 import type { MemoriesApi } from "./memories.ts";
+import type { McpServersApi } from "./mcp-servers.ts";
 import type { ListRequest, ModelsApi } from "./models.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
@@ -37,6 +38,8 @@ export type WebDeps = {
   settings: SettingsApi;
   /** The model lists and which models show. Without it the provider model routes are not served. */
   models?: ModelsApi;
+  /** The remote MCP servers an owner adds from Settings. Without it the routes are not served. */
+  mcpServers?: McpServersApi;
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
   transfer?: Pick<Transfer, "export" | "import">;
@@ -134,6 +137,10 @@ export function createWebServer(deps: WebDeps): Server {
   const modelsApi = (): ModelsApi => {
     if (!deps.models) throw new HttpError(404, "not found");
     return deps.models;
+  };
+  const mcpServersApi = (): McpServersApi => {
+    if (!deps.mcpServers) throw new HttpError(404, "not found");
+    return deps.mcpServers;
   };
   const linkApi = (): LinkApi => {
     if (!deps.link) throw new HttpError(404, "not found");
@@ -262,6 +269,13 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.listProviders(owner));
     } else if (at("POST", "/api/providers")) {
       json(res, 201, await settings.addProvider(owner, await readJson(req), abortOnClose(res)));
+    } else if (at("GET", "/api/mcp-servers")) {
+      json(res, 200, mcpServersApi().list(owner));
+    } else if (at("POST", "/api/mcp-servers")) {
+      json(res, 201, await mcpServersApi().add(owner, await readJson(req)));
+    } else if ((m = at("DELETE", `/api/mcp-servers/${ID}`))) {
+      await mcpServersApi().remove(owner, m[1]!);
+      json(res, 200, { removed: m[1] });
     } else if ((m = at("DELETE", `/api/providers/${ID}`))) {
       settings.removeProvider(owner, m[1] as ProviderId);
       json(res, 200, { removed: m[1] });

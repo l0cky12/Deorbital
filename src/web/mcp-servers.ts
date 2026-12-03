@@ -1,0 +1,57 @@
+import type { OwnerId } from "../db/owner.ts";
+import { McpConfigError, type McpRuntime, type McpServerStatus } from "../mcp/mcp.ts";
+import type { McpServers, StoredMcpServer } from "../mcp/servers.ts";
+import { isRecord } from "../providers/types.ts";
+import { HttpError } from "./http.ts";
+
+/** A server an owner added, and how it is doing: connected, needs a sign-in, or failed with a reason. */
+export type McpServerView = StoredMcpServer & Pick<McpServerStatus, "state" | "message" | "tools">;
+
+export type McpServersDeps = { store: McpServers; mcp: Pick<McpRuntime, "add" | "remove" | "status"> };
+
+/** The calls behind the Servers settings: list, add (connecting at once) and remove. Each only ever touches the owner's own servers. */
+export function createMcpServersApi({ store, mcp }: McpServersDeps) {
+  const view = (s: StoredMcpServer, status?: McpServerStatus): McpServerView => ({
+    ...s,
+    state: status?.state ?? "failed",
+    message: status ? status.message : "not connected",
+    tools: status?.tools ?? 0,
+  });
+
+  return {
+    list(owner: OwnerId): McpServerView[] {
+      const byName = new Map(mcp.status(owner).map((s) => [s.name, s]));
+      return store.list(owner).map((s) => view(s, byName.get(s.name)));
+    },
+
+    /** Saves the server, then connects it. One that is down or asks for a sign-in is still saved, and says so. */
+    async add(owner: OwnerId, body: unknown): Promise<McpServerView> {
+      if (!isRecord(body) || typeof body.name !== "string" || typeof body.url !== "string") throw new HttpError(400, "send a name and a url");
+      let saved: StoredMcpServer;
+      try {
+        saved = store.add(owner, { name: body.name, url: body.url });
+      } catch (err) {
+        if (err instanceof McpConfigError) throw new HttpError(/already/.test(err.message) ? 409 : 400, err.message);
+        throw err;
+      }
+      try {
+        return view(saved, await mcp.add(owner, { name: saved.name, url: saved.url }));
+      } catch (err) {
+        store.remove(owner, saved.id); // the running app refused it (for example the name is one in mcp.json), so it is not kept
+        if (err instanceof McpConfigError) throw new HttpError(/already/.test(err.message) ? 409 : 400, err.message);
+        throw err;
+      }
+    },
+
+    /** Stops offering the server's tools at once. Returns the removed server. */
+    async remove(owner: OwnerId, id: string): Promise<StoredMcpServer> {
+      const server = store.get(owner, id);
+      if (!server) throw new HttpError(404, "no such server");
+      store.remove(owner, id);
+      await mcp.remove(owner, server.name);
+      return server;
+    },
+  };
+}
+
+export type McpServersApi = ReturnType<typeof createMcpServersApi>;
