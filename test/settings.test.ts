@@ -740,6 +740,28 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   for (const kind of ["openrouter", "claude_cli", "codex_cli"]) assert.ok(got["/settings"]!.body.includes(`value="${kind}"`), kind);
 });
 
+test("Settings' Providers section is a grouped list that opens one page per provider, with switches, and no Remove button", () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "src", "web", "settings.html"), "utf8");
+  const css = readFileSync(join(import.meta.dirname, "..", "src", "web", "app.css"), "utf8");
+  // One address per provider, and only Providers has a page below it.
+  assert.match(html, /\^#\\\/settings\\\/\(\[a-z\]\+\)\(\?:\\\/\(\[0-9a-f-\]\{36\}\)\)\?\$/);
+  assert.match(html, /m\[1\] !== "providers"/);
+  for (const id of ["provider-search", "providers", "provider-page", "provider-enabled", "provider-default", "models", "models-count", "models-reset", "models-hide-all", "model-search", "models-more"]) {
+    assert.ok(html.includes(`id="${id}"`), `the page has #${id}`);
+  }
+  // The two General switches are real switches, and the look of a switch is in the shared stylesheet.
+  assert.match(html, /<input id="provider-enabled" type="checkbox" role="switch"/);
+  assert.match(html, /<input id="provider-default" type="checkbox" role="switch"/);
+  assert.match(css, /input\[role="switch"\]:checked/);
+  // Groups, the default chip and the saves go through the routes that exist.
+  assert.match(html, /\["On", found\.filter/);
+  assert.match(html, /"\/api\/settings\/default-provider"/);
+  assert.match(html, /"\/api\/providers\/" \+ p\.id, \{ enabled: on \}/);
+  // The per-provider Remove control is gone from the page; the Add form stays until the Add button comes back (#176).
+  assert.doesNotMatch(html, /Click again to remove|send\("DELETE", "\/api\/providers\/" \+ p\.id\)/);
+  assert.ok(html.includes('id="provider-form"'));
+});
+
 test("Settings has no Your data page, so #/settings/data is an unknown address and opens About me", () => {
   const html = loadAssets()["/settings"]!.body;
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);

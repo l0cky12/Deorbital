@@ -50,3 +50,10 @@ a.nav {
 a.nav:hover { border-color: var(--accent); }
 a.nav[aria-current="page"] { font-weight: 600; background: transparent; border-color: transparent; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A switch is a checkbox with role="switch": 28 by 16, ringed in muted when off, filled with the text colour when on. Its label is the target, so a row that holds one is at least 44px on a touch screen. */
+input[role="switch"] { appearance: none; position: relative; flex: none; width: 28px; height: 16px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
+input[role="switch"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s ease; }
+input[role="switch"]:checked { background: var(--text); box-shadow: none; }
+input[role="switch"]:checked::before { background: var(--surface); transform: translateX(12px); }
+input[role="switch"]:disabled { opacity: .5; cursor: default; }
+@media (prefers-reduced-motion: reduce) { input[role="switch"]::before { transition: none; } }
