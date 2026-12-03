@@ -1,19 +1,29 @@
 import { StringDecoder } from "node:string_decoder";
-import { exchange, isBlockedAddress, type Received } from "../tools/public-net.ts";
+import { exchange, isBlockedAddress, type Exchange, type Received } from "../tools/public-net.ts";
 import { isRecord } from "../providers/types.ts";
 import { handshake, rpcError, type ConnectOptions, type McpClient, type McpRemoteConfig, type Rpc } from "./client.ts";
 
 /**
  * The remote half of the MCP client: Streamable HTTP, where each message is one POST and the reply is either
  * one JSON body or an event stream. The address rules are the web and HTTP tools': public addresses only, no
- * redirects, a cap on the reply. It sends no headers of ours and no credentials. A request the server makes of
- * us (a `ping`, or anything else) is not answered: we offered no capabilities.
+ * redirects, a cap on the reply. It sends no credentials of its own: a server an owner signed in to gets its token from
+ * the `send` it is given (`token-request.ts`), which is the only code that adds one. A request the server makes of us
+ * (a `ping`, or anything else) is not answered: we offered no capabilities.
  */
 
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 class TimedOut extends Error {}
+/**
+ * Something about the owner's sign-in to a server, in words the owner can read and that never hold a token. It reaches the
+ * owner's settings and, as the reason a call failed, the bot.
+ */
+export class SignInTrouble extends Error {}
 /** The server wants a sign-in before it will talk: HTTP 401. The owner can fix it, so it is not a failure of the server. */
-export class SignInRequired extends Error {}
+export class SignInRequired extends SignInTrouble {}
+
+/** How a request reaches the network. The default is the public-address edge; an owner's server gets one that adds its token. */
+export type Send = (url: URL, o: Exchange) => Promise<Received>;
+export type HttpConnectOptions = ConnectOptions & { send?: Send };
 const SESSION_ENDED = "the server ended the session. Restart Deorbital to reconnect";
 
 /** The address of a remote server, or an Error saying what is wrong with it. Only http and https, and no username or password. */
@@ -95,8 +105,8 @@ function findReply(contentType: string, body: Buffer, id: number): Record<string
 }
 
 /** Connect to a remote server and finish the handshake. Rejects if it is unreachable, refused, or speaks a version we do not. */
-export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions = {}): Promise<McpClient> {
-  const { startTimeoutMs = 15_000, callTimeoutMs = 60_000, allowPrivateNetworks = false } = opts;
+export async function connectHttp(config: McpRemoteConfig, opts: HttpConnectOptions = {}): Promise<McpClient> {
+  const { startTimeoutMs = 15_000, callTimeoutMs = 60_000, allowPrivateNetworks = false, send = exchange } = opts;
   const url = remoteUrl(config.url);
   const shutdown = new AbortController();
   let sessionId: string | undefined;
@@ -118,7 +128,7 @@ export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions 
   /** Best effort and bounded: tells the server a call was abandoned. The caller already has its answer. */
   function cancel(requestId: number): void {
     const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId } }));
-    exchange(url, { method: "POST", headers: postHeaders(), body, allowPrivate: allowPrivateNetworks, maxBytes: 1024, timeoutMs: 2000 }).catch(() => {});
+    send(url, { method: "POST", headers: postHeaders(), body, allowPrivate: allowPrivateNetworks, maxBytes: 1024, timeoutMs: 2000 }).catch(() => {});
   }
 
   async function post(message: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Received> {
@@ -129,7 +139,7 @@ export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions 
 
     let got: Received;
     try {
-      got = await exchange(url, {
+      got = await send(url, {
         method: "POST",
         headers,
         body: Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...message })),
@@ -142,6 +152,7 @@ export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions 
     } catch (e) {
       if (signal?.aborted) throw signal.reason as Error;
       if (shutdown.signal.aborted) throw new Error("the server was stopped");
+      if (e instanceof SignInTrouble) throw e;
       if (isBlockedAddress(e)) throw new Error("that address is not on the public internet. Set DEORBITAL_ALLOW_PRIVATE_NETWORKS=1 to allow it");
       const { name, code } = (e ?? {}) as { name?: unknown; code?: unknown };
       if (name === "TimeoutError" || name === "AbortError") throw new TimedOut(`${String(message.method)} timed out`);
@@ -194,7 +205,7 @@ export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions 
     // Ends the server's session if it opened one, so the server can free it. The caller may wait for this, for at
     // most 2 seconds. A server that ignores it or is gone costs nothing.
     if (sessionId !== undefined && !sessionEnded) {
-      await exchange(url, { method: "DELETE", headers: session(), allowPrivate: allowPrivateNetworks, maxBytes: 1024, timeoutMs: 2000 }).catch(() => {});
+      await send(url, { method: "DELETE", headers: session(), allowPrivate: allowPrivateNetworks, maxBytes: 1024, timeoutMs: 2000 }).catch(() => {});
     }
   }
 }
