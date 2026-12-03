@@ -14,7 +14,7 @@ import { createSettingsApi } from "../src/web/settings.ts";
 const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
 
 type Fields = { name: string; description?: string; instructions: string; providerId: string; model: string };
-type Model = { botBody(fields: Fields): Record<string, unknown>; botChanges(stored: Fields, fields: Fields): Record<string, unknown> };
+type Model = { botBody(fields: Fields): Record<string, unknown>; botChanges(stored: Fields & { tools?: string[]; skills?: string[] }, fields: Fields & { tools?: string[]; skills?: string[] }): Record<string, unknown> };
 /** The bot form's model, run as the page has it: the block between its markers, with no DOM. */
 function model(): Model {
   const start = PAGE.indexOf("// bot form model: start");
@@ -41,6 +41,7 @@ test("no two elements on the page share an id, so the form's status line is the 
 });
 
 const FIELDS = { name: "Helper", instructions: "Be brief.", providerId: "p1", model: "sonnet" };
+const WITH_LISTS = { ...FIELDS, tools: [], skills: [] };
 
 test("the form asks for a name, instructions, provider and model, and nothing else", () => {
   const ids = [...PAGE.slice(PAGE.indexOf('<dialog id="bot-dialog"'), PAGE.indexOf("</dialog>", PAGE.indexOf('<dialog id="bot-dialog"')))
@@ -79,10 +80,10 @@ test("what the form sends is what the server stores: the bot is created with no 
 });
 
 test("an edit sends only what changed, and nothing when nothing did", () => {
-  assert.deepEqual(local(m.botChanges(FIELDS, FIELDS)), {});
-  assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, name: "  Helper  " })), {}, "the server trims a name, so a padded copy of the same name is no change");
-  assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, name: "Scout" })), { name: "Scout" });
-  assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, providerId: "p2", model: "opus" })), { providerId: "p2", model: "opus" });
+  assert.deepEqual(local(m.botChanges(WITH_LISTS, WITH_LISTS)), {});
+  assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, name: "  Helper  " })), {}, "the server trims a name, so a padded copy of the same name is no change");
+  assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, name: "Scout" })), { name: "Scout" });
+  assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, providerId: "p2", model: "opus" })), { providerId: "p2", model: "opus" });
 });
 
 test("renaming a bot with tools, a skill and the computer tool on, through the form's own request, changes the name and nothing else", async () => {
@@ -110,7 +111,7 @@ test("renaming a bot with tools, a skill and the computer tool on, through the f
     const before = local(settings.getBot(LOCAL_OWNER, made.id));
     assert.deepEqual(before.tools, ["http_request", "memory", "computer"], "the bot starts with the tools the test checks for");
 
-    const stored = { name: before.name, instructions: before.instructions, providerId: before.providerId, model: before.model };
+    const stored = { name: before.name, instructions: before.instructions, providerId: before.providerId, model: before.model, tools: before.tools, skills: before.skills };
     const changes = m.botChanges(stored, { ...stored, name: "Renamed" });
     assert.deepEqual(local(changes), { name: "Renamed" });
     const after = local(await settings.updateBot(LOCAL_OWNER, made.id, changes));
