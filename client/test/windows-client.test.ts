@@ -55,7 +55,7 @@ beforeEach(async () => {
   env = { ...process.env, DEORBITAL_CLIENT_HOME: home };
   log = await startLogWindow({ title: "Event log" });
   const { title, class: cls, program } = (await owner.request("describe", { window: log.hwnd })) as { title: string; class: string; program: string };
-  eventLog = { title, class: cls, program };
+  eventLog = { id: String(log.hwnd), title, class: cls, program };
 });
 afterEach(async () => {
   if (!WINDOWS) return;

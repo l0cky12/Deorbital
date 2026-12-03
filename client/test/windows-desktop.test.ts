@@ -25,7 +25,7 @@ let owner: Helper;
 let home: string;
 let desktop: Desktop;
 let log: LogWindow;
-let eventLog: { title: string; class: string; program: string };
+let eventLog: { id: string; title: string; class: string; program: string };
 let shot: { width: number; height: number };
 let screen: { width: number; height: number };
 
@@ -47,7 +47,7 @@ beforeEach(async () => {
   desktop = createDesktop(backend, { home });
   log = await startLogWindow({ title: "Event log" });
   const described = await backend.describe(log.hwnd as WindowId, new AbortController().signal);
-  eventLog = { title: "Event log", class: described.class, program: described.program };
+  eventLog = { id: String(log.hwnd), title: "Event log", class: described.class, program: described.program };
 });
 afterEach(async () => {
   if (!WINDOWS) return;
@@ -348,7 +348,7 @@ test("the laptop names the window at a point, and the window with the keyboard, 
   try {
     const inside = { x: Math.floor(((box.x - log.bounds.x + 150) * shot.width) / screen.width), y: Math.floor(((box.y - log.bounds.y + 100) * shot.height) / screen.height) };
     const { class: editorClass, program } = await backend.describe(editor.hwnd as WindowId, new AbortController().signal);
-    const editorInfo = { title: "Notes - Editor", class: editorClass, program };
+    const editorInfo = { id: String(editor.hwnd), title: "Notes - Editor", class: editorClass, program };
     assert.equal(eventLog.program, "powershell", "the program is the process name without .exe");
     assert.deepEqual(await locate(inside), { ok: true, target: editorInfo });
     assert.deepEqual(await locate({ x: 10, y: 10 }), { ok: true, target: eventLog }, "the window on top at that point");

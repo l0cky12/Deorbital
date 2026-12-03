@@ -226,8 +226,8 @@ export function windowsBackend(helper: Helper): Backend {
       return window === null ? undefined : (window as WindowId);
     },
     async describe(window, signal) {
-      const { title, class: cls, program } = (await ask("describe", { window }, signal)) as WindowInfo;
-      return { title, class: cls, program };
+      const { title, class: cls, program } = (await ask("describe", { window }, signal)) as Omit<WindowInfo, "id">;
+      return { id: String(window), title, class: cls, program };
     },
     async capture(size, blank, signal) {
       const { jpeg } = (await ask("capture", { width: size.width, height: size.height, blank }, signal)) as { jpeg: string };
