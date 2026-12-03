@@ -86,3 +86,17 @@ test("the panel lists a Files row that is disabled, says why in one line, and no
   assert.doesNotMatch(row[1], /<a\b/, "it goes nowhere");
   assert.equal(PAGE.split("panel-files").length - 1, 2, "only its markup and its style mention it: no script reads or listens to it");
 });
+
+test("the panel shows a greyed Publish agent row with its reason, under the fields, and it does nothing", () => {
+  const panel = section('<aside id="bot-panel"', "</aside>");
+  const row = panel.match(/<button\b[^>]*\bid="panel-publish"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  assert.ok(row, "the panel has a Publish agent row");
+  assert.match(row, /Publish agent/);
+  assert.match(row, /\bdisabled\b/, "greyed, and the browser sends it no click");
+  assert.match(row, /type="button"/, "it can never submit the bot form");
+  assert.match(row, /<small[^>]*>[^<]*\S[^<]*<\/small>/, "it says why it cannot be used yet");
+  assert.ok(panel.indexOf('id="panel-publish"') > panel.indexOf('id="panel-fields"'), "it sits under the fields");
+  assert.ok(panel.indexOf('id="panel-publish"') < panel.indexOf('id="panel-save"'), "above Save, which stays last");
+  const script = PAGE.slice(PAGE.indexOf("<script", PAGE.indexOf(`<aside id="bot-panel"`)));
+  assert.doesNotMatch(script, /panel-publish/, "no script after the markup touches it, so it stores nothing, sends nothing and goes nowhere");
+});
