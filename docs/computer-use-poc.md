@@ -101,7 +101,7 @@ A person is the slow part, and this run did not measure a person. A guess: 2 to 
 - **A 20-step task** takes about 1.5 to 2.5 min.
 - **Run D**, as the model chose to do it, needed about 40 cards for 20 lines, so about 3 to 4.5 min. Typing 1 to 20 by hand takes under 20 s.
 
-Bearable, yes. Between an approval and the next card, no wait was longer than 4.3 s, and the total for 20 steps is a few minutes. The first card of each run came 1 to 5.7 s after the message was sent. But for any task the owner could do at the laptop, the approvals make it slower than doing it by hand: about 3 to 4 times for run A and 9 to 13 times for run D. The model can also double the number of cards on its own, as run D showed.
+Bearable, yes. Between an approval and the next card, no wait was longer than 4.3 s, and the total for 20 steps is a few minutes. The first card of each run came 1 to 5.7 s after the approval script started, which was right after the message was sent. But for any task the owner could do at the laptop, the approvals make it slower than doing it by hand: about 3 to 4 times for run A and 9 to 13 times for run D. The model can also double the number of cards on its own, as run D showed.
 
 There is a second cost. By the tenth identical `Press Return` card, a person stops looking at the screenshot. An approval that is clicked without reading protects nothing, and that weakens the main safety control of the design.
 
@@ -134,7 +134,7 @@ Needs Xvfb, openbox, Mousepad, xterm, xdotool, ImageMagick and ffmpeg, and the `
 bench/computer-use-poc/desktop.sh /tmp/poc                    # throwaway desktop on the first free display from :99, recorded
 .cursor/skills/verify-deorbital/scripts/launch.sh poc DEORBITAL_OPENROUTER_URL=https://openrouter.ai/api/v1
 node .cursor/skills/verify-deorbital/scripts/vd.mjs browser-start
-# sign in, add the OpenRouter provider, pair with client/main.ts (DEORBITAL_CLIENT_HOME and DISPLAY from /tmp/poc/desktop.env), create the bot, send a task
+# sign in, add the OpenRouter provider, pair with client/main.ts (DEORBITAL_CLIENT_HOME, plus DISPLAY and XAUTHORITY from /tmp/poc/desktop.env), create the bot, send a task
 node bench/computer-use-poc/approve-loop.mjs /tmp/poc/runA      # approve each card until the turn ends; --stop-at N presses Stop everything on card N
 node bench/computer-use-poc/summarize.mjs                      # the numbers in this doc, from results/
 bench/computer-use-poc/stop-desktop.sh /tmp/poc
