@@ -132,6 +132,13 @@ test("a line break in typed text is the Return key, which GTK text views take as
   assert.deepEqual(xev.events("KeyPress").slice(before).map((e) => e.key), ["a", "Return", "b", "Return", "c", "Return"]);
 });
 
+test("a tab in typed text is the Tab key, which a GTK text view takes as a tab", async () => {
+  await xdotool(display.env, "mousemove", "500", "500");
+  const before = xev.events("KeyPress").length;
+  ok(await act({ type: "type", text: "a\tb" }));
+  assert.deepEqual(xev.events("KeyPress").slice(before).map((e) => e.key), ["a", "Tab", "b"]);
+});
+
 test("a change of screen size is noticed, so clicks are never mapped with the old scale", async () => {
   assert.equal(await desktop.resized(), undefined);
   const smaller: X11 = { ...x, rectOf: async () => ({ x: 0, y: 0, width: 1280, height: 1024 }) };
