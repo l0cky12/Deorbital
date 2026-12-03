@@ -13,7 +13,7 @@ This directory is the maintained source for verifying what a person can do in De
 
 ## Driving conventions
 
-- Prefer ARIA roles and accessible names. Some Settings controls have none (see `settings-controls.md`); use the row text there. The settings and usage pages have stable ids (`#provider-name`, `#bot-submit`, `#sched-cron`, `#trig-name`, `#watch-url`, `#rows`); Settings shows one section at a time, so open `/settings#/settings/<slug>` first; the chat page has labelled regions (`Messages`, `Waiting for your answer`, `Notifications`) and a `Bot` panel on the right.
+- Prefer ARIA roles and accessible names. Some Settings controls have none (see `settings-controls.md`); use the row text there. The settings and usage pages have stable ids (`#provider-name`, `#bot-submit`, `#rows`); Settings shows one section at a time, so open `/settings#/settings/<slug>` first; the chat page has labelled regions (`Messages`, `Waiting for your answer`, `Notifications`) and a `Bot` panel on the right.
 - Treat every command as literal. Keep quoted names unchanged.
 - Wait on a result (`wait --text`, `wait --role`), not a fixed sleep.
 - The chat page has no `New chat` button: a bot opens its newest chat, and a new conversation starts on the bot's first message or from a wake, a trigger or a schedule. Older chats are reached through search.
@@ -37,10 +37,8 @@ Each feature file starts with an H1 and one paragraph on the user-visible behavi
 - [First-run setup](first-run-setup.md) covers the empty-app welcome steps, adding a provider (bad key, good key), creating a bot, and the first message.
 - [Chat](chat.md) covers sending, regenerate, edit, stop, search, the memory switch, attachments, the bot panel, the New bot dialog, and the bot menu (duplicate, hide, delete).
 - [Approvals](approvals.md) covers the approval card for a risky tool call, Approve and Deny, and the activity log.
-- [Schedules](schedules.md) covers adding a schedule, a bad cron time, turning it off, Run now, delete, and the finished run in the bell.
-- [Triggers](triggers.md) covers giving a bot a GitHub or signed webhook address, the one-time secret, firing a signed event, the new chat it starts, the off switch, and delete.
-- [Watches](watches.md) covers having a bot watch a page, the first check, the run a change starts, the off switch, and the address rules.
+- [Schedules](schedules.md) covers adding a schedule through the API, a bad cron time, turning it off, Run now, delete, the finished run in the bell, and the removed Schedules page.
 - [Usage and spend caps](usage-caps.md) covers per-bot spend, setting and clearing a daily cap, and the stopped bot.
-- [Settings controls](settings-controls.md) covers About me, the fallback model, memories, and the removed Tool permissions and Your data addresses.
+- [Settings controls](settings-controls.md) covers About me, the fallback model, memories through the API, and the removed Tool permissions and Your data addresses.
 - [Wake on webhook](wake-webhook.md) covers the signed HTTP call that starts a bot, and its refusals.
 - [Computer use](computer.md) covers a stand-in laptop on the signed link, pairing and secrets in Settings, Devices, the computer tool's bot settings and CLI refusal, the approval card with the marked screenshot, Stop everything, and the activity links.
