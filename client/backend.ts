@@ -4,6 +4,7 @@ import type { Button, Direction, WindowInfo } from "../src/devices/actions.ts";
 export const STOP_KEY_NAME = "Ctrl+Alt+Shift+Esc";
 /** The platform names a laptop gives the server, in its pairing claim and its hello. */
 export const LINUX_PLATFORM = "Linux X11";
+export const HYPRLAND_PLATFORM = "Linux Hyprland";
 export const WINDOWS_PLATFORM = "Windows";
 
 export type Size = { width: number; height: number };
@@ -19,7 +20,7 @@ export type WindowId = number & { readonly __brand: "WindowId" };
  * would drop it. Each rejects with `signal.reason` when `signal` aborts.
  */
 export type Backend = {
-  /** The platform the hello names: `LINUX_PLATFORM` or `WINDOWS_PLATFORM`. */
+  /** The platform the hello names: `LINUX_PLATFORM`, `HYPRLAND_PLATFORM` or `WINDOWS_PLATFORM`. */
   platform: string;
   /** The captured area, fixed for the session. `resized` says when the screen no longer matches it. */
   screen: Size;
