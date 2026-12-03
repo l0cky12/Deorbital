@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test as nodeTest } from "node:test";
 import { aimOf, type ActionResult, type AppRule, type LaptopAction, type LocateResult, type Target } from "../../src/devices/actions.ts";
 import { neverCaptureFile } from "../config.ts";
-import { createDesktop, KEYBOARD_HELD, shotSize, type Desktop } from "../desktop.ts";
+import { createDesktop, KEYBOARD_HELD, PRIVATE_WINDOWS_CHANGING, shotSize, type Desktop } from "../desktop.ts";
 import { x11Backend } from "../linux.ts";
 import { createSteps, PRIVATE_WINDOW } from "../steps.ts";
 import { connectX11, type X11 } from "../x11.ts";
@@ -299,6 +299,44 @@ test("a never-capture line that matches only a window's instance name is refused
     assert.equal(vault.events("ButtonPress").length, 0);
   } finally {
     await vault.stop();
+  }
+});
+
+test("a never-capture window that opens between the window search and the screen copy is still black", async () => {
+  writeFileSync(neverCaptureFile(home), "Login\n");
+  const real = x11Backend(x, display.env);
+  let bank: Xev | undefined;
+  // The bank window opens after the search for never-capture windows and before the copy: the race in issue #163.
+  const racing = { ...real, capture: async (...args: Parameters<typeof real.capture>) => ((bank ??= await startXev(display.env, "300x200+1500+100", "My Bank - Login")), real.capture(...args)) };
+  try {
+    const shot = ok(await createDesktop(racing, { home }).act({ type: "screenshot" }, new AbortController().signal));
+    assert.ok(bank, "the bank window opened during the screenshot");
+    const blank = await pixel(display.env, shot.screenshot.data, Math.floor(1600 / 1.5), Math.floor(200 / 1.5));
+    assert.ok(blank.r < 30 && blank.g < 30 && blank.b < 30, `the window is painted black: ${JSON.stringify(blank)}`);
+  } finally {
+    await bank?.stop();
+  }
+});
+
+test("a never-capture window that moves during every screen copy gets the screenshot refused, never sent", async () => {
+  writeFileSync(neverCaptureFile(home), "Login\n");
+  const bank = await startXev(display.env, "300x200+1500+100", "My Bank - Login");
+  const real = x11Backend(x, display.env);
+  let copies = 0;
+  const moving = {
+    ...real,
+    async capture(...args: Parameters<typeof real.capture>) {
+      copies++;
+      await xdotool(display.env, "windowmove", "--sync", bank.id, String(1500 - 100 * copies), "100");
+      return real.capture(...args);
+    },
+  };
+  try {
+    const result = await createDesktop(moving, { home }).act({ type: "screenshot" }, new AbortController().signal);
+    assert.deepEqual(result, { ok: false, error: PRIVATE_WINDOWS_CHANGING }, "no screenshot is sent");
+    assert.equal(copies, 3, "it tried again before refusing");
+  } finally {
+    await bank.stop();
   }
 });
 

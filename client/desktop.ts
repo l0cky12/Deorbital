@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Aim, LaptopAction, Screenshot, Target } from "../src/devices/actions.ts";
-import type { Backend, Point, Size } from "./backend.ts";
+import type { Backend, Point, Rect, Size, WindowId } from "./backend.ts";
 import { readNeverCapture } from "./config.ts";
 import type { Platform } from "./steps.ts";
 
@@ -8,8 +8,22 @@ import type { Platform } from "./steps.ts";
 export const MAX_SHOT = { width: 1280, height: 800 };
 /** How long the screen gets to react to input before the screenshot that follows it. */
 const SETTLE_MS = 150;
+/** How many screen copies a screenshot gets before it is refused, when never-capture windows keep opening or moving. */
+const SHOT_TRIES = 3;
+/** Why a screenshot is refused when never-capture windows kept changing during every screen copy. */
+export const PRIVATE_WINDOWS_CHANGING = "a never-capture window kept opening or moving while the screen was copied, so no screenshot was sent";
 /** Why a keyboard action is refused while a grab holds the keyboard, as an open window-manager menu does. */
 export const KEYBOARD_HELD = "another program holds the keyboard, such as an open menu, so keys would not reach the window";
+
+/** True when both searches found the same never-capture windows in the same places. */
+function sameWindows(a: Map<WindowId, Rect>, b: Map<WindowId, Rect>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, r] of a) {
+    const s = b.get(id);
+    if (!s || s.x !== r.x || s.y !== r.y || s.width !== r.width || s.height !== r.height) return false;
+  }
+  return true;
+}
 
 /** The screenshot size for a screen: the screen scaled down, never up, to fit `MAX_SHOT`. */
 export function shotSize(screen: Size): Size {
@@ -37,10 +51,20 @@ export function createDesktop(backend: Backend, opts: { home: string }) {
   /** The visible top-level windows on the owner's never-capture list, and where they are. */
   const privateWindows = (signal: AbortSignal) => backend.privateWindows(readNeverCapture(opts.home), signal);
 
-  /** The whole screen as a JPEG scaled to `shot`, with every never-capture window painted black. */
+  /**
+   * The whole screen as a JPEG scaled to `shot`, with every never-capture window painted black. The windows are found
+   * again after each copy, and the copy is kept only when they are the same, so one that opened or moved during the
+   * copy is never sent unpainted.
+   */
   async function screenshot(signal: AbortSignal): Promise<Screenshot> {
-    const data = await backend.capture(shot, [...(await privateWindows(signal)).values()], signal);
-    return { mime: "image/jpeg", data: data.toString("base64"), width: shot.width, height: shot.height };
+    let blank = await privateWindows(signal);
+    for (let tries = 0; tries < SHOT_TRIES; tries++) {
+      const data = await backend.capture(shot, [...blank.values()], signal);
+      const after = await privateWindows(signal);
+      if (sameWindows(blank, after)) return { mime: "image/jpeg", data: data.toString("base64"), width: shot.width, height: shot.height };
+      blank = after;
+    }
+    throw new Error(PRIVATE_WINDOWS_CHANGING);
   }
 
   async function carryOut(action: LaptopAction, signal: AbortSignal): Promise<void> {
