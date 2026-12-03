@@ -151,7 +151,7 @@ export async function openHyprlandBackend(opts: HyprlandBackendOptions = {}): Pr
         },
       );
     }, watchMs);
-    timer.unref();
+    // Not unref'd: whoever waits on `lost` must keep the process alive, and `close()` clears the timer.
   }
 
   return {
