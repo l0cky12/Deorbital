@@ -140,7 +140,7 @@ test("each kind of provider can be added, the key goes to the vault only, and no
   const base = await serve(LOCAL_OWNER);
   const or = await addOpenRouter(base);
   assert.equal(or.status, 201);
-  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "hasKey", "id", "kind", "name", "starterBot", "usedBy"]);
+  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "enabled", "hasKey", "id", "isDefault", "kind", "name", "starterBot", "usedBy"]);
   assert.deepEqual([or.json.name, or.json.kind, or.json.hasKey, or.json.usedBy, or.json.starterBot], ["or", "openrouter", true, [], null], "this stack has no starter bot");
 
   const claude = await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" });
@@ -606,6 +606,65 @@ test("the whole chain works through HTTP: add a provider, create a bot, chat wit
   assert.ok(!chatCall.body.includes(GOOD_KEY), "the key is not in the prompt");
   assert.ok(responses.every((r) => !r.includes(GOOD_KEY)), "the key is in no response");
   assert.deepEqual((await api(base, "GET", `/api/conversations/${conv.id}/messages`)).json.map((m: any) => m.content), ["ping?", "pong"]);
+});
+
+test("providers come with enabled and isDefault, the default switches in one write, and the default cannot be turned off", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const a = (await addOpenRouter(base, "a")).json;
+  const b = (await addOpenRouter(base, "b")).json;
+  const view = async () => (await api(base, "GET", "/api/providers")).json.map((p: any) => [p.name, p.enabled, p.isDefault]);
+  assert.deepEqual(await view(), [["a", true, true], ["b", true, false]], "the first provider is the default, and all are on");
+
+  const off = await api(base, "PUT", `/api/providers/${b.id}`, { enabled: false });
+  assert.deepEqual([off.status, off.json.enabled, off.json.isDefault], [200, false, false]);
+  assert.deepEqual(await view(), [["a", true, true], ["b", false, false]]);
+
+  const refused = await api(base, "PUT", `/api/providers/${a.id}`, { enabled: false });
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /default for new bots/);
+  assert.deepEqual(await view(), [["a", true, true], ["b", false, false]], "the refused change left the default on");
+
+  // Making an off provider the default turns it on and moves the default in the same write.
+  const made = await api(base, "PUT", "/api/settings/default-provider", { id: b.id });
+  assert.deepEqual([made.status, made.json], [200, { defaultProviderId: b.id }]);
+  assert.deepEqual(await view(), [["a", true, false], ["b", true, true]]);
+  assert.equal((await api(base, "PUT", `/api/providers/${a.id}`, { enabled: false })).status, 200, "the old default can be turned off now");
+});
+
+test("turning a provider on or off, or the default, is checked: bad bodies are 400, unknown ids are 404, and another owner's provider is 404", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const mine = (await addOpenRouter(base, "mine")).json;
+  const missing = "00000000-0000-0000-0000-000000000000";
+  const before = (await api(base, "GET", "/api/providers")).text;
+
+  for (const body of [{}, { enabled: "no" }, { enabled: null }, [true]]) assert.equal((await api(base, "PUT", `/api/providers/${mine.id}`, body)).status, 400);
+  for (const body of [{}, { id: 7 }, { id: null }, ["x"]]) assert.equal((await api(base, "PUT", "/api/settings/default-provider", body)).status, 400);
+  assert.equal((await api(base, "PUT", `/api/providers/${missing}`, { enabled: false })).status, 404);
+  assert.equal((await api(base, "PUT", "/api/settings/default-provider", { id: missing })).status, 404);
+
+  stack.vault.add(BOB, { name: "bobs", kind: "claude_cli" });
+  const bobBase = await serve(BOB);
+  assert.equal((await api(bobBase, "PUT", `/api/providers/${mine.id}`, { enabled: false })).status, 404);
+  assert.equal((await api(bobBase, "PUT", "/api/settings/default-provider", { id: mine.id })).status, 404);
+  assert.equal((await api(base, "GET", "/api/providers")).text, before, "none of that changed anything");
+  assert.deepEqual((await api(bobBase, "GET", "/api/providers")).json.map((p: any) => [p.name, p.enabled, p.isDefault]), [["bobs", true, true]]);
+});
+
+test("a provider turned off is still listed, and a bot already on it keeps its model and keeps answering", async () => {
+  const base = await serve(LOCAL_OWNER);
+  await addOpenRouter(base, "first");
+  const second = (await addOpenRouter(base, "second")).json;
+  const bot = (await api(base, "POST", "/api/bots", { name: "Streamer", instructions: "You are Streamer.", providerId: second.id, model: "stub/streamer-1" })).json;
+  assert.equal((await api(base, "PUT", `/api/providers/${second.id}`, { enabled: false })).status, 200);
+
+  const listed = (await api(base, "GET", "/api/providers")).json.find((p: any) => p.id === second.id);
+  assert.deepEqual([listed.enabled, listed.usedBy], [false, ["Streamer"]]);
+  const kept = (await api(base, "GET", `/api/bots/${bot.id}`)).json;
+  assert.deepEqual([kept.providerId, kept.model], [second.id, "stub/streamer-1"]);
+
+  const conv = (await api(base, "POST", `/api/bots/${bot.id}/conversations`, {})).json;
+  const res = await fetch(`${base}/api/conversations/${conv.id}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "ping?" }) });
+  assert.deepEqual([...(await res.text()).matchAll(/"type":"text","text":"([^"]*)"/g)].map((m) => m[1]), ["po", "ng"]);
 });
 
 test("an unexpected failure is a plain 500 that keeps its detail out of the response", async () => {

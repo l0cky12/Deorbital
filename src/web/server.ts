@@ -276,6 +276,10 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.listProviders(owner));
     } else if (at("POST", "/api/providers")) {
       json(res, 201, await settings.addProvider(owner, await readJson(req), abortOnClose(res)));
+    } else if ((m = at("PUT", `/api/providers/${ID}`))) {
+      json(res, 200, settings.setProviderEnabled(owner, m[1] as ProviderId, await readJson(req)));
+    } else if (at("PUT", "/api/settings/default-provider")) {
+      json(res, 200, settings.setDefaultProvider(owner, await readJson(req)));
     } else if (at("GET", "/api/update")) {
       json(res, 200, await updatesApi().status());
     } else if (at("GET", "/api/mcp-servers")) {

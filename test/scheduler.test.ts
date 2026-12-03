@@ -475,9 +475,9 @@ test("upgrading links each scheduled job still in line to its schedule, and leav
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA foreign_keys = ON;");
   migrate(db, before);
-  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
-  const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
-  // The bots module reads tables this old schema lacks, so the bot is written as the schema stood.
+  // The vault and the bots module read tables this old schema lacks, so the provider and the bot are written as the schema stood.
+  const provider = { id: "helper-provider" };
+  db.prepare("INSERT INTO providers (id, owner_id, name, kind) VALUES (?, ?, 'claude', 'claude_cli')").run(provider.id, LOCAL_OWNER);
   const bot = { id: "helper-bot" as BotId };
   db.prepare("INSERT INTO bots (id, owner_id, name, instructions, provider_id, model, workspace_path) VALUES (?, ?, 'Helper', '', ?, 'sonnet', ?)").run(bot.id, LOCAL_OWNER, provider.id, join(tmp, "workspaces", bot.id));
   const scheduler = createScheduler(db, createQueue(db), { get: (_owner, id) => (id === bot.id ? ({ id } as Bot) : undefined) }, { now });
