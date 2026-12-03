@@ -23,6 +23,9 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv, signal: Ab
   });
 }
 
+/** Why typing stopped part way. The Windows client says the same. */
+export const KEYBOARD_MOVED = "the keyboard moved to another window during the action, so the rest was not typed";
+
 /** Escapes text for xdotool's POSIX extended regular expressions, so a never-capture line matches as plain text. */
 const literal = (text: string): string => text.replace(/[.[\]()*+?{}|^$\\]/g, "\\$&");
 
@@ -110,8 +113,14 @@ export function x11Backend(x: X11, env: NodeJS.ProcessEnv): Backend {
       await xdotool([...mouseTo(at), "click", "--repeat", String(amount), "--delay", "30", WHEEL[direction]], signal);
     },
     async type(text, signal) {
-      // xdotool types "\n" as the Linefeed key, which GTK text views ignore, and "\r" as Return
-      await xdotool(["type", "--delay", "12", "--file", "-"], signal, text.replace(/\r?\n/g, "\r")); // on stdin, so ps never shows it
+      // One character per xdotool, checking the keyboard's window before each, so the rest never goes to a window that
+      // took the keyboard part way. xdotool types "\n" as the Linefeed key, which GTK text views ignore, and "\r" as Return
+      const target = await x.keyboardTarget();
+      for (const ch of text.replace(/\r?\n/g, "\r")) {
+        signal.throwIfAborted();
+        if ((await x.keyboardTarget()) !== target) throw new Error(KEYBOARD_MOVED);
+        await xdotool(["type", "--delay", "12", "--file", "-"], signal, ch); // on stdin, so ps never shows it
+      }
     },
     async key(keys, signal) {
       await xdotool(["key", keys], signal);
