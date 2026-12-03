@@ -115,6 +115,17 @@ export function parseUsage(v: unknown, names: { input: string; output: string; c
   return usage.inputTokens === null && usage.outputTokens === null && usage.costUsd === null ? undefined : usage;
 }
 
+const spentBy = new WeakMap<object, Usage>();
+
+/** Note on a run's error what the run spent before it failed, so the caller can still record it. Returns the error. */
+export function withSpent(err: unknown, usage: Usage | undefined): unknown {
+  if (usage && typeof err === "object" && err !== null) spentBy.set(err, usage);
+  return err;
+}
+
+/** What a failed run spent before its error, if the run said. */
+export const spentBefore = (err: unknown): Usage | undefined => (typeof err === "object" && err !== null ? spentBy.get(err) : undefined);
+
 /** Total two reports. A field stays null only when neither report had it. */
 export function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | undefined {
   if (!a || !b) return a ?? b;

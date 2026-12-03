@@ -1,4 +1,4 @@
-import { addUsage, isRecord, parseUsage, type Driver, type Image, type ModelInfo, type ToolSet, type Usage } from "./types.ts";
+import { addUsage, isRecord, parseUsage, withSpent, type Driver, type Image, type ModelInfo, type ToolSet, type Usage } from "./types.ts";
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
@@ -232,6 +232,8 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
           messages.push(screenshotMessage(shot));
         }
       }
+    } catch (err) {
+      throw withSpent(err, usage); // the rounds before the failure were paid for
     } finally {
       tools.screen?.end();
     }

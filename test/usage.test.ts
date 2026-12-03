@@ -12,7 +12,7 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { claudeDriver } from "../src/providers/claude.ts";
 import { openRouterDriver } from "../src/providers/openrouter.ts";
-import type { Providers } from "../src/providers/providers.ts";
+import { createProviders, type Providers } from "../src/providers/providers.ts";
 import type { Usage } from "../src/providers/types.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { listNotifications } from "../src/notifications/notifications.ts";
@@ -133,6 +133,36 @@ test("each answered message is recorded, and the page's numbers split today from
   assert.deepEqual(byName.Steady!.today, { runs: 1, inputTokens: 0, outputTokens: 0, costUsd: 0 });
   assert.equal(byName.Runaway!.capUsd, null);
   assert.deepEqual(usageByBot(db, BOB), [], "another owner sees none of it");
+});
+
+test("a chat tool run that fails or is stopped after two costed rounds still records what those rounds cost", async () => {
+  const db = openDb(join(tmp, "app.db"));
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const or = vault.add(LOCAL_OWNER, { name: "or", kind: "openrouter", apiKey: "sk-or-v1-fake-test-key" });
+  const bot = bots.create(LOCAL_OWNER, { name: "Tooly", instructions: "", selection: { providerId: or.id, model: "m" }, tools: [] });
+  const toolbox = { forBot: () => ({ definitions: [{ name: "t", description: "", parameters: { type: "object" } }], call: async () => "ok" }) };
+  const round = wire({
+    choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "c", type: "function", function: { name: "t", arguments: "{}" } }] } }],
+    usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.25 },
+  });
+  // Two costed tool rounds, then the third request either answers 500 or is stopped while it waits.
+  let calls = 0;
+  let third: (signal: AbortSignal) => Promise<Response> = async () => new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 });
+  const fetch = async (_url: string | URL | Request, init?: RequestInit) => (++calls % 3 === 0 ? third(init!.signal!) : round.clone());
+  const chat = createChat(db, bots, createProviders(db, vault, { openRouter: { fetch } }), toolbox);
+  const spent = () => usageByBot(db, LOCAL_OWNER).find((b) => b.botId === bot.id)!.today;
+
+  await assert.rejects(chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "go"), /OpenRouter 500: boom/);
+  assert.deepEqual(spent(), { runs: 1, inputTokens: 20, outputTokens: 10, costUsd: 0.5 }, "a failed run records its two rounds");
+
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  third = (signal) => {
+    chat.stop(LOCAL_OWNER, conv.id);
+    return Promise.reject(signal.reason);
+  };
+  await assert.rejects(chat.send(LOCAL_OWNER, conv.id, "go"), (e) => e instanceof ChatError && e.code === "stopped");
+  assert.deepEqual(spent(), { runs: 2, inputTokens: 40, outputTokens: 20, costUsd: 1 }, "a stopped run records its two rounds too");
 });
 
 test("a bot at its daily cap stops: the provider is not called, one alert is left, and a raised cap lets it run again", async () => {
