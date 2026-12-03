@@ -112,3 +112,18 @@ test("the panel shows a greyed Tables row that says why it cannot be used yet, a
   assert.doesNotMatch(row, /\bhref=|\bonclick=/, "it goes nowhere");
   assert.doesNotMatch(PAGE.slice(PAGE.lastIndexOf("<script")), /panel-tables/, "and no script listens to it or stores anything for it");
 });
+
+test("the panel has a greyed Notify me row that says why it cannot be used yet, and nothing on the page acts on it", () => {
+  const panel = section('<aside id="bot-panel"', "</aside>");
+  const row = panel.match(/<button\b[^>]*\bid="panel-notify"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(row, "the panel has a Notify me row");
+  const tag = row[0].slice(0, row[0].indexOf(">"));
+  assert.match(tag, /\bdisabled\b/, "a disabled button cannot be pressed, so the row is greyed and inert");
+  assert.doesNotMatch(tag, /\btype="submit"|\bhref=|\bformaction=/, "it neither saves the form nor goes anywhere");
+  assert.match(row[1], /Notify me/);
+  const reason = row[1].match(/<[a-z]+\b[^>]*\bclass="bf-help"[^>]*>([^<]+)</)?.[1] ?? "";
+  assert.match(reason, /\S/, "and it gives its reason in one line of help text");
+  const scripts = [...PAGE.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((x) => x[1]).join("\n");
+  assert.ok(scripts.length > 10_000, "the page's script was found");
+  assert.doesNotMatch(scripts, /panel-notify|panelNotify/, "no script reads, stores or sends anything for it");
+});
