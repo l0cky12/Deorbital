@@ -12,11 +12,13 @@ export type HttpFixtureOptions = {
   /** Answer every POST with this status and a `location` header, as a redirect would. */
   redirectTo?: string;
   /**
-   * With `reply: "sse"`, leave the stream open after the reply instead of ending it. `split-blank-line` sends the
-   * blank line that ends the reply's event in a later write. `partial-next-event` ends the write in the middle of
-   * the next event.
+   * With `reply: "sse"`, how the stream is written. `end` (the default) writes it all and ends it. The others leave
+   * it open after the reply: `open` writes it whole, `split-blank-line` sends the blank line that ends the reply's
+   * event in a later write, `partial-next-event` ends the write in the middle of the next event, `metadata-suffix`
+   * ends it with the next event's `event:` line and no `data:` yet, `cr` uses CR line endings, `crlf-split` splits
+   * a CRLF pair across two writes. `unterminated` ends the stream without the blank line after the reply.
    */
-  stream?: "open" | "split-blank-line" | "partial-next-event";
+  stream?: "end" | "open" | "split-blank-line" | "partial-next-event" | "metadata-suffix" | "cr" | "crlf-split" | "unterminated";
 };
 
 const schema = (props: Record<string, unknown> = {}) => ({ type: "object", properties: props });
@@ -57,6 +59,9 @@ export async function startHttpFixture(opts: HttpFixtureOptions = {}): Promise<{
     req.on("data", (d) => (body += d));
     req.on("end", () => {
       const msg = body === "" ? undefined : (JSON.parse(body) as { id?: number; method: string; params?: Record<string, any> });
+      // A POST that does not name both reply types is refused before it counts as seen, as the SDK servers do.
+      const accept = String(req.headers.accept);
+      if (req.method === "POST" && !(accept.includes("application/json") && accept.includes("text/event-stream"))) return void res.writeHead(406).end();
       seen.push({ method: req.method ?? "", rpc: msg ? `${msg.method}${msg.params?.name ? `:${msg.params.name}` : ""}` : undefined, headers: req.headers });
       if (opts.redirectTo) return void res.writeHead(307, { location: opts.redirectTo }).end();
       if (req.method === "DELETE") return void res.writeHead(200).end();
@@ -70,15 +75,25 @@ export async function startHttpFixture(opts: HttpFixtureOptions = {}): Promise<{
       if (opts.session && msg.method === "initialize") headers["mcp-session-id"] = "sess-1";
       if (opts.reply === "sse") {
         const note = JSON.stringify({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "working" } });
-        const events = `event: message\ndata: ${note}\n\nevent: message\ndata: ${reply}\n\n`;
+        const stream = opts.stream ?? "end";
+        const eol = stream === "cr" ? "\r" : stream === "crlf-split" ? "\r\n" : "\n";
+        const events = `event: message${eol}data: ${note}${eol}${eol}event: message${eol}data: ${reply}${eol}${eol}`;
         res.writeHead(200, { ...headers, "content-type": "text/event-stream" });
-        if (opts.stream === "split-blank-line") {
+        if (stream === "split-blank-line") {
           res.write(events.slice(0, -1));
           setTimeout(() => res.write("\n"), 40);
-        } else if (opts.stream === "partial-next-event") {
+        } else if (stream === "crlf-split") {
+          res.write(events.slice(0, -3));
+          setTimeout(() => res.write(events.slice(-3)), 40);
+        } else if (stream === "partial-next-event") {
           res.write(`${events}event: message\ndata: {"jsonrpc":"2.0","meth`);
-        } else if (opts.stream === "open") res.write(events);
-        else res.end(events);
+        } else if (stream === "metadata-suffix") {
+          res.write(`${events}event: message\n`);
+        } else if (stream === "unterminated") {
+          res.end(events.slice(0, -1));
+        } else if (stream === "end") {
+          res.end(events);
+        } else res.write(events);
       } else {
         res.writeHead(200, { ...headers, "content-type": "application/json" }).end(reply);
       }

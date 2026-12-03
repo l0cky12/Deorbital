@@ -173,7 +173,7 @@ for (const reply of ["json", "sse"] as const) {
   });
 }
 
-for (const stream of ["open", "split-blank-line", "partial-next-event"] as const) {
+for (const stream of ["open", "split-blank-line", "partial-next-event", "metadata-suffix", "cr", "crlf-split"] as const) {
   test(`remote client: a reply on an event stream the server leaves open is read as soon as it arrives (${stream})`, async () => {
     const fx = await remote({ reply: "sse", stream });
     const client = await connectHttp({ name: "rx", url: fx.url }, { ...LOCAL, startTimeoutMs: 2000, callTimeoutMs: 2000 });
@@ -181,6 +181,11 @@ for (const stream of ["open", "split-blank-line", "partial-next-event"] as const
     assert.deepEqual(await client.call("echo", { text: "hi" }), { isError: false, text: "echo: hi" });
   });
 }
+
+test("remote client: an event the stream ends without its blank line is not a reply", async () => {
+  const fx = await remote({ reply: "sse", stream: "unterminated" });
+  await assert.rejects(connectHttp({ name: "rx", url: fx.url }, LOCAL), /did not answer the request/);
+});
 
 test("remote client: a url with a username or password, or not http(s), is refused at the transport too", async () => {
   await assert.rejects(connectHttp({ name: "rx", url: "https://me:pw@x.example/mcp" }), /username or password/);
@@ -215,6 +220,9 @@ test("remote client: a call given up on, by the caller or by its timeout, is can
   await assert.rejects(waiting, /gone/);
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(cancelled(), 2);
+
+  await assert.rejects(client.call("hang", {}, AbortSignal.abort(new Error("already"))), /already/);
+  assert.equal(cancelled(), 2, "a call that never started has nothing to cancel");
 });
 
 test("remote client: an abandoned call, and a closed client, stop their requests instead of leaving them to run out", async () => {
@@ -235,6 +243,15 @@ test("remote client: an abandoned call, and a closed client, stop their requests
   await assert.rejects(closing, /stopped/);
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(await fx.connections(), 0, "closing must close the connection");
+  await client.close();
+  assert.equal(fx.seen.filter((x) => x.method === "DELETE").length, 0, "a server that opened no session gets no DELETE");
+});
+
+test("remote client: closing twice waits for the same session end, and sends one DELETE", async () => {
+  const fx = await remote({ session: true });
+  const client = await connectHttp({ name: "rx", url: fx.url }, LOCAL);
+  await Promise.all([client.close(), client.close()]);
+  assert.equal(fx.seen.filter((x) => x.method === "DELETE").length, 1);
 });
 
 test("remote client: sends only its own headers, the negotiated version after the handshake, and the session it was given", async () => {
@@ -285,20 +302,6 @@ test("remote client: a server that is down is reported and the others still conn
 
   await ok.close();
   await assert.rejects(mcp.tools.find((t) => t.tool === "echo")!.call({ text: "x" }), /could not reach the server/);
-});
-
-test("remote client: a call can be abandoned, and times out on its own", async () => {
-  const fx = await remote();
-  const client = await connectHttp({ name: "rx", url: fx.url }, { ...LOCAL, callTimeoutMs: 100 });
-  open.push(client);
-  await assert.rejects(client.call("hang", {}), /timed out/);
-
-  const stop = new AbortController();
-  const waiting = connectHttp({ name: "rx", url: fx.url }, LOCAL).then((c) => (open.push(c), c.call("hang", {}, stop.signal)));
-  await new Promise((r) => setTimeout(r, 100));
-  stop.abort(new Error("gone"));
-  await assert.rejects(waiting, /gone/);
-  await assert.rejects(client.call("hang", {}, AbortSignal.abort(new Error("already"))), /already/);
 });
 
 // ---- the toolbox: grant, approvals, untrusted output -----------------------------------------------------
