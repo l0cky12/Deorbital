@@ -1743,12 +1743,15 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 // bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** What the server takes for a new bot. A new bot starts with no tools and no skills, and the default laptop limits. */
 const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, tools: [], skills: [] });
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 /**
- * What an edit sends: only the fields that differ from the bot as it was when the form opened. A field the form does not show
- * (tools, skills, the laptop) is never in the request, and neither is one you did not touch, so a change made elsewhere meanwhile is kept.
+ * What an edit sends: only the fields that differ from the bot as it was when the panel loaded it. Tools and skills go as the
+ * whole list switched on, and only when that set changed; a new order is no change. A field you did not touch is never in the
+ * request, and neither are the laptop settings, which the panel does not show, so a change made elsewhere meanwhile is kept.
  */
 const botChanges = (stored, f) =>
-  Object.fromEntries(Object.entries({ name: f.name.trim(), instructions: f.instructions, providerId: f.providerId, model: f.model.trim() }).filter(([key, value]) => value !== stored[key]));
+  Object.fromEntries(Object.entries({ name: f.name.trim(), instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), tools: f.tools, skills: f.skills })
+    .filter(([key, value]) => (Array.isArray(value) ? !sameSet(value, stored[key]) : value !== stored[key])));
 // bot form model: end
 
 // bot panel model: start. Functions of their arguments only, so the tests run this block as the page has it.

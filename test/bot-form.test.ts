@@ -14,7 +14,9 @@ import { createSettingsApi } from "../src/web/settings.ts";
 const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
 
 type Fields = { name: string; instructions: string; providerId: string; model: string };
-type Model = { botBody(fields: Fields): Record<string, unknown>; botChanges(stored: Fields, fields: Fields): Record<string, unknown> };
+/** What the panel reads: the four fields and the tools and skills switched on, in the order the switches are listed. */
+type Edit = Fields & { tools: string[]; skills: string[] };
+type Model = { botBody(fields: Fields): Record<string, unknown>; botChanges(stored: Edit, fields: Edit): Record<string, unknown> };
 /** The bot form's model, run as the page has it: the block between its markers, with no DOM. */
 function model(): Model {
   const start = PAGE.indexOf("// bot form model: start");
@@ -78,14 +80,38 @@ test("what the form sends is what the server stores: the bot is created with no 
   }
 });
 
+const EDIT = { ...FIELDS, tools: ["http_request", "memory"], skills: ["triage"] };
+
 test("an edit sends only what changed, and nothing when nothing did", () => {
-  assert.deepEqual(local(m.botChanges(FIELDS, FIELDS)), {});
-  assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, name: "  Helper  " })), {}, "the server trims a name, so a padded copy of the same name is no change");
-  assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, name: "Scout" })), { name: "Scout" });
-  assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, providerId: "p2", model: "opus" })), { providerId: "p2", model: "opus" });
+  assert.deepEqual(local(m.botChanges(EDIT, EDIT)), {});
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, name: "  Helper  " })), {}, "the server trims a name, so a padded copy of the same name is no change");
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, name: "Scout" })), { name: "Scout" });
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, providerId: "p2", model: "opus" })), { providerId: "p2", model: "opus" });
 });
 
-test("renaming a bot with tools, a skill and the computer tool on, through the form's own request, changes the name and nothing else", () => {
+test("an edit sends the tools only when the set of tools changed, as the whole list switched on", () => {
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, tools: ["memory", "http_request"] })), {}, "the same tools in another order are no change");
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, tools: ["http_request", "memory", "computer"] })), { tools: ["http_request", "memory", "computer"] });
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, tools: ["memory"] })), { tools: ["memory"] });
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, tools: [] })), { tools: [] }, "switching every tool off sends an empty list");
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, tools: ["http_request", "ask_user"] })), { tools: ["http_request", "ask_user"] }, "one off and one on, same count");
+});
+
+test("an edit sends the skills only when the set of skills changed, as the whole list switched on", () => {
+  const two = { ...EDIT, skills: ["triage", "digest"] };
+  assert.deepEqual(local(m.botChanges(two, { ...two, skills: ["digest", "triage"] })), {}, "the same skills in another order are no change");
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, skills: ["triage", "digest"] })), { skills: ["triage", "digest"] });
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, skills: [] })), { skills: [] });
+  assert.deepEqual(local(m.botChanges(EDIT, { ...EDIT, name: "Scout", skills: [] })), { name: "Scout", skills: [] }, "and with a rename, both go");
+});
+
+const LAPTOP = { deviceId: "laptop-1", maxSteps: 77, maxMinutes: 33, maxSpendUsd: 1.5, allowedApps: [{ app: "gedit" }, { app: "firefox", title: "GitHub" }] };
+type Settings = ReturnType<typeof createSettingsApi>;
+/**
+ * A bot with tools, the skill "triage" and the computer tool on, with its own laptop limits, in a throwaway app whose
+ * skills folder has "triage" and "digest". `run` gets the settings API and the bot as the API shows it.
+ */
+function withDriver(run: (settings: Settings, before: ReturnType<Settings["getBot"]>) => void): void {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-bot-edit-"));
   const db = openDb(join(tmp, "app.db"));
   try {
@@ -94,7 +120,7 @@ test("renaming a bot with tools, a skill and the computer tool on, through the f
     const unused = (): never => {
       throw new Error("not used by this test");
     };
-    const skills = { dir: join(tmp, "skills"), list: () => [{ name: "triage", description: "Sort incoming mail" }] };
+    const skills = { dir: join(tmp, "skills"), list: () => [{ name: "triage", description: "Sort incoming mail" }, { name: "digest", description: "Sum up a day" }] };
     const settings = createSettingsApi({ vault, bots, skills, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } });
     const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
     db.prepare("INSERT INTO devices (id, owner_id, name, platform, secret, created_at) VALUES ('laptop-1', ?, 'Test laptop', 'Linux', x'00', '2026-12-02T10:00:00Z')").run(LOCAL_OWNER);
@@ -105,25 +131,53 @@ test("renaming a bot with tools, a skill and the computer tool on, through the f
       model: "sonnet",
       tools: ["http_request", "memory", "computer"],
       skills: ["triage"],
-      computer: { deviceId: "laptop-1", maxSteps: 77, maxMinutes: 33, maxSpendUsd: 1.5, allowedApps: [{ app: "gedit" }, { app: "firefox", title: "GitHub" }] },
+      computer: LAPTOP,
     });
     const before = local(settings.getBot(LOCAL_OWNER, made.id));
     assert.deepEqual(before.tools, ["http_request", "memory", "computer"], "the bot starts with the tools the test checks for");
-
-    const stored = { name: before.name, instructions: before.instructions, providerId: before.providerId, model: before.model };
-    const changes = m.botChanges(stored, { ...stored, name: "Renamed" });
-    assert.deepEqual(local(changes), { name: "Renamed" });
-    const after = local(settings.updateBot(LOCAL_OWNER, made.id, changes));
-
-    assert.equal(after.name, "Renamed");
-    assert.deepEqual(after.tools, before.tools);
-    assert.deepEqual(after.skills, before.skills);
-    assert.deepEqual(after.computer, before.computer);
-    assert.deepEqual(after.computer, { deviceId: "laptop-1", maxSteps: 77, maxMinutes: 33, maxSpendUsd: 1.5, allowedApps: [{ app: "gedit" }, { app: "firefox", title: "GitHub" }] });
-    assert.deepEqual({ ...after, name: before.name }, before, "every other field of the bot, as the API shows it, is the same");
-    assert.deepEqual(local(settings.getBot(LOCAL_OWNER, made.id)), after, "and it is what is stored");
+    assert.deepEqual(before.skills, ["triage"]);
+    assert.deepEqual(before.computer, LAPTOP);
+    run(settings, before);
   } finally {
     db.close();
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+/** What the panel shows for `bot`: its four fields and the tools and skills switched on. */
+const shown = (bot: Edit): Edit => ({ name: bot.name, instructions: bot.instructions, providerId: bot.providerId, model: bot.model, tools: [...bot.tools], skills: [...bot.skills] });
+
+test("renaming a bot with tools, a skill and the computer tool on, through the form's own request, changes the name and nothing else", () => {
+  withDriver((settings, before) => {
+    const changes = m.botChanges(before, { ...shown(before), name: "Renamed" });
+    assert.deepEqual(local(changes), { name: "Renamed" });
+    const after = local(settings.updateBot(LOCAL_OWNER, before.id, changes));
+
+    assert.equal(after.name, "Renamed");
+    assert.deepEqual(after.tools, before.tools);
+    assert.deepEqual(after.skills, before.skills);
+    assert.deepEqual(after.computer, LAPTOP);
+    assert.deepEqual({ ...after, name: before.name }, before, "every other field of the bot, as the API shows it, is the same");
+    assert.deepEqual(local(settings.getBot(LOCAL_OWNER, before.id)), after, "and it is what is stored");
+  });
+});
+
+test("what the panel sends for tools and skills is what the server stores, and the laptop limits and every other field stay", () => {
+  withDriver((settings, before) => {
+    // Memory switched off, and the skill "digest" on, as the switches list them.
+    const changes = m.botChanges(before, { ...shown(before), tools: ["http_request", "computer"], skills: ["triage", "digest"] });
+    assert.deepEqual(local(changes), { tools: ["http_request", "computer"], skills: ["triage", "digest"] });
+    const after = local(settings.updateBot(LOCAL_OWNER, before.id, changes));
+
+    const sorted = (names: readonly string[]): string[] => [...names].sort();
+    assert.deepEqual(sorted(after.tools), ["computer", "http_request"], "the server keeps the set it was sent; its order is its own");
+    assert.deepEqual(sorted(after.skills), ["digest", "triage"]);
+    assert.deepEqual(after.computer, LAPTOP, "the request has no laptop settings, so the stored ones stay");
+    assert.deepEqual({ ...after, tools: before.tools, skills: before.skills }, before, "every other field of the bot, as the API shows it, is the same");
+    assert.deepEqual(local(settings.getBot(LOCAL_OWNER, before.id)), after, "and it is what is stored");
+
+    // Back to how it was: the panel now holds the server's answer, and switching both back sends both back.
+    const undo = m.botChanges(after, { ...shown(after), tools: ["http_request", "memory", "computer"], skills: ["triage"] });
+    assert.deepEqual(local(undo), { tools: ["http_request", "memory", "computer"], skills: ["triage"] });
+    assert.deepEqual(local(settings.updateBot(LOCAL_OWNER, before.id, undo)), before);
+  });
 });
