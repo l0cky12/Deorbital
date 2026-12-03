@@ -1,5 +1,6 @@
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { powershellPath } from "./windows.ts";
 import { parseDisplay, X11Error } from "./x11.ts";
 
 const TOOLS = [
@@ -24,7 +25,11 @@ function onPath(command: string, path: string): boolean {
 
 /** Why this laptop cannot run the client, one sentence each, or an empty list when it can. */
 export function preflight(env: NodeJS.ProcessEnv, uid: number, platform: NodeJS.Platform = process.platform): string[] {
-  if (platform !== "linux") return [`This client runs on Linux with X11, and this is ${platform}.`];
+  if (platform === "win32") {
+    const powershell = powershellPath(env);
+    return existsSync(powershell) ? [] : [`The client needs Windows PowerShell, which Windows 10 and 11 include, and it is not at ${powershell}.`];
+  }
+  if (platform !== "linux") return [`This client runs on Linux with X11 and on Windows, and this is ${platform}.`];
   const problems: string[] = [];
   if (uid === 0) problems.push("Do not run the client as root. Run it as the user who is signed in to the desktop, so the bot gets no more power than that user has.");
   if (env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === "wayland") {

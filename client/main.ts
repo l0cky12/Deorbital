@@ -1,4 +1,4 @@
-// The Deorbital laptop client for Linux on X11. Node 22.18 or newer, no npm packages.
+// The Deorbital laptop client for Linux on X11 and for Windows. Node 22.18 or newer, no npm packages.
 //   node client/main.ts pair <server URL> <pairing code> [--name <laptop name>]
 //   node client/main.ts run
 import { accessSync, constants, mkdirSync } from "node:fs";
@@ -6,16 +6,17 @@ import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 import { InvalidAction, parseStep, type ActionResult, type LocateResult } from "../src/devices/actions.ts";
 import { clientHome, ensureNeverCapture, neverCaptureFile, readPairing, writePairing, type Pairing } from "./config.ts";
-import { LINUX_PLATFORM, STOP_KEY_NAME, type Backend } from "./backend.ts";
+import { LINUX_PLATFORM, STOP_KEY_NAME, WINDOWS_PLATFORM, type Backend } from "./backend.ts";
 import { createDesktop } from "./desktop.ts";
 import { createLinkClient, LinkClientError, type ServerMessage } from "./link.ts";
 import { x11Backend } from "./linux.ts";
 import { preflight } from "./preflight.ts";
+import { openWindowsBackend } from "./windows.ts";
 import { createSteps, stepInWords } from "./steps.ts";
 import { connectX11 } from "./x11.ts";
 
 /** The platform this client claims to the server, before any backend is open. */
-const PLATFORM = LINUX_PLATFORM;
+const PLATFORM = process.platform === "win32" ? WINDOWS_PLATFORM : LINUX_PLATFORM;
 const USAGE = `Usage:
   node client/main.ts pair <server URL> <pairing code> [--name <laptop name>]
   node client/main.ts run`;
@@ -85,8 +86,10 @@ async function openBackend(): Promise<Backend> {
   switch (process.platform) {
     case "linux":
       return x11Backend(await connectX11(process.env), process.env);
+    case "win32":
+      return openWindowsBackend(process.env);
     default:
-      throw new Error(`This client runs on Linux with X11, and this is ${process.platform}.`);
+      throw new Error(`This client runs on Linux with X11 and on Windows, and this is ${process.platform}.`);
   }
 }
 

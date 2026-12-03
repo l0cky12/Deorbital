@@ -2,9 +2,11 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-/** Where this laptop keeps its pairing and its never-capture list. `DEORBITAL_CLIENT_HOME` moves it, for tests. */
-export function clientHome(env: NodeJS.ProcessEnv = process.env): string {
-  return env.DEORBITAL_CLIENT_HOME || join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "deorbital-client");
+/** Where this laptop keeps its pairing and its never-capture list: `%APPDATA%` on Windows. `DEORBITAL_CLIENT_HOME` moves it, for tests. */
+export function clientHome(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  if (env.DEORBITAL_CLIENT_HOME) return env.DEORBITAL_CLIENT_HOME;
+  const config = platform === "win32" ? env.APPDATA || join(homedir(), "AppData", "Roaming") : env.XDG_CONFIG_HOME || join(homedir(), ".config");
+  return join(config, "deorbital-client");
 }
 
 /**
