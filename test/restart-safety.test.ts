@@ -128,6 +128,15 @@ function release(): void {
   }
 }
 
+/**
+ * A cron whose next run is about 12 hours away, in the same time zone the app reads it in. The schedule is made due
+ * by hand below, so its next real run must not come round while a test runs (#244, #252). A fixed `0 8 * * *` did,
+ * for any run that crossed 08:00 local.
+ */
+function farFromNow(): string {
+  return `0 ${(new Date().getHours() + 12) % 24} * * *`;
+}
+
 /** A bot on the fake OpenRouter, with a schedule for it that is already due. */
 function seed(): Bot {
   const db = openDb(join(tmp, "app.db"));
@@ -135,7 +144,7 @@ function seed(): Bot {
   const provider = vault.add(LOCAL_OWNER, { name: "OpenRouter", kind: "openrouter", apiKey: "test-key" });
   const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
   const bot = bots.create(LOCAL_OWNER, { name: "Builder", instructions: "Be brief.", selection: { providerId: provider.id, model: "m" }, tools: [] });
-  createScheduler(db, createQueue(db), bots).create(LOCAL_OWNER, { botId: bot.id, cron: "0 8 * * *", prompt: PROMPT });
+  createScheduler(db, createQueue(db), bots).create(LOCAL_OWNER, { botId: bot.id, cron: farFromNow(), prompt: PROMPT });
   db.exec("UPDATE schedules SET next_run_at = '2000-01-01T00:00:00.000Z'");
   db.close();
   return bot;
