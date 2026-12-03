@@ -430,6 +430,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #panel-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #panel-fields { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
   #panel-files { width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--muted); opacity: 1; font: inherit; text-align: left; cursor: default; } /* a placeholder: greyed, with its reason, and nothing behind it */
+  /* A row for something that is not built yet: shown, greyed, with its reason, and it does nothing (a locked first-run step looks the same). */
+  .panel-row { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 0; width: 100%; margin-top: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--muted); text-align: left; cursor: default; }
+  .panel-row:disabled { opacity: 1; } /* greyed by its muted text, not by dimming it, so the reason keeps its contrast */
+  .panel-row small { font-size: 13px; line-height: 20px; }
   .panel-actions { flex: none; display: flex; justify-content: flex-end; margin-top: 16px; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
@@ -557,6 +561,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
           <button id="panel-files" class="bf-row" type="button" disabled><span class="bf-name"><span>Files</span><span class="bf-help">Not available yet: what Files does is still to be decided.</span></span></button>
         </div>
       </fieldset>
+      <button id="panel-publish" class="panel-row" type="button" disabled>Publish agent<small>Not yet. It needs a privacy review first.</small></button>
       <p id="panel-status" role="status">Loading…</p>
       <div class="panel-actions">
         <button id="panel-save" class="primary" type="submit" disabled>Save</button>
