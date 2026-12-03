@@ -101,12 +101,25 @@ test("scheduled backups take one at start when none exists, then one each interv
   const errors: Error[] = [];
   const schedule = startBackups(live, { dir, everyMs: 40, keep: 100, onError: (e) => errors.push(e) });
   await until(() => listBackups(dir).length >= 3);
-  schedule.stop();
+  await schedule.stop();
   const count = listBackups(dir).length;
   assert.ok(count >= 3, `expected a start backup plus ticks, got ${count}`);
   await new Promise((r) => setTimeout(r, 120));
   assert.equal(listBackups(dir).length, count, "no backups after stop");
   assert.deepEqual(errors, []);
+  live.close();
+});
+
+test("stop() calls off a backup already in progress, and leaves no backup or partial file", async () => {
+  const live = openDb(join(tmp, "app.db"));
+  const dir = join(tmp, "backups");
+  const errors: Error[] = [];
+  // No backup exists, so the start backup begins at once and is still copying when stop() is called.
+  const schedule = startBackups(live, { dir, everyMs: 3_600_000, onError: (e) => errors.push(e) });
+  await schedule.stop();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(readdirSync(dir), [], "no backup finished after stop, and no partial file is left");
+  assert.deepEqual(errors, [], "a called-off backup is not an error");
   live.close();
 });
 
@@ -118,12 +131,12 @@ test("a recent backup means no extra one at start, and an old one means a backup
 
   const recent = startBackups(live, { dir, everyMs: 3_600_000, onError: noop, now: () => at("2026-12-01T00:30:00.000Z") });
   await new Promise((r) => setTimeout(r, 100));
-  recent.stop();
+  await recent.stop();
   assert.equal(listBackups(dir).length, 1, "the last backup is 30 minutes old, so the hourly one is not due");
 
   const stale = startBackups(live, { dir, everyMs: 3_600_000, onError: noop, now: () => at("2026-12-01T05:00:00.000Z") });
   await until(() => listBackups(dir).length === 2);
-  stale.stop();
+  await stale.stop();
   assert.deepEqual(listBackups(dir), ["app-20261201T000000000Z.db", "app-20261201T050000000Z.db"]);
   live.close();
 });
@@ -135,7 +148,7 @@ test("a failed backup goes to onError, and the schedule keeps running", async ()
   const errors: Error[] = [];
   const schedule = startBackups(live, { dir: blocked, everyMs: 30, onError: (e) => errors.push(e) });
   await until(() => errors.length >= 2);
-  schedule.stop();
+  await schedule.stop();
   assert.ok(errors.length >= 2, "it tried again after failing");
   live.close();
 });

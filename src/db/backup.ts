@@ -30,13 +30,19 @@ export const listBackups = (dir: string): string[] => {
  * it copies a point in time, WAL included, not a torn file). It writes a `.partial` file and renames it
  * when whole, so a crash never leaves something that looks like a backup and is not. Then it keeps only
  * the newest `keep` backups and removes stale `.partial` files. Running it twice is safe.
+ * If `signal` aborts while the copy runs, the copy is deleted instead of becoming a backup, and it throws
+ * the signal's reason.
  */
-export async function backupNow(db: DatabaseSync, dir: string, opts: { keep?: number; now?: Date } = {}): Promise<string> {
+export async function backupNow(db: DatabaseSync, dir: string, opts: { keep?: number; now?: Date; signal?: AbortSignal } = {}): Promise<string> {
   mkdirSync(dir, { recursive: true });
   const name = `app-${stamp(opts.now ?? new Date())}.db`;
   const final = join(dir, name);
   const partial = `${final}${PARTIAL}`;
   await backup(db, partial);
+  if (opts.signal?.aborted) {
+    rmSync(partial, { force: true });
+    opts.signal.throwIfAborted();
+  }
   renameSync(partial, final);
 
   for (const f of readdirSync(dir)) if (f.endsWith(PARTIAL)) rmSync(join(dir, f), { force: true });
@@ -80,30 +86,41 @@ export function restoreBackup(file: string, dest: string): void {
  * that was off for a day does not wait a full interval for its first backup. A failed backup goes to
  * `onError` and the next tick tries again. This timer is the seam for the scheduler (#19): that
  * scheduler can drop the timer and call `backupNow` on a cron entry instead.
+ * `stop()` calls off a backup in progress, so no backup is written after it, and resolves once that
+ * backup's copy is deleted. Close `db` only after it resolves.
  */
 export function startBackups(
   db: DatabaseSync,
   opts: { dir: string; everyMs: number; keep?: number; onError: (err: Error) => void; now?: () => Date },
-): { stop(): void } {
+): { stop(): Promise<void> } {
   const now = opts.now ?? (() => new Date());
-  let running = false;
+  const stopping = new AbortController();
+  let running: Promise<void> | undefined;
   const tick = async (onlyIfDue: boolean) => {
-    if (running) return;
-    running = true;
     try {
       const newest = listBackups(opts.dir).at(-1);
       if (!onlyIfDue || newest === undefined || now().getTime() - takenAt(newest) >= opts.everyMs) {
-        await backupNow(db, opts.dir, { keep: opts.keep, now: now() });
+        await backupNow(db, opts.dir, { keep: opts.keep, now: now(), signal: stopping.signal });
       }
     } catch (err) {
-      opts.onError(err as Error);
-    } finally {
-      running = false;
+      if (err !== stopping.signal.reason) opts.onError(err as Error);
     }
   };
+  const run = (onlyIfDue: boolean) => {
+    if (running) return;
+    running = tick(onlyIfDue).finally(() => {
+      running = undefined;
+    });
+  };
 
-  void tick(true);
-  const timer = setInterval(() => void tick(false), opts.everyMs);
+  run(true);
+  const timer = setInterval(() => run(false), opts.everyMs);
   timer.unref();
-  return { stop: () => clearInterval(timer) };
+  return {
+    stop: async () => {
+      clearInterval(timer);
+      stopping.abort();
+      await running;
+    },
+  };
 }
