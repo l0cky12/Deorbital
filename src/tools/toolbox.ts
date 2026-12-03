@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { asksForEveryTool, checkTool, getApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
+import { asksForEveryTool, checkTool, getApproval, listRules, type Risk, type RunSource } from "../approvals/approvals.ts";
 import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
 import type { ToolName } from "../bots/tools.ts";
@@ -58,6 +58,8 @@ type Prepared =
       summary: string;
       /** What the approval card shows besides the summary. */
       approval?: unknown;
+      /** The owner's earlier answer in this run covers this call, so no card is shown. A `block` rule still blocks. */
+      covered?: boolean;
       run(): unknown;
       /** Fields the activity entry keeps besides the summary, read once the call ended. An `outcome` here replaces the toolbox's. */
       logged?(): Record<string, unknown>;
@@ -277,7 +279,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
       const computer =
         opts.computer && bot.tools.includes(COMPUTER_TOOL) && (!helper || HELPER_ALLOWED.computer)
-          ? createComputerTool({ db, ...opts.computer }, { owner, bot, signal })
+          ? createComputerTool({ db, ...opts.computer }, { owner, bot, signal, keyPass: !asksForEveryTool(turn.source) })
           : undefined;
       const tools = bot.tools.filter(
         (name): name is BuiltinTool =>
@@ -308,14 +310,17 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         if (!prepared.ok) return JSON.stringify(prepared);
 
         const subject = { ownerId: owner, botId: bot.id, tool: tool.ruleTool ?? name };
-        const log = (outcome: Outcome): void =>
-          void recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome, ...prepared.logged?.() } });
+        const log = (outcome: Outcome): void => {
+          if (outcome === "blocked" || outcome === "denied" || outcome === "timed_out") computer?.endPass();
+          recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome, ...prepared.logged?.() } });
+        };
         const verdict = checkTool(db, {
           ...subject,
           risk: tool.risk,
           summary: prepared.summary,
           detail: prepared.approval,
           requireApproval: asksForEveryTool(turn.source) || tool.alwaysAsk === true,
+          covered: prepared.covered,
         });
         if (verdict.outcome === "block") {
           log("blocked");
@@ -337,6 +342,10 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
           if (decision === "denied") {
             log("denied");
             return refused("denied", "your owner denied this call");
+          }
+          if (listRules(db, { ownerId: owner, botId: bot.id }).get(subject.tool) === "block") {
+            log("blocked"); // set while the card waited
+            return refused("blocked", "your owner does not allow this tool");
           }
         }
 

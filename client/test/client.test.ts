@@ -68,8 +68,9 @@ async function pairAndRun(): Promise<DeviceId> {
   return id;
 }
 
-const EVENT_LOG = { title: "Event log", class: "Xev", program: "" };
-const actStep = (action: LaptopAction) => ({ type: "act", action, allowed: [{ app: "Xev" }], approved: aimOf(action) ? EVENT_LOG : null });
+/** The xev window that covers the screen, as the laptop describes it. */
+const eventLog = () => ({ id: xev.id, title: "Event log", class: "Xev", program: "" });
+const actStep = (action: LaptopAction) => ({ type: "act", action, allowed: [{ app: "Xev" }], approved: aimOf(action) ? eventLog() : null });
 
 const typedA = (): number => xev.events("KeyPress").filter((e) => e.key === "a").length;
 
@@ -150,8 +151,8 @@ test("pair, connect with the platform and screen size, show the banner, and carr
   assert.match(running!.output(), /Doing \{"type":"click","x":640,"y":360\}/, "the owner can read each action in the terminal");
 
   const located = await session.act({ type: "locate", aim: { x: 640, y: 360 } });
-  assert.deepEqual(located, { ok: true, target: { title: "Event log", class: "Xev", program: "" } }, "the server can ask which window an action would reach");
-  const outside = parseActionResult(await session.act({ type: "act", action: { type: "click", x: 640, y: 360 }, allowed: [{ app: "firefox" }], approved: EVENT_LOG }));
+  assert.deepEqual(located, { ok: true, target: eventLog() }, "the server can ask which window an action would reach");
+  const outside = parseActionResult(await session.act({ type: "act", action: { type: "click", x: 640, y: 360 }, allowed: [{ app: "firefox" }], approved: eventLog() }));
   assert.equal(outside.ok, false, "the laptop refuses an app the bot may not use, whatever the server asked");
   assert.equal(xev.events("ButtonPress").length, 2);
 

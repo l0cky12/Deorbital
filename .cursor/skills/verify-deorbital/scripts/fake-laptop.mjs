@@ -2,7 +2,7 @@
 // A stand-in laptop on Deorbital's signed link, for driving the computer tool without a real laptop client.
 //   node fake-laptop.mjs <app url> <pairing code> <screenshot.jpg> [width] [height]
 // It claims the code, opens the signed stream, and answers every action with the same JPEG, signed with its own key.
-// Every point and the keyboard are in one window, FAKE_WINDOW (JSON {"title","class","program"}), by default a text
+// Every point and the keyboard are in one window, FAKE_WINDOW (JSON {"id","title","class","program"}), by default a text
 // editor.
 // Each step it receives is printed as one JSON line, so the log is the record of what the bot did. A secret's value
 // is printed only as the first 12 hex digits of its SHA-256, so the log proves it arrived without holding it.
@@ -16,7 +16,7 @@ if (!base || !code || !imagePath) {
   process.exit(2);
 }
 const jpeg = readFileSync(imagePath).toString("base64");
-const WINDOW = JSON.parse(process.env.FAKE_WINDOW ?? '{"title":"Untitled Document 1 - gedit","class":"Gedit","program":"gedit"}');
+const WINDOW = JSON.parse(process.env.FAKE_WINDOW ?? '{"id":"4194792","title":"Untitled Document 1 - gedit","class":"Gedit","program":"gedit"}');
 const lower = (s) => s.toLowerCase();
 const allows = (rules, w) =>
   rules.some((r) => (lower(r.app) === lower(w.class) || lower(r.app) === lower(w.program)) && (r.title === undefined || lower(w.title).includes(lower(r.title))));

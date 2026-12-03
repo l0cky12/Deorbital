@@ -778,6 +778,10 @@ async function refreshWaiting() {
     const t = detail.target;
     if (t === null) return [];
     const where = el("span", {}, "In ", el("strong", { textContent: t.program || t.class || "an unnamed program" }), t.title ? ", window “" + t.title + "”" : "", ".");
+    if (detail.withoutCard > 0) {
+      const times = detail.withoutCard === 1 ? "once more" : "up to " + detail.withoutCard + " more times";
+      return [where, el("span", { textContent: "Approving also lets the bot press editing keys and ctrl or shift shortcuts, such as Return or ctrl+s, in this window without asking, " + times + " this run. Typing text still asks." })];
+    }
     if (detail.action.type !== "type_secret") return [where];
     return [where, el("strong", { textContent: "Approve only if the field the cursor is in hides what is typed, as a password field does. Later screenshots show the screen as it is." })];
   };

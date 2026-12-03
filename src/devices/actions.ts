@@ -57,8 +57,11 @@ export const ACTION_LIMITS = {
   ruleChars: 200,
 } as const;
 
-/** A top-level window as the laptop sees it: its title, its class (WM_CLASS on X11), and the name of its program. */
-export type WindowInfo = { title: string; class: string; program: string };
+/**
+ * A top-level window as the laptop sees it: the laptop's own id for it (the X11 window id), which stays the same while
+ * its title changes, its title, its class (WM_CLASS on X11), and the name of its program.
+ */
+export type WindowInfo = { id: string; title: string; class: string; program: string };
 
 /** The window an action reaches. Null when it reaches none, such as a click on the bare desktop. */
 export type Target = WindowInfo | null;
@@ -92,9 +95,9 @@ export function allows(rules: readonly AppRule[], target: Target): boolean {
 /** A window in words, for the approval card, the activity log and refusals. */
 export const windowName = (w: WindowInfo): string => `${w.program || w.class || "an unnamed program"}${w.title ? `: "${w.title}"` : ""}`;
 
-/** True when `a` and `b` are the same window as far as the bot can tell: same title, class and program, or both none. */
+/** True when `a` and `b` are the same window, showing the same title: same id, title, class and program, or both none. */
 export const sameWindow = (a: Target, b: Target): boolean =>
-  a === null || b === null ? a === b : a.title === b.title && a.class === b.class && a.program === b.program;
+  a === null || b === null ? a === b : a.id === b.id && a.title === b.title && a.class === b.class && a.program === b.program;
 
 /**
  * What the server sends a laptop for one action. `approved` is the window the owner saw on the approval card, from the
@@ -224,8 +227,8 @@ function windowText(v: unknown, name: string): string {
 function parseTarget(raw: unknown): Target {
   if (raw === null) return null;
   if (!isObject(raw)) throw new InvalidAction("target must be a window or null");
-  onlyFields(raw, ["title", "class", "program"], "a target");
-  return { title: windowText(raw.title, "title"), class: windowText(raw.class, "class"), program: windowText(raw.program, "program") };
+  onlyFields(raw, ["id", "title", "class", "program"], "a target");
+  return { id: text(raw.id, "id", 64), title: windowText(raw.title, "title"), class: windowText(raw.class, "class"), program: windowText(raw.program, "program") };
 }
 
 function parseAim(raw: unknown): Aim {

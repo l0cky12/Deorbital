@@ -63,7 +63,7 @@ export const xdotool = async (env: NodeJS.ProcessEnv, ...args: string[]): Promis
 export type XEvent = { type: string; root?: { x: number; y: number }; button?: number; key?: string; state?: number };
 
 /** An xev window and the events it logged, read from xev's own output. */
-export type Xev = { events(type?: string): XEvent[]; stop(): Promise<void> };
+export type Xev = { id: string; events(type?: string): XEvent[]; stop(): Promise<void> };
 
 /**
  * Opens an xev window at `geometry` (such as `400x300+10+20`) titled `title`, once it is on screen. xev sets no window
@@ -94,6 +94,7 @@ export async function startXev(env: NodeJS.ProcessEnv, geometry: string, title: 
   const id = (await xdotool(env, "search", "--name", `^${title}$`)).trim().split("\n")[0]!;
   await xdotool(env, "set_window", "--class", windowClass, "--classname", instance, id);
   return {
+    id,
     events: (type) => parse().filter((e) => !type || e.type === type),
     async stop() {
       if (xev.exitCode !== null) return;
