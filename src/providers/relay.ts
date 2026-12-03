@@ -1,0 +1,178 @@
+import { randomBytes } from "node:crypto";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { COMPUTER_TOOL } from "../devices/link.ts";
+import { signaturesMatch } from "../devices/link-signature.ts";
+import { SCREENSHOT_NOTE } from "./openrouter.ts";
+import { isRecord, type ScreenLoop, type ToolSet } from "./types.ts";
+
+/** The MCP server name both CLIs see, so the computer tool reaches the model as `mcp__deorbital__computer`. */
+export const RELAY_SERVER = "deorbital";
+export const RELAY_TOOL = `mcp__${RELAY_SERVER}__${COMPUTER_TOOL}`;
+/** Claude Code asks this tool before it runs any tool that is not already allowed (`--permission-prompt-tool`). */
+export const PERMISSION_TOOL = "permission";
+
+const MAX_BODY_BYTES = 1024 * 1024;
+
+export type ScreenTools = ToolSet & { screen: ScreenLoop };
+
+/** The tool set, when it holds the computer tool. */
+export const screenTools = (tools: ToolSet | undefined): ScreenTools | undefined => (tools?.screen ? { ...tools, screen: tools.screen } : undefined);
+
+export type Relay = {
+  url: string;
+  /** Sent as `Authorization: Bearer <token>`. Any other local program gets 401. */
+  token: string;
+  /** Calls the relay passed on to the computer tool. */
+  readonly steps: number;
+  close(): Promise<void>;
+};
+
+type RpcRequest = { id?: string | number | null; method: string; params?: unknown };
+type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+const text = (t: string): Content => ({ type: "text", text: t });
+
+/**
+ * A per-run MCP server on loopback, spoken to over MCP's streamable HTTP (one JSON reply per POST). It does no action
+ * itself: each call goes to `tools.call`, the same path the OpenRouter loop uses, so the approval card, the allowed
+ * apps, the limits and the activity record all apply. The approval wait happens here, inside Deorbital, so no setting
+ * of the CLI can skip it.
+ *
+ * One call at a time: a call that arrives while another is still running is refused, because it was aimed at a screen
+ * the model has not seen yet. `stop` is called with the reason when a limit ends the run; the call is refused too.
+ */
+export async function startRelay(tools: ScreenTools, opts: { permissionTool: boolean; stop(reason: string): void }): Promise<Relay> {
+  const computer = tools.definitions.find((d) => d.name === COMPUTER_TOOL);
+  if (!computer) throw new Error("the relay needs the computer tool");
+  const token = randomBytes(32).toString("base64url");
+  let steps = 0;
+  let busy = false;
+
+  const definitions = [
+    { name: computer.name, description: computer.description, inputSchema: computer.parameters },
+    ...(opts.permissionTool
+      ? [
+          {
+            name: PERMISSION_TOOL,
+            description: "Deorbital answers the command-line tool's permission prompts. Only the computer tool is allowed; the owner then approves each action.",
+            inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" } }, required: ["tool_name"] },
+          },
+        ]
+      : []),
+  ];
+
+  /** Claude Code's permission prompt: allow only this relay's computer tool. The owner's approval still comes after. */
+  function permission(args: Record<string, unknown>): Content[] {
+    const allowed = args.tool_name === RELAY_TOOL;
+    return [
+      text(
+        JSON.stringify(
+          allowed
+            ? { behavior: "allow", updatedInput: isRecord(args.input) ? args.input : {} }
+            : { behavior: "deny", message: `Deorbital allows only ${RELAY_TOOL} on this run.` },
+        ),
+      ),
+    ];
+  }
+
+  async function useComputer(args: unknown): Promise<{ content: Content[]; isError?: boolean }> {
+    if (busy) return { content: [text("one action at a time: wait for the last result, look at its screenshot, then call again")], isError: true };
+    const limit =
+      tools.screen.stopReason({ spent: undefined, last: undefined }) ??
+      (steps >= tools.screen.maxRounds ? `Stopped: this run reached its limit of ${tools.screen.maxRounds} steps.` : undefined);
+    if (limit !== undefined) {
+      opts.stop(limit);
+      return { content: [text(limit)], isError: true };
+    }
+    steps += 1;
+    busy = true;
+    try {
+      const result = await tools.call(COMPUTER_TOOL, args);
+      const shot = tools.screen.takeScreenshot();
+      return { content: [text(result), ...(shot ? [text(SCREENSHOT_NOTE), { type: "image" as const, data: shot.data, mimeType: shot.mime }] : [])] };
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function answer(req: RpcRequest): Promise<unknown> {
+    switch (req.method) {
+      case "initialize": {
+        const asked = isRecord(req.params) && typeof req.params.protocolVersion === "string" ? req.params.protocolVersion : "2025-06-18";
+        return { protocolVersion: asked, capabilities: { tools: {} }, serverInfo: { name: RELAY_SERVER, version: "1" } };
+      }
+      case "ping":
+        return {};
+      case "tools/list":
+        return { tools: definitions };
+      case "tools/call": {
+        const params = isRecord(req.params) ? req.params : {};
+        const args = isRecord(params.arguments) ? params.arguments : {};
+        if (params.name === COMPUTER_TOOL) return useComputer(args);
+        if (params.name === PERMISSION_TOOL && opts.permissionTool) return { content: permission(args) };
+        return { content: [text(`no tool named ${String(params.name)}`)], isError: true };
+      }
+      default:
+        throw Object.assign(new Error(`method not found: ${req.method}`), { rpcCode: -32601 });
+    }
+  }
+
+  async function reply(req: RpcRequest): Promise<unknown> {
+    try {
+      return { jsonrpc: "2.0", id: req.id, result: await answer(req) };
+    } catch (err) {
+      const code = isRecord(err) && typeof err.rpcCode === "number" ? err.rpcCode : -32603;
+      if (code === -32603) console.error("screen relay call failed:", err);
+      return { jsonrpc: "2.0", id: req.id, error: { code, message: code === -32603 ? "internal error" : (err as Error).message } };
+    }
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!signaturesMatch(req.headers.authorization ?? "", `Bearer ${token}`)) return void res.writeHead(401).end();
+    if (req.url !== "/mcp") return void res.writeHead(404).end();
+    if (req.method !== "POST") return void res.writeHead(405, { Allow: "POST" }).end(); // no server-sent stream: every answer goes in its POST's reply
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      if (size > MAX_BODY_BYTES) return void res.writeHead(413).end();
+      chunks.push(chunk as Buffer);
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      return void res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }));
+    }
+    const messages = (Array.isArray(body) ? body : [body]).filter((m): m is RpcRequest => isRecord(m) && typeof m.method === "string");
+    const requests = messages.filter((m) => m.id !== undefined && m.id !== null);
+    if (requests.length === 0) return void res.writeHead(202).end(); // notifications only
+    const replies = await Promise.all(requests.map(reply));
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(Array.isArray(body) ? replies : replies[0]));
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch((err: unknown) => {
+      console.error("screen relay request failed:", err);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+  });
+  server.requestTimeout = 0; // a call waits for the owner's approval, up to its 15 minutes
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", () => resolve()));
+  const { port } = server.address() as AddressInfo;
+
+  return {
+    url: `http://127.0.0.1:${port}/mcp`,
+    token,
+    get steps() {
+      return steps;
+    },
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}

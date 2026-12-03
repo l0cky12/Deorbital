@@ -33,8 +33,11 @@ export type ScreenLoop = {
   stopReason(run: { rounds: number; spent: Usage | undefined; last: Usage | null | undefined }): string | undefined;
   /** The newest screenshot the calls since the last take produced, once. */
   takeScreenshot(): Image | undefined;
-  /** The run is over: let go of the laptop. */
-  end(): void;
+  /**
+   * The run is over: let go of the laptop. A command-line tool reports no usage per step, so a run on one passes how
+   * many steps it took, and the activity log gets that and the run's time instead.
+   */
+  end(cli?: { steps: number }): void;
 };
 
 export type RunRequest = {
@@ -43,7 +46,8 @@ export type RunRequest = {
   /**
    * OpenRouter loops: it sends these as function definitions, runs each call the model makes through `call`,
    * and sends the results back until the model answers. Then `onText` gets the answer once, as the CLI
-   * drivers do. The CLI drivers ignore this field: they run their own tools under their own safety model.
+   * drivers do. The CLI drivers ignore this field, and run their own tools under their own safety model, unless it
+   * holds the computer tool (`screen`): then they lock their own tools away and reach the computer tool through a relay.
    */
   tools?: ToolSet;
   /** The bot's workspace. Used by the CLI drivers; OpenRouter has no working directory. */
