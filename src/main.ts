@@ -203,10 +203,13 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stopWorker();
     stopScreenshotSweep();
     backups?.stop();
-    mcp.close();
+    const mcpClosed = Promise.resolve(mcp.close());
     server.close(() => {
-      db.close();
-      process.exit(0);
+      // A remote MCP server gets up to 2 seconds to hear that its session ended.
+      void mcpClosed.finally(() => {
+        db.close();
+        process.exit(0);
+      });
     });
     server.closeAllConnections();
   });

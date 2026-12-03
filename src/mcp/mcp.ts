@@ -15,7 +15,7 @@ export type McpTool = {
   call(args: Record<string, unknown>, signal?: AbortSignal): Promise<McpCallResult>;
 };
 
-export type Mcp = { tools: readonly McpTool[]; close(): void };
+export type Mcp = { tools: readonly McpTool[]; close(): void | Promise<void> };
 
 export class McpConfigError extends Error {}
 
@@ -96,7 +96,7 @@ export async function startMcp(
   { onError = () => {}, ...connect }: ConnectOptions & { onError?: (server: string, message: string) => void } = {},
 ): Promise<Mcp> {
   const tools: McpTool[] = [];
-  const clients: { close(): void }[] = [];
+  const clients: McpClient[] = [];
   const taken = new Set<string>();
 
   await Promise.all(
@@ -127,5 +127,5 @@ export async function startMcp(
   );
 
   tools.sort((a, b) => a.name.localeCompare(b.name));
-  return { tools, close: () => clients.forEach((c) => c.close()) };
+  return { tools, close: async () => void (await Promise.allSettled(clients.map(async (c) => c.close()))) };
 }

@@ -10,6 +10,8 @@ import { handshake, rpcError, type ConnectOptions, type McpClient, type McpRemot
  */
 
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
+class TimedOut extends Error {}
+const SESSION_ENDED = "the server ended the session. Restart Deorbital to reconnect";
 
 /** The address of a remote server, or an Error saying what is wrong with it. Only http and https, and no username or password. */
 export function remoteUrl(raw: unknown): URL {
@@ -76,14 +78,28 @@ export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions 
   const url = remoteUrl(config.url);
   const shutdown = new AbortController();
   let sessionId: string | undefined;
+  let sessionEnded = false;
   let protocolVersion: string | undefined;
   let nextId = 1;
 
-  async function post(message: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Received> {
-    if (shutdown.signal.aborted) throw new Error("the server was stopped");
-    const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+  /** The headers every request after `initialize` carries. */
+  function session(): Record<string, string> {
+    const headers: Record<string, string> = {};
     if (protocolVersion !== undefined) headers["mcp-protocol-version"] = protocolVersion;
     if (sessionId !== undefined) headers["mcp-session-id"] = sessionId;
+    return headers;
+  }
+
+  /** Best effort and bounded: tells the server a call was abandoned. The caller already has its answer. */
+  function cancel(requestId: number): void {
+    const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId } }));
+    exchange(url, { method: "POST", headers: { "content-type": "application/json", ...session() }, body, allowPrivate: allowPrivateNetworks, maxBytes: 1024, timeoutMs: 2000 }).catch(() => {});
+  }
+
+  async function post(message: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Received> {
+    if (shutdown.signal.aborted) throw new Error("the server was stopped");
+    if (sessionEnded) throw new Error(SESSION_ENDED);
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...session() };
     const id = typeof message.id === "number" ? message.id : undefined;
 
     let got: Received;
@@ -103,13 +119,13 @@ export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions 
       if (shutdown.signal.aborted) throw new Error("the server was stopped");
       if (isBlockedAddress(e)) throw new Error("that address is not on the public internet. Set DEORBITAL_ALLOW_PRIVATE_NETWORKS=1 to allow it");
       const { name, code } = (e ?? {}) as { name?: unknown; code?: unknown };
-      if (name === "TimeoutError" || name === "AbortError") throw new Error(`${String(message.method)} timed out`);
+      if (name === "TimeoutError" || name === "AbortError") throw new TimedOut(`${String(message.method)} timed out`);
       throw new Error(`could not reach the server (${typeof code === "string" ? code : "unknown error"})`);
     }
     if (got.status >= 300 && got.status < 400) throw new Error(`the server redirected to another address (HTTP ${got.status}), which is not followed`);
     if (got.status === 404 && sessionId !== undefined) {
-      sessionId = undefined;
-      throw new Error("the server ended the session. Restart Deorbital to reconnect");
+      sessionEnded = true;
+      throw new Error(SESSION_ENDED);
     }
     if (got.status < 200 || got.status >= 300) throw new Error(`the server answered HTTP ${got.status}`);
     if (got.truncated) throw new Error("the server sent a reply that is too large");
@@ -120,9 +136,16 @@ export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions 
     async request(method, params, timeoutMs, signal) {
       if (signal?.aborted) throw signal.reason as Error;
       const id = nextId++;
-      const got = await post({ id, method, params }, timeoutMs, signal);
-      const session = got.headers["mcp-session-id"];
-      if (method === "initialize" && typeof session === "string" && session !== "") sessionId = session;
+      let got: Received;
+      try {
+        got = await post({ id, method, params }, timeoutMs, signal);
+      } catch (e) {
+        // The same as the stdio client: a call we gave up on is cancelled, so the server can stop working on it.
+        if (method === "tools/call" && !shutdown.signal.aborted && (signal?.aborted || e instanceof TimedOut)) cancel(id);
+        throw e;
+      }
+      const opened = got.headers["mcp-session-id"];
+      if (method === "initialize" && typeof opened === "string" && opened !== "") sessionId = opened;
       const type = String(got.headers["content-type"] ?? "").toLowerCase();
       const reply = findReply(type, got.body.toString("utf8"), id);
       if (!reply) throw new Error("the server did not answer the request");
@@ -137,15 +160,13 @@ export async function connectHttp(config: McpRemoteConfig, opts: ConnectOptions 
     },
   };
 
-  return handshake(rpc, { startTimeoutMs, callTimeoutMs }, () => {
+  return handshake(rpc, { startTimeoutMs, callTimeoutMs }, async () => {
     if (shutdown.signal.aborted) return;
     shutdown.abort();
-    // Ends the server's session if it opened one. It is a courtesy: a server that ignores it, or a process that
-    // exits first, loses nothing, because the server drops idle sessions on its own.
-    if (sessionId !== undefined) {
-      const headers: Record<string, string> = { "mcp-session-id": sessionId };
-      if (protocolVersion !== undefined) headers["mcp-protocol-version"] = protocolVersion;
-      exchange(url, { method: "DELETE", headers, allowPrivate: allowPrivateNetworks, maxBytes: 1024, timeoutMs: 2000 }).catch(() => {});
+    // Ends the server's session if it opened one, so the server can free it. The caller may wait for this, for at
+    // most 2 seconds. A server that ignores it or is gone costs nothing.
+    if (sessionId !== undefined && !sessionEnded) {
+      await exchange(url, { method: "DELETE", headers: session(), allowPrivate: allowPrivateNetworks, maxBytes: 1024, timeoutMs: 2000 }).catch(() => {});
     }
   });
 }

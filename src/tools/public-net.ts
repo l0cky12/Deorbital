@@ -47,8 +47,9 @@ export type Exchange = {
   /** Ends the request early, on top of `timeoutMs`. */
   signal?: AbortSignal;
   /**
-   * Called with the body read so far each time a chunk ends in a blank line. Returning true ends the read there,
-   * for a reply that streams and stays open after the part the caller wants.
+   * Called with the body read so far each time a blank line ended inside new data, wherever the chunk
+   * boundaries fall. Returning true ends the read there, for a reply that streams and stays open after the part
+   * the caller wants.
    */
   stopWhen?: (body: Buffer) => boolean;
 };
@@ -111,11 +112,12 @@ export function exchange(url: URL, o: Exchange): Promise<Received> {
   });
 }
 
-const BLANK_LINE_END = /\n\r?\n$/;
+const BLANK_LINE = /\n\r?\n/;
 
 async function readCapped(stream: AsyncIterable<Buffer>, max: number, stopWhen?: (body: Buffer) => boolean): Promise<{ buffer: Buffer; truncated: boolean }> {
   const chunks: Buffer[] = [];
   let size = 0;
+  let tail = "";
   for await (const chunk of stream) {
     if (size + chunk.length > max) {
       chunks.push(chunk.subarray(0, max - size));
@@ -123,7 +125,12 @@ async function readCapped(stream: AsyncIterable<Buffer>, max: number, stopWhen?:
     }
     chunks.push(chunk);
     size += chunk.length;
-    if (stopWhen && BLANK_LINE_END.test(chunk.subarray(-4).toString("latin1")) && stopWhen(Buffer.concat(chunks))) break;
+    if (stopWhen) {
+      // A blank line can start in the last read and end in this one, so look at the last 3 bytes too.
+      const seen = tail + chunk.toString("latin1");
+      tail = seen.slice(-3);
+      if (BLANK_LINE.test(seen) && stopWhen(Buffer.concat(chunks))) break;
+    }
   }
   return { buffer: Buffer.concat(chunks), truncated: false };
 }

@@ -11,8 +11,12 @@ export type HttpFixtureOptions = {
   session?: boolean;
   /** Answer every POST with this status and a `location` header, as a redirect would. */
   redirectTo?: string;
-  /** With `reply: "sse"`, leave the stream open after the reply instead of ending it. */
-  keepOpen?: boolean;
+  /**
+   * With `reply: "sse"`, leave the stream open after the reply instead of ending it. `split-blank-line` sends the
+   * blank line that ends the reply's event in a later write. `partial-next-event` ends the write in the middle of
+   * the next event.
+   */
+  stream?: "open" | "split-blank-line" | "partial-next-event";
 };
 
 const schema = (props: Record<string, unknown> = {}) => ({ type: "object", properties: props });
@@ -68,7 +72,12 @@ export async function startHttpFixture(opts: HttpFixtureOptions = {}): Promise<{
         const note = JSON.stringify({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "working" } });
         const events = `event: message\ndata: ${note}\n\nevent: message\ndata: ${reply}\n\n`;
         res.writeHead(200, { ...headers, "content-type": "text/event-stream" });
-        if (opts.keepOpen) res.write(events);
+        if (opts.stream === "split-blank-line") {
+          res.write(events.slice(0, -1));
+          setTimeout(() => res.write("\n"), 40);
+        } else if (opts.stream === "partial-next-event") {
+          res.write(`${events}event: message\ndata: {"jsonrpc":"2.0","meth`);
+        } else if (opts.stream === "open") res.write(events);
         else res.end(events);
       } else {
         res.writeHead(200, { ...headers, "content-type": "application/json" }).end(reply);

@@ -173,27 +173,48 @@ for (const reply of ["json", "sse"] as const) {
   });
 }
 
-test("remote client: a reply on an event stream the server leaves open is read as soon as it arrives", async () => {
-  const fx = await remote({ reply: "sse", keepOpen: true });
-  const client = await connectHttp({ name: "rx", url: fx.url }, { ...LOCAL, startTimeoutMs: 2000, callTimeoutMs: 2000 });
-  open.push(client);
-  assert.deepEqual(await client.call("echo", { text: "hi" }), { isError: false, text: "echo: hi" });
-});
+for (const stream of ["open", "split-blank-line", "partial-next-event"] as const) {
+  test(`remote client: a reply on an event stream the server leaves open is read as soon as it arrives (${stream})`, async () => {
+    const fx = await remote({ reply: "sse", stream });
+    const client = await connectHttp({ name: "rx", url: fx.url }, { ...LOCAL, startTimeoutMs: 2000, callTimeoutMs: 2000 });
+    open.push(client);
+    assert.deepEqual(await client.call("echo", { text: "hi" }), { isError: false, text: "echo: hi" });
+  });
+}
 
 test("remote client: a url with a username or password, or not http(s), is refused at the transport too", async () => {
   await assert.rejects(connectHttp({ name: "rx", url: "https://me:pw@x.example/mcp" }), /username or password/);
   await assert.rejects(connectHttp({ name: "rx", url: "file:///etc/passwd" }), /http:\/\/ or https:\/\//);
 });
 
-test("remote client: an expired session is an error that says to restart, and is not retried", async () => {
+test("remote client: an expired session is an error that says to restart, and nothing more is sent", async () => {
   const fx = await remote({ session: true });
   const client = await connectHttp({ name: "rx", url: fx.url }, LOCAL);
-  open.push(client);
   fx.expireSessions();
   await assert.rejects(client.call("echo", { text: "x" }), /ended the session. Restart Deorbital/);
   fx.seen.length = 0;
-  await assert.rejects(client.call("echo", { text: "x" }), /HTTP 404|answered HTTP/);
-  assert.equal(fx.seen.at(-1)!.headers["mcp-session-id"], undefined, "the dead session id must not be sent again");
+  await assert.rejects(client.call("echo", { text: "x" }), /ended the session. Restart Deorbital/);
+  await client.close();
+  assert.deepEqual(fx.seen, [], "a dead session must send nothing, not even the DELETE");
+});
+
+test("remote client: a call given up on, by the caller or by its timeout, is cancelled on the server", async () => {
+  const fx = await remote();
+  const client = await connectHttp({ name: "rx", url: fx.url }, { ...LOCAL, callTimeoutMs: 150 });
+  open.push(client);
+  const cancelled = () => fx.seen.filter((s) => s.rpc === "notifications/cancelled").length;
+
+  await assert.rejects(client.call("hang", {}), /timed out/);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(cancelled(), 1);
+
+  const stop = new AbortController();
+  const waiting = client.call("hang", {}, stop.signal);
+  await new Promise((r) => setTimeout(r, 50));
+  stop.abort(new Error("gone"));
+  await assert.rejects(waiting, /gone/);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(cancelled(), 2);
 });
 
 test("remote client: an abandoned call, and a closed client, stop their requests instead of leaving them to run out", async () => {
@@ -220,8 +241,7 @@ test("remote client: sends only its own headers, the negotiated version after th
   const fx = await remote({ session: true });
   const client = await connectHttp({ name: "rx", url: fx.url }, LOCAL);
   await client.call("echo", { text: "x" });
-  client.close();
-  await new Promise((r) => setTimeout(r, 50));
+  await client.close();
 
   assert.deepEqual(fx.seen.map((s) => [s.method, s.rpc]), [
     ["POST", "initialize"], ["POST", "notifications/initialized"], ["POST", "tools/list"], ["POST", "tools/list"], ["POST", "tools/call:echo"], ["DELETE", undefined],

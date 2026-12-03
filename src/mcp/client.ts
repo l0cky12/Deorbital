@@ -30,8 +30,8 @@ export type McpCallResult = { isError: boolean; text: string };
 export type McpClient = {
   tools: McpToolInfo[];
   call(tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpCallResult>;
-  /** Stops the server process. Calls in flight fail. */
-  close(): void;
+  /** Stops the server. Calls in flight fail. A remote server's close resolves once it has been told, or after 2 seconds. */
+  close(): void | Promise<void>;
 };
 
 export type ConnectOptions = {
@@ -153,7 +153,7 @@ export async function connectStdio(config: McpStdioConfig, opts: ConnectOptions 
 export async function handshake(
   rpc: Rpc,
   { startTimeoutMs, callTimeoutMs }: { startTimeoutMs: number; callTimeoutMs: number },
-  close: () => void,
+  close: () => void | Promise<void>,
 ): Promise<McpClient> {
   try {
     const init = await rpc.request(
@@ -193,7 +193,7 @@ export async function handshake(
       close,
     };
   } catch (err) {
-    close();
+    await close();
     throw err;
   }
 }
