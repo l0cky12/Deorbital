@@ -38,7 +38,7 @@
   .help { margin: 0; max-width: 65ch; }
   .card-label { margin: 24px 0 8px; }
   .card { margin: 0; container-type: inline-size; }
-  .card > * + *, .fields > * + * { border-top: 1px solid var(--line); }
+  .card > * + * { border-top: 1px solid var(--line); }
   .card-note { margin: 8px 0 0; max-width: 65ch; }
   .sec > .status { margin: 8px 0 0; }
   .sec > .status:empty { margin: 0; }
@@ -51,23 +51,16 @@
   .set > :is(button, .btn, [role="switch"]) { justify-self: end; }
   .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
   .set textarea { min-height: 8lh; resize: vertical; }
-  #bot-instructions { min-height: 4lh; }
   .set.wide .help { max-width: none; }
   .select { position: relative; display: block; min-width: 0; }
   .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; }
   .select > .i { position: absolute; top: 50%; right: 12px; translate: 0 -50%; pointer-events: none; }
-  .combo > input { width: 100%; padding-right: 36px; }
-  .combo > input::-webkit-calendar-picker-indicator { display: none !important; }
-  .combo > .i { pointer-events: auto; cursor: pointer; } /* the field takes typing; the chevron lists the models */
-  .unit { display: flex; align-items: center; gap: 8px; justify-self: end; }
-  .unit > input { width: 6rem; text-align: right; }
   .set > .field-error { grid-column: -2; margin: 0; }
   .set:has(> .field-error) { align-items: start; } /* the field on its name's line, its error right under it */
   .set:has(> .field-error) > .set-name { grid-row: span 2; }
   @container (max-width: 519.98px) {
     .set:not(summary, :has(> [role="switch"])), .set.status-row:not(summary, :has(> [role="switch"])) { grid-template-columns: minmax(0, 1fr); }
     .set > :is(button:not(.danger), .btn) { justify-self: stretch; }
-    .unit { justify-self: start; }
     .set:has(> .field-error) > .set-name { grid-row: auto; }
   }
   .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 16px; }
@@ -75,16 +68,7 @@
   .card-foot .status:empty { flex-basis: 0; }
   #fallback-models { margin: 0; padding: 12px 16px; border-radius: 0; }
   #fallback-models:empty { display: none; }
-  #skills-hint { margin: 0; padding: 12px 16px; }
-  #skills-hint, .switches > p { max-width: calc(65ch + 32px); }
   :is(.help, .card-note) code { white-space: nowrap; }
-  .fold > summary { list-style: none; cursor: pointer; }
-  .fold > * + * { border-top: 1px solid var(--line); }
-  .fold > summary::-webkit-details-marker { display: none; }
-  .fold > summary .i { transition: transform .15s ease; }
-  .fold[open] > summary .i { transform: rotate(180deg); }
-  .fold > summary:hover { background: var(--hover); }
-  .fold-count { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 
   /* Lists inside cards: one row per item, quiet actions on the right. */
   .rows { list-style: none; margin: 0; padding: 0; }
@@ -103,7 +87,7 @@
   .rows > li.editing textarea { width: 100%; min-height: 4lh; resize: vertical; }
   .rows > li.editing .row-actions { justify-content: flex-end; }
   .rows .select { flex: none; width: 18rem; max-width: 100%; margin-left: auto; }
-  :is(#bots, #providers) .row-main { flex-basis: 14rem; }
+  #providers .row-main { flex-basis: 14rem; }
   .row-warn, .row-meta.row-warn { color: var(--error-text); }
   #dev-list .row-main { flex-basis: 16rem; }
   .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
@@ -115,16 +99,13 @@
   .pair-code { margin: 0; font-family: var(--mono); font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: .12em; }
   .row-actions .danger { margin-left: 12px; }
   @container (max-width: 519.98px) {
-    /* A provider or bot keeps its name and actions on one line, its details under both. */
-    :is(#providers, #bots) > li:not(.empty-note, .editing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
-    :is(#providers, #bots) > li > .row-main { display: contents; }
-    :is(#providers, #bots) > li > .row-main > * { grid-column: 1 / -1; overflow-wrap: anywhere; }
-    :is(#providers, #bots) > li > .row-main > :first-child { grid-column: 1; grid-row: 1; align-self: center; }
-    :is(#providers, #bots) > li > .row-actions { grid-column: 2; grid-row: 1; align-self: center; }
+    /* A provider keeps its name and actions on one line, its details under both. */
+    #providers > li:not(.empty-note, .editing) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
+    #providers > li > .row-main { display: contents; }
+    #providers > li > .row-main > * { grid-column: 1 / -1; overflow-wrap: anywhere; }
+    #providers > li > .row-main > :first-child { grid-column: 1; grid-row: 1; align-self: center; }
+    #providers > li > .row-actions { grid-column: 2; grid-row: 1; align-self: center; }
   }
-  .switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; cursor: pointer; }
-  .switches > label + label, .switches > label + p { border-top: 1px solid var(--line); }
-  .switches > p { margin: 0; padding: 12px 16px; }
 
   .leave { position: sticky; top: 16px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; padding: 12px 16px; }
   .leave p { flex: 1 1 16rem; margin: 0; }
@@ -132,7 +113,7 @@
 
   /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
   .sec h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
-  .card-label, .group-label, .help, .card-note, .status, .field-error, .back, .usage, .badge, .row-meta, #nav-none, .empty-note, .switches > p, #skills-hint { font-size: 13px; line-height: 20px; }
+  .card-label, .group-label, .help, .card-note, .status, .field-error, .back, .usage, .badge, .row-meta, #nav-none, .empty-note { font-size: 13px; line-height: 20px; }
   .card-label { font-weight: 600; }
   .bar-title, .brand, .primary { font-weight: 600; }
   .nav-row[aria-current="page"] { font-weight: 600; }
@@ -143,8 +124,7 @@
      focus, and the unsaved-changes bar that waits on the person. Muted text never sits on a fill. */
   #side, #pane, .bar { background: var(--bg); }
   #pane { border-left: 1px solid var(--line); }
-  .back, .usage, .group-label, .intro, .help, .card-label, .card-note, .status, .row-meta, #nav-none, .empty-note, .find > .i, .nav-row .i, #nav-clear, .select > .i,
-  .switches > p, #skills-hint { color: var(--muted); }
+  .back, .usage, .group-label, .intro, .help, .card-label, .card-note, .status, .row-meta, #nav-none, .empty-note, .find > .i, .nav-row .i, #nav-clear, .select > .i { color: var(--muted); }
   .nav-row, .nav-row[aria-current="page"] .i, .back:hover, .usage:hover, #nav-clear:hover { color: var(--text); }
   .empty-note.error { color: var(--error-text); }
   [aria-invalid="true"] { border-color: var(--error-text); }
@@ -190,7 +170,6 @@
   input[type="checkbox"]:checked { background: var(--text); box-shadow: none; }
   input[type="checkbox"]:checked::before { background: var(--surface); transform: translateX(12px); }
   input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
-  .switches > label:hover { background: var(--hover); }
 
   /* Under 720px the section list is the chat page's drawer, opened from a bar that names the page. */
   @media (max-width: 719.98px) {
@@ -206,10 +185,10 @@
     .sec .intro { margin-top: 0; }
     .nav-row, .back, .usage { min-height: 44px; }
     button, .btn, input:not([type="checkbox"]), .select > select { min-height: 44px; }
-    :is(#providers, #bots) > li > .row-actions { margin-block: -12px; } /* 44px buttons that do not make the name's line taller */
+    #providers > li > .row-actions { margin-block: -12px; } /* 44px buttons that do not make the name's line taller */
   }
   @media (min-width: 720px) { #scrim { display: none; } }
-  @media (prefers-reduced-motion: reduce) { #side, input[type="checkbox"]::before, .fold > summary .i { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #side, input[type="checkbox"]::before { transition: none; } }
 </style>
 </head>
 <body>
@@ -224,7 +203,6 @@
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
-  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 4v4M9 13v2M15 13v2"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/></symbol>
 </svg>
@@ -245,9 +223,6 @@
     <div class="group"><p class="group-label" id="g-models">Models</p><ul class="nav-list" aria-labelledby="g-models">
       <li><a class="nav-row" href="#/settings/providers" data-slug="providers"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg>Providers</a></li>
       <li><a class="nav-row" href="#/settings/fallback" data-slug="fallback"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg>Fallback model</a></li>
-    </ul></div>
-    <div class="group"><p class="group-label" id="g-bots">Bots</p><ul class="nav-list" aria-labelledby="g-bots">
-      <li><a class="nav-row" href="#/settings/bots" data-slug="bots"><svg class="i" aria-hidden="true"><use href="#i-bot"/></svg>Bots</a></li>
     </ul></div>
   </div>
   <p id="nav-none" role="status" hidden></p>
@@ -374,79 +349,6 @@
     </form>
   </section>
 
-  <section class="sec" data-slug="bots" data-words="create edit delete name instructions model tools skills workspace folder computer laptop screen steps minutes spend" aria-labelledby="bots-title" hidden>
-    <h1 id="bots-title" tabindex="-1">Bots</h1>
-    <p class="intro">A bot has a name, instructions, a model from one of your providers, and the tools it may use.</p>
-    <h2 class="card-label" id="bots-label">Your bots</h2>
-    <div class="card"><ul id="bots" class="rows" aria-labelledby="bots-label"><li class="empty-note">Loading…</li></ul></div>
-    <p id="bots-list-status" class="status" role="status"></p>
-    <form id="bot-form" autocomplete="off" data-name="the new bot">
-      <h2 id="bot-form-title" class="card-label">New bot</h2>
-      <div class="card">
-        <div class="set">
-          <div class="set-name"><label for="bot-name">Name</label><p id="workspace-note" class="help"></p></div>
-          <input id="bot-name" required maxlength="80">
-        </div>
-        <div class="set wide">
-          <div class="set-name">
-            <label for="bot-instructions">Instructions</label>
-            <p class="help">Your <a href="#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p>
-          </div>
-          <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea>
-        </div>
-        <div class="set">
-          <div class="set-name"><label for="bot-provider">Provider</label></div>
-          <span class="select"><select id="bot-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-        </div>
-        <div class="set">
-          <div class="set-name"><label for="bot-model">Model</label><p id="model-hint" class="help"></p></div>
-          <span class="select combo"><input id="bot-model" required list="models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-        </div>
-        <datalist id="models"></datalist>
-        <details class="fold" id="tools-fold">
-          <summary class="set status-row"><span class="set-name"><span id="tools-label">Tools it may use</span><span id="tools-names" class="help"></span></span><span class="fold-count help"><span id="tools-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
-          <div id="tools" class="switches" role="group" aria-labelledby="tools-label"></div>
-        </details>
-        <div id="computer-fields" class="fields" hidden>
-          <p id="computer-cli-note" class="card-note" hidden></p>
-          <div class="set">
-            <div class="set-name"><label for="computer-device">Laptop it uses</label><p id="computer-device-help" class="help">Every action on it waits for your approval. Clicks and key presses cannot be undone.</p></div>
-            <span class="select"><select id="computer-device"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-          </div>
-          <div class="set">
-            <div class="set-name"><label for="computer-steps">Steps in one run</label><p id="computer-steps-help" class="help">Each step is one call to the model.</p></div>
-            <span class="unit"><input id="computer-steps" type="number" required min="1" max="200" step="1"><span aria-hidden="true">steps</span></span>
-          </div>
-          <div class="set">
-            <div class="set-name"><label for="computer-minutes">Time for one run</label></div>
-            <span class="unit"><input id="computer-minutes" type="number" required min="1" max="240" step="1"><span aria-hidden="true">minutes</span></span>
-          </div>
-          <div class="set">
-            <div class="set-name"><label for="computer-spend">Spend on one run</label><p id="computer-spend-help" class="help">Checked before every step, together with the bot's daily cap.</p></div>
-            <span class="unit"><input id="computer-spend" type="number" required min="0.01" max="100" step="0.01"><span aria-hidden="true">US dollars</span></span>
-          </div>
-          <div class="set">
-            <div class="set-name"><label for="computer-apps">Apps it may click and type in</label><p class="help">One per line: the program or window class, such as <code>firefox</code>. Add a colon and words to allow only its windows whose title has them, such as <code>firefox: GitHub</code>. A web page picks its own title, so a title rule stops mistakes but not a hostile page. With no apps the bot can look at the screen but not act on it.</p></div>
-            <textarea id="computer-apps" spellcheck="false" placeholder="firefox"></textarea>
-          </div>
-        </div>
-        <details class="fold" id="skills-fold">
-          <summary class="set status-row"><span class="set-name"><span id="skills-label">Skills it may use</span><span id="skills-names" class="help"></span></span><span class="fold-count help"><span id="skills-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
-          <div id="skills" class="switches" role="group" aria-labelledby="skills-label"></div>
-          <p id="skills-hint"></p>
-        </details>
-        <div class="set wide" id="skills-none" hidden>
-          <div class="set-name"><span>Skills it may use</span><p id="skills-none-text" class="help"></p></div>
-        </div>
-        <div class="card-foot">
-          <p id="bot-status" class="status" role="status"></p>
-          <button id="bot-cancel" class="quiet" type="button" hidden>Cancel</button>
-          <button id="bot-submit" class="primary" type="submit">Create bot</button>
-        </div>
-      </div>
-    </form>
-  </section>
-
   <section class="sec" data-slug="devices" data-words="laptop laptops pair pairing code client revoke rename computer check connected stop kill switch secret secrets password screenshots" aria-labelledby="dev-title" hidden>
     <h1 id="dev-title" tabindex="-1">Devices</h1>
     <p class="intro">Laptops paired with Deorbital. To pair one, press Pair a laptop and enter the code in the Deorbital client on that laptop. The code works once, for 10 minutes.</p>
@@ -495,8 +397,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
-const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools", computer: "Use a laptop's screen" };
-const state = { providers: [], devices: [], editingId: null, fallback: null, aboutMe: "", skillsDir: "" };
+const state = { providers: [], fallback: null, aboutMe: "" };
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -644,8 +545,6 @@ function filterNav() {
 }
 /** Read once, before any list loads, so a bot's name in a list does not make every section match it. */
 for (const s of SECTIONS) s.words = (s.label + " " + s.section.dataset.words + " " + s.section.textContent).toLowerCase().replace(/\s+/g, " ");
-/** The tools are listed only after they load, so their names are added to the sections that list them. */
-bySlug.get("bots").words += " " + Object.values(TOOL_LABEL).join(" ").toLowerCase();
 $("nav-search").addEventListener("input", filterNav);
 $("nav-clear").addEventListener("click", () => { $("nav-search").value = ""; filterNav(); $("nav-search").focus(); });
 $("nav-search").addEventListener("keydown", (e) => {
@@ -684,7 +583,6 @@ const GUARDED = {
   "about-form": { status: "about-status", reset: () => { $("about-text").value = state.aboutMe; } },
   "provider-form": { status: "provider-status", reset: () => { $("provider-form").reset(); syncKeyField(); } },
   "fallback-form": { status: "fallback-status", reset: () => resetFallbackForm() },
-  "bot-form": { status: "bot-status", reset: () => state.editingId ? editBot(state.editingId).catch((err) => say($("bot-status"), err.message, "error")) : resetBotForm() },
 };
 const dirty = new Set();
 /** What a form's fields hold, to tell an edit from an edit that was typed and then taken back. */
@@ -717,7 +615,7 @@ function fieldError(field, status, message) {
   say(status, "");
   clearFieldError(field);
   const note = el("p", { className: "field-error", id: field.id + "-error", textContent: message });
-  (field.closest(".select, .combo, .unit") || field).after(note);
+  (field.closest(".select") || field).after(note);
   field.setAttribute("aria-invalid", "true");
   field.setAttribute("aria-describedby", note.id);
   field.focus();
@@ -732,56 +630,46 @@ const clean = (id) => {
   dirty.delete(id);
   before[id] = values(id);
   idle();
-  if (pending && !(pending.ids || dirtyHere()).some((held) => dirty.has(held))) hideLeave(); // nothing left to warn about
+  if (pending && !dirtyHere().length) hideLeave(); // nothing left to warn about
 };
-/** Each form's filled button, and what else keeps it from being pressed. Import and the fallback have their own rules. */
+/** Each form's filled button. The fallback has its own rules. */
 const SUBMIT = {
   "about-form": { button: "about-save" },
   "provider-form": { button: "provider-add" },
-  "bot-form": { button: "bot-submit", blocked: () => state.providers.length === 0 },
 };
 /** Forms whose save is on its way to the server. */
 const busy = new Set();
 /** A filled button with nothing to do turns the quiet fill, so a clean page shows the accent only where there is work. */
 function idle() {
-  for (const [id, { button, blocked }] of Object.entries(SUBMIT)) $(button).disabled = busy.has(id) || !dirty.has(id) || Boolean(blocked && blocked());
+  for (const [id, { button }] of Object.entries(SUBMIT)) $(button).disabled = busy.has(id) || !dirty.has(id);
   syncFallbackSave();
 }
 const dirtyHere = () => [...dirty].filter((id) => $(id).closest("section").dataset.slug === current);
 
-/** What the person asked for that would drop an edit: another section (`slug`, `push`), or an action in this one (`run`, `ids`). */
+/** The section the person asked for while an edit here is not saved (`slug`), and whether that was a click (`push`). */
 let pending = null;
-function askLeave(slug, push) { ask({ slug, push }); }
-function ask(next) {
+function askLeave(slug, push) {
   hideLeave();
-  pending = next;
-  const ids = next.ids || dirtyHere();
-  const names = ids.map((id) => id === "bot-form" && state.editingId ? "this bot" : $(id).dataset.name);
-  $("leave-text").textContent = "Your changes to " + names.join(" and ") + " are not saved." + (next.slug ? " Discard them to open " + bySlug.get(next.slug).label + "." : "");
+  pending = { slug, push };
+  const names = dirtyHere().map((id) => $(id).dataset.name);
+  $("leave-text").textContent = "Your changes to " + names.join(" and ") + " are not saved. Discard them to open " + bySlug.get(slug).label + ".";
   $("leave").hidden = false;
   $("leave-stay").focus();
-}
-/** Run `action` now, or ask first when one of the `ids` holds an edit that is not saved. */
-function guard(ids, action) {
-  const held = ids.filter((id) => dirty.has(id));
-  if (held.length === 0) return action();
-  ask({ run: action, ids: held });
 }
 function hideLeave() {
   pending = null;
   $("leave").hidden = true;
 }
 $("leave-stay").addEventListener("click", () => {
-  const first = $((pending && pending.ids || dirtyHere())[0]);
+  const first = $(dirtyHere()[0]);
   hideLeave();
   const field = first && first.querySelector("input:not([type=checkbox]), textarea, select");
   if (field) field.focus();
 });
 $("leave-go").addEventListener("click", () => {
   const next = pending;
-  for (const id of next.ids || dirtyHere()) { if (!next.run) GUARDED[id].reset(); clean(id); }
+  for (const id of dirtyHere()) { GUARDED[id].reset(); clean(id); }
   hideLeave();
-  if (next.run) return next.run(); // the action replaces what was being edited
   go(next.slug, next.push);
   bySlug.get(current).section.querySelector("h1").focus(); // the button that had focus is gone
 });
@@ -844,7 +732,6 @@ function renderProviders() {
 async function loadProviders() {
   state.providers = await (await api("/api/providers")).json();
   renderProviders();
-  fillProviderSelect($("bot-provider").value);
   loadFallback().catch((err) => say($("fallback-status"), "Could not load the fallback: " + err.message, "error"));
 }
 
@@ -871,7 +758,6 @@ $("provider-form").addEventListener("submit", async (e) => {
     $("provider-key").value = ""; // the key is not kept on the page once it is stored
     clean("provider-form");
     say(status, "Added " + added.name + "." + (added.starterBot ? " " + added.starterBot + " is ready to chat." : ""), "ok");
-    if (added.starterBot) loadBots().catch((err) => say($("bots-list-status"), "Could not refresh the list of bots: " + err.message, "error"));
     await loadProviders();
   } catch (err) {
     fieldError(/key/i.test(err.message) && kind === "openrouter" ? $("provider-key") : /name/i.test(err.message) ? $("provider-name") : null, status, err.message);
@@ -1002,237 +888,6 @@ $("fallback-form").addEventListener("submit", (e) => {
 $("fallback-off").addEventListener("click", () =>
   changeFallback(() => send("DELETE", "/api/fallback"), "Turning off…", "Turned off. Bots no longer try another model."));
 
-// ---------- bots
-
-function fillProviderSelect(selectedId) {
-  const select = $("bot-provider");
-  select.replaceChildren(...state.providers.map((p) => new Option(p.name + " (" + (KIND_LABEL[p.kind] || p.kind) + ")", p.id)));
-  const none = state.providers.length === 0;
-  select.disabled = none;
-  idle();
-  if (none) say($("bot-status"), "Add a provider first, then you can create a bot.");
-  else if (/^Add a provider first/.test($("bot-status").textContent)) say($("bot-status"), "");
-  if (selectedId && state.providers.some((p) => p.id === selectedId)) select.value = selectedId;
-  loadModels(select.value);
-}
-
-let modelsRequest = 0;
-async function loadModels(providerId) {
-  const mine = ++modelsRequest;
-  $("models").replaceChildren();
-  $("model-hint").textContent = "";
-  if (!providerId) return;
-  $("model-hint").textContent = "Loading models…";
-  try {
-    const models = await (await api("/api/providers/" + providerId + "/models")).json();
-    if (mine !== modelsRequest) return;
-    $("models").replaceChildren(...models.map((m) => el("option", { value: m.id, label: m.name })));
-    $("model-hint").textContent = models.length + " models available. Pick one or type a name.";
-  } catch (err) {
-    if (mine !== modelsRequest) return;
-    $("model-hint").textContent = "Could not load the model list (" + err.message + "). You can still type a model name.";
-  }
-}
-$("bot-provider").addEventListener("change", () => {
-  loadModels($("bot-provider").value);
-  syncComputer();
-  summarise();
-});
-
-/** An on/off setting: its name (and any help) on the left, the switch on the right. */
-function switchRow(value, checked, name, help) {
-  const box = el("input", { type: "checkbox", value, checked });
-  box.setAttribute("role", "switch");
-  return el("label", {}, el("span", { className: "set-name" }, el("span", { textContent: name }), help ? el("span", { className: "help", textContent: help }) : ""), box);
-}
-const TOOL_HELP = { computer: "Every action waits for your approval, on any provider, except key presses in a window you approved a click into." };
-const CLI_NAME = { claude_cli: { tool: "Claude Code", company: "Anthropic" }, codex_cli: { tool: "Codex", company: "OpenAI" } };
-function renderTools(tools, checked) {
-  $("tools").replaceChildren(...tools.map((t) => switchRow(t, checked.includes(t), TOOL_LABEL[t] || t, TOOL_HELP[t])));
-  syncComputer();
-  summarise();
-}
-/**
- * The computer tool shows its laptop and limits only while it is on. On a command-line tool, turning it on turns on the
- * CLI screen route, so the fields say what that route sends where.
- */
-function syncComputer() {
-  const box = $("tools").querySelector('input[value="computer"]');
-  if (!box) return;
-  const cli = CLI_NAME[state.providers.find((p) => p.id === $("bot-provider").value)?.kind];
-  $("computer-fields").hidden = !box.checked;
-  $("computer-cli-note").hidden = !cli;
-  if (cli) {
-    $("computer-cli-note").textContent =
-      cli.tool + " drives this laptop on your own " + cli.company + " login, for you alone: do not share this bot or host it for others. " +
-      "Deorbital locks the tool's own tools away and asks you before each action. Screenshots go to " + cli.company + " under your plan's terms. " +
-      "Zero-retention routing is for OpenRouter models only.";
-  }
-  $("computer-steps-help").textContent = cli ? "Each step is one action the tool asks for." : "Each step is one call to the model.";
-  $("computer-spend-help").textContent = cli
-    ? cli.tool + " reports no cost per step, so this limit is not checked. Steps and time are, and the activity log shows each run's steps and time."
-    : "Checked before every step, together with the bot's daily cap.";
-}
-/** Active laptops only. A laptop revoked since it was picked shows as no laptop, so saving does not pick it again. */
-function fillLaptops(deviceId) {
-  const active = state.devices.filter((d) => d.status === "active");
-  $("computer-device").replaceChildren(new Option(active.length ? "Pick a laptop" : "No laptop paired yet", ""), ...active.map((d) => new Option(d.name, d.id)));
-  $("computer-device").value = deviceId && active.some((d) => d.id === deviceId) ? deviceId : "";
-  $("computer-device-help").replaceChildren(
-    ...(active.length ? [] : ["Pair one in ", el("a", { href: "#/settings/devices", textContent: "Devices" }), ". "]),
-    "Every action on it waits for your approval. Clicks and key presses cannot be undone.",
-  );
-}
-function fillComputer(c) {
-  state.laptopShown = c.deviceId; // the laptop list may still be loading
-  fillLaptops(c.deviceId);
-  $("computer-steps").value = c.maxSteps;
-  $("computer-minutes").value = c.maxMinutes;
-  $("computer-spend").value = c.maxSpendUsd;
-  $("computer-apps").value = c.allowedApps.map((r) => (r.title === undefined ? r.app : r.app + ": " + r.title)).join("\n");
-}
-const DEFAULT_COMPUTER = { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25, allowedApps: [] };
-const appRules = (text) =>
-  text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
-    const colon = line.indexOf(":");
-    if (colon < 0) return { app: line };
-    const title = line.slice(colon + 1).trim();
-    return title ? { app: line.slice(0, colon).trim(), title } : { app: line.slice(0, colon).trim() };
-  });
-const computerSettings = () => ({
-  deviceId: $("computer-device").value || null,
-  maxSteps: Number($("computer-steps").value),
-  maxMinutes: Number($("computer-minutes").value),
-  maxSpendUsd: Number($("computer-spend").value),
-  allowedApps: appRules($("computer-apps").value),
-});
-/** A folded row says what is on inside it, so the form stays short without hiding the bot's setup. */
-function summarise() {
-  for (const [kind, names] of [["tools", (v) => TOOL_LABEL[v] || v], ["skills", (v) => v]]) {
-    const boxes = [...$(kind).querySelectorAll("input")];
-    const on = boxes.filter((b) => b.checked).map((b) => names(b.value));
-    $(kind + "-names").textContent = on.join(", ");
-    $(kind + "-names").hidden = on.length === 0;
-    $(kind + "-count").textContent = on.length + " of " + boxes.length;
-  }
-}
-$("bot-form").addEventListener("change", (e) => {
-  if (e.target.type !== "checkbox") return;
-  syncComputer();
-  summarise();
-});
-for (const icon of document.querySelectorAll(".combo > .i")) {
-  const input = icon.previousElementSibling;
-  icon.addEventListener("click", () => {
-    input.focus();
-    try { input.showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
-  });
-}
-const checkedTools = () => [...$("tools").querySelectorAll("input:checked")].map((i) => i.value);
-let allTools = [];
-
-function renderSkills(skills, checked) {
-  const names = new Set(skills.map((s) => s.name));
-  const missing = checked.filter((n) => !names.has(n)).map((n) => ({ name: n, description: "No longer in the skills folder." }));
-  const all = [...skills, ...missing];
-  $("skills").replaceChildren(...all.map((s) => switchRow(s.name, checked.includes(s.name), s.name, s.description)));
-  $("skills-fold").hidden = all.length === 0;
-  $("skills-none").hidden = all.length > 0;
-  $("skills-none-text").replaceChildren("No skills found. To add one, make a folder in ", state.skillsDir ? el("code", { textContent: state.skillsDir }) : "the skills folder", " with a ", el("code", { textContent: "SKILL.md" }), " file in it.");
-  summarise();
-}
-const checkedSkills = () => [...$("skills").querySelectorAll("input:checked")].map((i) => i.value);
-let allSkills = [];
-
-function resetBotForm() {
-  state.editingId = null;
-  $("bot-form").reset();
-  clean("bot-form");
-  $("bot-form-title").textContent = "New bot";
-  $("bot-submit").textContent = "Create bot";
-  $("bot-cancel").hidden = true;
-  $("workspace-note").replaceChildren("A workspace folder is created for the bot automatically.");
-  fillProviderSelect("");
-  fillComputer(DEFAULT_COMPUTER);
-  renderTools(allTools, []);
-  renderSkills(allSkills, []);
-}
-$("bot-cancel").addEventListener("click", () => { resetBotForm(); say($("bot-status"), ""); });
-
-async function loadBots() {
-  const bots = await (await api("/api/bots")).json();
-  const list = $("bots");
-  if (bots.length === 0) return list.replaceChildren(empty("No bots yet. Create your first one below."));
-  list.replaceChildren(...bots.map((b) => {
-    const edit = el("button", { type: "button", className: "quiet", textContent: "Edit" });
-    edit.addEventListener("click", () => guard(["bot-form"], () => editBot(b.id).catch((err) => say($("bot-status"), err.message, "error"))));
-    const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
-    const warn = el("span", { className: "row-meta row-warn", textContent: "Deleting it also deletes its chats. Its workspace folder stays.", hidden: true });
-    confirmClick(del, "Click again to delete", async () => {
-      try {
-        const gone = await (await send("DELETE", "/api/bots/" + b.id)).json();
-        if (state.editingId === b.id) resetBotForm();
-        say($("bots-list-status"), "Deleted " + gone.name + ". Its chats are gone. Its workspace folder stays at " + gone.workspacePath + ".", "ok");
-        await Promise.all([loadBots(), loadProviders()]);
-      } catch (err) {
-        say($("bots-list-status"), err.message, "error");
-      }
-    }, warn);
-    const item = row(el("span", { textContent: b.name }), el("code", { textContent: b.model }), edit, del);
-    item.querySelector(".row-main").append(warn);
-    return item;
-  }));
-}
-
-async function editBot(id) {
-  const bot = await (await api("/api/bots/" + id)).json();
-  state.editingId = id;
-  $("bot-form-title").textContent = "Edit " + bot.name;
-  $("bot-submit").textContent = "Save changes";
-  $("bot-cancel").hidden = false;
-  $("bot-name").value = bot.name;
-  $("bot-instructions").value = bot.instructions;
-  fillProviderSelect(bot.providerId);
-  $("bot-model").value = bot.model;
-  fillComputer(bot.computer);
-  renderTools(allTools, bot.tools);
-  renderSkills(allSkills, bot.skills);
-  $("workspace-note").replaceChildren("Workspace folder: ", el("code", { textContent: bot.workspacePath }));
-  clean("bot-form");
-  say($("bot-status"), "");
-  $("bot-form").scrollIntoView({ behavior: "smooth", block: "start" });
-  $("bot-name").focus({ preventScroll: true });
-}
-
-$("bot-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const body = {
-    name: $("bot-name").value,
-    instructions: $("bot-instructions").value,
-    providerId: $("bot-provider").value,
-    model: $("bot-model").value,
-    tools: checkedTools(),
-    skills: checkedSkills(),
-    ...(checkedTools().includes("computer") ? { computer: computerSettings() } : {}),
-  };
-  const editing = state.editingId;
-  const status = $("bot-status");
-  busy.add("bot-form");
-  idle();
-  say(status, editing ? "Saving…" : "Creating…");
-  try {
-    const bot = await (await (editing ? send("PATCH", "/api/bots/" + editing, body) : send("POST", "/api/bots", body))).json();
-    resetBotForm();
-    say(status, editing ? "Saved " + bot.name + "." : "Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".", "ok");
-    await Promise.all([loadBots(), loadProviders()]);
-  } catch (err) {
-    say(status, err.message, "error");
-  } finally {
-    busy.delete("bot-form");
-    idle();
-  }
-});
-
 // ---------- devices
 
 const listDevices = async () => (await (await api("/api/devices")).json()).devices;
@@ -1241,8 +896,6 @@ let stops = 0;
 
 async function loadDevices() {
   const devices = await listDevices();
-  state.devices = devices;
-  fillLaptops($("computer-device").value || state.laptopShown);
   if (devices.length === 0) return $("dev-list").replaceChildren(empty("No laptop is paired yet. Press Pair a laptop to pair one."));
   $("dev-list").replaceChildren(...devices.map((d) => {
     const active = d.status === "active";
@@ -1436,23 +1089,11 @@ idle();
   loadDevices().catch((err) => say($("dev-status"), "Could not load: " + err.message, "error"));
   loadSecrets().catch((err) => say($("sec-status"), "Could not load: " + err.message, "error"));
   try {
-    allTools = await (await api("/api/tools")).json();
-    const found = await (await api("/api/skills")).json();
-    allSkills = found.skills;
-    state.skillsDir = found.dir || "";
-    $("skills-hint").replaceChildren(...(found.dir && found.skills.length ? ["Skills are folders in ", el("code", { textContent: found.dir }), ". "] : []),
-      "A bot sees each skill's name and description, reads the rest only when it uses it, and follows what it says, so read its ", el("code", { textContent: "SKILL.md" }), " before you turn it on. Skills work with OpenRouter bots.");
     $("provider-key").required = true;
     await loadProviders();
-    resetBotForm();
-    await loadBots();
-    // The chat page's sidebar links here: ?edit=<bot id> opens that bot in the form, ?new=1 starts an empty one.
-    const asked = new URLSearchParams(location.search);
-    if (asked.get("edit")) await editBot(asked.get("edit")).catch((err) => say($("bot-status"), err.message, "error"));
-    else if (asked.get("new")) { $("bot-form").scrollIntoView({ block: "start" }); $("bot-name").focus(); }
   } catch (err) {
-    say($("bot-status"), "Could not load settings: " + err.message, "error");
-    for (const id of ["providers", "bots", "dev-list"]) {
+    say($("providers-list-status"), "Could not load settings: " + err.message, "error");
+    for (const id of ["providers", "dev-list"]) {
       if ($(id).textContent === "Loading…") $(id).replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load this: " + err.message + ". Reload the page to try again." }));
     }
   }
