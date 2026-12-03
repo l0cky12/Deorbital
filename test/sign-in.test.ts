@@ -79,7 +79,7 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
     chat,
     settings: createSettingsApi({ vault, bots, providers }),
     schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
-    approvals: createApprovalsApi({ db, bots }),
+    approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
     usage: createUsageApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
@@ -87,7 +87,7 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
     transfer: createTransfer({ db, vault, bots, providers }),
     wake: createWakeApi({ secret: SECRET, db, bots, chat, queue }),
     triggers: createTriggersApi({ triggers }),
-    devices: createDevicesApi({ devices, link, limiter: createLimiter({ now: () => limiterMs }) }),
+    devices: createDevicesApi({ devices, link, secrets: { names: () => [], set() {}, remove: () => false }, limiter: createLimiter({ now: () => limiterMs }) }),
     link: createLinkApi({ db, devices, link }),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],
@@ -143,7 +143,7 @@ function routesFromSource(): Route[] {
   const everyAt = server.match(/\bat\(/g)?.length ?? 0;
   assert.equal(calls.length, everyAt, "every at(...) call in server.ts has a literal method and path this test can read");
   const routes = calls.map(([, method, plain, template]) => {
-    const path = (plain ?? template!).replaceAll("${ID}", UUID).replaceAll("([0-9]+)", "1").replaceAll("([a-z_]+)", "web");
+    const path = (plain ?? template!).replaceAll("${ID}", UUID).replaceAll("([0-9]+)", "1").replaceAll("([a-z_]+)", "web").replaceAll("([^/]+)", "name");
     if (/[()[\]{}$\\*+?|^]/.test(path)) throw new Error(`cannot turn ${method} ${plain ?? template} into a path: teach this test its pattern`);
     return { method: method!, path };
   });

@@ -456,6 +456,10 @@
             <div class="set-name"><label for="computer-spend">Spend on one run</label><p class="help">Checked before every step, together with the bot's daily cap.</p></div>
             <span class="unit"><input id="computer-spend" type="number" required min="0.01" max="100" step="0.01"><span aria-hidden="true">US dollars</span></span>
           </div>
+          <div class="set">
+            <div class="set-name"><label for="computer-apps">Apps it may click and type in</label><p class="help">One per line: the program or window class, such as <code>firefox</code>. Add a colon and words to allow only its windows whose title has them, such as <code>firefox: GitHub</code>. A web page picks its own title, so a title rule stops mistakes but not a hostile page. With no apps the bot can look at the screen but not act on it.</p></div>
+            <textarea id="computer-apps" spellcheck="false" placeholder="firefox"></textarea>
+          </div>
         </div>
         <details class="fold" id="skills-fold">
           <summary class="set status-row"><span class="set-name"><span id="skills-label">Skills it may use</span><span id="skills-names" class="help"></span></span><span class="fold-count help"><span id="skills-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
@@ -635,7 +639,7 @@
     <p class="card-note">The address must be reachable from the sender, and its host name must be listed in <code>DEORBITAL_ALLOWED_HOSTS</code>. Claude and Codex bots run their own tools outside the approval step, so give triggers to OpenRouter bots: an event's text can come from strangers, such as the title of a pull request on a public repository.</p>
   </section>
 
-  <section class="sec" data-slug="devices" data-words="laptop laptops pair pairing code client revoke rename computer check connected stop kill switch" aria-labelledby="dev-title" hidden>
+  <section class="sec" data-slug="devices" data-words="laptop laptops pair pairing code client revoke rename computer check connected stop kill switch secret secrets password screenshots" aria-labelledby="dev-title" hidden>
     <h1 id="dev-title" tabindex="-1">Devices</h1>
     <p class="intro">Laptops paired with Deorbital. To pair one, press Pair a laptop and enter the code in the Deorbital client on that laptop. The code works once, for 10 minutes.</p>
     <h2 class="card-label" id="dev-label">Paired laptops</h2>
@@ -658,7 +662,24 @@
         <button id="dev-stop" class="danger" type="button">Stop everything</button>
       </div>
     </div>
-    <p class="card-note">Check asks a connected laptop to answer. Revoke cuts a laptop off at once. It stays in the list as revoked.</p>
+    <p class="card-note">Check asks a connected laptop to answer. Revoke cuts a laptop off at once. It stays in the list as revoked. Screenshots a laptop sends are stored encrypted and deleted after 7 days, or the number of days in <code>DEORBITAL_SCREENSHOT_DAYS</code>.</p>
+    <h2 class="card-label" id="sec-label">Secrets a bot can type</h2>
+    <div class="card"><ul id="sec-list" class="rows" aria-labelledby="sec-label"><li class="empty-note">Loading…</li></ul></div>
+    <form id="sec-form" class="card">
+      <div class="set">
+        <div class="set-name"><label for="sec-name">Name</label><p class="help">What the bot calls it, such as <code>bank login</code>. The bot sees only names.</p></div>
+        <input id="sec-name" required maxlength="60" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="set">
+        <div class="set-name"><label for="sec-value">Value</label><p class="help">Stored encrypted and never shown again. A secret with the same name is replaced.</p></div>
+        <input id="sec-value" type="password" required maxlength="2000" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="card-foot">
+        <p id="sec-status" class="status" role="status"></p>
+        <button class="primary" type="submit">Save secret</button>
+      </div>
+    </form>
+    <p class="card-note">When a bot asks to type a secret, the card names it and the window it goes to. Once you approve, Deorbital sends the value straight to the laptop. It never reaches the model, the activity log or the approval card.</p>
   </section>
 
   <section class="sec" data-slug="memories" data-words="memory remember notes forget fix" aria-labelledby="mem-title" hidden>
@@ -1328,13 +1349,22 @@ function fillComputer(c) {
   $("computer-steps").value = c.maxSteps;
   $("computer-minutes").value = c.maxMinutes;
   $("computer-spend").value = c.maxSpendUsd;
+  $("computer-apps").value = c.allowedApps.map((r) => (r.title === undefined ? r.app : r.app + ": " + r.title)).join("\n");
 }
-const DEFAULT_COMPUTER = { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25 };
+const DEFAULT_COMPUTER = { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25, allowedApps: [] };
+const appRules = (text) =>
+  text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const colon = line.indexOf(":");
+    if (colon < 0) return { app: line };
+    const title = line.slice(colon + 1).trim();
+    return title ? { app: line.slice(0, colon).trim(), title } : { app: line.slice(0, colon).trim() };
+  });
 const computerSettings = () => ({
   deviceId: $("computer-device").value || null,
   maxSteps: Number($("computer-steps").value),
   maxMinutes: Number($("computer-minutes").value),
   maxSpendUsd: Number($("computer-spend").value),
+  allowedApps: appRules($("computer-apps").value),
 });
 /** A folded row says what is on inside it, so the form stays short without hiding the bot's setup. */
 function summarise() {
@@ -2275,6 +2305,34 @@ $("dev-code-done").addEventListener("click", () => {
   loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
 });
 
+function showSecrets(names) {
+  if (names.length === 0) return $("sec-list").replaceChildren(empty("No secrets yet. A bot can still type text you approve."));
+  $("sec-list").replaceChildren(...names.map((name) => {
+    const remove = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(remove, "Click again to delete", async () => {
+      try {
+        showSecrets((await (await send("DELETE", "/api/computer-secrets/" + encodeURIComponent(name))).json()).names);
+        say($("sec-status"), "Deleted " + name + ".", "ok");
+      } catch (err) {
+        say($("sec-status"), err.message, "error");
+      }
+    });
+    return row(el("strong", { textContent: name }), null, remove);
+  }));
+}
+const loadSecrets = async () => showSecrets((await (await api("/api/computer-secrets")).json()).names);
+$("sec-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("sec-name").value.trim();
+  try {
+    showSecrets((await (await send("POST", "/api/computer-secrets", { name, value: $("sec-value").value })).json()).names);
+    $("sec-form").reset();
+    say($("sec-status"), "Saved " + name + ".", "ok");
+  } catch (err) {
+    say($("sec-status"), err.message, "error");
+  }
+});
+
 // ---------- your data
 
 const showFileName = () => { $("import-name").textContent = $("import-file").files[0] ? $("import-file").files[0].name : "No file chosen"; };
@@ -2340,6 +2398,7 @@ idle();
 (async function start() {
   loadAboutMe().catch((err) => say($("about-status"), "Could not load: " + err.message, "error"));
   loadDevices().catch((err) => say($("dev-status"), "Could not load: " + err.message, "error"));
+  loadSecrets().catch((err) => say($("sec-status"), "Could not load: " + err.message, "error"));
   try {
     allTools = await (await api("/api/tools")).json();
     const found = await (await api("/api/skills")).json();

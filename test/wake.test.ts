@@ -76,7 +76,7 @@ beforeEach(async () => {
     chat,
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
-    approvals: createApprovalsApi({ db, bots }),
+    approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
     usage: createUsageApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),

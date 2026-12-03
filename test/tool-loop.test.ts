@@ -300,7 +300,7 @@ async function app(openRouterBase: string, tools: ToolName[], http: { allowPriva
   const chat = createChat(db, bots, providers, toolbox);
   const settings = createSettingsApi({ vault, bots, providers });
   const base = await listen(
-    createWebServer({ owner: LOCAL_OWNER, auth: noSignIn(db), bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots }), search: createSearch(db), usage: createUsageApi({ db, bots }), memories: createMemoriesApi({ memories: createMemories(db), bots }), aboutMe: createAboutMe(db), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
+    createWebServer({ owner: LOCAL_OWNER, auth: noSignIn(db), bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }), search: createSearch(db), usage: createUsageApi({ db, bots }), memories: createMemoriesApi({ memories: createMemories(db), bots }), aboutMe: createAboutMe(db), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
   );
   return { db, bot, chat, base };
 }

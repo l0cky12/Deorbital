@@ -307,6 +307,18 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, devicesApi().rename(owner, m[1] as DeviceId, await readJson(req)));
     } else if ((m = at("POST", `/api/devices/${ID}/revoke`))) {
       json(res, 200, devicesApi().revoke(owner, m[1] as DeviceId));
+    } else if (at("GET", "/api/computer-secrets")) {
+      json(res, 200, devicesApi().secrets(owner));
+    } else if (at("POST", "/api/computer-secrets")) {
+      json(res, 200, devicesApi().setSecret(owner, await readJson(req)));
+    } else if ((m = at("DELETE", "/api/computer-secrets/([^/]+)"))) {
+      let name: string;
+      try {
+        name = decodeURIComponent(m[1]!);
+      } catch {
+        throw new HttpError(404, "no such secret");
+      }
+      json(res, 200, devicesApi().removeSecret(owner, name));
     } else if (at("POST", "/api/devices/stop")) {
       json(res, 200, linkApi().stop(owner));
     } else if ((m = at("POST", `/api/devices/${ID}/ping`))) {
@@ -329,7 +341,7 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.activity(owner, m[1] as BotId, url.searchParams));
     } else if ((m = at("GET", "/api/screenshots/([0-9]+)"))) {
       const shot = approvals.screenshot(owner, Number(m[1]));
-      res.writeHead(200, { "Content-Type": shot.mime, "Content-Length": shot.data.length, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff" }).end(shot.data);
+      res.writeHead(200, { "Content-Type": shot.mime, "Content-Length": shot.data.length, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }).end(shot.data);
     } else if ((m = at("GET", `/api/bots/${ID}/rules`))) {
       json(res, 200, approvals.rules(owner, m[1] as BotId));
     } else if ((m = at("PUT", `/api/bots/${ID}/rules/([a-z_]+)`))) {

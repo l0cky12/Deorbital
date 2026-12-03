@@ -290,7 +290,7 @@ async function serve(a: Install): Promise<string> {
     chat: a.chat,
     settings: createSettingsApi({ vault: a.vault, bots: a.bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler }),
-    approvals: createApprovalsApi({ db: a.db, bots: a.bots }),
+    approvals: createApprovalsApi({ db: a.db, bots: a.bots, key: Buffer.alloc(32) }),
     usage: createUsageApi({ db: a.db, bots: a.bots }),
     search: createSearch(a.db),
     memories: createMemoriesApi({ memories: createMemories(a.db), bots: a.bots }),

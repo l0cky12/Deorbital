@@ -1,16 +1,21 @@
 import { readFileSync } from "node:fs";
+import type { WindowInfo } from "../src/devices/actions.ts";
 import { connect as connectSocket, type Socket } from "node:net";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 
 // Just enough of the X11 core protocol (and the SHAPE extension) for the client's own needs: the screen size, a
-// global stop hotkey, a banner that says the laptop is under remote control, and where a window sits on screen.
+// global stop hotkey, a banner that says the laptop is under remote control, and which window sits where on screen.
 // Input and screenshots go through xdotool and ImageMagick instead. Little-endian throughout.
 
 export type Rect = { x: number; y: number; width: number; height: number };
 export type WindowId = number & { readonly __brand: "WindowId" };
 
 const POINTER_ROOT = 1;
+const XA_WM_NAME = 39;
+const XA_WM_CLASS = 67;
+const VIEWABLE = 2;
+const PROPERTY_WORDS = 1024;
 const KEY_PRESS = 2;
 const EXPOSE = 12;
 const BAD_ACCESS = 10;
@@ -221,6 +226,49 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
     }
   }
 
+  /** Where a top-level window sits on screen, its border included. */
+  async function rectOf(window: WindowId): Promise<Rect> {
+    const r = await ask(14, 0, u32s(window)); // GetGeometry
+    const border = r.readUInt16LE(20);
+    return { x: r.readInt16LE(12), y: r.readInt16LE(14), width: r.readUInt16LE(16) + 2 * border, height: r.readUInt16LE(18) + 2 * border };
+  }
+
+  const atoms = new Map<string, number>();
+  async function atom(name: string): Promise<number> {
+    let found = atoms.get(name);
+    if (found === undefined) {
+      const head = Buffer.alloc(4);
+      head.writeUInt16LE(name.length, 0);
+      found = (await ask(16, 1, Buffer.concat([head, Buffer.from(name, "latin1")]))).readUInt32LE(8); // InternAtom, only if it exists
+      if (found !== 0) atoms.set(name, found); // 0: not interned yet; a window manager started later may add it
+    }
+    return found;
+  }
+
+  async function property(window: number, name: number): Promise<Buffer | undefined> {
+    if (name === 0) return undefined;
+    const r = await ask(20, 0, u32s(window, name, 0, 0, PROPERTY_WORDS)); // GetProperty, any type
+    const format = r[1]!;
+    if (format === 0) return undefined;
+    return r.subarray(32, 32 + r.readUInt32LE(16) * (format / 8));
+  }
+
+  async function children(window: number): Promise<number[]> {
+    const r = await ask(15, 0, u32s(window)); // QueryTree: children bottom to top
+    return Array.from({ length: r.readUInt16LE(16) }, (_, i) => r.readUInt32LE(32 + i * 4));
+  }
+
+  /** The application's own window in a top-level: the one a window manager marked with WM_STATE, or the top-level. */
+  async function clientOf(top: WindowId): Promise<number> {
+    const wmState = await atom("WM_STATE");
+    let level = [top as number];
+    for (let depth = 0; depth < 4 && level.length > 0; depth++) {
+      for (const w of level) if (await property(w, wmState)) return w;
+      level = (await Promise.all(level.map(children))).flat();
+    }
+    return top;
+  }
+
   return {
     screen,
     root,
@@ -338,11 +386,33 @@ export async function connectX11(env: NodeJS.ProcessEnv) {
 
     topLevelOf,
 
-    /** Where a top-level window sits on screen, its border included. */
-    async rectOf(window: WindowId): Promise<Rect> {
-      const r = await ask(14, 0, u32s(window)); // GetGeometry
-      const border = r.readUInt16LE(20);
-      return { x: r.readInt16LE(12), y: r.readInt16LE(14), width: r.readUInt16LE(16) + 2 * border, height: r.readUInt16LE(18) + 2 * border };
+    rectOf,
+
+    /** The visible top-level window on top at a screen point, leaving out `skip`, or undefined over the bare root. */
+    async windowAt(p: { x: number; y: number }, skip?: WindowId): Promise<WindowId | undefined> {
+      for (const w of (await children(root)).reverse()) {
+        if (w === skip || (await ask(3, 0, u32s(w)))[26] !== VIEWABLE) continue; // GetWindowAttributes: map state
+        const r = await rectOf(w as WindowId);
+        if (p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height) return w as WindowId;
+      }
+      return undefined;
+    },
+
+    /** A top-level window's title, class and program, read from its application's window. Missing ones are empty. */
+    async describe(top: WindowId): Promise<WindowInfo> {
+      const w = await clientOf(top);
+      const title = (await property(w, await atom("_NET_WM_NAME")))?.toString("utf8") ?? (await property(w, XA_WM_NAME))?.toString("latin1") ?? "";
+      const [instance = "", wmClass = ""] = ((await property(w, XA_WM_CLASS))?.toString("latin1") ?? "").split("\0");
+      const pid = await property(w, await atom("_NET_WM_PID"));
+      let program = "";
+      if (pid?.length === 4) {
+        try {
+          program = readFileSync(`/proc/${pid.readUInt32LE(0)}/comm`, "utf8").trim();
+        } catch {
+          // the program is gone, or runs where this client cannot see it
+        }
+      }
+      return { title, class: wmClass || instance, program };
     },
 
     /** The top-level window that typed keys go to now, or undefined when they go nowhere. */
