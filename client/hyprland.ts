@@ -58,7 +58,11 @@ const SCROLL_GAP_MS = 30;
 const runDetached: Exec = (command, args, input, signal) =>
   new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["pipe", "ignore", "ignore"], signal });
-    const timer = setTimeout(() => child.kill(), COMMAND_TIMEOUT_MS);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, COMMAND_TIMEOUT_MS);
     child.stdin.on("error", () => {});
     child.stdin.end(input);
     child.on("error", (err) => {
@@ -68,7 +72,8 @@ const runDetached: Exec = (command, args, input, signal) =>
     child.on("exit", (code) => {
       clearTimeout(timer);
       if (code === 0) resolve(Buffer.alloc(0));
-      else reject(new HyprlandError(`${command} failed with exit code ${code}`));
+      else if (signal?.aborted) reject(signal.reason);
+      else reject(new HyprlandError(timedOut ? `${command} did not finish in ${COMMAND_TIMEOUT_MS / 1000} seconds` : `${command} failed with exit code ${code}`));
     });
   });
 
@@ -378,7 +383,7 @@ export interface Hyprland {
    * `LayerError` with a sentence for the owner. `expect` is the monitor as the session saw it at the start: a monitor
    * that moved, rotated or rescaled since is refused, because its offset would be stale.
    */
-  check(kind: InputKind, monitor: string, expect?: Monitor): Promise<Checked>;
+  check(kind: InputKind, monitor: string, expect?: Monitor, what?: string): Promise<Checked>;
   /** The monitor as it is now, once it is the one the session started on and shows the sandbox. For reads that are not input. */
   showing(monitor: string, expect?: Monitor, what?: string): Promise<Monitor>;
   /** A JPEG of one monitor, in layout pixels, with nothing painted out. Refused unless the sandbox workspace is the one showing. The Backend never sends this; it uses `grab`. */
@@ -455,8 +460,8 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
     if (!sameGeometry(m, expect)) throw new MonitorChangedError(`${what}: the monitor ${m.name} ${whatChanged(expect, m)}, so a click would land in the wrong place. Run the client again.`);
   };
 
-  const check = async (kind: InputKind, name: string, expect?: Monitor): Promise<Checked> => {
-    const what = kind === "keyboard" ? "no typing" : kind === "pointer" ? "no click" : "no pointer move";
+  const check = async (kind: InputKind, name: string, expect?: Monitor, said?: string): Promise<Checked> => {
+    const what = said ?? (kind === "keyboard" ? "no typing" : kind === "pointer" ? "no click" : "no pointer move");
     // finding 11: without the owner's list of panels that never take the keyboard, no layer can be told from one that does.
     if (allowedLayers === undefined) throw new LayerError(`${what}: the panels that never take the keyboard have not been chosen yet, so any open menu could be holding it`);
     const [all, up, win] = await Promise.all([monitors(), layers(), kind === "move" ? Promise.resolve(undefined) : activeWindow()]);
@@ -499,8 +504,8 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
 
   /** The last look before a click or a scroll step: the desktop still allows it and the pointer is exactly where it was put. */
   const beforePointerInput = async (name: string, at: Point, expect: Monitor | undefined, what: string): Promise<void> => {
-    const [checked, now] = await Promise.all([check("pointer", name, expect), cursor()]);
-    if (now.x !== at.x || now.y !== at.y) throw new HyprlandError(`${what}: the pointer moved from ${at.x},${at.y} to ${now.x},${now.y} before the click, so nothing was clicked`);
+    const [checked, now] = await Promise.all([check("pointer", name, expect, what), cursor()]);
+    if (now.x !== at.x || now.y !== at.y) throw new HyprlandError(`${what}: the pointer moved from ${at.x},${at.y} to ${now.x},${now.y} since it was put there, so nothing was sent`);
     const panel = panelAt(checked.layers, checked.monitor, at);
     if (panel) throw new HyprlandError(`${what}: that point is on a panel (${panel.namespace || "unnamed"}), not on a window`);
   };
@@ -563,7 +568,7 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
     async click(name, px, py, button = "left", count = 1, expect, signal) {
       if (!BUTTONS.includes(button)) throw new HyprlandError(`${JSON.stringify(button)} is not a mouse button`);
       if (count !== 1 && count !== 2) throw new HyprlandError("a click is one or two presses");
-      const { monitor, layers: up } = await check("pointer", name, expect);
+      const { monitor, layers: up } = await check("pointer", name, expect, "no click");
       const at = imageToLayout(monitor, px, py);
       const panel = panelAt(up, monitor, at);
       if (panel) throw new HyprlandError(`no click: that point is on a panel (${panel.namespace || "unnamed"}), not on a window`);
@@ -578,7 +583,7 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
     async scroll(name, px, py, direction, steps, expect, signal) {
       if (!Object.hasOwn(WHEEL, direction)) throw new HyprlandError(`${JSON.stringify(direction)} is not a scroll direction`);
       if (!Number.isInteger(steps) || steps < 1 || steps > 50) throw new HyprlandError("scroll amount must be a whole number from 1 to 50");
-      const { monitor, layers: up } = await check("pointer", name, expect);
+      const { monitor, layers: up } = await check("pointer", name, expect, "no scroll");
       const at = imageToLayout(monitor, px, py);
       const panel = panelAt(up, monitor, at);
       if (panel) throw new HyprlandError(`no scroll: that point is on a panel (${panel.namespace || "unnamed"}), not on a window`);
@@ -607,7 +612,7 @@ export function hyprland(exec: Exec = realExec, sandbox: string = DEFAULT_SANDBO
     },
 
     async key(name, keys, expect, signal) {
-      const [owned, submap] = await Promise.all([binds(), text("hyprctl", ["submap"]), check("keyboard", name, expect)]);
+      const [owned, submap] = await Promise.all([binds(), text("hyprctl", ["submap"]), check("keyboard", name, expect, "no key press")]);
       let pressed;
       try {
         pressed = checkKeys(keys, owned, submapName(submap));

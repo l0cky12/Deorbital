@@ -1,6 +1,10 @@
 {
+  "address": "0x5631efb1bd60",
   "class": "wev",
   "title": "wev",
+  "initialClass": "wev",
+  "initialTitle": "wev",
+  "pid": 1726880,
   "at": {
     "x": 1038,
     "y": 64
@@ -9,5 +13,12 @@
     "width": 2532,
     "height": 1002
   },
-  "workspace": "deorbital-sandbox"
+  "workspace": "deorbital-sandbox",
+  "monitor": 1,
+  "floating": false,
+  "pinned": false,
+  "fullscreen": 0,
+  "focusHistoryId": 0,
+  "mapped": true,
+  "hidden": false
 }

@@ -149,6 +149,7 @@ export function fakeDesktop(over: Partial<Desk> = {}): { exec: Exec; calls: Call
     const call: Call = { command, args, input };
     calls.push(call);
     desk.hook?.(call, calls.length - 1, desk);
+    if (call.command === "wtype" && signal?.aborted && call.args[0] !== "-m") throw signal.reason; // execFile rejects with the reason when its signal aborts
     const out = (s: string | Buffer): Buffer => (typeof s === "string" ? Buffer.from(s) : s);
     const key = args.join(" ");
     const failing = Object.keys(desk.fail).find((k) => `${command} ${key}`.startsWith(k));

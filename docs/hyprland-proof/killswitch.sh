@@ -8,6 +8,7 @@
 #
 # Run as the signed-in user inside the Hyprland session. No root, no network. Nothing here touches the real client.
 set -u
+PID=
 
 UNIT=deorbital-proof-dummy
 STOP_CMD="systemctl --user stop $UNIT.service"
@@ -64,10 +65,11 @@ cmd_test() {
 }
 
 cmd_arm() {
-  local taken; taken=$(hyprctl binds -j | jq '[.[] | select(.modmask == 72 and .key == "Escape")] | length')
+  command -v jq >/dev/null || die "jq is needed to check that the key is free"
+  local taken; taken=$(hyprctl binds -j | jq '[.[] | select(.modmask == 72 and (.key | ascii_downcase) == "escape")] | length')
   [ "$taken" = 0 ] || die "SUPER+ALT+Escape is already bound in this session, so it is not a free kill key"
   hyprctl eval "hl.bind(\"SUPER + ALT + Escape\", hl.dsp.exec_cmd(\"$STOP_CMD\"))" >/dev/null || die "could not add the bind"
-  trap 'hyprctl eval "hl.unbind(\"SUPER + ALT + Escape\")" >/dev/null; kill -CONT "$PID" 2>/dev/null; systemctl --user kill -s KILL "$UNIT.service" 2>/dev/null; systemctl --user reset-failed "$UNIT.service" 2>/dev/null' EXIT
+  trap 'hyprctl eval "hl.unbind(\"SUPER + ALT + Escape\")" >/dev/null; kill -CONT "${PID:-}" 2>/dev/null; systemctl --user kill -s KILL "$UNIT.service" 2>/dev/null; systemctl --user reset-failed "$UNIT.service" 2>/dev/null' EXIT
   start_dummy 1 -p KillSignal=SIGKILL || die "could not start the dummy unit"
   echo "ARMED: dummy unit $UNIT.service (pid $PID) is frozen. Press SUPER+ALT+Escape on the keyboard now (60 s)."
   for _ in $(seq 1 600); do is_gone && break; sleep 0.1; done

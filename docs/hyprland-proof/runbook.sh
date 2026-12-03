@@ -110,7 +110,8 @@ lines() { wc -l < "$1"; }
 # The modifier mask (hex) of the last modifiers event after line $2, "00000000" when no modifier is down.
 depressed_after() { awk -v from="$2" 'NR > from && /depressed:/ { l = $0 } END { sub(/.*depressed: /, "", l); sub(/:.*/, "", l); print l }' "$1"; }
 # Every modifier mask (hex) wev reported after line $2, in order. `wtype -M` sends a modifiers event, not a Control key press.
-modifiers_after() { awk -v from="$2" 'NR > from && /depressed:/ { sub(/.*depressed: /, ""); sub(/:.*/, ""); printf "%s ", $0 }' "$1" | sed 's/ $//'; }
+# wev reports each change twice, so repeats are dropped.
+modifiers_after() { awk -v from="$2" 'NR > from && /depressed:/ { sub(/.*depressed: /, ""); sub(/:.*/, ""); print }' "$1" | uniq | paste -sd' '; }
 # The text of an answer, for pass or fail lines, with nothing that was typed in it.
 err_of() { jq -r '.error // empty' <<< "$1"; }
 
@@ -232,7 +233,8 @@ check "a click action lands at the surface point $SURF of the wev window" "$(jq 
 n=$(lines "$LOG1"); R=$(act "{\"type\":\"double_click\",\"x\":$PX,\"y\":$PY}"); sleep 0.4
 check "a double_click action is two presses at the same point" "$(jq -r .ok <<< "$R")/$(pointer_after "$LOG1" "$n")/$(count_after "$LOG1" "$n" 'button:.*state: 1 [(]pressed[)]')" "true/$SURF/2"
 n=$(lines "$LOG1"); R=$(act "{\"type\":\"click\",\"x\":$PX,\"y\":$PY,\"button\":\"right\"}"); sleep 0.3
-check "a right click is one press of another button" "$(jq -r .ok <<< "$R")/$(count_after "$LOG1" "$n" 'button:.*state: 1 [(]pressed[)]')/$(count_after "$LOG1" "$n" 'button: 273; state: 1')" "true/1/1"
+check "a right click is one press of another button" "$(jq -r .ok <<< "$R")/$(count_after "$LOG1" "$n" 'button:.*state: 1 [(]pressed[)]')/$(count_after "$LOG1" "$n" 'button:.*(0x111|273).*state: 1')" "true/1/1"
+say "info: wev's button lines for the right click: $(awk -v from="$n" 'NR > from && /button:/' "$LOG1" | sed 's/^ *//' | tr '\n' '|')"
 n=$(lines "$LOG1"); R=$(act "{\"type\":\"move\",\"x\":$((PX + 20)),\"y\":$((PY + 20))}"); sleep 0.3
 check "a move action puts the pointer on the mapped point" "$(jq -r .ok <<< "$R")/$(pointer_after "$LOG1" "$n")" "true/$(( $(screen_x $((PX + 20))) + MX - WX )),$(( $(screen_y $((PY + 20))) + MY - WY ))"
 n=$(lines "$LOG1"); R=$(act "{\"type\":\"scroll\",\"x\":$PX,\"y\":$PY,\"direction\":\"down\",\"amount\":2}"); sleep 0.3

@@ -316,7 +316,7 @@ test("a click is not sent when the pointer was moved away between the move and t
   d.desk.hook = (call, _i, desk) => {
     if (call.args.join(" ") === "-j activewindow" && ++reads === 2) desk.cursor = { x: 5, y: 5 }; // a person's hand, after the move was checked
   };
-  await assert.rejects(mine(d).click("M1", 500, 400), /pointer moved from 500,400 to 5,5/);
+  await assert.rejects(mine(d).click("M1", 500, 400), /no click: the pointer moved from 500,400 to 5,5/);
   assert.deepEqual(inputCalls(d.calls), []);
 });
 

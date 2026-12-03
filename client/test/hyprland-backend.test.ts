@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { HYPRLAND_PLATFORM, type Backend, type Rect, type WindowId } from "../backend.ts";
+import { createDesktop } from "../desktop.ts";
 import { logicalSize, TYPE_CHUNK } from "../hyprland.ts";
 import { openHyprlandBackend, type HyprlandBackendOptions } from "../hyprland-backend.ts";
 import type { Raster } from "../image.ts";
@@ -489,6 +490,34 @@ test("an aborted action rejects with the signal's reason and releaseHeld lets go
   assert.equal(release!.command, "wtype");
   assert.ok(release!.args.every((a, i) => (i % 2 === 0 ? a === "-m" : /^(shift|ctrl|alt|logo|altgr)$/.test(a))));
   assert.equal(release!.input, undefined);
+  b.close();
+});
+
+test("a scroll and a key press are named in their own refusals, not as a click or typing", async () => {
+  const d = desk();
+  const b = await open(d);
+  let reads = 0;
+  d.desk.hook = (call, _i, desk) => {
+    if (call.args.join(" ") === "-j activewindow" && ++reads === 2) desk.cursor = { x: 5, y: 5 };
+  };
+  await assert.rejects(b.scroll({ x: 300, y: 300 }, "down", 1, signal), /^Error: no scroll: the pointer moved/);
+  d.desk.layers = [{ monitor: "M1", level: 3, namespace: "menu", x: 0, y: 0, w: 10, h: 10 }];
+  await assert.rejects(b.key("Return", signal), /^Error: no key press: menu is open/);
+  b.close();
+});
+
+test("an action stopped while it holds a modifier goes through the shared desktop and lets go of it, then rejects with the stop", async () => {
+  const d = desk();
+  const b = await open(d);
+  const control = new AbortController();
+  d.desk.hook = (call) => {
+    if (call.command === "wtype" && call.args[0] === "-M") control.abort(new Error("Stop everything"));
+  };
+  const desktop = createDesktop(b, { home: "/nonexistent" });
+  await assert.rejects(desktop.act({ type: "key", keys: "ctrl+s" }, control.signal), /Stop everything/);
+  const wtypes = inputCalls(d.calls).map((c) => c.args);
+  assert.deepEqual(wtypes[0], ["-M", "ctrl", "-k", "s", "-m", "ctrl"]);
+  assert.ok(wtypes.some((a) => a.length > 0 && a.every((x, i) => (i % 2 === 0 ? x === "-m" : /^(shift|ctrl|alt|logo|altgr)$/.test(x)))), "the release came after the stop");
   b.close();
 });
 

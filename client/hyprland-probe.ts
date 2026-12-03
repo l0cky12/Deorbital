@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { parseStep, type Button, type Direction } from "../src/devices/actions.ts";
 import { clientHome } from "./config.ts";
 import { createDesktop } from "./desktop.ts";
-import { DEFAULT_SANDBOX, HyprlandError, hyprland, imageToLayout, logicalSize, unknownLayers } from "./hyprland.ts";
+import { HyprlandError, hyprland, imageToLayout, logicalSize, unknownLayers } from "./hyprland.ts";
 import { openHyprlandBackend } from "./hyprland-backend.ts";
 import { readHyprlandConfig } from "./hyprland-config.ts";
 import { createSteps } from "./steps.ts";
@@ -35,9 +35,9 @@ import { createSteps } from "./steps.ts";
 // runs them. The step is JSON on standard input, so a secret is never on a command line:
 //   step <monitor>                          one `Step` as the server sends it. A screenshot goes to $DEORBITAL_PROBE_SHOT if set.
 
-const sandbox = process.env.DEORBITAL_SANDBOX || DEFAULT_SANDBOX;
 const home = clientHome();
 const config = readHyprlandConfig(home);
+const sandbox = config.sandbox; // hyprland.json, overridden by DEORBITAL_SANDBOX, as the client reads it
 const h = hyprland(undefined, sandbox, config.allowedLayers);
 const [command, ...args] = process.argv.slice(2);
 
