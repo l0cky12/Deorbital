@@ -140,12 +140,9 @@ export function createDesktop(x: X11, opts: { home: string; env: NodeJS.ProcessE
       }
       case "type":
       case "type_secret": {
-        // xdotool types "\n" as the Linefeed key, which GTK text views ignore, so each line break is a Return press
-        for (const [i, line] of action.text.split(/\r\n|\r|\n/).entries()) {
-          if (i > 0) await run("xdotool", ["key", "Return"], env, signal);
-          if (line) await run("xdotool", ["type", "--delay", String(TYPE_DELAY_MS), "--file", "-"], env, signal, line); // on stdin, so ps never shows it
-        }
-        return void (await sleep(SETTLE_MS, undefined, { signal }));
+        // xdotool types "\n" as the Linefeed key, which GTK text views ignore, and "\r" as Return
+        const text = action.text.replace(/\r?\n/g, "\r");
+        return xdotool(["type", "--delay", String(TYPE_DELAY_MS), "--file", "-"], signal, text); // on stdin, so ps never shows it
       }
       case "key":
         return xdotool(["key", action.keys], signal);
