@@ -1891,7 +1891,7 @@ const computerEdits = (stored, f, activeLaptops) => {
  * A tool or skill list goes whole, as Settings sends it, but built from `current`, the bot as the server has it now: a grant revoked
  * elsewhere since the panel loaded stays revoked. The order the switches were turned on in is no change.
  * The laptop limits are one setting on the server, so a change to any of them sends all five: the ones you changed over what
- * `latest` (the bot and the paired laptops, read just before saving) holds, so a limit changed in Settings meanwhile is kept too,
+ * `latest` (the bot and the paired laptops, read just before saving) holds, so a limit changed in another tab meanwhile is kept too,
  * as it was stored. A laptop that is no longer paired goes as none.
  */
 const botChanges = (stored, f, current = stored, activeLaptops = [], latest = { computer: stored.computer, laptops: activeLaptops }) => {
@@ -2825,7 +2825,7 @@ async function start() {
     $("picker").accept = limits.extensions.join(",");
     state.bots = bots;
     if (bots.length === 0) return await showWelcome();
-    // Choices about bots deleted since (in Settings, in another tab or another browser) are dropped.
+    // Choices about bots deleted since (in another tab or another browser) are dropped.
     const live = new Set(bots.map((b) => b.id));
     if (JSON.stringify(keepBots(prefs, (id) => live.has(id))) !== JSON.stringify(prefs)) changePrefs((p) => keepBots(p, (id) => live.has(id)));
     // Open the bot a link names, or the one you were with, or the first. Every row's summary loads alongside.
@@ -2855,7 +2855,7 @@ addEventListener("pageshow", (e) => {
 addEventListener("focus", () => {
   if (document.body.dataset.view === "welcome") start();
 });
-// A bot made, copied or deleted in Settings or another tab shows up, or leaves, when you come back to this one.
+// A bot made, copied or deleted in another tab shows up, or leaves, when you come back to this one.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !listReady || state.turn) return;
   reloadBots().then(() => (botOf(state.botId) ? renderHead() : start()), () => {}); // the header shows the bot's name and color, which another tab may have changed

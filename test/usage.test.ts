@@ -382,7 +382,7 @@ test("the usage page's empty state: with no bots it shows where to start, not an
   const tr = rows.children[0] as StubElement;
   assert.equal(tr.children.length, 1);
   const td = tr.children[0] as StubElement;
-  assert.equal(td.textContent, "No bots yet. Create one in Settings.");
+  assert.equal(td.textContent, "No bots yet. Create one on the chat page.");
   assert.equal(td.colSpan, 7);
 });
 

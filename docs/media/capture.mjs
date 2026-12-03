@@ -116,20 +116,19 @@ const phases = {
     await sleep(900);
     await page.locator("#provider-form").scrollIntoViewIfNeeded();
     await shot(page, "provider");
-    await page.goto(APP + "/settings#/settings/bots");
-    await page.locator("#bot-form").waitFor();
-    await type(page.locator("#bot-name"), "Scout");
-    await type(page.locator("#bot-instructions"), "You are Scout, a helpful assistant. Keep answers short.", 14);
-    await page.locator("#bot-model").fill("");
-    await type(page.locator("#bot-model"), "fake/alpha");
-    await sleep(500);
-    await page.locator("#bot-form-title").evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await sleep(500);
-    await shot(page, "create-bot"); // the filled-in form, before Create bot clears it
-    await page.getByRole("button", { name: "Create bot" }).click();
-    await page.getByText("Created Scout").waitFor();
-    await sleep(1000);
     await page.goto(APP + "/");
+    await page.getByRole("button", { name: "Add a bot" }).click();
+    const dialog = page.getByRole("dialog", { name: "New bot" });
+    await dialog.waitFor();
+    await type(dialog.getByRole("textbox", { name: "Name" }), "Scout");
+    await type(dialog.getByRole("textbox", { name: "Instructions" }), "You are Scout, a helpful assistant. Keep answers short.", 14);
+    await dialog.getByRole("combobox", { name: "Model" }).fill("");
+    await type(dialog.getByRole("combobox", { name: "Model" }), "fake/alpha");
+    await sleep(500);
+    await shot(page, "create-bot"); // the filled-in dialog, before Create bot closes it
+    await dialog.getByRole("button", { name: "Create bot" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.locator("#chat-name", { hasText: "Scout" }).waitFor();
     await page.getByRole("textbox", { name: "Message" }).waitFor();
     await sleep(900);
     await type(page.getByRole("textbox", { name: "Message" }), "Hello Scout, are you there?");
