@@ -111,6 +111,7 @@ const memories = createMemories(db);
 const skills = createSkills(join(dataDir, "skills"));
 // MCP servers listed in <data dir>/mcp.json start now, and stop with the app. A server that fails is logged and skipped.
 const mcp = await startMcp(loadMcpConfig(join(dataDir, "mcp.json")), {
+  allowPrivateNetworks: privateNetworks,
   onError: (server, message) => console.error(`Deorbital: MCP server "${server}": ${message}`),
 });
 const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });

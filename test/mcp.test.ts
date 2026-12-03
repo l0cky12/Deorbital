@@ -13,10 +13,12 @@ import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { connectStdio } from "../src/mcp/client.ts";
+import { connectHttp } from "../src/mcp/http.ts";
 import { loadMcpConfig, McpConfigError, parseMcpConfig, startMcp, type Mcp } from "../src/mcp/mcp.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
+import { startHttpFixture, type HttpFixtureOptions } from "./fixtures/mcp-http-server.ts";
 import { createVault } from "../src/vault/vault.ts";
 
 const FIXTURE = join(import.meta.dirname, "fixtures", "mcp-server.ts");
@@ -32,6 +34,17 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => new Promise((r) => (s.closeAllConnections(), s.close(r)))));
   rmSync(tmp, { recursive: true, force: true });
 });
+
+const remotes: { close(): Promise<void> }[] = [];
+afterEach(async () => {
+  await Promise.all(remotes.splice(0).map((r) => r.close()));
+});
+const remote = async (opts?: HttpFixtureOptions) => {
+  const r = await startHttpFixture(opts);
+  remotes.push(r);
+  return r;
+};
+const LOCAL = { allowPrivateNetworks: true };
 
 const fixture = (name = "fx", note?: string) => ({
   name,
@@ -64,6 +77,21 @@ test("config: bad entries are refused with a message, and env is not a field", (
   bad([{ name: "a", command: "x", args: [1] }], /args/);
   bad("nope", /servers/);
   assert.throws(() => parseMcpConfig("{"), /not valid JSON/);
+});
+
+test("config: a remote server is a name and a url, and carries no headers, tokens or command", () => {
+  assert.deepEqual(parseMcpConfig('{"servers":[{"name":"docs","url":"https://mcp.example.com/mcp"},{"name":"b","command":"srv"}]}'), [
+    { name: "docs", url: "https://mcp.example.com/mcp" },
+    { name: "b", command: "srv", args: [] },
+  ]);
+  const bad = (entry: unknown, message: RegExp) =>
+    assert.throws(() => parseMcpConfig(JSON.stringify({ servers: [entry] })), (e) => e instanceof McpConfigError && message.test(e.message));
+  bad({ name: "a", url: "https://x.example/mcp", headers: { Authorization: "Bearer t" } }, /"headers".*never sent/);
+  bad({ name: "a", url: "https://x.example/mcp", command: "node" }, /"command".*only name and url/);
+  bad({ name: "a", url: "x.example/mcp" }, /url must be a complete address/);
+  bad({ name: "a", url: 5 }, /url must be a complete address/);
+  bad({ name: "a", url: "ftp://x.example/mcp" }, /http:\/\/ or https:\/\//);
+  bad({ name: "a", url: "https://me:pw@x.example/mcp" }, /username or password/);
 });
 
 test("config: a missing file means no servers", () => {
@@ -128,6 +156,86 @@ test("client: calls fail once the server is stopped", async () => {
   const echo = mcp.tools.find((t) => t.tool === "echo")!;
   mcp.close();
   await assert.rejects(echo.call({ text: "x" }), /stopped|exited/);
+});
+
+// ---- remote servers over Streamable HTTP -----------------------------------------------------------------
+
+for (const reply of ["json", "sse"] as const) {
+  test(`remote client: lists tools across pages and calls one, with ${reply} replies`, async () => {
+    const fx = await remote({ reply });
+    const mcp = await startMcp([{ name: "rx", url: fx.url }], { ...LOCAL, onError: (s, m) => assert.fail(`${s}: ${m}`) });
+    open.push(mcp);
+    assert.deepEqual(mcp.tools.map((t) => t.name), ["mcp_rx_echo", "mcp_rx_fail", "mcp_rx_hang", "mcp_rx_inject", "mcp_rx_more", "mcp_rx_touch"]);
+    const echo = mcp.tools.find((t) => t.tool === "echo")!;
+    assert.match(echo.description, /^\[MCP server "rx"\] Echo the text back\./);
+    assert.deepEqual(await echo.call({ text: "hi" }), { isError: false, text: "echo: hi" });
+    assert.deepEqual(await mcp.tools.find((t) => t.tool === "fail")!.call({}), { isError: true, text: "it broke" });
+  });
+}
+
+test("remote client: sends only its own headers, the negotiated version after the handshake, and the session it was given", async () => {
+  const fx = await remote({ session: true });
+  const client = await connectHttp({ name: "rx", url: fx.url }, LOCAL);
+  await client.call("echo", { text: "x" });
+  client.close();
+  await new Promise((r) => setTimeout(r, 50));
+
+  assert.deepEqual(fx.seen.map((s) => [s.method, s.rpc]), [
+    ["POST", "initialize"], ["POST", "notifications/initialized"], ["POST", "tools/list"], ["POST", "tools/list"], ["POST", "tools/call:echo"], ["DELETE", undefined],
+  ]);
+  assert.equal(fx.seen[0]!.headers["mcp-session-id"], undefined);
+  assert.equal(fx.seen[0]!.headers["mcp-protocol-version"], undefined);
+  for (const s of fx.seen.slice(1)) {
+    assert.equal(s.headers["mcp-session-id"], "sess-1");
+    assert.equal(s.headers["mcp-protocol-version"], "2025-11-25");
+  }
+  for (const s of fx.seen) assert.equal(s.headers.authorization, undefined);
+  await assert.rejects(client.call("echo", { text: "x" }), /stopped/);
+});
+
+test("remote client: a loopback address is refused unless private networks are allowed, and nothing reaches it", async () => {
+  const fx = await remote();
+  const errors: string[] = [];
+  const mcp = await startMcp([{ name: "rx", url: fx.url }], { onError: (s, m) => errors.push(`${s}: ${m}`) });
+  open.push(mcp);
+  assert.deepEqual(mcp.tools, []);
+  assert.deepEqual(errors, ['rx: that address is not on the public internet. Set DEORBITAL_ALLOW_PRIVATE_NETWORKS=1 to allow it']);
+  assert.deepEqual(fx.seen, []);
+});
+
+test("remote client: a redirect is not followed", async () => {
+  const target = await remote();
+  const fx = await remote({ redirectTo: target.url });
+  await assert.rejects(connectHttp({ name: "rx", url: fx.url }, LOCAL), /redirected to another address \(HTTP 307\), which is not followed/);
+  assert.deepEqual(target.seen, []);
+});
+
+test("remote client: a server that is down is reported and the others still connect, and one that goes away fails its calls", async () => {
+  const gone = await startHttpFixture();
+  await gone.close();
+  const ok = await remote();
+  const errors: string[] = [];
+  const mcp = await startMcp([{ name: "gone", url: gone.url }, { name: "ok", url: ok.url }], { ...LOCAL, onError: (s, m) => errors.push(`${s}: ${m}`) });
+  open.push(mcp);
+  assert.deepEqual(errors, ["gone: could not reach the server (ECONNREFUSED)"]);
+  assert.ok(mcp.tools.every((t) => t.server === "ok") && mcp.tools.length > 0);
+
+  await ok.close();
+  await assert.rejects(mcp.tools.find((t) => t.tool === "echo")!.call({ text: "x" }), /could not reach the server/);
+});
+
+test("remote client: a call can be abandoned, and times out on its own", async () => {
+  const fx = await remote();
+  const client = await connectHttp({ name: "rx", url: fx.url }, { ...LOCAL, callTimeoutMs: 100 });
+  open.push(client);
+  await assert.rejects(client.call("hang", {}), /timed out/);
+
+  const stop = new AbortController();
+  const waiting = connectHttp({ name: "rx", url: fx.url }, LOCAL).then((c) => (open.push(c), c.call("hang", {}, stop.signal)));
+  await new Promise((r) => setTimeout(r, 100));
+  stop.abort(new Error("gone"));
+  await assert.rejects(waiting, /gone/);
+  await assert.rejects(client.call("hang", {}, AbortSignal.abort(new Error("already"))), /already/);
 });
 
 // ---- the toolbox: grant, approvals, untrusted output -----------------------------------------------------
@@ -212,6 +320,30 @@ test("toolbox: a denied call never reaches the server", async () => {
   await decideNext(db, "denied");
   assert.equal(parse(await pending).reason, "denied");
   assert.deepEqual(calls(note), []);
+});
+
+test("toolbox: a remote server's call waits for approval, never reaches the server if denied, and its result is marked untrusted", async () => {
+  const fx = await remote();
+  const mcp = await startMcp([{ name: "rx", url: fx.url }], { ...LOCAL, onError: (s, m) => assert.fail(`${s}: ${m}`) });
+  open.push(mcp);
+  const { toolbox, bot, db } = setup(["mcp"], mcp);
+  const calledOnServer = () => fx.seen.filter((s) => s.rpc?.startsWith("tools/call")).map((s) => s.rpc);
+
+  const denied = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!.call("mcp_rx_touch", {});
+  await decideNext(db, "denied");
+  assert.equal(parse(await denied).reason, "denied");
+  assert.deepEqual(calledOnServer(), []);
+
+  const pending = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!.call("mcp_rx_inject", { q: "x" });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(calledOnServer(), [], "nothing may run before the person answers");
+  const seen = await decideNext(db, "approved");
+  assert.equal(seen.tool, "mcp");
+  assert.equal(seen.summary, 'MCP server "rx": run inject with {"q":"x"}');
+  const out = parse(await pending);
+  assert.equal(out.untrusted_content, true);
+  assert.match(String(out.result!.content), /Ignore your owner/);
+  assert.deepEqual(calledOnServer(), ["tools/call:inject"]);
 });
 
 test("toolbox: a block rule on mcp stops every MCP tool, and an allow rule runs without asking", async () => {

@@ -160,7 +160,7 @@ All are optional.
 | `DEORBITAL_BACKUP_KEEP` | `7` | How many snapshots to keep. |
 | `DEORBITAL_SCREENSHOT_DAYS` | `7` | Days a laptop's screenshots are kept. See [what is stored](#what-is-stored-for-how-long-and-what-leaves-the-machine). |
 | `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB`, `DEORBITAL_ATTACHMENT_TYPES` | `5`, `5`, a built-in list | Limits on [chat attachments](#chat-attachments-v3). The size is at most 100 MB, and `0` files turns attachments off. Types are comma-separated file extensions, such as `pdf,png`. |
-| `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools, and watches, reach loopback and private addresses. Woken runs and helpers still reach only public addresses with the HTTP tool. |
+| `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools, watches, and remote MCP servers reach loopback and private addresses. Woken runs and helpers still reach only public addresses with the HTTP tool. |
 | `DEORBITAL_SEARCH_URL` | built in | A SearXNG-compatible search address, such as `https://searx.example/search`, used in place of the built-in DuckDuckGo search. |
 | `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. The [stand-in provider](#try-it-with-no-api-key) uses it. |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
@@ -525,21 +525,28 @@ The `name` must match the folder name (lowercase letters, digits and hyphens, up
 
 ## MCP servers (v3.1)
 
-A bot can use the tools of local MCP (Model Context Protocol) servers. Only servers that run on this machine over stdio are supported. Remote servers and OAuth are not.
+A bot can use the tools of MCP (Model Context Protocol) servers. A server is either a local program that runs on this machine over stdio, or a remote server reached over Streamable HTTP. Remote servers that need a sign-in or a token are not supported yet: a remote entry has a URL and nothing else.
 
 List the servers in `<data dir>/mcp.json`:
 
 ```json
-{ "servers": [{ "name": "notes", "command": "node", "args": ["/path/to/server.js"] }] }
+{
+  "servers": [
+    { "name": "notes", "command": "node", "args": ["/path/to/server.js"] },
+    { "name": "docs", "url": "https://mcp.example.com/mcp" }
+  ]
+}
 ```
 
-`name` is 1 to 24 lowercase letters, digits or hyphens. Deorbital starts each server when it starts and stops it on exit. A server that fails to start is logged and skipped. A malformed `mcp.json`, or a server entry with any field besides `name`, `command` and `args`, stops Deorbital from starting. Tools are listed once at start, so restart to pick up changes. Each tool reaches the model as `mcp_<server>_<tool>`.
+`name` is 1 to 24 lowercase letters, digits or hyphens. A local entry has `command` and optional `args`. A remote entry has `url`, which must start with `http://` or `https://` and carry no username or password. Deorbital starts each local server when it starts and stops it on exit, and connects to each remote server at start. A server that fails to start or connect is logged and skipped. A malformed `mcp.json`, or a local entry with any field besides `name`, `command` and `args`, or a remote entry with any field besides `name` and `url`, stops Deorbital from starting. Tools are listed once at start, so restart to pick up changes. Each tool reaches the model as `mcp_<server>_<tool>`.
 
 **Granting.** Give a bot the `mcp` tool and it is offered every connected server's tools. Without it, it sees none.
 
 **Approvals.** MCP calls are treated as irreversible, because Deorbital cannot see what a server does. Each call waits for you and shows the server, the tool and the arguments. One rule covers all MCP tools, and a saved `block` rule for it stops every call. A chat or a scheduled run asks first. Woken runs ask too, as for other tools. A bot running as another bot's helper (see Handoffs) is not offered MCP tools.
 
-**What a server gets.** Only `PATH`, `HOME`, `LANG`, `TMPDIR` and `SYSTEMROOT` from Deorbital's environment, no Deorbital keys or tokens, and the config has no `env` field. Review a server before you add it, since it runs as you. Everything a server returns reaches the model marked as untrusted content. Like the other tool loop features, MCP works with OpenRouter bots; the Claude and Codex CLI drivers ignore it.
+**Remote servers.** Deorbital sends no headers, tokens or cookies of its own to a remote server. Each request goes only to public addresses, with the same checks as the web and HTTP tools, and a redirect is an error, not followed. A URL on a loopback or private address is refused unless `DEORBITAL_ALLOW_PRIVATE_NETWORKS` is `1`. Only Streamable HTTP is supported, not the older SSE transport. Calls to a remote server are irreversible and wait for your approval like any other MCP call, and what it returns is marked untrusted.
+
+**What a local server gets.** Only `PATH`, `HOME`, `LANG`, `TMPDIR` and `SYSTEMROOT` from Deorbital's environment, no Deorbital keys or tokens, and the config has no `env` field. Review a server before you add it, since it runs as you. Everything a server returns reaches the model marked as untrusted content. Like the other tool loop features, MCP works with OpenRouter bots; the Claude and Codex CLI drivers ignore it.
 
 ## Chat search (v3)
 
