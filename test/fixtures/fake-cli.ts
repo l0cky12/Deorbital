@@ -5,13 +5,14 @@
  *
  * FAKE_CLI_PLAN names a JSON file: { version, log, calls: [{ args, skipPermission?, parallel? }], hang?, unknownOption? }.
  * `hang` waits after the calls, as a CLI thinking, and gives up after 10 seconds so a run that never kills it fails.
+ * `slowExit` takes a second to exit after SIGTERM, as a CLI shutting down.
  * `skipPermission` plays a CLI whose own settings allow every tool. `parallel` sends the call alongside the next one.
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
 type Call = { args: Record<string, unknown>; skipPermission?: boolean; parallel?: boolean };
-type Plan = { version: string; log: string; calls: Call[]; hang?: boolean; unknownOption?: string };
+type Plan = { version: string; log: string; calls: Call[]; hang?: boolean; slowExit?: boolean; unknownOption?: string };
 
 const plan = JSON.parse(readFileSync(process.env.FAKE_CLI_PLAN!, "utf8")) as Plan;
 const argv = process.argv.slice(2);
@@ -29,6 +30,8 @@ if (plan.unknownOption && argv.includes(plan.unknownOption)) {
   process.stderr.write(`error: unknown option '${plan.unknownOption}'\n`);
   process.exit(1);
 }
+
+if (plan.slowExit) process.on("SIGTERM", () => setTimeout(() => process.exit(0), 1000));
 
 const codex = argv[0] === "exec";
 const stdin = readFileSync(0, "utf8");

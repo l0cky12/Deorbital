@@ -16,14 +16,20 @@ const MAX_BODY_BYTES = 1024 * 1024;
 
 export type ScreenTools = ToolSet & { screen: ScreenLoop };
 
-/** The tool set, when it holds the computer tool. */
-export const screenTools = (tools: ToolSet | undefined): ScreenTools | undefined => (tools?.screen ? { ...tools, screen: tools.screen } : undefined);
+/**
+ * The tool set, when it holds the computer tool. Throws when the bot may use a laptop's screen but cannot now, so the CLI
+ * is not started with its own tools in place of the locked-down screen route.
+ */
+export function screenTools(tools: ToolSet | undefined): ScreenTools | undefined {
+  if (tools?.screenUnavailable) throw new Error(tools.screenUnavailable);
+  return tools?.screen ? { ...tools, screen: tools.screen } : undefined;
+}
 
 export type Relay = {
   url: string;
   /** Sent as `Authorization: Bearer <token>`. Any other local program gets 401. */
   token: string;
-  /** Calls the relay passed on to the computer tool. */
+  /** Calls the relay passed on to the computer tool that have finished. */
   readonly steps: number;
   close(): Promise<void>;
 };
@@ -40,9 +46,10 @@ const text = (t: string): Content => ({ type: "text", text: t });
  * of the CLI can skip it.
  *
  * One call at a time: a call that arrives while another is still running is refused, because it was aimed at a screen
- * the model has not seen yet. `stop` is called with the reason when a limit ends the run; the call is refused too.
+ * the model has not seen yet. `stop` is called with the reason when a limit ends the run; the call is refused too, and
+ * so is every call after `signal` aborts.
  */
-export async function startRelay(tools: ScreenTools, opts: { permissionTool: boolean; stop(reason: string): void }): Promise<Relay> {
+export async function startRelay(tools: ScreenTools, opts: { permissionTool: boolean; signal: AbortSignal; stop(reason: string): void }): Promise<Relay> {
   const computer = tools.definitions.find((d) => d.name === COMPUTER_TOOL);
   if (!computer) throw new Error("the relay needs the computer tool");
   const token = randomBytes(32).toString("base64url");
@@ -77,15 +84,13 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
   }
 
   async function useComputer(args: unknown): Promise<{ content: Content[]; isError?: boolean }> {
+    if (opts.signal.aborted) return { content: [text("this run has ended")], isError: true };
     if (busy) return { content: [text("one action at a time: wait for the last result, look at its screenshot, then call again")], isError: true };
-    const limit =
-      tools.screen.stopReason({ spent: undefined, last: undefined }) ??
-      (steps >= tools.screen.maxRounds ? `Stopped: this run reached its limit of ${tools.screen.maxRounds} steps.` : undefined);
+    const limit = tools.screen.stopReason({ rounds: steps, spent: undefined, last: undefined });
     if (limit !== undefined) {
       opts.stop(limit);
       return { content: [text(limit)], isError: true };
     }
-    steps += 1;
     busy = true;
     try {
       const result = await tools.call(COMPUTER_TOOL, args);
@@ -93,6 +98,7 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
       return { content: [text(result), ...(shot ? [text(SCREENSHOT_NOTE), { type: "image" as const, data: shot.data, mimeType: shot.mime }] : [])] };
     } finally {
       busy = false;
+      steps += 1; // once done, as a round counts on OpenRouter, so the last allowed step is not cut off while it waits
     }
   }
 
@@ -145,11 +151,9 @@ export async function startRelay(tools: ScreenTools, opts: { permissionTool: boo
     } catch {
       return void res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }));
     }
-    const messages = (Array.isArray(body) ? body : [body]).filter((m): m is RpcRequest => isRecord(m) && typeof m.method === "string");
-    const requests = messages.filter((m) => m.id !== undefined && m.id !== null);
-    if (requests.length === 0) return void res.writeHead(202).end(); // notifications only
-    const replies = await Promise.all(requests.map(reply));
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(Array.isArray(body) ? replies : replies[0]));
+    if (!isRecord(body) || typeof body.method !== "string") return void res.writeHead(400).end();
+    if (body.id === undefined || body.id === null) return void res.writeHead(202).end(); // a notification
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(await reply(body as RpcRequest)));
   }
 
   const server = createServer((req, res) => {

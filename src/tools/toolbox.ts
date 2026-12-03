@@ -277,17 +277,17 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const helper = turn.source === "handoff";
       const peers = opts.handoffs && bot.tools.includes(DELEGATE) ? opts.handoffs.helpers(owner, bot) : [];
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
-      const computer =
-        opts.computer && bot.tools.includes(COMPUTER_TOOL) && (!helper || HELPER_ALLOWED.computer)
-          ? createComputerTool({ db, ...opts.computer }, { owner, bot, signal, keyPass: !asksForEveryTool(turn.source) })
-          : undefined;
+      const wantsScreen = opts.computer !== undefined && bot.tools.includes(COMPUTER_TOOL) && (!helper || HELPER_ALLOWED.computer);
+      const computer = wantsScreen ? createComputerTool({ db, ...opts.computer! }, { owner, bot, signal, keyPass: !asksForEveryTool(turn.source) }) : undefined;
+      const screenUnavailable =
+        wantsScreen && !computer ? `${bot.name} may use a laptop's screen, but its laptop is not picked or no longer paired. Pick one in Settings, under Bots.` : undefined;
       const tools = bot.tools.filter(
         (name): name is BuiltinTool =>
           name !== "mcp" && name !== COMPUTER_TOOL && (name !== "memory" || turn.memory !== false) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),
       );
       const mcpTools = bot.tools.includes("mcp") && (!helper || HELPER_ALLOWED.mcp) ? (opts.mcp?.tools ?? []) : [];
       const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
-      if (tools.length === 0 && enabled.length === 0 && mcpTools.length === 0 && !computer) return undefined;
+      if (tools.length === 0 && enabled.length === 0 && mcpTools.length === 0 && !computer && !screenUnavailable) return undefined;
       const granted = new Map(
         tools
           .filter((name) => name !== DELEGATE)
@@ -369,6 +369,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         ],
         call,
         ...(computer ? { screen: computer.loop } : {}),
+        ...(screenUnavailable ? { screenUnavailable } : {}),
       };
     },
   };

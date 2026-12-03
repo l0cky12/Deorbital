@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { listActivity } from "../src/activity/log.ts";
-import { type Approval } from "../src/approvals/approvals.ts";
+import { resolveApproval, type Approval } from "../src/approvals/approvals.ts";
 import { createBots, DEFAULT_COMPUTER, type Bot, type ComputerSettings } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
@@ -28,7 +28,7 @@ const KINDS: Kind[] = ["claude_cli", "codex_cli"];
 const TESTED: Record<Kind, string> = { claude_cli: CLAUDE_TESTED, codex_cli: CODEX_TESTED };
 
 type Call = { args: Record<string, unknown>; skipPermission?: boolean; parallel?: boolean };
-type Plan = { version?: string; calls: Call[]; hang?: boolean; unknownOption?: string };
+type Plan = { version?: string; calls: Call[]; hang?: boolean; slowExit?: boolean; unknownOption?: string };
 type LogEntry = { kind: string; pid?: number; url?: string; argv?: string[]; env?: Record<string, string>; stdin?: string; args?: Record<string, unknown>; result?: { content?: { type: string; text?: string; data?: string }[]; isError?: boolean }; tools?: { name: string; description: string }[] };
 
 let tmp: string;
@@ -199,6 +199,42 @@ for (const kind of KINDS) {
     await assert.rejects(fetch(s.cli().find((e) => e.kind === "relay")!.url!, { method: "POST" }), "the relay no longer listens");
   });
 
+  test(`${kind}: the kill switch ends a run that has not acted yet`, async () => {
+    const s = await setup(kind, { calls: [], hang: true });
+    const reply = s.ask();
+    await until(() => s.cli().some((e) => e.kind === "tools"), "the CLI to list its tools");
+    createLinkApi({ db: s.db, devices: s.devices, link: s.link }).stop(LOCAL_OWNER);
+
+    assert.equal(await reply, "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.");
+    assert.equal(alive(s.cli()[0].pid!), false);
+  });
+
+  test(`${kind}: once a limit ends the run, an action approved while the CLI shuts down never reaches the laptop`, async () => {
+    const s = await setup(kind, { calls: [screenshot, click()], slowExit: true }, { computer: { maxMinutes: 5 } });
+    let waiting: Approval | undefined;
+    const person = owner(s.db, (a) => {
+      if (!a.summary.startsWith("Click")) return "approved";
+      waiting = a;
+      return "wait";
+    });
+    const reply = s.ask();
+    await until(() => waiting !== undefined, "the click's card");
+    s.clock.now = new Date(s.clock.now.getTime() + 5 * 60_000);
+    await new Promise((r) => setTimeout(r, 400)); // the run has seen its limit; the CLI takes a second to exit
+    resolveApproval(s.db, { ownerId: LOCAL_OWNER, id: waiting!.id, decision: "approved" });
+
+    assert.equal(await reply, "Stopped: this run reached its limit of 5 minutes.");
+    person.stop();
+    assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot"]);
+  });
+
+  test(`${kind}: a bot whose laptop was revoked does not fall back to the CLI's own tools`, async () => {
+    const s = await setup(kind, { calls: [screenshot] });
+    s.devices.revoke(LOCAL_OWNER, s.laptop.id);
+    await assert.rejects(s.ask(), /Driver may use a laptop's screen, but its laptop is not picked or no longer paired/);
+    assert.deepEqual(s.cli(), [], "the CLI never ran");
+  });
+
   test(`${kind}: the step limit ends the run, and the CLI with it`, async () => {
     const s = await setup(kind, { calls: [screenshot, screenshot, screenshot], hang: true }, { computer: { maxSteps: 2 } });
     const person = owner(s.db);
@@ -286,9 +322,9 @@ test("the relay answers only a request with its token", async () => {
     {
       definitions: [{ name: "computer", description: "", parameters: {} }],
       call: async () => String(++calls),
-      screen: { maxRounds: 5, stopReason: () => undefined, takeScreenshot: () => undefined, end() {} },
+      screen: { claim() {}, stopReason: () => undefined, takeScreenshot: () => undefined, end() {} },
     },
-    { permissionTool: false, stop() {} },
+    { permissionTool: false, signal: new AbortController().signal, stop() {} },
   );
   try {
     const call = (authorization?: string) =>

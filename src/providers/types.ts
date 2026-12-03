@@ -15,6 +15,11 @@ export type ToolSet = {
   call(name: string, args: unknown): Promise<string>;
   /** Present when the set holds the computer tool, whose run has its own limits and sends screenshots. */
   screen?: ScreenLoop;
+  /**
+   * Why the bot cannot use the laptop its computer grant names, when it cannot. A CLI driver then refuses to run, so
+   * a bot meant for the locked-down screen route never falls back to the CLI's own tools.
+   */
+  screenUnavailable?: string;
 };
 
 /** An image for the model, as base64. */
@@ -25,6 +30,11 @@ export type Image = { mime: string; data: string };
  * round, sends the screenshot `takeScreenshot` hands it as the next user message, and calls `end` when the run ends.
  */
 export type ScreenLoop = {
+  /**
+   * Hold the laptop from now on, so the kill switch ends the run even before its first action. A run on a CLI calls
+   * this before it starts the CLI. Throws a `LinkError` when the laptop is no longer paired.
+   */
+  claim(): void;
   /**
    * Why the run must end before the next round, in words for the owner, or undefined to go on. It replaces the usual
    * round limit. `rounds` is the number of rounds done, `spent` the run's usage so far, and `last` the usage the

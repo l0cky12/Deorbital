@@ -34,9 +34,10 @@ const GONE = /unknown option|unknown feature flag|unexpected argument|unrecogniz
 
 /**
  * Run a CLI on a screen run. A relay hands the CLI the computer tool, and every call goes through the toolbox, so
- * approval, the allowed apps, the record and the kill switch apply as on OpenRouter. The run's limits are checked
- * before each call and every quarter second between calls. When one ends the run, or the kill switch ended its hold on
- * the laptop, the CLI is killed and the relay closed, and the reason is the reply, as on OpenRouter.
+ * approval, the allowed apps, the record and the kill switch apply as on OpenRouter. The run holds the laptop from the
+ * start, and its limits are checked before each call and every quarter second. When a limit, the kill switch or the
+ * caller ends the run, the hold on the laptop ends at once, which calls off its action; then the CLI is killed and the
+ * relay closed. A limit's reason is the reply, as on OpenRouter.
  *
  * `launch` starts the CLI with the relay and a throwaway folder for its config, and must end it when `signal` aborts.
  */
@@ -56,15 +57,25 @@ export async function runOnScreen(
   let relay: Relay | undefined;
   let dir: string | undefined;
   let watch: NodeJS.Timeout | undefined;
+  let released = false;
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    clearInterval(watch);
+    tools.screen.end(relay && { steps: relay.steps });
+  };
+  signal.addEventListener("abort", release, { once: true });
   try {
-    const version = await checkedVersion(cli, signal);
-    relay = await startRelay(tools, { permissionTool: opts.permissionTool, stop: halt });
-    dir = await mkdtemp(join(tmpdir(), "deorbital-screen-")); // 0700, so only this user reads the relay's token in it
+    tools.screen.claim();
     watch = setInterval(() => {
-      const why = tools.screen.stopReason({ spent: undefined, last: undefined });
+      const why = tools.screen.stopReason({ rounds: relay?.steps ?? 0, spent: undefined, last: undefined });
       if (why !== undefined) halt(why);
     }, WATCH_MS);
+    let version = "";
     try {
+      version = await checkedVersion(cli, signal);
+      relay = await startRelay(tools, { permissionTool: opts.permissionTool, signal, stop: halt });
+      dir = await mkdtemp(join(tmpdir(), "deorbital-screen-")); // 0700, so only this user reads the relay's token in it
       const result = await launch(relay, dir, signal);
       return reason === undefined ? result : { text: reason };
     } catch (err) {
@@ -75,9 +86,9 @@ export async function runOnScreen(
       throw err;
     }
   } finally {
-    clearInterval(watch);
+    signal.removeEventListener("abort", release);
+    release();
     await relay?.close();
-    tools.screen.end(relay && { steps: relay.steps });
     if (dir) await rm(dir, { recursive: true, force: true });
   }
 }

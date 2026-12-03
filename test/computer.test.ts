@@ -358,7 +358,9 @@ test("the tool is offered only with a laptop picked, and never to a helper anoth
   assert.deepEqual(names(s.bot, "chat"), ["computer"]);
   assert.equal(names(s.bot, "handoff"), undefined);
   const noLaptop = s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, deviceId: null } })!;
-  assert.equal(names(noLaptop, "chat"), undefined);
+  const unpicked = toolbox.forBot(LOCAL_OWNER, noLaptop, undefined, { source: "chat" });
+  assert.deepEqual(unpicked?.definitions, [], "no tool without a laptop");
+  assert.match(unpicked?.screenUnavailable ?? "", /its laptop is not picked or no longer paired/, "and the reason, so a CLI does not run without it");
   assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, maxSteps: 0 } }), /maxSteps must be a whole number from 1 to 200/);
   assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, deviceId: "nope" as DeviceId } }), /not one of your paired laptops/);
 });

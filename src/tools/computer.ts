@@ -322,7 +322,13 @@ export function createComputerTool(
     return refusal;
   }
 
+  /** The run's hold on the laptop, from its first action or `claim`. The kill switch and a revoke end it. */
+  const hold = (): LinkSession => (session ??= link.session(owner, laptop.id));
+
   const loop: ScreenLoop = {
+    claim() {
+      hold();
+    },
     stopReason({ rounds, spent, last }) {
       actedThisRound = false;
       if (session?.ended) return "Stopped: the laptop was stopped or unpaired, so nothing more was sent to it.";
@@ -379,12 +385,12 @@ export function createComputerTool(
           return refuse("unknown_secret", `your owner has no secret named "${action.secret}"`);
         }
         try {
-          session ??= link.session(owner, laptop.id); // now, so Stop ends this run even while its first approval waits
+          hold(); // now, so Stop ends this run even while its first approval waits
         } catch (err) {
           if (err instanceof LinkError) return refuse(err.code, err.message);
           throw err;
         }
-        const s = session;
+        const s = session!;
         actedThisRound = true;
         const aim = aimOf(action);
         let target: Target = null;
