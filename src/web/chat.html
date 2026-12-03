@@ -394,7 +394,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (max-width: 719.98px) {
     #sidebar { box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
     .bar .icon-btn { width: 40px; min-height: 40px; }
-    .head-avatar { display: none; }
     #palette-hint span + span { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -421,6 +420,24 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-form-status.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
   #bot-form-status a { color: var(--text); }
   :is(#bot-form, #panel-form) .bf-help a { color: var(--text); }
+  /* The chat color picker in the bot panel: None, then the eight bot identity colors. The checked one has a ring in the text color, so it
+     does not depend on telling colors apart. */
+  .swatches { display: flex; flex-wrap: wrap; gap: 12px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .swatch { position: relative; display: block; border-radius: 8px; cursor: pointer; }
+  .bf-row .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+  .swatch .chip { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 8px; background: var(--c); }
+  .swatch.none .chip { padding: 0 12px; border: 1px solid var(--line); background: var(--surface); }
+  .swatch input[value="red"] + .chip { --c: var(--bot-1); }
+  .swatch input[value="orange"] + .chip { --c: var(--bot-2); }
+  .swatch input[value="yellow"] + .chip { --c: var(--bot-3); }
+  .swatch input[value="green"] + .chip { --c: var(--bot-4); }
+  .swatch input[value="teal"] + .chip { --c: var(--bot-5); }
+  .swatch input[value="blue"] + .chip { --c: var(--bot-6); }
+  .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
+  .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
+  .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+  @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
+  .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's four fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
@@ -458,6 +475,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .menu > button, .menu > a { min-height: 44px; }
     #bots > .quiet-link { min-height: 44px; }
     #bot-form :is(input, select, button), #panel-form :is(input, select, button) { min-height: 44px; }
+    .swatch .chip { min-width: 44px; height: 44px; }
   }
 </style>
 </head>
@@ -563,6 +581,20 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <datalist id="panel-models"></datalist>
           </div>
           <button id="panel-files" class="bf-row" type="button" disabled><span class="bf-name"><span>Files</span><span class="bf-help">Not available yet: what Files does is still to be decided.</span></span></button>
+          <div class="bf-row">
+            <div class="bf-name"><span id="panel-color-label">Chat color</span><p class="bf-help">Shows on the bot's mark in the sidebar and in its chat header.</p></div>
+            <fieldset id="panel-color" class="swatches" role="radiogroup" aria-labelledby="panel-color-label">
+              <label class="swatch none"><input type="radio" name="panel-color" value="" checked><span class="chip">None</span></label>
+              <label class="swatch" title="Red"><input type="radio" name="panel-color" value="red" aria-label="Red"><span class="chip"></span></label>
+              <label class="swatch" title="Orange"><input type="radio" name="panel-color" value="orange" aria-label="Orange"><span class="chip"></span></label>
+              <label class="swatch" title="Yellow"><input type="radio" name="panel-color" value="yellow" aria-label="Yellow"><span class="chip"></span></label>
+              <label class="swatch" title="Green"><input type="radio" name="panel-color" value="green" aria-label="Green"><span class="chip"></span></label>
+              <label class="swatch" title="Teal"><input type="radio" name="panel-color" value="teal" aria-label="Teal"><span class="chip"></span></label>
+              <label class="swatch" title="Blue"><input type="radio" name="panel-color" value="blue" aria-label="Blue"><span class="chip"></span></label>
+              <label class="swatch" title="Violet"><input type="radio" name="panel-color" value="violet" aria-label="Violet"><span class="chip"></span></label>
+              <label class="swatch" title="Pink"><input type="radio" name="panel-color" value="pink" aria-label="Pink"><span class="chip"></span></label>
+            </fieldset>
+          </div>
         </div>
         <button id="panel-tables" class="panel-row" type="button" disabled><span>Tables</span><small>Not available yet: it is not defined.</small></button>
         <button class="panel-row" type="button" disabled><span>Apps</span><small>Not available yet. What Apps does has not been decided.</small></button>
@@ -1280,6 +1312,12 @@ function hashOf(text) {
   for (const ch of text) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
   return h >>> 0;
 }
+// bot color model: start. Functions of their arguments only, so the tests run this block as the page has it.
+/** The chat colors, in the order of the `--bot-1` to `--bot-8` tokens of app.css. The server takes the same list. */
+const BOT_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "violet", "pink"];
+/** The token an avatar fills with: the person's pick, or for None the one dealt from the bot's place `n` in the list. */
+const avatarToken = (color, n) => "--bot-" + (BOT_COLORS.includes(color) ? 1 + BOT_COLORS.indexOf(color) : 1 + ((n * 3) % 8));
+// bot color model: end
 function avatar(botId) {
   const ns = "http://www.w3.org/2000/svg";
   const make = (tag, attrs) => {
@@ -1291,7 +1329,7 @@ function avatar(botId) {
   const n = i >= 0 ? i : hashOf(botId);
   const shape = SHAPES[(n * 2) % SHAPES.length];
   const svg = make("svg", { class: "avatar", viewBox: "0 0 48 48", "aria-hidden": "true" });
-  svg.style.setProperty("--c", "var(--bot-" + (1 + ((n * 3) % 8)) + ")");
+  svg.style.setProperty("--c", "var(" + avatarToken(botOf(botId)?.color, n) + ")");
   for (const [tag, attrs] of shape.draw) svg.append(make(tag, { class: "body", "stroke-width": 0, ...attrs }));
   const [x, y] = shape.eyes;
   for (const dx of [-1, 8]) svg.append(make("ellipse", { class: "eye", cx: x + dx, cy: y, rx: 2.6, ry: 4.4, transform: "rotate(-12 " + (x + dx) + " " + y + ")" }));
@@ -1681,7 +1719,7 @@ function renderBots(now) {
   const fresh = botGroups({ bots: state.bots, prefs, waiting: waitingCount, lastAt, showHidden });
   const groups = !now && pointerOnList && shown.groups ? keepOrder(shown.groups, fresh) : fresh;
   const hiddenCount = state.bots.filter((b) => flagged("hidden", b.id)).length;
-  const rowKey = (b) => [b.id, b.name, previewOf(b), unreadOf(b.id), flagged("pinned", b.id), flagged("muted", b.id)];
+  const rowKey = (b) => [b.id, b.name, b.color, previewOf(b), unreadOf(b.id), flagged("pinned", b.id), flagged("muted", b.id)];
   const key = JSON.stringify([groups.map((g) => [g.label, g.bots.map(rowKey)]), hiddenCount, showHidden, state.botId, state.sending]);
   if (key === shown.key) return;
   shown = { groups: groups.map((g) => ({ label: g.label, ids: g.bots.map((b) => b.id) })), key };
@@ -1765,7 +1803,7 @@ const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId
  * (tools, skills, the laptop) is never in the request, and neither is one you did not touch, so a change made elsewhere meanwhile is kept.
  */
 const botChanges = (stored, f) =>
-  Object.fromEntries(Object.entries({ name: f.name.trim(), instructions: f.instructions, providerId: f.providerId, model: f.model.trim() }).filter(([key, value]) => value !== stored[key]));
+  Object.fromEntries(Object.entries({ name: f.name.trim(), instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color }).filter(([key, value]) => value !== stored[key]));
 // bot form model: end
 
 // bot panel model: start. Functions of their arguments only, so the tests run this block as the page has it.
@@ -1785,10 +1823,19 @@ const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", cod
 const formOf = (prefix, status) => ({
   name: $(prefix + "-name"), instructions: $(prefix + "-instructions"), provider: $(prefix + "-provider"), model: $(prefix + "-model"),
   models: $(prefix + "-models"), hint: $(prefix + "-model-hint"), status: $(status), asked: 0,
+  colors: document.getElementById(prefix + "-color"), // only the panel has one: the dialog makes a bot with None
 });
 const dialogForm = formOf("bot", "bot-form-status");
 const panelForm = formOf("panel", "panel-status");
-const fieldsOf = (f) => ({ name: f.name.value, instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value });
+const fieldsOf = (f) => ({
+  name: f.name.value, instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value,
+  color: f.colors?.querySelector("input:checked")?.value || null,
+});
+/** Checks the radio for `color`; a value this page does not offer shows as None. */
+function showColor(f, color) {
+  const pick = f.colors.querySelector('input[value="' + (BOT_COLORS.includes(color) ? color : "") + '"]');
+  pick.checked = true;
+}
 function setStatus(f, text, kind) {
   f.status.className = kind ?? "";
   f.status.replaceChildren(...(Array.isArray(text) ? text : [text]));
@@ -1817,6 +1864,7 @@ function fillForm(f, providers, stored) {
     f.instructions.value = stored.instructions;
     f.provider.value = stored.providerId;
     f.model.value = stored.model;
+    if (f.colors) showColor(f, stored.color);
     if (f.provider.value !== stored.providerId) throw new Error("its provider is not in your list");
   }
   f.provider.disabled = providers.length === 0;
@@ -1918,7 +1966,7 @@ $("panel-form").addEventListener("submit", async (e) => {
   setStatus(panelForm, "Saving…");
   try {
     const bot = await (await patchJson("/api/bots/" + stored.id, changes)).json();
-    Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model });
+    Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model, color: bot.color });
     renderBots(true);
     renderHead();
     if (panelBot !== stored) return; // another bot was picked while this saved; its panel is its own
@@ -1929,6 +1977,7 @@ $("panel-form").addEventListener("submit", async (e) => {
     const shown = panelForm.provider.value;
     panelForm.provider.value = bot.providerId;
     panelForm.model.value = bot.model;
+    showColor(panelForm, bot.color);
     if (panelForm.provider.value !== bot.providerId) await loadPanel(); // a provider added elsewhere since the panel loaded
     else if (bot.providerId !== shown) loadBotModels(panelForm); // and one changed elsewhere brings its own models
     if (panelBot?.id !== stored.id) return; // another bot was picked while this reloaded
@@ -2569,7 +2618,7 @@ addEventListener("focus", () => {
 // A bot made, copied or deleted in Settings or another tab shows up, or leaves, when you come back to this one.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !listReady || state.turn) return;
-  reloadBots().then(() => botOf(state.botId) || start(), () => {});
+  reloadBots().then(() => (botOf(state.botId) ? renderHead() : start()), () => {}); // the header shows the bot's name and color, which another tab may have changed
 });
 start();
 </script>

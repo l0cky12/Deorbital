@@ -24,6 +24,10 @@ export const DEFAULT_COMPUTER: ComputerSettings = { deviceId: null, maxSteps: 30
 /** The lowest and highest value of each limit. The migration checks the same bounds. */
 export const COMPUTER_BOUNDS = { maxSteps: [1, 200], maxMinutes: [1, 240], maxSpendUsd: [0.01, 100] } as const;
 
+/** The chat colors, in the order of the `--bot-1` to `--bot-8` tokens of app.css. Migration 0023 checks the same list. */
+export const BOT_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "violet", "pink"] as const;
+export type BotColor = (typeof BOT_COLORS)[number];
+
 export type Bot = {
   id: BotId;
   name: string;
@@ -39,6 +43,8 @@ export type Bot = {
   workspacePath: string;
   /** Used only while `tools` has `computer`. */
   computer: ComputerSettings;
+  /** The person's pick for the bot's mark and chat header. None (null) leaves the color the page deals from the bot's place in the list. */
+  color: BotColor | null;
   createdAt: string;
 };
 
@@ -49,6 +55,8 @@ export type NewBot = Pick<Bot, "name" | "instructions" | "selection"> & {
   backup?: ModelSelection | null;
   /** Left out, a new bot gets `DEFAULT_COMPUTER` and an update keeps what the bot had. */
   computer?: ComputerSettings;
+  /** Left out, a new bot has none and an update keeps what the bot had. */
+  color?: BotColor | null;
 };
 export type BotPatch = Partial<NewBot>;
 
@@ -64,6 +72,7 @@ type BotRow = {
   provider_id: string;
   model: string;
   workspace_path: string;
+  color: string | null;
   created_at: string;
 };
 
@@ -84,6 +93,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     const unknown = bot.tools.filter((t) => !TOOLS.includes(t));
     if (unknown.length > 0) throw new InvalidBot(`unknown tool: ${unknown.join(", ")}`);
     if (bot.computer) validComputer(owner, bot.computer);
+    if (bot.color != null && !BOT_COLORS.includes(bot.color)) throw new InvalidBot(`color must be one of ${BOT_COLORS.join(", ")}, or none`);
     const badSkill = (bot.skills ?? []).find((s) => !SKILL_NAME.test(s));
     if (badSkill !== undefined) throw new InvalidBot(`not a skill name: ${badSkill}`);
     const taken = db.prepare("SELECT id FROM bots WHERE owner_id = ? AND name = ?").get(owner, name) as { id: string } | undefined;
@@ -174,12 +184,13 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
               allowedApps: parseAppRules(JSON.parse(c.allowed_apps)),
             }
           : DEFAULT_COMPUTER,
+        color: r.color as BotColor | null,
         createdAt: r.created_at,
       };
     });
   }
 
-  const COLUMNS = "id, name, instructions, provider_id, model, workspace_path, created_at";
+  const COLUMNS = "id, name, instructions, provider_id, model, workspace_path, color, created_at";
 
   function get(owner: OwnerId, id: BotId): Bot | undefined {
     const row = db.prepare(`SELECT ${COLUMNS} FROM bots WHERE owner_id = ? AND id = ?`).get(owner, id) as BotRow | undefined;
@@ -200,8 +211,8 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         const id = randomUUID() as BotId;
         const workspacePath = join(opts.workspacesRoot, id);
         db.prepare(
-          "INSERT INTO bots (id, owner_id, name, instructions, provider_id, model, workspace_path) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        ).run(id, owner, name, input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath);
+          "INSERT INTO bots (id, owner_id, name, instructions, provider_id, model, workspace_path, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(id, owner, name, input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath, input.color ?? null);
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
         if (input.backup) setBackup(owner, id, input.backup);
@@ -212,7 +223,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     },
 
     /**
-     * Change any of name, instructions, provider and model, backup, tools, skills, or computer settings. Switching the model is an update of
+     * Change any of name, instructions, provider and model, backup, tools, skills, computer settings, or color. Switching the model is an update of
      * `selection`. The workspace cannot change. Returns undefined if `owner` has no such bot.
      */
     update(owner: OwnerId, id: BotId, patch: BotPatch): Bot | undefined {
@@ -221,11 +232,12 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         if (!current) return undefined;
         const next: NewBot = { ...current, ...patch, computer: patch.computer }; // a laptop revoked since is no reason to refuse an edit that leaves it alone
         const { name, tools, skills } = validate(owner, next, current);
-        db.prepare("UPDATE bots SET name = ?, instructions = ?, provider_id = ?, model = ? WHERE owner_id = ? AND id = ?").run(
+        db.prepare("UPDATE bots SET name = ?, instructions = ?, provider_id = ?, model = ?, color = ? WHERE owner_id = ? AND id = ?").run(
           name,
           next.instructions,
           next.selection.providerId,
           next.selection.model.trim(),
+          next.color ?? null,
           owner,
           id,
         );

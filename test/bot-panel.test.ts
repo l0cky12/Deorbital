@@ -27,7 +27,7 @@ function section(open: string, close: string): string {
   return PAGE.slice(start, PAGE.indexOf(close, start));
 }
 
-test("the bot panel on the chat page asks for a name, instructions, provider and model, and nothing else", () => {
+test("the bot panel on the chat page asks for a name, instructions, provider and model, and a chat color group (radios, see bot-color.test.ts)", () => {
   const ids = [...section('<aside id="bot-panel"', "</aside>").matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]);
   assert.deepEqual(ids, ["panel-name", "panel-instructions", "panel-provider", "panel-model"]);
 });
