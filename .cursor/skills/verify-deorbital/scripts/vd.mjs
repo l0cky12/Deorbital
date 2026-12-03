@@ -158,7 +158,13 @@ async function seed() {
   const prov = JSON.parse((await app("POST", "/api/providers", { name: "Fake OR", kind: "openrouter", apiKey: "good-key" })).text);
   if (!prov.id) die("provider was not created: " + JSON.stringify(prov));
   // The first provider makes the starter bot Milo (src/bots/starter.ts). Other checks expect only Alpha and Tooly, and the first-run check covers Milo.
-  for (const b of JSON.parse((await app("GET", "/api/bots")).text)) if (b.name === "Milo") await app("DELETE", `/api/bots/${b.id}`);
+  if (prov.starterBot) {
+    for (const b of JSON.parse((await app("GET", "/api/bots")).text)) {
+      if (b.name !== prov.starterBot) continue;
+      const gone = await app("DELETE", `/api/bots/${b.id}`);
+      if (gone.status !== 200) die(`could not delete the starter bot ${b.name}: HTTP ${gone.status} ${gone.text}`);
+    }
+  }
   const mk = async (name, tools) => JSON.parse((await app("POST", "/api/bots", { name, instructions: `You are ${name}.`, providerId: prov.id, model: "fake/alpha", tools })).text);
   const alpha = await mk("Alpha", []);
   const tooly = await mk("Tooly", ["http_request", "ask_user", "memory"]);

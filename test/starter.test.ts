@@ -207,6 +207,45 @@ test("an owner who makes a bot while the model lookup runs gets no Milo, now or 
   assert.deepEqual(bots.list(LOCAL_OWNER), []);
 });
 
+test("when two providers are added at once and both can give Milo a model, the one saved first gets him", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let call = 0;
+  const { bots, openRouter } = setup(async () => {
+    if (call++ === 0) await gate; // the first lookup is the slow one
+    return OPENROUTER;
+  });
+  const both = Promise.all([openRouter(LOCAL_OWNER, "first"), openRouter(LOCAL_OWNER, "second")]);
+  await new Promise((r) => setTimeout(r, 50)); // the second add's lookup has long finished when the first one's does
+  release();
+  const [first] = await both;
+
+  assert.deepEqual(bots.list(LOCAL_OWNER).map((b) => b.selection.providerId), [first.id]);
+});
+
+test("a logger that throws, or a bot that cannot be created, never fails the add and leaves no mark behind", async () => {
+  const { db, bots, vault, providers } = setup();
+  const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  const marks = () => (db.prepare("SELECT count(*) AS n FROM starter_bot_offered").get() as { n: number }).n;
+  const loud = (): never => {
+    throw new Error("it broke");
+  };
+
+  const lookupFails = createStarter({ db, bots, providers: { listModels: async () => Promise.reject(new Error("down")) }, onError: loud });
+  assert.equal(await lookupFails.offer(LOCAL_OWNER, provider), null);
+
+  const createFails = createStarter({
+    db,
+    bots: { list: bots.list, create: loud },
+    providers: { listModels: async () => ["sonnet"].map(model) },
+    onError: loud,
+  });
+  assert.equal(await createFails.offer(LOCAL_OWNER, provider), null);
+  assert.equal(marks(), 0, "nothing was marked, so the next provider added tries again");
+  assert.equal((await createStarter({ db, bots, providers: { listModels: async () => ["sonnet"].map(model) } }).offer(LOCAL_OWNER, provider))?.name, "Milo");
+  assert.equal(marks(), 1);
+});
+
 test("starterModel takes the first preferred model that is listed, and never the first model in the list", () => {
   assert.equal(starterModel("openrouter", OPENROUTER), "z-ai/glm-5.3-flash");
   assert.equal(starterModel("openrouter", OPENROUTER.slice(3)), "google/gemma-4-31b-it");

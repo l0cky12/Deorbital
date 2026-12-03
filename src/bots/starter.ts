@@ -45,52 +45,60 @@ export type StarterDeps = {
 /**
  * Makes the owner a starter bot the first time they add a provider, on that provider.
  *
- * The owner's row in `starter_bot_offered` is the "already decided" mark. It is taken together with the bot, after the
- * model lookup, with no `await` between the checks and the writes, so nothing else in this process runs in between:
- * two provider adds at once make one bot, an owner who made a bot while the lookup ran gets no Milo, and a process
- * that stops during the lookup leaves no mark behind. The mark stays when the owner already had bots and when Milo
- * was made, so deleting Milo does not bring him back. When Milo could not be set up there is no mark, so the next
- * provider added tries again.
+ * Attempts for one owner run one after another, in the order the providers were saved, so the first provider that can
+ * give Milo a model gets him. The owner's row in `starter_bot_offered` is the "already decided" mark. The checks, the bot
+ * and the mark are written after the model lookup with no `await` between them, so nothing else in this process runs in
+ * between: an owner who made a bot while the lookup ran gets no Milo, and a process that stops during the lookup leaves
+ * no mark behind. The bot comes before the mark, so a stop between them leaves a Milo and no mark, which the next provider
+ * added repairs by taking the mark. The mark stays when the owner already had bots and when Milo was made, so deleting
+ * Milo does not bring him back. When Milo could not be set up there is no mark, so the next provider added tries again.
  */
 export function createStarter({ db, bots, providers, onError = () => {}, lookupTimeoutMs = 10_000 }: StarterDeps) {
   const offered = (owner: OwnerId): boolean => db.prepare("SELECT 1 FROM starter_bot_offered WHERE owner_id = ?").get(owner) !== undefined;
-  const take = (owner: OwnerId): boolean =>
-    db.prepare("INSERT OR IGNORE INTO starter_bot_offered (owner_id) VALUES (?)").run(owner).changes === 1;
-  const giveBack = (owner: OwnerId): void => void db.prepare("DELETE FROM starter_bot_offered WHERE owner_id = ?").run(owner);
+  const take = (owner: OwnerId): void => void db.prepare("INSERT OR IGNORE INTO starter_bot_offered (owner_id) VALUES (?)").run(owner);
+  const report = (message: string): void => {
+    try {
+      onError(message);
+    } catch {
+      // A broken logger must not fail the provider that was just saved.
+    }
+  };
 
-  return {
-    /** The new bot, or null when there is nothing to do or Milo could not be set up. Never throws. */
-    async offer(owner: OwnerId, provider: Pick<Provider, "id" | "kind">, signal?: AbortSignal): Promise<Bot | null> {
-      try {
-        if (offered(owner)) return null;
-        if (bots.list(owner).length > 0) {
-          take(owner);
-          return null;
-        }
-        const deadline = AbortSignal.timeout(lookupTimeoutMs);
-        const model = starterModel(provider.kind, await providers.listModels(owner, provider.id, signal ? AbortSignal.any([signal, deadline]) : deadline));
-        if (model === undefined) {
-          onError(`none of the models ${STARTER_NAME} prefers is listed by this ${provider.kind} provider`);
-          return null;
-        }
-        // No await from here on.
-        if (!take(owner)) return null;
-        try {
-          if (bots.list(owner).length > 0) return null;
-          return bots.create(owner, {
-            name: STARTER_NAME,
-            instructions: STARTER_INSTRUCTIONS,
-            selection: { providerId: provider.id, model },
-            tools: STARTER_TOOLS,
-          });
-        } catch (err) {
-          giveBack(owner);
-          throw err;
-        }
-      } catch (err) {
-        onError(err instanceof Error ? err.message : String(err));
+  async function attempt(owner: OwnerId, provider: Pick<Provider, "id" | "kind">, signal?: AbortSignal): Promise<Bot | null> {
+    try {
+      if (offered(owner)) return null;
+      if (bots.list(owner).length > 0) return take(owner), null;
+      const deadline = AbortSignal.timeout(lookupTimeoutMs);
+      const model = starterModel(provider.kind, await providers.listModels(owner, provider.id, signal ? AbortSignal.any([signal, deadline]) : deadline));
+      if (model === undefined) {
+        report(`none of the models ${STARTER_NAME} prefers is listed by this ${provider.kind} provider`);
         return null;
       }
+      // No await from here on.
+      if (offered(owner)) return null;
+      if (bots.list(owner).length > 0) return take(owner), null;
+      const bot = bots.create(owner, {
+        name: STARTER_NAME,
+        instructions: STARTER_INSTRUCTIONS,
+        selection: { providerId: provider.id, model },
+        tools: STARTER_TOOLS,
+      });
+      take(owner);
+      return bot;
+    } catch (err) {
+      report(err instanceof Error ? err.message : String(err));
+      return null;
+    }
+  }
+
+  const lines = new Map<OwnerId, Promise<unknown>>();
+
+  return {
+    /** The new bot, or null when there is nothing to do or Milo could not be set up. Never throws. Call it right after saving the provider. */
+    offer(owner: OwnerId, provider: Pick<Provider, "id" | "kind">, signal?: AbortSignal): Promise<Bot | null> {
+      const turn = (lines.get(owner) ?? Promise.resolve()).then(() => attempt(owner, provider, signal));
+      lines.set(owner, turn);
+      return turn;
     },
   };
 }
