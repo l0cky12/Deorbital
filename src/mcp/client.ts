@@ -9,7 +9,7 @@ import { isRecord } from "../providers/types.ts";
  */
 
 /** The version we ask for first, then the older ones we also accept from the server. */
-const PROTOCOL_VERSION = "2025-11-25";
+export const PROTOCOL_VERSION = "2025-11-25";
 const ACCEPTED_VERSIONS = [PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"];
 
 const MAX_LINE_CHARS = 4 * 1024 * 1024;
