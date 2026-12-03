@@ -446,7 +446,7 @@
             <span class="select"><select id="computer-device"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
           </div>
           <div class="set">
-            <div class="set-name"><label for="computer-steps">Steps in one run</label><p class="help">Each step is one call to the model.</p></div>
+            <div class="set-name"><label for="computer-steps">Steps in one run</label><p id="computer-steps-help" class="help">Each step is one call to the model.</p></div>
             <span class="unit"><input id="computer-steps" type="number" required min="1" max="200" step="1"><span aria-hidden="true">steps</span></span>
           </div>
           <div class="set">
@@ -1342,6 +1342,7 @@ function syncComputer() {
       "Deorbital locks the tool's own tools away and asks you before each action. Screenshots go to " + cli.company + " under your plan's terms. " +
       "Zero-retention routing is for OpenRouter models only.";
   }
+  $("computer-steps-help").textContent = cli ? "Each step is one action the tool asks for." : "Each step is one call to the model.";
   $("computer-spend-help").textContent = cli
     ? cli.tool + " reports no cost per step, so this limit is not checked. Steps and time are, and the activity log shows each run's steps and time."
     : "Checked before every step, together with the bot's daily cap.";
