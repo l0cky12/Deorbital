@@ -308,7 +308,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const made = await api(base, "POST", "/api/bots", { name: " Coder ", instructions: "Be careful.", providerId: provider.id, model: "sonnet", tools: ["workspace_files", "web_search", "web_search"] });
 
   assert.equal(made.status, 201);
-  assert.deepEqual(Object.keys(made.json).sort(), ["computer", "createdAt", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
+  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "computer", "createdAt", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
   assert.deepEqual([made.json.name, made.json.instructions, made.json.model, made.json.tools], ["Coder", "Be careful.", "sonnet", ["web_search", "workspace_files"]]);
   assert.equal(made.json.workspacePath, join(tmp, "workspaces", made.json.id));
   assert.ok(statSync(made.json.workspacePath).isDirectory());
@@ -323,6 +323,68 @@ test("a bot is created with its own workspace folder, and read back in full or a
   // Defaults: no instructions and no tools.
   const bare = await api(base, "POST", "/api/bots", { name: "Bare", providerId: provider.id, model: "haiku" });
   assert.deepEqual([bare.status, bare.json.instructions, bare.json.tools], [201, "", []]);
+});
+
+test("a bot's backup model is saved with the bot, read back after a reload, and cleared with null", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { provider, bot } = await withProvider(base);
+  const codex = (await api(base, "POST", "/api/providers", { name: "codex", kind: "codex_cli" })).json;
+  const patch = (body: unknown) => api(base, "PATCH", `/api/bots/${bot.id}`, body);
+  assert.deepEqual([bot.backupProviderId, bot.backupModel], [null, null]);
+
+  const set = await patch({ backupProviderId: codex.id, backupModel: "gpt-6.2-sol" });
+  assert.deepEqual([set.status, set.json.backupProviderId, set.json.backupModel], [200, codex.id, "gpt-6.2-sol"]);
+  const reread = (await api(base, "GET", `/api/bots/${bot.id}`)).json;
+  assert.deepEqual([reread.backupProviderId, reread.backupModel], [codex.id, "gpt-6.2-sol"]);
+
+  assert.deepEqual([(await patch({ name: "Scout" })).json.backupModel, (await patch({ model: "opus" })).json.backupModel], ["gpt-6.2-sol", "gpt-6.2-sol"], "other edits leave it alone");
+
+  const other = (await api(base, "POST", "/api/bots", { name: "Other", providerId: provider.id, model: "sonnet" })).json;
+  assert.equal(other.backupModel, null, "a bot without one has none");
+  const withBackup = await api(base, "POST", "/api/bots", { name: "Made", providerId: provider.id, model: "sonnet", backupProviderId: codex.id, backupModel: "gpt-6.2-astra" });
+  assert.deepEqual([withBackup.status, withBackup.json.backupProviderId, withBackup.json.backupModel], [201, codex.id, "gpt-6.2-astra"]);
+
+  const cleared = await patch({ backupProviderId: null, backupModel: null });
+  assert.deepEqual([cleared.status, cleared.json.backupProviderId, cleared.json.backupModel], [200, null, null]);
+
+  await patch({ backupProviderId: codex.id, backupModel: "gpt-6.2-sol" });
+  assert.equal((await api(base, "DELETE", `/api/providers/${codex.id}`)).status, 200, "a backup does not stop its provider being removed");
+  const after = (await api(base, "GET", `/api/bots/${bot.id}`)).json;
+  assert.deepEqual([after.name, after.backupProviderId, after.backupModel], ["Scout", null, null]);
+});
+
+test("a backup on another owner's provider, a model the provider lacks, or half a pair is refused and changes nothing", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const { provider, bot } = await withProvider(base);
+  const codex = (await api(base, "POST", "/api/providers", { name: "codex", kind: "codex_cli" })).json;
+  const bobs = stack.vault.add(BOB, { name: "bobs", kind: "claude_cli" });
+  await api(base, "PATCH", `/api/bots/${bot.id}`, { backupProviderId: codex.id, backupModel: "gpt-6.2-sol" });
+  const before = (await api(base, "GET", `/api/bots/${bot.id}`)).json;
+
+  const bad: [string, unknown, number, RegExp][] = [
+    ["another owner's provider", { backupProviderId: bobs.id, backupModel: "sonnet" }, 404, /no such provider/],
+    ["a model the provider does not have", { backupProviderId: codex.id, backupModel: "sonnet" }, 400, /codex has no model named "sonnet"/],
+    ["a blank model", { backupProviderId: codex.id, backupModel: "  " }, 400, /needs a model/],
+    ["a provider without a model", { backupProviderId: codex.id }, 400, /backupProviderId and backupModel go together/],
+    ["a model without a provider", { backupModel: "sonnet" }, 400, /backupProviderId and backupModel go together/],
+    ["one null and one text", { backupProviderId: null, backupModel: "sonnet" }, 400, /go together/],
+    ["a number", { backupProviderId: 5, backupModel: "sonnet" }, 400, /must be text/],
+  ];
+  for (const [label, body, status, message] of bad) {
+    const r = await api(base, "PATCH", `/api/bots/${bot.id}`, { name: "Changed", ...(body as object) });
+    assert.equal(r.status, status, label);
+    assert.match(r.json.error, message, label);
+  }
+  const create = await api(base, "POST", "/api/bots", { name: "New", providerId: provider.id, model: "sonnet", backupProviderId: codex.id, backupModel: "sonnet" });
+  assert.equal(create.status, 400);
+  assert.equal((await api(base, "GET", "/api/bots")).json.length, 1, "no bot was made");
+  assert.deepEqual((await api(base, "GET", `/api/bots/${bot.id}`)).json, before, "the bot is as it was");
+
+  stack.providers.listModels = async () => {
+    throw new Error("codex is not installed");
+  };
+  const down = await api(base, "PATCH", `/api/bots/${bot.id}`, { backupProviderId: codex.id, backupModel: "gpt-6.2-sol" });
+  assert.deepEqual([down.status, down.json.error], [502, "Could not load the model list, so the backup was not changed. codex is not installed"]);
 });
 
 test("invalid bots are refused with a message and leave no bot and no folder", async () => {

@@ -52,7 +52,7 @@ test("a new bot is sent with those four fields and starts with no tools and no s
   assert.deepEqual(local(m.botBody(FIELDS)), { ...FIELDS, tools: [], skills: [] });
 });
 
-test("what the form sends is what the server stores: the bot is created with no tools and the default laptop limits", () => {
+test("what the form sends is what the server stores: the bot is created with no tools and the default laptop limits", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-bot-form-"));
   const db = openDb(join(tmp, "app.db"));
   try {
@@ -63,7 +63,7 @@ test("what the form sends is what the server stores: the bot is created with no 
     };
     const settings = createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } });
     const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
-    const made = settings.createBot(LOCAL_OWNER, m.botBody({ ...FIELDS, providerId: provider.id }));
+    const made = await settings.createBot(LOCAL_OWNER, m.botBody({ ...FIELDS, providerId: provider.id }));
     const stored = settings.getBot(LOCAL_OWNER, made.id);
     assert.equal(stored.name, "Helper");
     assert.equal(stored.instructions, "Be brief.");
@@ -85,7 +85,7 @@ test("an edit sends only what changed, and nothing when nothing did", () => {
   assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, providerId: "p2", model: "opus" })), { providerId: "p2", model: "opus" });
 });
 
-test("renaming a bot with tools, a skill and the computer tool on, through the form's own request, changes the name and nothing else", () => {
+test("renaming a bot with tools, a skill and the computer tool on, through the form's own request, changes the name and nothing else", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-bot-edit-"));
   const db = openDb(join(tmp, "app.db"));
   try {
@@ -98,7 +98,7 @@ test("renaming a bot with tools, a skill and the computer tool on, through the f
     const settings = createSettingsApi({ vault, bots, skills, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } });
     const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
     db.prepare("INSERT INTO devices (id, owner_id, name, platform, secret, created_at) VALUES ('laptop-1', ?, 'Test laptop', 'Linux', x'00', '2026-12-02T10:00:00Z')").run(LOCAL_OWNER);
-    const made = settings.createBot(LOCAL_OWNER, {
+    const made = await settings.createBot(LOCAL_OWNER, {
       name: "Driver",
       instructions: "Handle the laptop.",
       providerId: provider.id,
@@ -113,7 +113,7 @@ test("renaming a bot with tools, a skill and the computer tool on, through the f
     const stored = { name: before.name, instructions: before.instructions, providerId: before.providerId, model: before.model };
     const changes = m.botChanges(stored, { ...stored, name: "Renamed" });
     assert.deepEqual(local(changes), { name: "Renamed" });
-    const after = local(settings.updateBot(LOCAL_OWNER, made.id, changes));
+    const after = local(await settings.updateBot(LOCAL_OWNER, made.id, changes));
 
     assert.equal(after.name, "Renamed");
     assert.deepEqual(after.tools, before.tools);
