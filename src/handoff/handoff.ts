@@ -3,7 +3,7 @@ import type { Bot, Bots } from "../bots/bots.ts";
 import { buildPrompt } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { Providers } from "../providers/providers.ts";
-import type { ToolSet } from "../providers/types.ts";
+import { spentBefore, type ToolSet } from "../providers/types.ts";
 import type { Queue } from "../queue/queue.ts";
 import { sleep } from "../tools/sleep.ts";
 import { CapReached, enforceCap, recordUsage } from "../usage/usage.ts";
@@ -131,6 +131,9 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
         end({ status: "succeeded", summary });
         return { helper: helper.name, summary };
       } catch (err) {
+        // A helper run that fails part way still paid for the rounds it finished.
+        const spent = spentBefore(err);
+        if (spent) recordUsage(db, { ownerId: owner, botId: named.id, conversationId: `job-${job.id}`, usage: spent });
         if (err instanceof HandoffError) throw err;
         if (signal?.aborted) throw cancelled();
         console.error(`handoff to ${named.name} failed:`, err);

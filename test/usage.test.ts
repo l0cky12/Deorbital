@@ -13,7 +13,7 @@ import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { claudeDriver } from "../src/providers/claude.ts";
 import { openRouterDriver } from "../src/providers/openrouter.ts";
 import { createProviders, type Providers } from "../src/providers/providers.ts";
-import type { Usage } from "../src/providers/types.ts";
+import { spentBefore, withSpent, type Usage } from "../src/providers/types.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { listNotifications } from "../src/notifications/notifications.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
@@ -203,6 +203,59 @@ test("spend from before today does not count against today's cap, and runs that 
   await say();
   assert.equal(runs(), 2);
   assert.throws(() => setCap(db, LOCAL_OWNER, runaway.id, 0), /more than zero/);
+});
+
+/** A tool-calling round, and a final answer, each reporting `costUsd` as what it cost. */
+const toolRound = (costUsd: number) =>
+  wire({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "t", arguments: "{}" } }] } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: costUsd } });
+const answer = (content: string, costUsd: number) => wire({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: costUsd } });
+
+/** An OpenRouter bot with one tool, on the real providers and chat. `reply(key, n, init)` answers the n-th request (from 1) made with `key`. */
+function openRouterChat(reply: (key: string, n: number, init: RequestInit) => Response | Promise<Response>) {
+  const db = openDb(join(tmp, "app.db"));
+  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+  const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
+  const primary = vault.add(LOCAL_OWNER, { name: "or", kind: "openrouter", apiKey: "sk-primary" });
+  const bot = bots.create(LOCAL_OWNER, { name: "Looper", instructions: "", selection: { providerId: primary.id, model: "m" }, tools: [] });
+  const counts = new Map<string, number>();
+  const fetchStub: typeof fetch = async (_url, init = {}) => {
+    const key = String((init.headers as Record<string, string>).Authorization).replace("Bearer ", "");
+    const n = (counts.get(key) ?? 0) + 1;
+    counts.set(key, n);
+    return reply(key, n, init);
+  };
+  const providers = createProviders(db, vault, { openRouter: { fetch: fetchStub }, retry: { maxRetries: 0 } });
+  const toolbox = { forBot: () => ({ definitions: [{ name: "t", description: "", parameters: {} }], call: async () => "result" }) };
+  const chat = createChat(db, bots, providers, toolbox);
+  const today = () => usageByBot(db, LOCAL_OWNER).find((u) => u.botId === bot.id)!.today;
+  return { db, vault, providers, chat, bot, today };
+}
+
+test("a tool run that succeeds records its rounds once, as before", async () => {
+  const s = openRouterChat((_key, n) => (n <= 2 ? toolRound(0.01) : answer("done", 0.03)));
+  const reply = await s.chat.send(LOCAL_OWNER, s.chat.start(LOCAL_OWNER, s.bot.id).id, "go");
+  assert.equal(reply.assistant.content, "done");
+  const t = s.today();
+  assert.equal(t.runs, 1);
+  assert.ok(Math.abs(t.costUsd - 0.05) < 1e-9, `cost ${t.costUsd}`);
+  assert.equal(t.inputTokens, 30);
+});
+
+test("a run its fallback answers counts what the exhausted provider spent first, and the fallback's cost", async () => {
+  const s = openRouterChat((key, n) => (key === "sk-primary" ? (n === 1 ? toolRound(0.01) : new Response("{}", { status: 429 })) : answer("saved", 0.25)));
+  const backup = s.vault.add(LOCAL_OWNER, { name: "or2", kind: "openrouter", apiKey: "sk-backup" });
+  s.providers.setFallback(LOCAL_OWNER, { providerId: backup.id, model: "m2" });
+  const reply = await s.chat.send(LOCAL_OWNER, s.chat.start(LOCAL_OWNER, s.bot.id).id, "go");
+  assert.equal(reply.assistant.content, "saved");
+  assert.deepEqual(s.today(), { runs: 1, inputTokens: 20, outputTokens: 10, costUsd: 0.26 });
+});
+
+test("an error one run marked with its spend is unmarked when a run that spent nothing throws it again", () => {
+  const shared = new DOMException("stopped", "AbortError");
+  withSpent(shared, cost(0.4));
+  assert.deepEqual(spentBefore(shared), cost(0.4));
+  withSpent(shared, undefined);
+  assert.equal(spentBefore(shared), undefined, "the second run must not record the first run's spend");
 });
 
 test("over HTTP: the usage page and API show spend, the cap is set and validated, and a capped chat answers 402", async () => {

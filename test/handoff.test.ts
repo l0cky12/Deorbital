@@ -10,7 +10,7 @@ import { listPending, resolveApproval, setRule } from "../src/approvals/approval
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createHandoffs, MAX_SUMMARY_CHARS } from "../src/handoff/handoff.ts";
 import type { Providers } from "../src/providers/providers.ts";
-import type { RunRequest, RunResult } from "../src/providers/types.ts";
+import { withSpent, type RunRequest, type RunResult } from "../src/providers/types.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
 import { setCap, usageByBot } from "../src/usage/usage.ts";
@@ -274,6 +274,18 @@ test("the helper's usage counts against its own cap, and a capped helper is not 
   assert.equal(capped.reason, "capped");
   assert.equal(s.runs.length, 1);
   assert.equal(s.jobs().length, 1, "no job was queued for a capped helper");
+});
+
+test("a helper run that fails part way counts what it spent before the failure against its own cap", async () => {
+  const s = setup();
+  s.replies.push(() => {
+    throw withSpent(new Error("OpenRouter 500: boom"), { inputTokens: 20, outputTokens: 10, costUsd: 0.02 });
+  });
+  const failed = await s.delegate({ bot: "Scout", task: "first" });
+  assert.equal(failed.reason, "failed");
+  const usage = usageByBot(s.db, LOCAL_OWNER);
+  assert.deepEqual(usage.find((u) => u.botId === s.helper.id)!.today, { runs: 1, inputTokens: 20, outputTokens: 10, costUsd: 0.02 });
+  assert.equal(usage.find((u) => u.botId === s.owner.id)!.today.runs, 0);
 });
 
 test("claim starts one handed-over job only when its bot is idle", () => {

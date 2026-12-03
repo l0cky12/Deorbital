@@ -117,9 +117,16 @@ export function parseUsage(v: unknown, names: { input: string; output: string; c
 
 const spentBy = new WeakMap<object, Usage>();
 
-/** Note on a run's error what the run spent before it failed, so the caller can still record it. Returns the error. */
+/**
+ * Note on a run's error what the run spent before it failed, so the caller can still record it. Returns the error.
+ * No usage clears an older note: an abort reason is one object that a helper's run and the run that handed it the task
+ * both throw, and each must record only its own spend.
+ */
 export function withSpent(err: unknown, usage: Usage | undefined): unknown {
-  if (usage && typeof err === "object" && err !== null) spentBy.set(err, usage);
+  if (typeof err === "object" && err !== null) {
+    if (usage) spentBy.set(err, usage);
+    else spentBy.delete(err);
+  }
   return err;
 }
 
