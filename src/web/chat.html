@@ -1905,10 +1905,11 @@ function refreshPanelCounts() {
   if (!bot || !panelIsOpen()) return;
   const mine = ++panelCountReads;
   const count = async (path, key, id, text) => {
+    let shown = "";
     try {
-      const n = (await (await api("/api/bots/" + bot.id + path)).json())[key].length;
-      if (mine === panelCountReads && panelBot?.id === bot.id) $(id).textContent = text(n);
-    } catch { /* blank */ }
+      shown = text((await (await api("/api/bots/" + bot.id + path)).json())[key].length);
+    } catch { /* a count that cannot be read goes blank rather than staying as old news */ }
+    if (mine === panelCountReads && panelBot?.id === bot.id) $(id).textContent = shown;
   };
   count("/memories", "memories", "panel-memories-state", memoriesState);
   count("/schedules", "schedules", "panel-routines-state", routinesState);
@@ -2601,6 +2602,7 @@ addEventListener("pageshow", (e) => {
 });
 addEventListener("focus", () => {
   if (document.body.dataset.view === "welcome") start();
+  else if (!state.turn) refreshPanelCounts(); // Settings in another window, then back to this one while it stayed visible
 });
 // A bot made, copied or deleted in Settings or another tab shows up, or leaves, when you come back to this one.
 document.addEventListener("visibilitychange", () => {
