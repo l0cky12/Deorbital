@@ -5,6 +5,9 @@ export const STOP_KEY_NAME = "Ctrl+Alt+Shift+Esc";
 /** The platform names a laptop gives the server, in its pairing claim and its hello. */
 export const LINUX_PLATFORM = "Linux X11";
 export const HYPRLAND_PLATFORM = "Linux Hyprland";
+
+/** Whether this process runs inside a Hyprland session, which sets `HYPRLAND_INSTANCE_SIGNATURE` for everything it starts. */
+export const isHyprland = (env: NodeJS.ProcessEnv): boolean => Boolean(env.HYPRLAND_INSTANCE_SIGNATURE);
 export const WINDOWS_PLATFORM = "Windows";
 
 export type Size = { width: number; height: number };

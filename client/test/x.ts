@@ -45,7 +45,8 @@ export async function startXvfb(width: number, height: number): Promise<Display>
     });
     xvfb.once("exit", (code) => reject(new Error(`Xvfb exited with ${code}`)));
   });
-  const { WAYLAND_DISPLAY: _w, XDG_SESSION_TYPE: _s, XAUTHORITY: _a, ...rest } = process.env;
+  // HYPRLAND_INSTANCE_SIGNATURE too: with it, the client under test would take the test machine's own Hyprland for its desktop.
+  const { WAYLAND_DISPLAY: _w, XDG_SESSION_TYPE: _s, XAUTHORITY: _a, HYPRLAND_INSTANCE_SIGNATURE: _h, ...rest } = process.env;
   const env = { ...rest, DISPLAY: `:${number}`, XDG_SESSION_TYPE: "x11", XAUTHORITY: "/nonexistent" };
   return {
     env,

@@ -337,7 +337,7 @@ The kill switch and the check need a session. `GET /api/devices` also gives each
 
 ## The laptop client
 
-`client/` is the program that runs on a laptop and carries out the [computer tool's](#computer-use) actions. It needs Node 22.18 or newer and no npm packages, and it runs on Linux with an X11 desktop and on Windows 10 and 11. It does not run on Wayland, which lets no program read the screen or send input to other programs without a portal, or on macOS.
+`client/` is the program that runs on a laptop and carries out the [computer tool's](#computer-use) actions. It needs Node 22.18 or newer and no npm packages, and it runs on Linux with an X11 desktop and on Windows 10 and 11. It does not run on other Wayland desktops, which let no program read the screen or send input to other programs without a portal, or on macOS. Hyprland is being added in steps (#157): the client already recognises a Hyprland session by its signature, needs `hyprctl`, `grim`, `wtype` and `wlrctl` there (`sudo pacman -S hyprland grim wtype wlrctl` on Arch), pairs as `Linux Hyprland`, and opens its Hyprland backend for the monitor showing the sandbox workspace. It does not run yet, because the in-control indicator and the stop key are still to come.
 
 Both platforms run the same `node client/main.ts pair` and `node client/main.ts run`, send the same link messages and keep the same never-capture list. Only the way the client reads the screen and sends input differs.
 

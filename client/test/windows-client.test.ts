@@ -108,7 +108,7 @@ async function typingStopped(opts: { pairs: boolean } = { pairs: true }): Promis
 test("the client refuses to start without PowerShell or pairing, on another platform, and says what to do", async () => {
   assert.deepEqual(preflight(process.env, -1, "win32"), [], "this laptop passes the check");
   assert.match(preflight({ ...process.env, SystemRoot: join(home, "nowhere") }, -1, "win32").join(" "), /needs Windows PowerShell, which Windows 10 and 11 include, and it is not at /);
-  assert.match(preflight({}, 1000, "darwin").join(" "), /runs on Linux with X11 and on Windows, and this is darwin/);
+  assert.match(preflight({}, 1000, "darwin").join(" "), /runs on Linux with X11 or Hyprland and on Windows, and this is darwin/);
 
   writeFileSync(join(home, "device.json"), "{ cut sh");
   const damaged = client(env, "run");

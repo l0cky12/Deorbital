@@ -157,7 +157,7 @@ export async function openHyprlandBackend(opts: HyprlandBackendOptions = {}): Pr
   return {
     platform: HYPRLAND_PLATFORM,
     screen,
-    scale: monitor.scale,
+    scale: monitor.scale === 1 ? undefined : monitor.scale, // the hello says a scale only when it is not 1
 
     privateWindows: (rules) => matching(rules),
 

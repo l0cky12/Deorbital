@@ -1,4 +1,4 @@
-// The Deorbital laptop client for Linux on X11 and for Windows. Node 22.18 or newer, no npm packages.
+// The Deorbital laptop client for Linux on X11 or Hyprland, and for Windows. Node 22.18 or newer, no npm packages.
 //   node client/main.ts pair <server URL> <pairing code> [--name <laptop name>]
 //   node client/main.ts run
 import { accessSync, constants, mkdirSync } from "node:fs";
@@ -6,16 +6,19 @@ import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 import { InvalidAction, parseStep, type ActionResult, type LocateResult } from "../src/devices/actions.ts";
 import { clientHome, ensureNeverCapture, neverCaptureFile, readPairing, writePairing, type Pairing } from "./config.ts";
-import { LINUX_PLATFORM, STOP_KEY_NAME, WINDOWS_PLATFORM, type Backend } from "./backend.ts";
+import { HYPRLAND_PLATFORM, isHyprland, LINUX_PLATFORM, STOP_KEY_NAME, WINDOWS_PLATFORM, type Backend } from "./backend.ts";
 import { createDesktop } from "./desktop.ts";
 import { createLinkClient, LinkClientError, type ServerMessage } from "./link.ts";
+import { openHyprlandBackend } from "./hyprland-backend.ts";
+import { readHyprlandConfig } from "./hyprland-config.ts";
 import { x11Backend } from "./linux.ts";
 import { preflight } from "./preflight.ts";
 import { openWindowsBackend } from "./windows.ts";
 import { createSteps, stepInWords } from "./steps.ts";
 import { connectX11 } from "./x11.ts";
 
-const PLATFORM = process.platform === "win32" ? WINDOWS_PLATFORM : LINUX_PLATFORM;
+/** The platform name the server shows for this laptop: Windows, Linux Hyprland or Linux X11. */
+const PLATFORM = process.platform === "win32" ? WINDOWS_PLATFORM : isHyprland(process.env) ? HYPRLAND_PLATFORM : LINUX_PLATFORM;
 const USAGE = `Usage:
   node client/main.ts pair <server URL> <pairing code> [--name <laptop name>]
   node client/main.ts run`;
@@ -81,14 +84,20 @@ async function pair(args: string[]): Promise<void> {
 }
 
 /** This platform's backend. Rejects with the reason, for the owner, when it cannot open. */
-async function openBackend(): Promise<Backend> {
+async function openBackend(home: string): Promise<Backend> {
   switch (process.platform) {
-    case "linux":
-      return x11Backend(await connectX11(process.env), process.env);
+    case "linux": {
+      if (!isHyprland(process.env)) return x11Backend(await connectX11(process.env), process.env);
+      const config = readHyprlandConfig(home);
+      if (config.allowedLayers === undefined) {
+        say("No layers are chosen as never taking the keyboard yet, so every click and key will be refused until they are. Set them in hyprland.json or with DEORBITAL_ALLOWED_LAYERS.");
+      }
+      return openHyprlandBackend(config);
+    }
     case "win32":
       return openWindowsBackend(process.env);
     default:
-      throw new Error(`This client runs on Linux with X11 and on Windows, and this is ${process.platform}.`);
+      throw new Error(`This client runs on Linux with X11 or Hyprland and on Windows, and this is ${process.platform}.`);
   }
 }
 
@@ -99,7 +108,7 @@ async function run(): Promise<number> {
   const pairing = orFail(() => readPairing(home));
   if (!pairing) fail("This laptop is not paired yet. Make a pairing code on Deorbital's Devices page, then run: node client/main.ts pair <server URL> <code>");
 
-  const backend = await openBackend().catch((err: Error) => fail(err.message));
+  const backend = await openBackend(home).catch((err: Error) => fail(err.message));
   const session = new AbortController();
   let current: AbortController | undefined;
   let handling: Promise<void> = Promise.resolve();
