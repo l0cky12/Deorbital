@@ -100,3 +100,15 @@ test("the panel shows a greyed Publish agent row with its reason, under the fiel
   const script = PAGE.slice(PAGE.indexOf("<script", PAGE.indexOf(`<aside id="bot-panel"`)));
   assert.doesNotMatch(script, /panel-publish/, "no script after the markup touches it, so it stores nothing, sends nothing and goes nowhere");
 });
+
+test("the panel shows a greyed Tables row that says why it cannot be used yet, and clicking it does nothing", () => {
+  const panel = section('<aside id="bot-panel"', "</aside>");
+  const row = panel.match(/<button\b[^>]*\bid="panel-tables"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  assert.ok(row, "the panel has a Tables row");
+  assert.match(row, /type="button"/, "it never submits the bot form");
+  assert.match(row, /\bdisabled\b/, "it is greyed and cannot be pressed");
+  assert.match(row, />Tables</, "it is named Tables");
+  assert.match(row, /Not available yet/, "and says in a line why it cannot be used");
+  assert.doesNotMatch(row, /\bhref=|\bonclick=/, "it goes nowhere");
+  assert.doesNotMatch(PAGE.slice(PAGE.lastIndexOf("<script")), /panel-tables/, "and no script listens to it or stores anything for it");
+});
