@@ -33,27 +33,23 @@ const NAMED: Record<string, number> = {
   kp_home: 0x24, kp_end: 0x23, kp_prior: 0x21, kp_next: 0x22, kp_left: 0x25, kp_up: 0x26, kp_right: 0x27, kp_down: 0x28, kp_insert: 0x2d, kp_delete: 0x2e,
 };
 
-/** Punctuation by X11 name, as [virtual key, needs Shift] on a US layout. */
-const PUNCTUATION: Record<string, [number, boolean]> = {
-  minus: [0xbd, false], underscore: [0xbd, true],
-  equal: [0xbb, false], plus: [0xbb, true],
-  bracketleft: [0xdb, false], braceleft: [0xdb, true],
-  bracketright: [0xdd, false], braceright: [0xdd, true],
-  backslash: [0xdc, false], bar: [0xdc, true],
-  semicolon: [0xba, false], colon: [0xba, true],
-  apostrophe: [0xde, false], quotedbl: [0xde, true],
-  grave: [0xc0, false], asciitilde: [0xc0, true],
-  comma: [0xbc, false], less: [0xbc, true],
-  period: [0xbe, false], greater: [0xbe, true],
-  slash: [0xbf, false], question: [0xbf, true],
-  exclam: [0x31, true], at: [0x32, true], numbersign: [0x33, true],
-  dollar: [0x34, true], percent: [0x35, true], asciicircum: [0x36, true],
-  ampersand: [0x37, true], asterisk: [0x38, true], parenleft: [0x39, true], parenright: [0x30, true],
+/** Punctuation by X11 name. The helper finds each on the keyboard layout of the window that gets it. */
+const PUNCTUATION: Record<string, string> = {
+  minus: "-", underscore: "_", equal: "=", plus: "+",
+  bracketleft: "[", braceleft: "{", bracketright: "]", braceright: "}",
+  backslash: "\\", bar: "|", semicolon: ";", colon: ":",
+  apostrophe: "'", quotedbl: '"', grave: "`", asciitilde: "~",
+  comma: ",", less: "<", period: ".", greater: ">", slash: "/", question: "?",
+  exclam: "!", at: "@", numbersign: "#", dollar: "$", percent: "%", asciicircum: "^",
+  ampersand: "&", asterisk: "*", parenleft: "(", parenright: ")",
 };
 
-/** The virtual-key codes of one X11-style key chord, such as `ctrl+s`, in press order. Throws an Error naming a key it does not know. */
-export function keyCodes(keys: string): number[] {
-  const codes: number[] = [];
+/**
+ * One X11-style key chord, such as `ctrl+s`, in press order: virtual-key codes, and printable characters the helper
+ * finds on the receiving window's keyboard layout. Throws an Error naming a key it does not know.
+ */
+export function keyCodes(keys: string): (number | string)[] {
+  const codes: (number | string)[] = [];
   let needsShift = false;
   for (const name of keys.split("+")) {
     const lower = name.toLowerCase();
@@ -67,11 +63,8 @@ export function keyCodes(keys: string): number[] {
     } else if (/^[0-9]$/.test(name)) codes.push(name.charCodeAt(0));
     else if (keypadDigit) codes.push(0x60 + Number(keypadDigit[1]));
     else if (fkey && Number(fkey[1]) >= 1 && Number(fkey[1]) <= 24) codes.push(0x70 + Number(fkey[1]) - 1);
-    else if (Object.hasOwn(PUNCTUATION, name)) {
-      const [code, shift] = PUNCTUATION[name]!;
-      codes.push(code);
-      needsShift ||= shift;
-    } else throw new Error(`this client does not know a key called "${name}"`);
+    else if (Object.hasOwn(PUNCTUATION, name)) codes.push(PUNCTUATION[name]!);
+    else throw new Error(`this client does not know a key called "${name}"`);
   }
   return needsShift && !codes.includes(VK.shift) ? [VK.shift, ...codes] : codes;
 }
@@ -254,25 +247,27 @@ export function windowsBackend(helper: Helper): Backend {
       }
     },
     async type(text, signal) {
+      const { window } = (await ask("focus", {}, signal)) as { window: number | null };
       const chars = [...text]; // by code point, so an emoji is one step
       for (let i = 0; i < chars.length; i++) {
         let ch = chars[i]!;
         if (ch === "\r" && chars[i + 1] === "\n") ch = chars[++i]!;
-        if (ch === "\n" || ch === "\r") await ask("keys", { vks: [VK.return] }, signal);
-        else if (ch === "\t") await ask("keys", { vks: [VK.tab] }, signal);
-        else await ask("text", { text: ch }, signal);
+        if (ch === "\n" || ch === "\r") await ask("keys", { keys: [VK.return], window }, signal);
+        else if (ch === "\t") await ask("keys", { keys: [VK.tab], window }, signal);
+        else await ask("text", { text: ch, window }, signal);
         if (i < chars.length - 1) await sleep(TYPE_DELAY_MS, undefined, { signal });
       }
     },
     async key(keys, signal) {
-      await ask("keys", { vks: keyCodes(keys) }, signal);
+      await ask("keys", { keys: keyCodes(keys) }, signal);
     },
 
     releaseHeld: () => helper.idle(),
 
     async resized() {
-      const { screen: now } = (await ask("size", {})) as { screen: Size };
-      return now.width === screen.width && now.height === screen.height ? undefined : { width: now.width, height: now.height };
+      const { screen: now } = (await ask("size", {})) as { screen: Rect };
+      const was = helper.ready.screen;
+      return now.x === was.x && now.y === was.y && now.width === was.width && now.height === was.height ? undefined : { width: now.width, height: now.height };
     },
 
     async grabStopKey(onPress) {

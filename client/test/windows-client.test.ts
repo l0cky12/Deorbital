@@ -211,7 +211,7 @@ test("the stop hotkey calls off the running action, removes the banner and ends 
   const id = await pairAndRun();
   assert.equal((await bannerRects()).length, 1, "the banner is up");
   const { typing } = await startTyping(id);
-  await owner.request("keys", { vks: [VK.ctrl, VK.alt, VK.shift, VK.escape] }); // the stop key, pressed by the owner
+  await owner.request("keys", { keys: [VK.ctrl, VK.alt, VK.shift, VK.escape] }); // the stop key, pressed by the owner
   assert.equal(await running!.exited, 0, running!.output());
   assert.match(running!.output(), /Stopped with Ctrl\+Alt\+Shift\+Esc\./);
   // The hotkey takes the Escape press for the client, so the window's presses and releases need not pair up. A key

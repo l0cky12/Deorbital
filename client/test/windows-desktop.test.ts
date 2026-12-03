@@ -173,8 +173,8 @@ test("key names the server sends map to Windows keys, and an unknown one is refu
   assert.deepEqual(keyCodes("super"), [0x5b]);
   assert.deepEqual(keyCodes("Page_Down"), [0x22]);
   assert.deepEqual(keyCodes("F12"), [0x7b]);
-  assert.deepEqual(keyCodes("minus"), [0xbd]);
-  assert.deepEqual(keyCodes("ctrl+plus"), [0x10, 0x11, 0xbb], "plus is Shift and the equals key");
+  assert.deepEqual(keyCodes("minus"), ["-"], "punctuation is found on the receiving window's layout by the helper");
+  assert.deepEqual(keyCodes("ctrl+plus"), [0x11, "+"]);
   assert.deepEqual(keyCodes("A"), [0x10, 0x41], "a capital letter takes Shift");
   assert.deepEqual(keyCodes("shift+A"), [0x10, 0x41], "Shift is not pressed twice");
   assert.deepEqual(keyCodes("KP_5"), [0x65]);
@@ -278,6 +278,54 @@ test("an action called off stops at once, gives no result, and leaves no key hel
   assert.ok(typed > 0 && typed < 5 * 400, `some keys arrived before each stop, not all (${typed})`);
   assert.equal(log.events("keydown").length, log.events("keyup").length, "every key pressed was let go");
   assert.deepEqual(heldKeys(log), []);
+});
+
+test("a punctuation key is found on the keyboard layout, with the Shift it needs there", async () => {
+  await focusLog();
+  ok(await act({ type: "key", keys: "at" }));
+  ok(await act({ type: "key", keys: "minus" }));
+  await quiet(log);
+  assert.deepEqual(log.events("char").map((e) => String.fromCharCode(e.code!)), ["@", "-"]);
+  assert.deepEqual(heldKeys(log), []);
+});
+
+test("typed text and keys go only to the window that had the keyboard when the action began", async () => {
+  await focusLog();
+  log.clear();
+  // The backend pins each character of an action to the window the helper's "focus" gave at its start.
+  await assert.rejects(owner.request("text", { text: "x", window: log.hwnd + 1 }), /keyboard moved to another window/);
+  await assert.rejects(owner.request("keys", { keys: [0x41], window: log.hwnd + 1 }), /keyboard moved to another window/);
+  await owner.request("text", { text: "y", window: log.hwnd });
+  await quiet(log);
+  assert.deepEqual(log.events("char").map((e) => String.fromCharCode(e.code!)), ["y"], "only the input pinned to the window with the keyboard arrived");
+});
+
+test("after the stop key the helper sends no more input, whatever was already asked of it", async () => {
+  const helper = await startHelper(process.env);
+  const own = windowsBackend(helper);
+  try {
+    let pressed = false;
+    await own.grabStopKey(() => (pressed = true));
+    await owner.request("keys", { keys: [0x11, 0x12, 0x10, 0x1b] }); // Ctrl+Alt+Shift+Esc, pressed by the owner
+    await poll(() => (pressed ? true : undefined), "the stop key reached the client");
+    log.clear();
+    await assert.rejects(own.click({ x: 200, y: 200 }, "left", 1, new AbortController().signal), /stop key was pressed/);
+    await assert.rejects(own.type("abc", new AbortController().signal), /stop key was pressed/);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(log.events("mousedown", "char").length, 0, "nothing arrived after the stop key");
+  } finally {
+    own.close();
+  }
+});
+
+test("moving monitors around counts as a new screen even when the total size stays the same", async () => {
+  const real = await startHelper(process.env);
+  const { x, y, width, height } = real.ready.screen;
+  real.close();
+  const fake = (now: { x: number; y: number; width: number; height: number }) =>
+    windowsBackend({ ...real, ready: { ...real.ready, screen: { x, y, width, height } }, request: async (op: string) => (op === "size" ? { screen: now } : {}) } as Helper);
+  assert.equal(await fake({ x, y, width, height }).resized(), undefined);
+  assert.deepEqual(await fake({ x: x - width / 2, y, width, height }).resized(), { width, height }, "the origin moved, so screenshot points land elsewhere");
 });
 
 test("the elevation check reads the integrity level of a process, and refuses one it cannot read", async () => {

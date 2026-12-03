@@ -71,6 +71,11 @@ public static class Win {
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
   [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+  [DllImport("user32.dll")] public static extern IntPtr GetThreadDpiAwarenessContext();
+  [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, out uint value, uint ini);
+  [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint thread);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScanExW(char ch, IntPtr layout);
   [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
   [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
   [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
@@ -85,7 +90,7 @@ public class HotWindow : NativeWindow {
   public const int HotkeyId = 0xD0B1;
   public HotWindow() { CreateParams cp = new CreateParams(); cp.Parent = new IntPtr(-3); CreateHandle(cp); } // HWND_MESSAGE
   protected override void WndProc(ref Message m) {
-    if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyId) Helper.Event("stop-key");
+    if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyId) { Helper.stopped = true; Helper.Event("stop-key"); }
     base.WndProc(ref m);
   }
 }
@@ -131,6 +136,8 @@ public class BannerForm : Form {
 }
 
 public static class Helper {
+  /// <summary>Set by the stop key. From then on the helper sends no input, whatever is already queued.</summary>
+  public static volatile bool stopped;
   static readonly object outLock = new object();
   static StreamWriter output;
   static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
@@ -246,8 +253,11 @@ public static class Helper {
     string refusal = CheckWindow(Win.GetAncestor(Win.WindowFromPoint(p), 2));
     if (refusal != null) throw new Refusal(refusal);
   }
-  static void RequireTypable() {
+  static void RequireTypable(Dictionary<string, object> r) {
     RequireDefaultDesktop();
+    if (r.ContainsKey("window") && r["window"] != null && IdOf(ForegroundRoot()) != Convert.ToInt64(r["window"])) {
+      throw new Refusal("the keyboard moved to another window during the action, so the rest was not typed");
+    }
     string refusal = CheckWindow(ForegroundRoot());
     if (refusal != null) throw new Refusal(refusal);
   }
@@ -262,12 +272,49 @@ public static class Helper {
   /// <summary>Sends every input in one call, so no other input comes between them and an abort cannot split them.</summary>
   static void Send(List<Win.INPUT> inputs) {
     uint sent = Win.SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(Win.INPUT)));
-    if (sent != inputs.Count) throw new Refusal("Windows did not take the input (error " + Marshal.GetLastWin32Error() + ")");
+    if (sent == inputs.Count) return;
+    int error = Marshal.GetLastWin32Error();
+    ReleaseUnmatched(inputs.GetRange(0, (int)sent));
+    throw new Refusal("Windows did not take the input (error " + error + ")");
+  }
+  /// <summary>Sends the up of every key and button that `taken` pressed and did not let go.</summary>
+  static void ReleaseUnmatched(List<Win.INPUT> taken) {
+    List<Win.INPUT> ups = new List<Win.INPUT>();
+    HashSet<ushort> keys = new HashSet<ushort>();
+    HashSet<uint> buttons = new HashSet<uint>();
+    foreach (Win.INPUT i in taken) {
+      if (i.type == 1 && (i.u.ki.dwFlags & 4) == 0) { if ((i.u.ki.dwFlags & 2) == 0) keys.Add(i.u.ki.wVk); else keys.Remove(i.u.ki.wVk); }
+      if (i.type == 0) foreach (uint down in new uint[] { 0x2, 0x8, 0x20 }) { if ((i.u.mi.dwFlags & down) != 0) buttons.Add(down); if ((i.u.mi.dwFlags & (down << 1)) != 0) buttons.Remove(down); }
+    }
+    foreach (ushort vk in keys) ups.Add(KeyInput(vk, (ushort)Win.MapVirtualKey(vk, 0), 2u | (Extended.Contains(vk) ? 1u : 0u)));
+    foreach (uint down in buttons) ups.Add(MouseInput(down << 1, 0));
+    if (ups.Count > 0) Win.SendInput((uint)ups.Count, ups.ToArray(), Marshal.SizeOf(typeof(Win.INPUT)));
   }
   static void PointerTo(int x, int y) {
     Win.SetCursorPos(x, y);
     Win.POINT now;
     if (!Win.GetCursorPos(out now) || now.X != x || now.Y != y) throw new Refusal("that point is not on any screen");
+  }
+  /// <summary>The keys of a chord as virtual keys. Text items are printable keys, resolved on the focused window's keyboard layout.</summary>
+  static ushort[] ChordKeys(object[] items) {
+    List<ushort> keys = new List<ushort>();
+    List<ushort> modifiers = new List<ushort>();
+    uint pid;
+    IntPtr layout = Win.GetKeyboardLayout(Win.GetWindowThreadProcessId(Win.GetForegroundWindow(), out pid));
+    foreach (object item in items) {
+      string text = item as string;
+      if (text == null) { keys.Add(Convert.ToUInt16(item)); continue; }
+      short found = text.Length == 1 ? Win.VkKeyScanExW(text[0], layout) : (short)-1;
+      if (found == -1 || (found & 0xFF) == 0xFF) throw new Refusal("this keyboard layout has no key for " + text);
+      if ((found & 0x100) != 0) modifiers.Add(0x10); // SHIFT
+      if ((found & 0x200) != 0) modifiers.Add(0x11); // CONTROL
+      if ((found & 0x400) != 0) modifiers.Add(0x12); // MENU
+      keys.Add((ushort)(found & 0xFF));
+    }
+    List<ushort> chord = new List<ushort>();
+    foreach (ushort m in modifiers) if (!keys.Contains(m) && !chord.Contains(m)) chord.Add(m);
+    chord.AddRange(keys);
+    return chord.ToArray();
   }
   static void KeyChord(ushort[] vks) {
     List<Win.INPUT> list = new List<Win.INPUT>();
@@ -428,7 +475,11 @@ public static class Helper {
   static Dictionary<string, object> Handle(Dictionary<string, object> r) {
     Rectangle origin = VirtualScreen();
     Dictionary<string, object> answer = new Dictionary<string, object>();
-    switch ((string)r["op"]) {
+    string op = (string)r["op"];
+    if (stopped && Array.IndexOf(new string[] { "click", "move", "wheel", "text", "keys" }, op) >= 0) {
+      throw new Refusal("the stop key was pressed, so the client sends no more input");
+    }
+    switch (op) {
       case "capture":
         answer["jpeg"] = Capture(Int(r, "width"), Int(r, "height"), (object[])r["blank"]);
         break;
@@ -476,6 +527,14 @@ public static class Helper {
         int x = Int(r, "x") + origin.X, y = Int(r, "y") + origin.Y;
         string direction = (string)r["direction"];
         RequirePointable(x, y);
+        uint routing;
+        if (!Win.SystemParametersInfo(0x201C, 0, out routing, 0) || routing != 2) { // SPI_GETMOUSEWHEELROUTING, MOUSEWHEEL_ROUTING_MOUSE_POS
+          Win.POINT p = new Win.POINT();
+          p.X = x; p.Y = y;
+          if (ForegroundRoot() != Win.GetAncestor(Win.WindowFromPoint(p), 2)) {
+            throw new Refusal("this laptop sends the mouse wheel to the window with the keyboard, not the one under the pointer, so the scroll was not sent");
+          }
+        }
         PointerTo(x, y);
         bool horizontal = direction == "left" || direction == "right";
         int delta = direction == "up" || direction == "right" ? 120 : -120;
@@ -484,18 +543,15 @@ public static class Helper {
       }
       case "text": {
         string text = (string)r["text"];
-        RequireTypable();
+        RequireTypable(r);
         List<Win.INPUT> keys = new List<Win.INPUT>();
         foreach (char c in text) { keys.Add(KeyInput(0, c, 4)); keys.Add(KeyInput(0, c, 4 | 2)); } // UNICODE, then UNICODE | KEYUP
         if (keys.Count > 0) Send(keys);
         break;
       }
       case "keys": {
-        object[] codes = (object[])r["vks"];
-        ushort[] vks = new ushort[codes.Length];
-        for (int k = 0; k < vks.Length; k++) vks[k] = Convert.ToUInt16(codes[k]);
-        RequireTypable();
-        KeyChord(vks);
+        RequireTypable(r);
+        KeyChord(ChordKeys((object[])r["keys"]));
         break;
       }
       case "size":
@@ -519,6 +575,9 @@ public static class Helper {
 
   public static void Run() {
     Win.SetProcessDpiAwarenessContext(new IntPtr(-4)); // per-monitor v2, so every coordinate is a physical pixel
+    if (Win.GetAwarenessFromDpiAwarenessContext(Win.GetThreadDpiAwarenessContext()) != 2) { // DPI_AWARENESS_PER_MONITOR_AWARE
+      throw new Exception("Windows would not let the helper work in real screen pixels (per-monitor DPI awareness), so clicks could miss. Windows 10 version 1703 or newer is needed");
+    }
     output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
     StreamReader input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
     ownIntegrity = IntegrityOfOwnProcess();
