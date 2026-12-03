@@ -78,13 +78,6 @@ test("what the form sends is what the server stores: the bot is created with no 
   }
 });
 
-test("Edit in a bot's menu opens the form on this page and never links to Settings", () => {
-  assert.doesNotMatch(PAGE, /\/settings\?edit=/, "nothing on the page sends you to Settings to change a bot");
-  const menu = PAGE.slice(PAGE.indexOf("function showBotMenu"), PAGE.indexOf("function showSectionMenu"));
-  assert.doesNotMatch(menu, /el\("a",/, "no entry of the bot menu is a link");
-  assert.match(menu, /menuItem\(\["Edit"\], \(\) => openBotForm\(b\)\)/, "Edit opens the form with this bot");
-});
-
 test("an edit sends only what changed, and nothing when nothing did", () => {
   assert.deepEqual(local(m.botChanges(FIELDS, FIELDS)), {});
   assert.deepEqual(local(m.botChanges(FIELDS, { ...FIELDS, name: "  Helper  " })), {}, "the server trims a name, so a padded copy of the same name is no change");

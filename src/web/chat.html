@@ -232,6 +232,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   mark { background: var(--accent-soft); color: inherit; }
   .pop, dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow); }
   dialog::backdrop, #scrim { background: var(--scrim); }
+  #scrim { position: fixed; z-index: 19; inset: 0; }
   #composer { background: var(--surface); border: 1px solid var(--line); }
   .sample { background: var(--surface); border: 1px solid var(--line); }
   .sk { background: var(--tint); }
@@ -379,7 +380,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (max-width: 719.98px) {
     #sidebar { position: fixed; z-index: 20; inset: 0 auto 0 0; width: min(var(--side), 88vw); visibility: hidden; transform: translateX(-100%); }
     body.nav-open #sidebar { visibility: visible; transform: none; }
-    #scrim { position: fixed; z-index: 19; inset: 0; }
     #open-nav { display: inline-flex; }
     .bar { padding: 8px 12px; }
     #log { padding: 16px 12px 8px; scrollbar-gutter: auto; }
@@ -389,7 +389,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .welcome-body { padding: 16px 16px 32px; }
     .step { column-gap: 12px; }
   }
-  @media (min-width: 720px) { #scrim { display: none; } }
   @media (max-width: 1023.98px) { .welcome-body { grid-template-columns: minmax(0, 34rem); } }
 
   @media (max-width: 719.98px) {
@@ -404,7 +403,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   }
   /* The bot form: one dialog for a new bot. Rows stack, name over control, so the 520px dialog never needs a second layout. */
   #bot-form { flex: 1 1 auto; }
-  #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  #bot-scroll, #panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .bf-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
   .bf-row + .bf-row { border-top: 1px solid var(--line); }
   .bf-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
@@ -417,11 +416,31 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bf-select > input::-webkit-calendar-picker-indicator { display: none !important; }
   .bf-select > input { padding-right: 36px; }
   .bf-select.combo > .i { pointer-events: auto; cursor: pointer; } /* the field takes typing; the chevron lists the models */
-  #bot-form-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
-  #bot-form-status:empty { display: none; }
-  #bot-form-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
+  #bot-form-status, #panel-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
+  #bot-form-status:empty, #panel-status:empty { display: none; }
+  #bot-form-status.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
   #bot-form-status a { color: var(--text); }
-  #bot-form .bf-help a { color: var(--text); }
+  :is(#bot-form, #panel-form) .bf-help a { color: var(--text); }
+  /* The bot panel: the open bot's four fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
+     left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
+     the panel gives up width before the thread drops under 400px. */
+  #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 12px 16px 16px; background: var(--bg); }
+  .panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  #bot-panel h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
+  #panel-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #panel-fields { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
+  .panel-actions { flex: none; display: flex; justify-content: flex-end; margin-top: 16px; }
+  #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
+  #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
+  #panel-edge:is(:hover, .dragging)::after { background: var(--muted); }
+  #panel-toggle[aria-expanded="true"] { background: var(--tint); }
+  @media (min-width: 1000px) { body.panel-collapsed #bot-panel { display: none; } }
+  @media (max-width: 999.98px) {
+    #bot-panel { position: fixed; z-index: 20; inset: 0 0 0 auto; width: min(var(--panel-w, 360px), 88vw); max-width: none; visibility: hidden; transform: translateX(100%); box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
+    body.panel-open #bot-panel { visibility: visible; transform: none; transition: transform .2s ease, visibility 0s; } /* it shows at once, so focus can move in; closing keeps it visible while it slides out */
+    #panel-edge { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { #bot-panel, body.panel-open #bot-panel { transition: none; } }
   /* A finger needs 44px. Last, so it wins over every size above. */
   @media (pointer: coarse) {
     .icon-btn { width: 44px; min-height: 44px; }
@@ -429,7 +448,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .bot-row .bot-open { padding-right: 56px; }
     .menu > button, .menu > a { min-height: 44px; }
     #bots > .quiet-link { min-height: 44px; }
-    #bot-form :is(input, select, button) { min-height: 44px; }
+    #bot-form :is(input, select, button), #panel-form :is(input, select, button) { min-height: 44px; }
   }
 </style>
 </head>
@@ -443,6 +462,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 8 2 8H4s2-2 2-8M10 21h4"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.3-8.3a3.7 3.7 0 0 1 5.2 5.2l-8.3 8.3a1.8 1.8 0 0 1-2.6-2.6L15 6.6"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16v4M14 6l4 4"/></symbol>
@@ -484,6 +504,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         <p id="chat-meta"><span class="sk"></span></p>
       </div>
       <button id="bell" class="icon-btn" type="button" aria-label="Notifications" title="Notifications" aria-expanded="false" aria-controls="notes-panel"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="count" hidden></span></button>
+      <button id="panel-toggle" class="icon-btn" type="button" aria-label="Bot panel" title="Bot panel" aria-controls="bot-panel" aria-expanded="true"><svg class="i" aria-hidden="true"><use href="#i-panel-right"/></svg></button>
     </div>
     <div id="log" role="log" aria-live="polite" aria-label="Messages">
       <div class="sk-msg me" aria-hidden="true"><span class="sk"></span></div>
@@ -506,6 +527,40 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
       </form>
     </div>
   </main>
+  <aside id="bot-panel" aria-labelledby="panel-title">
+    <div id="panel-edge" role="separator" aria-orientation="vertical" aria-label="Resize the bot panel" aria-valuemin="280" aria-valuemax="560" tabindex="0"></div>
+    <form id="panel-form" autocomplete="off">
+      <div class="panel-head">
+        <h2 id="panel-title">Bot</h2>
+        <button id="panel-close" class="icon-btn" type="button" aria-label="Collapse the bot panel" title="Collapse"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+      <fieldset id="panel-fields" disabled>
+        <div id="panel-scroll">
+          <div class="bf-row">
+            <div class="bf-name"><label for="panel-name">Name</label><p class="bf-help">A workspace folder is created for the bot automatically.</p></div>
+            <input id="panel-name" required maxlength="80">
+          </div>
+          <div class="bf-row">
+            <div class="bf-name"><label for="panel-instructions">Instructions</label><p class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
+            <textarea id="panel-instructions" placeholder="What this bot is for and how it should answer."></textarea>
+          </div>
+          <div class="bf-row">
+            <div class="bf-name"><label for="panel-provider">Provider</label></div>
+            <span class="bf-select"><select id="panel-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          </div>
+          <div class="bf-row">
+            <div class="bf-name"><label for="panel-model">Model</label><p id="panel-model-hint" class="bf-help"></p></div>
+            <span class="bf-select combo"><input id="panel-model" required list="panel-models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+            <datalist id="panel-models"></datalist>
+          </div>
+        </div>
+      </fieldset>
+      <p id="panel-status" role="status">Loading…</p>
+      <div class="panel-actions">
+        <button id="panel-save" class="primary" type="submit" disabled>Save</button>
+      </div>
+    </form>
+  </aside>
 </div>
 
 <div id="welcome">
@@ -756,18 +811,27 @@ function menuItem(kids, onClick, role = "menuitem") {
   return b;
 }
 
+/** The scrim and the dead thread behind it follow whichever drawer is open: the sidebar's, or the bot panel's. */
+function syncDrawers() {
+  const open = document.body.classList.contains("nav-open") || document.body.classList.contains("panel-open");
+  $("scrim").hidden = !open;
+  $("thread").inert = open;
+  $("sidebar").inert = document.body.classList.contains("panel-open"); // between 720 and 1000px the sidebar sits beside the drawer, under the scrim
+}
 /** Under 720px the sidebar is a drawer. While it is open the thread behind it cannot be reached. */
 function setNav(open) {
   const wasOpen = document.body.classList.contains("nav-open");
   document.body.classList.toggle("nav-open", open);
-  $("scrim").hidden = !open;
-  $("thread").inert = open;
+  syncDrawers();
   $("open-nav").setAttribute("aria-expanded", String(open));
   if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a, button:not(:disabled)")).focus();
   else if (wasOpen) $("open-nav").focus();
 }
 $("open-nav").addEventListener("click", () => setNav(true));
-$("scrim").addEventListener("click", () => setNav(false));
+$("scrim").addEventListener("click", () => {
+  setNav(false);
+  setPanel(false);
+});
 matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false));
 
 /**
@@ -1525,7 +1589,7 @@ function showBotMenu(b, more) {
     menuItem(["New window"], () => window.open("/?bot=" + b.id, "_blank", "noopener")),
     move,
     el("hr", {}),
-    menuItem(["Edit"], () => openBotForm(b)),
+    menuItem(["Edit"], () => openBotPanel(b)),
     activityMenuItem(b.id),
     menuItem(["Duplicate"], () => duplicateBot(b)),
     menuItem([hidden ? "Show" : "Hide"], () => setFlag("hidden", b.id, !hidden)),
@@ -1687,56 +1751,74 @@ const botChanges = (stored, f) =>
   Object.fromEntries(Object.entries({ name: f.name.trim(), instructions: f.instructions, providerId: f.providerId, model: f.model.trim() }).filter(([key, value]) => value !== stored[key]));
 // bot form model: end
 
-const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
-function setBotStatus(text, kind) {
-  $("bot-form-status").className = kind ?? "";
-  $("bot-form-status").replaceChildren(...(Array.isArray(text) ? text : [text]));
+// bot panel model: start. Functions of their arguments only, so the tests run this block as the page has it.
+/** The panel's width in px: it opens at `start`, and a drag stays between `min` and `max`. */
+const PANEL_WIDTH = { min: 280, max: 560, start: 360 };
+const clampPanelWidth = (width) => (Number.isFinite(width) ? Math.min(PANEL_WIDTH.max, Math.max(PANEL_WIDTH.min, Math.round(width))) : PANEL_WIDTH.start);
+/** What the browser remembered about the panel. A damaged or out-of-range value is pulled back, so it never hides the panel or breaks the page. */
+function readPanel(raw) {
+  let stored = null;
+  try { stored = JSON.parse(raw ?? "null"); } catch { /* damaged: the defaults */ }
+  return { collapsed: stored?.collapsed === true, width: clampPanelWidth(typeof stored?.width === "number" ? stored.width : NaN) };
 }
-let botModelsRequest = 0;
-async function loadBotModels(providerId) {
-  const mine = ++botModelsRequest;
-  $("bot-models").replaceChildren();
-  $("bot-model-hint").textContent = providerId ? "Loading models…" : "";
+// bot panel model: end
+
+const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
+/** The four fields of a bot form and the lines around them. The dialog makes a new bot; the panel changes the open one. */
+const formOf = (prefix, status) => ({
+  name: $(prefix + "-name"), instructions: $(prefix + "-instructions"), provider: $(prefix + "-provider"), model: $(prefix + "-model"),
+  models: $(prefix + "-models"), hint: $(prefix + "-model-hint"), status: $(status), asked: 0,
+});
+const dialogForm = formOf("bot", "bot-form-status");
+const panelForm = formOf("panel", "panel-status");
+const fieldsOf = (f) => ({ name: f.name.value, instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value });
+function setStatus(f, text, kind) {
+  f.status.className = kind ?? "";
+  f.status.replaceChildren(...(Array.isArray(text) ? text : [text]));
+}
+async function loadBotModels(f) {
+  const mine = ++f.asked;
+  const providerId = f.provider.value;
+  f.models.replaceChildren();
+  f.hint.textContent = providerId ? "Loading models…" : "";
   if (!providerId) return;
   try {
     const models = await (await api("/api/providers/" + providerId + "/models")).json();
-    if (mine !== botModelsRequest) return;
-    $("bot-models").replaceChildren(...models.map((m) => el("option", { value: m.id, label: m.name })));
-    $("bot-model-hint").textContent = models.length + " models available. Pick one or type a name.";
+    if (mine !== f.asked) return;
+    f.models.replaceChildren(...models.map((m) => el("option", { value: m.id, label: m.name })));
+    f.hint.textContent = models.length + " models available. Pick one or type a name.";
   } catch (err) {
-    if (mine !== botModelsRequest) return;
-    $("bot-model-hint").textContent = "Could not load the model list (" + err.message + "). You can still type a model name.";
+    if (mine !== f.asked) return;
+    f.hint.textContent = "Could not load the model list (" + err.message + "). You can still type a model name.";
   }
 }
-/** The bot the form is changing, as the server had it when the form opened. Null while it makes a new one. */
-let editing = null;
-/** Opens the form for a new bot, or for `bot` filled with its values. The providers it offers are read fresh each time, so one added a minute ago is there. */
-async function openBotForm(bot) {
-  editing = null;
+/** Offers `providers`, and fills the fields from `stored` when the form shows a bot. */
+function fillForm(f, providers, stored) {
+  f.provider.replaceChildren(...providers.map((p) => new Option(p.name + " (" + (PROVIDER_LABEL[p.kind] || p.kind) + ")", p.id)));
+  if (stored) {
+    f.name.value = stored.name;
+    f.instructions.value = stored.instructions;
+    f.provider.value = stored.providerId;
+    f.model.value = stored.model;
+    if (f.provider.value !== stored.providerId) throw new Error("its provider is not in your list");
+  }
+  f.provider.disabled = providers.length === 0;
+}
+/** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
+async function openBotForm() {
   $("bot-form").reset();
-  $("bot-form-title").textContent = bot ? "Edit bot" : "New bot";
-  $("bot-submit").textContent = bot ? "Save" : "Create bot";
-  setBotStatus("Loading…");
+  setStatus(dialogForm, "Loading…");
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();
-  $("bot-name").focus();
+  dialogForm.name.focus();
   try {
-    const [providers, stored] = await Promise.all(["/api/providers", bot && "/api/bots/" + bot.id].map(async (path) => path && (await api(path)).json()));
-    $("bot-provider").replaceChildren(...providers.map((p) => new Option(p.name + " (" + (PROVIDER_LABEL[p.kind] || p.kind) + ")", p.id)));
-    if (stored) {
-      $("bot-name").value = stored.name;
-      $("bot-instructions").value = stored.instructions;
-      $("bot-provider").value = stored.providerId;
-      $("bot-model").value = stored.model;
-      if ($("bot-provider").value !== stored.providerId) throw new Error("its provider is not in your list");
-    }
-    $("bot-provider").disabled = providers.length === 0;
+    const providers = await (await api("/api/providers")).json();
+    fillForm(dialogForm, providers);
     $("bot-submit").disabled = providers.length === 0;
-    setBotStatus(providers.length === 0 ? ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })] : "");
-    editing = stored;
-    loadBotModels($("bot-provider").value);
+    setStatus(dialogForm, providers.length === 0 ? ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })] : "");
+    loadBotModels(dialogForm);
   } catch (err) {
-    setBotStatus("Could not load the form: " + err.message, "error");
+    setStatus(dialogForm, "Could not load the form: " + err.message, "error");
   }
 }
 $("new").addEventListener("click", () => openBotForm());
@@ -1747,7 +1829,7 @@ $("bot-action").addEventListener("click", (e) => {
 });
 $("bot-close").addEventListener("click", () => $("bot-dialog").close());
 $("bot-cancel").addEventListener("click", () => $("bot-dialog").close());
-$("bot-provider").addEventListener("change", () => loadBotModels($("bot-provider").value));
+for (const f of [dialogForm, panelForm]) f.provider.addEventListener("change", () => loadBotModels(f));
 for (const icon of document.querySelectorAll(".combo > .i")) {
   const input = icon.previousElementSibling;
   icon.addEventListener("click", () => {
@@ -1756,35 +1838,175 @@ for (const icon of document.querySelectorAll(".combo > .i")) {
   });
 }
 async function createBot(fields) {
-  setBotStatus("Creating…");
+  setStatus(dialogForm, "Creating…");
   const bot = await (await postJson("/api/bots", botBody(fields))).json();
   $("bot-dialog").close();
   state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
   await start();
   toast("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".");
 }
-async function saveBot(fields) {
-  const changes = botChanges(editing, fields);
-  if (Object.keys(changes).length === 0) return $("bot-dialog").close();
-  setBotStatus("Saving…");
-  const bot = await (await patchJson("/api/bots/" + editing.id, changes)).json();
-  $("bot-dialog").close();
-  Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model });
-  renderBots(true);
-  renderHead();
-  toast("Saved " + bot.name + ".");
-}
 $("bot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const fields = { name: $("bot-name").value, instructions: $("bot-instructions").value, providerId: $("bot-provider").value, model: $("bot-model").value };
   $("bot-submit").disabled = true;
   try {
-    await (editing ? saveBot(fields) : createBot(fields));
+    await createBot(fieldsOf(dialogForm));
   } catch (err) {
-    setBotStatus(err.message, "error");
+    setStatus(dialogForm, err.message, "error");
     $("bot-submit").disabled = false;
   }
 });
+
+/** The bot the panel shows, as the server had it when the panel loaded it. Null while it loads. */
+let panelBot = null;
+let panelLoads = 0;
+let panelReady = Promise.resolve();
+let panelSave = null; // the save that has the fields locked
+/** Save wakes with the first edit and sleeps again when the fields match the bot, as Settings' Save does. */
+const syncPanelSave = () => {
+  $("panel-save").disabled = !panelBot || Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length === 0;
+};
+/** Reads the selected bot and the providers fresh into the panel. A newer load, from picking another bot, wins. */
+async function loadPanel() {
+  const mine = ++panelLoads;
+  panelBot = null;
+  $("panel-form").reset(); // the last bot's values do not stay up while this one loads
+  panelForm.asked++; // a model list still on its way belongs to the last bot
+  panelForm.models.replaceChildren();
+  panelForm.hint.textContent = "";
+  panelSave = null;
+  $("panel-fields").disabled = true;
+  syncPanelSave();
+  setStatus(panelForm, "Loading…");
+  try {
+    const [providers, stored] = await Promise.all(["/api/providers", "/api/bots/" + state.botId].map(async (path) => (await api(path)).json()));
+    if (mine !== panelLoads) return;
+    fillForm(panelForm, providers, stored);
+    panelBot = stored;
+    $("panel-fields").disabled = false;
+    setStatus(panelForm, "");
+    if (panelIsOpen()) loadBotModels(panelForm); // a model list can cost a request or a process, so a hidden panel waits until it shows
+  } catch (err) {
+    if (mine === panelLoads) setStatus(panelForm, "Could not load this bot: " + err.message, "error");
+  }
+}
+$("panel-form").addEventListener("input", syncPanelSave);
+$("panel-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const stored = panelBot;
+  const changes = stored && botChanges(stored, fieldsOf(panelForm));
+  if (!changes || Object.keys(changes).length === 0) return;
+  const mineSave = (panelSave = {});
+  $("panel-save").disabled = true;
+  $("panel-fields").disabled = true; // an edit made while this saves would be overwritten by its answer
+  setStatus(panelForm, "Saving…");
+  try {
+    const bot = await (await patchJson("/api/bots/" + stored.id, changes)).json();
+    Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model });
+    renderBots(true);
+    renderHead();
+    if (panelBot !== stored) return; // another bot was picked while this saved; its panel is its own
+    panelBot = bot;
+    // All four come from the answer: a field changed in another tab since the panel loaded would otherwise go back stale with the next Save.
+    panelForm.name.value = bot.name;
+    panelForm.instructions.value = bot.instructions;
+    const shown = panelForm.provider.value;
+    panelForm.provider.value = bot.providerId;
+    panelForm.model.value = bot.model;
+    if (panelForm.provider.value !== bot.providerId) await loadPanel(); // a provider added elsewhere since the panel loaded
+    else if (bot.providerId !== shown) loadBotModels(panelForm); // and one changed elsewhere brings its own models
+    if (panelBot?.id !== stored.id) return; // another bot was picked while this reloaded
+    syncPanelSave();
+    setStatus(panelForm, "Saved.");
+  } catch (err) {
+    if (panelBot !== stored) return;
+    setStatus(panelForm, err.message, "error");
+    syncPanelSave();
+  } finally {
+    if (panelSave === mineSave) {
+      panelSave = null;
+      if (panelBot?.id === stored.id) $("panel-fields").disabled = false;
+    }
+  }
+});
+
+/** Wide screens keep the panel beside the thread, open or collapsed as the person left it. Under 1000px it is a drawer, closed until asked for. */
+const PANEL_KEY = "deorbital.botPanel";
+const panelDrawer = matchMedia("(max-width: 999.98px)");
+let panel = readPanel(remembered(PANEL_KEY));
+const panelIsOpen = () => (panelDrawer.matches ? document.body.classList.contains("panel-open") : !panel.collapsed);
+function renderPanel() {
+  $("bot-panel").style.setProperty("--panel-w", panel.width + "px");
+  $("panel-edge").setAttribute("aria-valuenow", String(Math.round($("bot-panel").getBoundingClientRect().width) || panel.width));
+  document.body.classList.toggle("panel-collapsed", panel.collapsed);
+  $("panel-toggle").setAttribute("aria-expanded", String(panelIsOpen()));
+}
+function setPanel(open) {
+  if (open === panelIsOpen()) return;
+  if (panelDrawer.matches) {
+    document.body.classList.toggle("panel-open", open);
+    syncDrawers();
+  } else {
+    panel = { ...panel, collapsed: !open };
+    remember(PANEL_KEY, JSON.stringify(panel));
+  }
+  renderPanel();
+  if (!open) $("panel-toggle").focus();
+  else {
+    if (panelBot && !panelForm.hint.textContent) loadBotModels(panelForm);
+    if (panelDrawer.matches) panelForm.name.focus();
+  }
+}
+function setPanelWidth(width, save) {
+  panel = { ...panel, width: clampPanelWidth(width) };
+  renderPanel();
+  if (save) remember(PANEL_KEY, JSON.stringify(panel));
+}
+$("panel-toggle").addEventListener("click", () => setPanel(!panelIsOpen()));
+$("panel-close").addEventListener("click", () => setPanel(false));
+panelDrawer.addEventListener("change", () => {
+  document.body.classList.remove("panel-open");
+  syncDrawers();
+  renderPanel();
+});
+$("panel-edge").addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  e.currentTarget.setPointerCapture(e.pointerId);
+  e.currentTarget.classList.add("dragging");
+});
+$("panel-edge").addEventListener("pointermove", (e) => {
+  if (e.currentTarget.hasPointerCapture(e.pointerId)) setPanelWidth($("bot-panel").getBoundingClientRect().right - e.clientX, false);
+});
+for (const end of ["pointerup", "pointercancel"]) {
+  $("panel-edge").addEventListener(end, (e) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    e.currentTarget.classList.remove("dragging");
+    setPanelWidth(panel.width, true);
+  });
+}
+$("panel-edge").addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: 16, ArrowRight: -16 }[e.key];
+  if (step === undefined) return;
+  e.preventDefault();
+  setPanelWidth($("bot-panel").getBoundingClientRect().width + step, true); // from the width on screen: a small window may show less than was stored
+});
+$("panel-edge").addEventListener("focus", renderPanel);
+renderPanel();
+/** Edit in a bot's menu: the panel opens, or expands, on that bot. */
+async function openBotPanel(b) {
+  if (b.id !== state.botId) {
+    try {
+      await selectBot(b.id);
+    } catch (err) {
+      return showProblem(err.message);
+    }
+  } else if (!panelBot) {
+    panelReady = loadPanel(); // this bot's last load failed, or is still going: Edit tries again
+  }
+  setNav(false); // the sidebar drawer, when Edit was picked in it
+  setPanel(true);
+  await panelReady;
+  panelForm.name.focus();
+}
 
 /** Memory is per chat. A chat that has not started yet keeps whatever the switch says until its first message. */
 async function setMemory(on) {
@@ -1841,6 +2063,7 @@ async function selectBot(botId, conversationId, focusMessageId) {
     answerSeq++;
     $("approvals").hidden = true;
     renderHead();
+    panelReady = loadPanel();
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
     fillConversations(list, conversationId === undefined ? list[0]?.id ?? null : conversationId);
     await Promise.all([loadMessages(focusMessageId), refreshWaiting()]);
@@ -2232,6 +2455,8 @@ document.addEventListener("keydown", (e) => {
     closePop(true);
   } else if (e.key === "Escape" && document.body.classList.contains("nav-open")) {
     setNav(false);
+  } else if (e.key === "Escape" && document.body.classList.contains("panel-open")) {
+    setPanel(false);
   } else if (pop?.panel.classList.contains("menu")) {
     // A menu, as the ARIA menu button pattern has it: arrows move and wrap, Home and End jump, Escape (above)
     // closes it and gives focus back to its button, and Tab closes it and moves on from that button.
