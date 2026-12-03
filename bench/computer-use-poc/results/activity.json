@@ -1,0 +1,993 @@
+[
+  {
+    "id": 2,
+    "at": "2026-12-03T00:08:53.632Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 3,
+    "at": "2026-12-03T00:08:53.700Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 1,
+    "window": null,
+    "reason": null
+  },
+  {
+    "id": 4,
+    "at": "2026-12-03T00:08:55.202Z",
+    "tool": "computer",
+    "asked": "Click at (419, 300) on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 5,
+    "at": "2026-12-03T00:08:55.542Z",
+    "tool": "computer",
+    "asked": "Click at (419, 300) on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 2,
+    "window": "mousepad: \"Untitled 1 - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 6,
+    "at": "2026-12-03T00:08:56.780Z",
+    "tool": "computer",
+    "asked": "Type \"Deorbital drove this editor one approved step at a time.\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 7,
+    "at": "2026-12-03T00:08:57.351Z",
+    "tool": "computer",
+    "asked": "Type \"Deorbital drove this editor one approved step at a time.\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 3,
+    "window": "mousepad: \"Untitled 1 - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 8,
+    "at": "2026-12-03T00:08:59.586Z",
+    "tool": "computer",
+    "asked": "Click at (60, 72) on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 9,
+    "at": "2026-12-03T00:08:59.894Z",
+    "tool": "computer",
+    "asked": "Click at (60, 72) on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 4,
+    "window": "mousepad: \"*Untitled 1 - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 10,
+    "at": "2026-12-03T00:09:01.010Z",
+    "tool": "computer",
+    "asked": "Click at (101, 248) on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 11,
+    "at": "2026-12-03T00:09:01.318Z",
+    "tool": "computer",
+    "asked": "Click at (101, 248) on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 5,
+    "window": "mousepad: \"Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 12,
+    "at": "2026-12-03T00:09:02.892Z",
+    "tool": "computer",
+    "asked": "Type \"poc-note.txt\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 13,
+    "at": "2026-12-03T00:09:03.186Z",
+    "tool": "computer",
+    "asked": "Type \"poc-note.txt\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 6,
+    "window": "mousepad: \"Save As\"",
+    "reason": null
+  },
+  {
+    "id": 14,
+    "at": "2026-12-03T00:09:05.723Z",
+    "tool": "computer",
+    "asked": "Click at (1046, 771) on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 15,
+    "at": "2026-12-03T00:09:06.036Z",
+    "tool": "computer",
+    "asked": "Click at (1046, 771) on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 7,
+    "window": "mousepad: \"Save As\"",
+    "reason": null
+  },
+  {
+    "id": 16,
+    "at": "2026-12-03T00:09:08.872Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 17,
+    "at": "2026-12-03T00:09:08.921Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 8,
+    "window": null,
+    "reason": null
+  },
+  {
+    "id": 18,
+    "at": "2026-12-03T00:09:59.874Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 19,
+    "at": "2026-12-03T00:09:59.934Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 9,
+    "window": null,
+    "reason": null
+  },
+  {
+    "id": 20,
+    "at": "2026-12-03T00:10:16.520Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 21,
+    "at": "2026-12-03T00:10:16.580Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 10,
+    "window": null,
+    "reason": null
+  },
+  {
+    "id": 22,
+    "at": "2026-12-03T00:10:17.464Z",
+    "tool": "computer",
+    "asked": "Click at (1030, 650) on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "refused",
+    "screenshotId": null,
+    "window": "xterm: \"scratch terminal\"",
+    "reason": "that point is on a window that is not one of the apps your owner lets you use (mousepad)"
+  },
+  {
+    "id": 23,
+    "at": "2026-12-03T00:10:38.564Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 24,
+    "at": "2026-12-03T00:10:38.619Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 11,
+    "window": null,
+    "reason": null
+  },
+  {
+    "id": 25,
+    "at": "2026-12-03T00:10:41.843Z",
+    "tool": "computer",
+    "asked": "Click at (546, 97) on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 26,
+    "at": "2026-12-03T00:10:42.156Z",
+    "tool": "computer",
+    "asked": "Click at (546, 97) on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 12,
+    "window": "mousepad: \"~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 27,
+    "at": "2026-12-03T00:10:44.462Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 28,
+    "at": "2026-12-03T00:10:44.685Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 13,
+    "window": "mousepad: \"~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 29,
+    "at": "2026-12-03T00:10:47.737Z",
+    "tool": "computer",
+    "asked": "Type the secret \"poc note\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 30,
+    "at": "2026-12-03T00:10:48.110Z",
+    "tool": "computer",
+    "asked": "Type the secret \"poc note\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": null,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 31,
+    "at": "2026-12-03T00:11:10.294Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 32,
+    "at": "2026-12-03T00:11:10.344Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 14,
+    "window": null,
+    "reason": null
+  },
+  {
+    "id": 33,
+    "at": "2026-12-03T00:11:13.231Z",
+    "tool": "computer",
+    "asked": "Click at (270, 115) on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 34,
+    "at": "2026-12-03T00:11:13.539Z",
+    "tool": "computer",
+    "asked": "Click at (270, 115) on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 15,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 35,
+    "at": "2026-12-03T00:11:16.264Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 36,
+    "at": "2026-12-03T00:11:16.493Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 16,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 37,
+    "at": "2026-12-03T00:11:19.349Z",
+    "tool": "computer",
+    "asked": "Type \"1\\n\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 38,
+    "at": "2026-12-03T00:11:19.574Z",
+    "tool": "computer",
+    "asked": "Type \"1\\n\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 17,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 39,
+    "at": "2026-12-03T00:11:21.966Z",
+    "tool": "computer",
+    "asked": "Type \"2\\n\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 40,
+    "at": "2026-12-03T00:11:22.190Z",
+    "tool": "computer",
+    "asked": "Type \"2\\n\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 18,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 41,
+    "at": "2026-12-03T00:11:26.735Z",
+    "tool": "computer",
+    "asked": "Press BackSpace on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 42,
+    "at": "2026-12-03T00:11:26.963Z",
+    "tool": "computer",
+    "asked": "Press BackSpace on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 19,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 43,
+    "at": "2026-12-03T00:11:29.743Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 44,
+    "at": "2026-12-03T00:11:29.958Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 20,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 45,
+    "at": "2026-12-03T00:11:32.816Z",
+    "tool": "computer",
+    "asked": "Type \"2\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 46,
+    "at": "2026-12-03T00:11:33.032Z",
+    "tool": "computer",
+    "asked": "Type \"2\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 21,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 47,
+    "at": "2026-12-03T00:11:35.787Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 48,
+    "at": "2026-12-03T00:11:36.015Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 22,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 49,
+    "at": "2026-12-03T00:11:38.859Z",
+    "tool": "computer",
+    "asked": "Type \"3\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 50,
+    "at": "2026-12-03T00:11:39.081Z",
+    "tool": "computer",
+    "asked": "Type \"3\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 23,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 51,
+    "at": "2026-12-03T00:11:41.605Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 52,
+    "at": "2026-12-03T00:11:41.832Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 24,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 53,
+    "at": "2026-12-03T00:11:43.033Z",
+    "tool": "computer",
+    "asked": "Type \"4\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 54,
+    "at": "2026-12-03T00:11:43.257Z",
+    "tool": "computer",
+    "asked": "Type \"4\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 25,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 55,
+    "at": "2026-12-03T00:11:44.525Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 56,
+    "at": "2026-12-03T00:11:44.750Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 26,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 57,
+    "at": "2026-12-03T00:11:45.963Z",
+    "tool": "computer",
+    "asked": "Type \"5\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 58,
+    "at": "2026-12-03T00:11:46.177Z",
+    "tool": "computer",
+    "asked": "Type \"5\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 27,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 59,
+    "at": "2026-12-03T00:11:47.572Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 60,
+    "at": "2026-12-03T00:11:47.799Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 28,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 61,
+    "at": "2026-12-03T00:11:49.059Z",
+    "tool": "computer",
+    "asked": "Type \"6\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 62,
+    "at": "2026-12-03T00:11:49.274Z",
+    "tool": "computer",
+    "asked": "Type \"6\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 29,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 63,
+    "at": "2026-12-03T00:11:50.709Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 64,
+    "at": "2026-12-03T00:11:50.933Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 30,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 65,
+    "at": "2026-12-03T00:11:53.429Z",
+    "tool": "computer",
+    "asked": "Type \"7\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 66,
+    "at": "2026-12-03T00:11:53.636Z",
+    "tool": "computer",
+    "asked": "Type \"7\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 31,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 67,
+    "at": "2026-12-03T00:11:55.063Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 68,
+    "at": "2026-12-03T00:11:55.290Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 32,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 69,
+    "at": "2026-12-03T00:11:58.308Z",
+    "tool": "computer",
+    "asked": "Type \"8\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 70,
+    "at": "2026-12-03T00:11:58.522Z",
+    "tool": "computer",
+    "asked": "Type \"8\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 33,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 71,
+    "at": "2026-12-03T00:12:01.107Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 72,
+    "at": "2026-12-03T00:12:01.336Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 34,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 73,
+    "at": "2026-12-03T00:12:03.940Z",
+    "tool": "computer",
+    "asked": "Type \"9\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 74,
+    "at": "2026-12-03T00:12:04.160Z",
+    "tool": "computer",
+    "asked": "Type \"9\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 35,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 75,
+    "at": "2026-12-03T00:12:07.456Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 76,
+    "at": "2026-12-03T00:12:07.687Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 36,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 77,
+    "at": "2026-12-03T00:12:10.098Z",
+    "tool": "computer",
+    "asked": "Type \"10\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 78,
+    "at": "2026-12-03T00:12:10.326Z",
+    "tool": "computer",
+    "asked": "Type \"10\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 37,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 79,
+    "at": "2026-12-03T00:12:11.712Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 80,
+    "at": "2026-12-03T00:12:11.929Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 38,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 81,
+    "at": "2026-12-03T00:12:14.815Z",
+    "tool": "computer",
+    "asked": "Type \"11\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 82,
+    "at": "2026-12-03T00:12:15.032Z",
+    "tool": "computer",
+    "asked": "Type \"11\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 39,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 83,
+    "at": "2026-12-03T00:12:17.842Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 84,
+    "at": "2026-12-03T00:12:18.083Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 40,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 85,
+    "at": "2026-12-03T00:12:20.551Z",
+    "tool": "computer",
+    "asked": "Type \"12\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 86,
+    "at": "2026-12-03T00:12:20.769Z",
+    "tool": "computer",
+    "asked": "Type \"12\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 41,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 87,
+    "at": "2026-12-03T00:12:23.911Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 88,
+    "at": "2026-12-03T00:12:24.128Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 42,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 89,
+    "at": "2026-12-03T00:12:26.502Z",
+    "tool": "computer",
+    "asked": "Type \"13\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 90,
+    "at": "2026-12-03T00:12:26.720Z",
+    "tool": "computer",
+    "asked": "Type \"13\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 43,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 91,
+    "at": "2026-12-03T00:13:35.947Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 92,
+    "at": "2026-12-03T00:13:36.006Z",
+    "tool": "computer",
+    "asked": "Take a screenshot of \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 44,
+    "window": null,
+    "reason": null
+  },
+  {
+    "id": 93,
+    "at": "2026-12-03T00:13:38.698Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 94,
+    "at": "2026-12-03T00:13:38.924Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 45,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 95,
+    "at": "2026-12-03T00:13:41.510Z",
+    "tool": "computer",
+    "asked": "Type \"14\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 96,
+    "at": "2026-12-03T00:13:41.737Z",
+    "tool": "computer",
+    "asked": "Type \"14\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 46,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 97,
+    "at": "2026-12-03T00:13:43.112Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "approved",
+    "timedOut": false
+  },
+  {
+    "id": 98,
+    "at": "2026-12-03T00:13:43.330Z",
+    "tool": "computer",
+    "asked": "Press Return on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "ran",
+    "screenshotId": 47,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  },
+  {
+    "id": 100,
+    "at": "2026-12-03T00:13:46.295Z",
+    "tool": "computer",
+    "asked": "Type \"15\" on \"PoC laptop\"",
+    "kind": "approval",
+    "decision": "denied",
+    "timedOut": false
+  },
+  {
+    "id": 101,
+    "at": "2026-12-03T00:13:46.295Z",
+    "tool": "computer",
+    "asked": "Type \"15\" on \"PoC laptop\"",
+    "kind": "action",
+    "outcome": "denied",
+    "screenshotId": null,
+    "window": "mousepad: \"*~/poc-note.txt - Mousepad\"",
+    "reason": null
+  }
+]

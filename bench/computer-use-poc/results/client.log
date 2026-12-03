@@ -1,0 +1,97 @@
+[deorbital] Connecting to http://127.0.0.1:40697 as "PoC laptop". Screen 1280 × 800. Press Ctrl+Alt+Shift+Esc to stop.
+[deorbital] Doing {"type":"screenshot"}
+[deorbital] Finding the window at {"x":419,"y":300}
+[deorbital] Doing {"type":"click","x":419,"y":300}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"Deorbital drove this editor one approved step at a time."}
+[deorbital] Finding the window at {"x":60,"y":72}
+[deorbital] Doing {"type":"click","x":60,"y":72}
+[deorbital] Finding the window at {"x":101,"y":248}
+[deorbital] Doing {"type":"click","x":101,"y":248}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"poc-note.txt"}
+[deorbital] Finding the window at {"x":1046,"y":771}
+[deorbital] Doing {"type":"click","x":1046,"y":771}
+[deorbital] Doing {"type":"screenshot"}
+[deorbital] Doing {"type":"screenshot"}
+[deorbital] Doing {"type":"screenshot"}
+[deorbital] Finding the window at {"x":1030,"y":650}
+[deorbital] Doing {"type":"screenshot"}
+[deorbital] Finding the window at {"x":546,"y":97}
+[deorbital] Doing {"type":"click","x":546,"y":97}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type_secret","text":"(hidden)"}
+[deorbital] Doing {"type":"screenshot"}
+[deorbital] Finding the window at {"x":270,"y":115}
+[deorbital] Doing {"type":"click","x":270,"y":115}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"1\n"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"2\n"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"BackSpace"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"2"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"3"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"4"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"5"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"6"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"7"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"8"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"9"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"10"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"11"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"12"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"13"}
+[deorbital] Doing {"type":"screenshot"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"type","text":"14"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Doing {"type":"key","keys":"Return"}
+[deorbital] Finding the window at "keyboard"
+[deorbital] Deorbital said stop: Stop everything, or the run ended or gave up waiting. Nothing is running now.
+[deorbital] Deorbital said stop: Stop everything, or the run ended or gave up waiting. Nothing is running now.
+[deorbital] The server closed the link, so the client stopped. Run it again to reconnect.
+[deorbital] Connecting to http://127.0.0.1:40697 as "PoC laptop". Screen 1280 × 800. Press Ctrl+Alt+Shift+Esc to stop.
+[deorbital] the server refused the link (401): this laptop is not paired. The client stopped.
