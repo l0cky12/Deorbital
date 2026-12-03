@@ -86,18 +86,18 @@ test("the database refuses a value outside the list even if the code did not", (
   }
 });
 
-test("the settings API sets, shows and clears the color, and answers 400 to a bad one", () => {
+test("the settings API sets, shows and clears the color, and answers 400 to a bad one", async () => {
   const { settings, provider, db } = install("a");
   try {
     const body = { name: "Helper", instructions: "", providerId: provider.id, model: "sonnet", tools: [] };
-    const made = settings.createBot(LOCAL_OWNER, body);
+    const made = await settings.createBot(LOCAL_OWNER, body);
     assert.equal(made.color, null);
-    assert.equal(settings.updateBot(LOCAL_OWNER, made.id, { color: "green" }).color, "green");
+    assert.equal((await settings.updateBot(LOCAL_OWNER, made.id, { color: "green" })).color, "green");
     assert.equal(settings.getBot(LOCAL_OWNER, made.id).color, "green");
-    assert.equal(settings.updateBot(LOCAL_OWNER, made.id, { color: null }).color, null);
+    assert.equal((await settings.updateBot(LOCAL_OWNER, made.id, { color: null })).color, null);
     for (const bad of ["magenta", 3, true, ["red"], {}]) {
-      assert.throws(() => settings.updateBot(LOCAL_OWNER, made.id, { color: bad }), (e) => e instanceof HttpError && e.status === 400, `refuses ${JSON.stringify(bad)}`);
-      assert.throws(() => settings.createBot(LOCAL_OWNER, { ...body, name: "Other", color: bad }), (e) => e instanceof HttpError && e.status === 400);
+      await assert.rejects(settings.updateBot(LOCAL_OWNER, made.id, { color: bad }), (e) => e instanceof HttpError && e.status === 400, `refuses ${JSON.stringify(bad)}`);
+      await assert.rejects(settings.createBot(LOCAL_OWNER, { ...body, name: "Other", color: bad }), (e) => e instanceof HttpError && e.status === 400);
     }
     assert.equal(settings.getBot(LOCAL_OWNER, made.id).color, null);
   } finally {
