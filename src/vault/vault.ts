@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { OwnerId } from "../db/owner.ts";
 import { open, seal } from "./crypto.ts";
+import { createMcpTokens } from "./mcp-tokens.ts";
 
 export const PROVIDER_KINDS = ["openrouter", "claude_cli", "codex_cli"] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
@@ -28,6 +29,9 @@ const bind = (owner: OwnerId, id: string) => `${owner}:${id}`;
 
 export function createVault(db: DatabaseSync, key: Buffer) {
   return {
+    /** Sign-in tokens for remote MCP servers, bound to the server URL they were issued for. */
+    mcpTokens: createMcpTokens(db, key),
+
     add(owner: OwnerId, input: NewProvider): Provider {
       const name = input.name.trim();
       if (name === "") throw new Error("provider name is required");
