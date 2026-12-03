@@ -170,7 +170,7 @@ function describe(a: Action, laptop: string): string {
 export type ComputerApproval = { action: Action; screenshotId: number | null; screen: Size | null; target: Target; withoutCard?: number };
 
 /** How many typing and key actions a run may make without a card, in windows the owner approved a click into. */
-export const WITHOUT_CARD_PER_RUN = 20;
+const WITHOUT_CARD_PER_RUN = 20;
 
 /**
  * Keys that act only on the window with the keyboard: a letter, a digit or an editing key, alone or with ctrl or shift.
@@ -227,10 +227,10 @@ export function createComputerTool(
   /** One action per round: a second one would aim at a screen the model has not seen. */
   let actedThisRound = false;
   /**
-   * The window the owner last approved a click into. Typing and keys there run without a card, `WITHOUT_CARD_PER_RUN`
-   * times a run. A card the owner does not approve takes it away.
+   * The window the owner last approved a click into, on the laptop's stream of then. Typing and keys there run without
+   * a card, `WITHOUT_CARD_PER_RUN` times a run. Any card in the run that is denied, blocked or not answered ends it.
    */
-  let pass: WindowInfo | undefined;
+  let pass: { window: WindowInfo; connection: number } | undefined;
   let withoutCard = 0;
 
   async function send(step: Step, s: LinkSession): Promise<{ ok: true; raw: unknown } | ReturnType<typeof refuse>> {
@@ -335,6 +335,10 @@ export function createComputerTool(
   return {
     definition: computerDefinition(system, laptopName, { allowed, secrets: secrets.names(owner) }),
     loop,
+    /** A call in this run was denied, blocked or not answered: from now on typing asks again, until another click. */
+    endPass() {
+      pass = undefined;
+    },
     gated: {
       risk: "irreversible" as const,
       alwaysAsk: true,
@@ -377,13 +381,12 @@ export function createComputerTool(
           (action.type === "type" || (action.type === "key" && staysInWindow(action.keys))) &&
           withoutCard < WITHOUT_CARD_PER_RUN &&
           pass !== undefined &&
+          pass.connection === s.connection &&
           target !== null &&
-          target.id === pass.id &&
-          target.class === pass.class &&
-          target.program === pass.program;
-        const why = covered ? `No card: you approved a click into this window earlier in this run (${++withoutCard} of ${WITHOUT_CARD_PER_RUN} without a card)` : undefined;
-        const held = pass;
-        if (!covered) pass = undefined; // back once the owner approves, so a denial or a timeout takes it away
+          target.id === pass.window.id &&
+          target.class === pass.window.class &&
+          target.program === pass.window.program;
+        let why: string | undefined;
         const clicks = action.type === "click" || action.type === "double_click";
         const approval: ComputerApproval = {
           action,
@@ -401,7 +404,8 @@ export function createComputerTool(
           approval,
           covered,
           async run() {
-            if (!covered) pass = clicks ? (target ?? undefined) : held;
+            if (covered) why = `No card: you approved a click into this window earlier in this run (${++withoutCard} of ${WITHOUT_CARD_PER_RUN} without a card)`;
+            if (clicks) pass = target ? { window: target, connection: s.connection } : undefined;
             const sent = withSecretRevealed(action);
             if (!sent) {
               outcome = "failed";

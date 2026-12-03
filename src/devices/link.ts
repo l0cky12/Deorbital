@@ -39,6 +39,8 @@ type Channel = {
   owner: OwnerId;
   /** The key is kept with the stream, so a revoked laptop can still be sent a signed stop. */
   open?: { secret: string; stream: LinkStream; hello: Hello };
+  /** How many streams the laptop has opened since Deorbital started. */
+  opened: number;
   inFlight?: Waiting;
   queue: Waiting[];
   sessions: Set<SessionState>;
@@ -51,6 +53,8 @@ export type LinkSession = {
   end(): void;
   /** True once `end` or the kill switch ended this session, or the laptop was revoked. */
   readonly ended: boolean;
+  /** Changes each time the laptop opens a new stream, so a window id from before a reconnect can be told apart. */
+  readonly connection: number;
 };
 
 /**
@@ -68,7 +72,7 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
 
   const channelOf = (id: DeviceId, owner: OwnerId): Channel => {
     let channel = channels.get(id);
-    if (!channel) channels.set(id, (channel = { owner, queue: [], sessions: new Set() }));
+    if (!channel) channels.set(id, (channel = { owner, opened: 0, queue: [], sessions: new Set() }));
     return channel;
   };
 
@@ -153,6 +157,7 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
       const old = channel.open;
       rejectAll(channel, "offline");
       channel.open = { secret: credentials.secret, stream, hello };
+      channel.opened += 1;
       old?.stream.close();
     },
 
@@ -207,6 +212,9 @@ export function createLink(db: DatabaseSync, deps: { devices: Pick<Devices, "cre
         },
         get ended() {
           return session.ended;
+        },
+        get connection() {
+          return channel.opened;
         },
       };
     },

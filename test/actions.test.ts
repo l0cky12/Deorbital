@@ -59,7 +59,7 @@ test("a laptop's result is a screenshot or an error, and nothing else", () => {
     [{ ok: true, target: null }, /needs a screenshot/],
     [{ ok: true, screenshot: shot }, /needs target/],
     [{ ok: true, screenshot: shot, target: { id: "1", title: "x", class: "y" } }, /program must be text/],
-    [{ ok: true, screenshot: shot, target: { title: "x", class: "y", program: "z" } }, /id must be text/],
+    [{ ok: true, screenshot: shot, target: { title: "x", class: "y", program: "z" } }, /id must be 1 to 64 characters/],
     [{ ok: true, screenshot: shot, target: { ...target, pid: 4 } }, /unknown fields: pid/],
     [{ ok: "yes", screenshot: shot }, /ok must be true or false/],
     [{ ok: true, screenshot: { ...shot, mime: "image/png" }, target: null }, /mime must be one of image\/jpeg/],

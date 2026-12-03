@@ -101,8 +101,8 @@ function fakeLaptop(
   const actions: LaptopAction[] = [];
   const steps: Step[] = [];
   const windowAt = (aim: Aim | undefined): Target => (aim === undefined ? null : (opts.window?.(aim) ?? EDITOR));
-  link.open(device.id, { owner: LOCAL_OWNER, secret }, {
-    send(frame) {
+  const stream = {
+    send(frame: { body: string }) {
       const message = JSON.parse(frame.body) as { type: string; id: string; action: Step };
       if (message.type !== "action") return;
       const step = message.action;
@@ -116,8 +116,11 @@ function fakeLaptop(
       });
     },
     close() {},
-  }, { platform: "Linux", screen: SCREEN });
-  return { id: device.id, actions, steps };
+  };
+  const open = () => link.open(device.id, { owner: LOCAL_OWNER, secret }, stream, { platform: "Linux", screen: SCREEN });
+  open();
+  /** `reconnect` opens the stream again, as the laptop does after a network drop. */
+  return { id: device.id, actions, steps, reconnect: open };
 }
 
 /** Play the owner: answer each approval request as `decide` says, until stopped. */
@@ -817,14 +820,44 @@ test("a pass covers 20 actions a run; after that each one asks again", async () 
   assert.equal(s.laptop.actions.length, 24);
 });
 
-test("a pass never outlasts a block rule: once the owner blocks the tool, typing is blocked too", async () => {
-  const s = await setup(script(computerCall({ action: "screenshot" }), click, typing("a")));
+test("a pass never outlasts a block rule: typing is blocked, and lifting the rule does not bring the pass back", async () => {
+  const steps = script(computerCall({ action: "screenshot" }), click, typing("a"), typing("b"));
+  let s: Awaited<ReturnType<typeof setup>>;
+  s = await setup((w, n) => {
+    if (n === 4) setRule(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, tool: "computer", rule: "allow" }); // after "a" was blocked
+    return steps(w, n);
+  });
   const person = owner(s.db, (a) => {
     if (a.summary.startsWith("Click")) setRule(s.db, { ownerId: LOCAL_OWNER, botId: s.bot.id, tool: "computer", rule: "block" });
     return "approved";
   });
   await ask(s);
   person.stop();
-  assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "click"]);
   assert.equal(toolResults(s.seen[3]).at(-1)!.reason, "blocked");
+  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", 'Type "b"']);
+  assert.deepEqual(s.laptop.actions.map((a) => a.type), ["screenshot", "click", "type"]);
+});
+
+test("a denied card for another tool in the run ends the pass too", async () => {
+  const fetch = { role: "assistant", content: null, tool_calls: [{ id: "call_http", type: "function", function: { name: "http_request", arguments: JSON.stringify({ method: "GET", url: "https://example.com/" }) } }] };
+  const s = await setup(script(computerCall({ action: "screenshot" }), click, fetch, typing("a")), { tools: ["computer", "http_request"] });
+  const person = owner(s.db, (a) => (a.tool === "http_request" ? "denied" : "approved"));
+  await ask(s);
+  person.stop();
+  assert.equal(toolResults(s.seen[3]).at(-1)!.reason, "denied");
+  assert.deepEqual(asked(person).at(-1), 'Type "a"');
+});
+
+test("the laptop reconnecting ends the pass, since a window id means nothing on another stream", async () => {
+  const steps = script(computerCall({ action: "screenshot" }), click, typing("a"));
+  let s: Awaited<ReturnType<typeof setup>>;
+  s = await setup((w, n) => {
+    if (n === 3) s.laptop.reconnect(); // after the click ran
+    return steps(w, n);
+  });
+  const person = owner(s.db);
+  await ask(s);
+  person.stop();
+  assert.deepEqual(asked(person), ['Take a screenshot of "Work laptop"', "Click at (100, 200)", 'Type "a"']);
+  assert.equal(s.laptop.actions.length, 3);
 });

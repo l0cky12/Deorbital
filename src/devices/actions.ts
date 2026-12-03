@@ -228,7 +228,7 @@ function parseTarget(raw: unknown): Target {
   if (raw === null) return null;
   if (!isObject(raw)) throw new InvalidAction("target must be a window or null");
   onlyFields(raw, ["id", "title", "class", "program"], "a target");
-  return { id: windowText(raw.id, "id"), title: windowText(raw.title, "title"), class: windowText(raw.class, "class"), program: windowText(raw.program, "program") };
+  return { id: text(raw.id, "id", 64), title: windowText(raw.title, "title"), class: windowText(raw.class, "class"), program: windowText(raw.program, "program") };
 }
 
 function parseAim(raw: unknown): Aim {
