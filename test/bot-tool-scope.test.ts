@@ -149,3 +149,22 @@ test("a bot with a scope never falls back to a Claude or Codex run, which ignore
   }
   assert.deepEqual(seen, [false, true, true]);
 });
+
+test("run_command is in the scope like any other tool: offered with no scope, left out and refused without it, and never run", async () => {
+  const s = setup();
+  const toolbox = createToolbox(s.db, { shell: { bwrap: "/nonexistent/bwrap", workspacesRoot: join(tmp, "workspaces") }, approvalPollMs: 5 });
+  const names = (bot: Bot) => toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })?.definitions.map((d) => d.name) ?? [];
+  const bot = s.make();
+  assert.ok(names(bot).includes("run_command"), "a bot with no scope is offered it where the sandbox works");
+
+  const without = s.bots.update(LOCAL_OWNER, bot.id, { toolScope: TOOLS.filter((t) => t !== "run_command") })!;
+  assert.ok(!names(without).includes("run_command"));
+  const set = toolbox.forBot(LOCAL_OWNER, without, undefined, { source: "chat" })!;
+  const refused = parse(await set.call("run_command", { command: "touch escaped" }));
+  assert.deepEqual([refused.ok, refused.reason], [false, "not_allowed"]);
+  assert.deepEqual(listPending(s.db, { ownerId: LOCAL_OWNER }), [], "no approval card for a command that was never allowed");
+  assert.deepEqual(listActivity(s.db, { ownerId: LOCAL_OWNER, botId: bot.id }), []);
+
+  const only = s.bots.update(LOCAL_OWNER, bot.id, { toolScope: ["run_command"] })!;
+  assert.deepEqual(names(only), ["run_command"]);
+});

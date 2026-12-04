@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { TOOLS } from "../src/bots/tools.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
@@ -57,14 +58,14 @@ test("in the panel, switching a tool off and pressing Save stores the scope, it 
       };
       await openTools(page);
       await openTools(stale);
-      assert.equal(await page.locator("#panel-tools input:checked").count(), 8, "a bot with no scope shows every switch on");
+      assert.equal(await page.locator("#panel-tools input:checked").count(), TOOLS.length, "a bot with no scope shows every switch on");
       assert.equal(await page.locator("#panel-save").isHidden(), true, "and has nothing to save");
 
       await page.locator('#panel-tools input[value="http_request"]').uncheck();
       await page.locator("#panel-save").click();
       await page.waitForFunction(() => document.querySelector("#panel-status")?.textContent === "Saved.");
       const saved = (await call("GET", `/api/bots/${bot.id}`)).json.toolScope as string[];
-      assert.equal(saved.length, 7);
+      assert.equal(saved.length, TOOLS.length - 1);
       assert.ok(!saved.includes("http_request"));
 
       await page.reload();
@@ -72,7 +73,7 @@ test("in the panel, switching a tool off and pressing Save stores the scope, it 
       await page.locator('.prow[data-open="tools"]').click();
       await page.locator("#panel-tools input").first().waitFor();
       assert.equal(await page.locator('#panel-tools input[value="http_request"]').isChecked(), false, "still off after a reload");
-      assert.equal(await page.locator("#panel-tools input:checked").count(), 7);
+      assert.equal(await page.locator("#panel-tools input:checked").count(), TOOLS.length - 1);
 
       await stale.locator('#panel-tools input[value="mcp"]').uncheck();
       await stale.locator("#panel-save").click();
