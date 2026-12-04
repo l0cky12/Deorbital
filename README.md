@@ -71,7 +71,7 @@ Real captures of the app, taken by a script driving it in a headless browser, on
 | Creating a bot | The first message |
 | --- | --- |
 | <img src="docs/media/create-bot.png" alt="The chat page's New bot dialog filled in: the new bot's face, name, chat color, instructions, provider, model" width="440"> | <img src="docs/media/first-message.png" alt="A chat with a bot, answered by the echoing stand-in provider" width="440"> |
-| A name, a chat color, instructions, a provider and a model. The face at the top is the one the bot gets. The laptop tool starts off. | The stand-in provider echoes the message back. |
+| A name, a chat color, instructions, a provider and a model. The face beside the name is the one the bot gets. The laptop tool starts off. | The stand-in provider echoes the message back. |
 
 | A chat | An approval prompt |
 | --- | --- |

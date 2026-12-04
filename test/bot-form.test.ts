@@ -58,6 +58,14 @@ test("the dialog grows to the window and scrolls only its middle, with no border
   assert.match(scroll[3]!, /overflow-y: auto/);
 });
 
+test("the preview is the face the sidebar will deal the new bot: the same drawing, at the list's length, read fresh and newest read wins", () => {
+  const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
+  assert.match(PAGE, /function avatar\(botId\) \{[^}]*return face\(/, "the sidebar draws with face()");
+  assert.match(PAGE, /const showNewFace = \(\) => \$\("bot-face"\)\.replaceChildren\(face\(newBotAt, /, "the preview draws with face() at newBotAt");
+  assert.match(open, /api\("\/api\/bots"\)/, "opening reads the list fresh");
+  assert.match(open, /const mine = \+\+newBotAsked;[\s\S]*if \(mine !== newBotAsked\) return;\s*newBotAt = bots\.length;/, "a late answer from an earlier opening is ignored");
+});
+
 test("the dialog's field rule leaves padding alone, so Provider and Model keep the room their chevron needs", () => {
   const rule = PAGE.match(/\.nb-field :is\(input, select, textarea\) \{([^}]*)\}/)?.[1];
   assert.ok(rule, "the dialog sizes its fields");
