@@ -161,6 +161,8 @@ test("the Settings page keeps the notice hidden until the server reports a newer
   const page = readFileSync(join(import.meta.dirname, "..", "src", "web", "settings.html"), "utf8");
   assert.match(page, /<a id="update" class="update"[^>]* rel="noopener noreferrer" hidden>/);
   assert.match(page, /if \(!update\.available\) return;/);
+  assert.match(page, /<div id="update-box" class="update-box" hidden>/);
+  assert.match(page, /\$\("update-box"\)\.hidden = false;/);
   assert.doesNotMatch(page, /\.update \+ \.side-foot/, "a hidden notice must not pull the footer up under the nav");
 });
 
