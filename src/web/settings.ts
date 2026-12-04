@@ -9,8 +9,8 @@ import type { Starter } from "../bots/starter.ts";
 import { PROVIDER_KINDS, ProviderIsDefault, type NewProvider, type Provider, type ProviderId, type ProviderKind, type Vault } from "../vault/vault.ts";
 import { HttpError } from "./http.ts";
 
-/** What the page sees of a provider. There is no secret in it, only whether one is stored. `enabled` is false for a provider turned off; `isDefault` marks the one new bots start on. */
-export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; hasKey: boolean; usedBy: string[]; enabled: boolean; isDefault: boolean };
+/** What the page sees of a provider. There is no secret in it, only whether one is stored. `enabled` is false for a provider turned off; `isDefault` marks the one new bots start on; `defaultModel` is the model a new bot on it starts with, or null. */
+export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; hasKey: boolean; usedBy: string[]; enabled: boolean; isDefault: boolean; defaultModel: string | null };
 export type BotView = {
   id: BotId;
   name: string;
@@ -34,7 +34,7 @@ export type AddedProviderView = ProviderView & { starterBot: string | null };
 export type FallbackView = { fallback: ModelSelection | null };
 
 export type SettingsDeps = {
-  vault: Pick<Vault, "add" | "get" | "list" | "remove" | "states" | "setEnabled" | "setDefault">;
+  vault: Pick<Vault, "add" | "get" | "list" | "remove" | "states" | "setEnabled" | "setDefault" | "setDefaultModel">;
   bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove">;
   providers: Pick<Providers, "listModels" | "verifyKey" | "getFallback" | "setFallback">;
   /** The shared skills folder, to check the skill names a bot is saved with. Left out, no name is known. */
@@ -151,6 +151,7 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
     usedBy: usedBy(owner, p.id),
     enabled: states.get(p.id)?.enabled ?? true,
     isDefault: states.get(p.id)?.isDefault ?? false,
+    defaultModel: states.get(p.id)?.defaultModel ?? null,
   });
 
   function ownedProvider(owner: OwnerId, id: ProviderId): Provider {
@@ -198,6 +199,16 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       ownedProvider(owner, id);
       if (!vault.setDefault(owner, id)) throw new HttpError(404, "no such provider");
       return { defaultProviderId: id };
+    },
+
+    /** `{ model }` stores the model a new bot on this provider starts with, `{ model: null }` clears it. Any id is kept, listed or not, as a typed model id is. */
+    setDefaultModel(owner: OwnerId, id: ProviderId, body: unknown): ProviderView {
+      if (!isRecord(body) || !("model" in body)) throw new HttpError(400, "send { model } with a model id, or { model: null } to clear it");
+      const model = body.model === null ? null : text(body.model, "model", 200).trim();
+      if (model === "") throw new HttpError(400, "a default model needs a model id");
+      const provider = ownedProvider(owner, id);
+      if (!vault.setDefaultModel(owner, id, model)) throw new HttpError(404, "no such provider");
+      return toProviderView(owner, provider);
     },
 
     /** Checks an OpenRouter key with OpenRouter first, so a typo never reaches the vault. */

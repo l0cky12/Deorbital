@@ -408,6 +408,10 @@
     <p id="provider-page-status" class="status" role="status"></p>
     <h2 class="card-label" id="models-label">Models</h2>
     <div class="card" role="group" aria-labelledby="models-label">
+      <div class="set">
+        <div class="set-name"><label for="default-model">Default model</label><span class="help" id="default-model-help">New bots on this provider start with this model.</span></div>
+        <span class="select"><select id="default-model" aria-describedby="default-model-help"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+      </div>
       <div class="model-tools">
         <p id="models-count" class="count" role="status"></p>
         <button id="models-reset" type="button">Reset to default</button>
@@ -1104,8 +1108,23 @@ async function loadCatalog(fresh, quiet) {
   renderProviderPage();
 }
 
+/** The default-model select: None, the models that show, and a saved default that is hidden now (kept, and marked). */
+function renderDefaultModel(p) {
+  const select = $("default-model");
+  const saved = p ? p.defaultModel : null;
+  const catalog = !page.loading && !page.error && page.catalog ? page.catalog : null;
+  const shown = catalog ? catalog.models.filter((m) => m.shown) : [];
+  const options = [new Option("None", "")];
+  for (const m of shown) options.push(new Option(m.name, m.id));
+  if (saved && !shown.some((m) => m.id === saved)) options.push(new Option(saved + (catalog ? " (hidden)" : ""), saved));
+  select.replaceChildren(...options);
+  select.value = saved || "";
+  select.disabled = !p || page.busy || !catalog;
+}
+
 function renderModels() {
   const p = openRecord();
+  renderDefaultModel(p);
   const list = $("models");
   const count = $("models-count");
   const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.model : undefined;
@@ -1163,6 +1182,14 @@ function saveModels(request, done) {
     if (id === currentProvider) await loadCatalog(false, true); // on success the new counts, on failure the switch back where it was
   });
 }
+$("default-model").addEventListener("change", () => {
+  const p = openRecord();
+  const model = $("default-model").value;
+  changeProvider(
+    () => model === "" ? send("DELETE", "/api/providers/" + p.id + "/default-model") : send("PUT", "/api/providers/" + p.id + "/default-model", { model }),
+    () => model === "" ? p.name + " has no default model." : "New bots on " + p.name + " start with " + model + ".",
+  );
+});
 $("models").addEventListener("change", (e) => {
   const box = e.target.closest("input[role=switch]");
   if (box) saveModels(() => send("PUT", "/api/providers/" + currentProvider + "/visibility", { model: box.dataset.model, shown: box.checked }));
@@ -1245,8 +1272,10 @@ async function loadFallbackModels(providerId) {
       return say($("fallback-models"), "This provider lists no models. Pick another provider.", "error");
     }
     $("fallback-model").replaceChildren(...models.map((m) => new Option(m.name, m.id)));
-    const current = state.fallback && state.fallback.providerId === providerId ? state.fallback.model : "";
-    $("fallback-model").value = models.some((m) => m.id === current) ? current : models[0].id;
+    const saved = state.fallback && state.fallback.providerId === providerId ? state.fallback.model : "";
+    const provider = state.providers.find((p) => p.id === providerId);
+    const preferred = saved || (provider && provider.defaultModel) || "";
+    $("fallback-model").value = models.some((m) => m.id === preferred) ? preferred : models[0].id;
     $("fallback-model-label").hidden = false;
     syncFallbackSave();
     say($("fallback-models"), "");
