@@ -24,6 +24,27 @@
 // Before the first paint: a browser that last saw the first-run screen gets that screen's loading state, not the chat one.
 try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentElement.setAttribute("data-first-run", ""); } catch {}
 </script>
+<script>
+// sidebar layout model: start. Functions of their arguments only, so the tests run this block as the page has it.
+/** The sidebar's width in px: it starts at `start`, and a drag or a key stays between `min` and `max`. */
+const SIDE_WIDTH = { min: 240, max: 480, start: 320 };
+const SIDE_KEY = "deorbital.sidebarLayout";
+const clampSideWidth = (width) => (Number.isFinite(width) ? Math.min(SIDE_WIDTH.max, Math.max(SIDE_WIDTH.min, Math.round(width))) : SIDE_WIDTH.start);
+/** What the browser remembered about the sidebar. A damaged or out-of-range value is pulled back, so it never hides the list. */
+function readSideLayout(raw) {
+  let stored = null;
+  try { stored = JSON.parse(raw ?? "null"); } catch { /* damaged: the defaults */ }
+  return { collapsed: stored?.collapsed === true, width: clampSideWidth(typeof stored?.width === "number" ? stored.width : NaN) };
+}
+// sidebar layout model: end
+/** Draws a layout on the page. The width stays in the layout while the rail shows, so expanding brings it back. */
+function drawSideLayout(layout) {
+  document.documentElement.style.setProperty("--side-w", layout.width + "px");
+  document.documentElement.toggleAttribute("data-side-collapsed", layout.collapsed);
+}
+// Before the first paint, so a reload does not flash the wide sidebar before the rail.
+try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { drawSideLayout(readSideLayout(null)); }
+</script>
 <style>
   /* 1. Structure: where things sit and how far apart. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
   :root { --col: 44rem; --side: 320px; }
