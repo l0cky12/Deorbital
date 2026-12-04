@@ -99,7 +99,7 @@ test("of two reads of the bot list, the one started last decides the preview, wh
       await (which === "older" ? older : newer);
     }
     assert.equal(used.at(-1), 2, `${order.join(" then ")}: the preview ends on the newer list`);
-    assert.equal(await older, 1, "the older read still answers its own caller");
+    assert.equal(await older, order[0] === "older" ? 1 : 2, "an older read that answers last gets the newer list, so its caller cannot put the older one back");
   }
   const used: number[] = [];
   const answers = [Promise.resolve(2), Promise.reject(new Error("offline"))];
@@ -114,11 +114,11 @@ test("while a bot is being created its fields are locked, as the panel's are whi
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
   assert.match(submit, /const fields = fieldsOf\(dialogForm\);[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*await createBot\(fields, opening\);/, "the fields are read, then locked, then sent");
   assert.match(submit, /catch \(err\) \{[\s\S]*\$\("bot-fields"\)\.disabled = false;/, "a failed create gives them back");
-  assert.match(submit, /catch \(err\) \{[\s\S]*if \(document\.activeElement === document\.body\) dialogForm\.status\.focus\(\);\s*else dialogForm\.status\.scrollIntoView\(\{ block: "nearest" \}\);/, "locking the fields dropped focus, so it goes to the error (the next Tab is Name), unless it has moved on, to Cancel say");
+  assert.match(submit, /catch \(err\) \{[\s\S]*if \(document\.activeElement === document\.body\) dialogForm\.status\.focus\(\{ preventScroll: true \}\);\s*dialogForm\.status\.scrollIntoView\(\{ block: "start" \}\);/, "locking the fields dropped focus, so it goes to the error (the next Tab is Name), unless it has moved on, to Cancel say");
   assert.match(PAGE, /<p id="bot-form-status" role="status" tabindex="-1"><\/p>/, "the error can take focus");
   assert.match(submit, /\$\("bot-form-busy"\)\.textContent = "Creating " \+ fields\.name \+ "…";/, "focus has gone and the button is disabled, so the wait is said to screen readers");
   assert.match(PAGE, /<p id="bot-form-busy" class="sr" role="status"><\/p>/, "inside the dialog, since the page's own live region is inert behind it");
-  assert.match(submit, /catch \(err\) \{[\s\S]*dialogForm\.status\.scrollIntoView\(\{ block: "nearest" \}\);/, "and the error is scrolled into view");
+  assert.match(submit, /catch \(err\) \{[\s\S]*dialogForm\.status\.scrollIntoView\(\{ block: "start" \}\);/, "and the error is scrolled into view");
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
   assert.match(open, /\$\("bot-fields"\)\.disabled = false;/, "the next opening starts unlocked, after a create that worked");
   assert.match(PAGE, /#bot-fields \{[^}]*margin: 0; padding: 0; border: 0;/, "the fieldset adds no box of its own");
@@ -131,16 +131,17 @@ test("a create answers only the opening of the dialog that sent it, so a late an
   assert.match(open, /catch \(err\) \{\s*if \(opening !== botFormOpening\) return;/, "nor put its error in it");
   assert.match(open, /dialogForm\.asked\+\+;[^\n]*\n\s*fillForm\(dialogForm, \[\]\);\s*dialogForm\.models\.replaceChildren\(\);/, "nor does a model list read, and the last opening's providers and models are cleared");
   const create = PAGE.slice(PAGE.indexOf("async function createBot"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function createBot")));
-  assert.match(create, /if \(opening === botFormOpening && \$\("bot-dialog"\)\.open\) \{[^\n]*\n\s*\$\("bot-dialog"\)\.close\(\);\s*state\.botId = bot\.id;[^\n]*\n\s*await start\(\);\s*\} else await \(document\.body\.dataset\.view === "welcome" \? start\(\) : reloadBots\(\)\);/, "only the same opening, still open, closes and moves to the new bot; after Cancel you may be mid-reply or mid-edit somewhere else, so only the list is read again, unless there was no bot to be in");
+  assert.match(create, /if \(opening === botFormOpening && \$\("bot-dialog"\)\.open\) \{[^\n]*\n\s*\$\("bot-dialog"\)\.close\(\);\s*state\.botId = bot\.id;[^\n]*\n\s*await start\(\);\s*\} else \{\s*\/\/[^\n]*\n\s*await \(document\.body\.dataset\.view === "welcome" \? start\(\) : reloadBots\(\)\)\.catch\(\(err\) => \(made \+= " The bot list did not refresh: " \+ err\.message\)\);/, "only the same opening, still open, closes and moves to the new bot; after Cancel you may be mid-reply or mid-edit somewhere else, so only the list is read again, unless there was no bot to be in");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
   assert.match(submit, /const opening = botFormOpening;[\s\S]*await createBot\(fields, opening\);/);
   assert.match(submit, /catch \(err\) \{\s*if \(opening !== botFormOpening \|\| !\$\("bot-dialog"\)\.open\) return tellCreate\("Could not create " \+ fields\.name/, "a failure for a draft that is gone names the bot it was for");
-  assert.match(create, /tellCreate\("Created " \+ bot\.name/, "so does a success");
+  assert.match(create, /let made = "Created " \+ bot\.name[^\n]*[\s\S]*tellCreate\(made, "Created " \+ bot\.name \+ "\."\);/, "so does a success, which still says the bot is made if the list read after it fails");
   assert.match(PAGE, /function tellCreate\(text, short, kind\) \{\s*if \(!\$\("bot-dialog"\)\.open\) return toast\(text\);\s*setStatus\(\{ status: \$\("bot-form-earlier"\) \}, text, kind\);\s*setStatus\(\{ status: \$\("bot-form-note"\) \}, short, kind\);\s*if \(\$\("bot-scroll"\)\.contains\(document\.activeElement\)\) document\.activeElement\.scrollIntoView\(\{ block: "nearest" \}\);/, "the field you are in stays in view when the note's row shortens the middle; while a draft is open the dialog covers the toast, so the message goes in the dialog, on a line of its own, and a short copy by the buttons");
   assert.match(PAGE, /<div class="dialog-actions">\s*<span id="bot-form-note" aria-hidden="true"><\/span>\s*<button id="bot-cancel"/, "the short copy sits by the buttons, which never scroll; screen readers have the full line");
   assert.match(open, /setStatus\(\{ status: \$\("bot-form-note"\) \}, ""\);/, "and each opening starts without it");
   assert.match(PAGE, /<p id="bot-form-earlier" role="status"><\/p>\s*<p id="bot-form-status" role="status" tabindex="-1"><\/p>/, "that line is a live region beside the draft's own status, so it never overwrites Creating or the add-a-provider link");
-  assert.match(PAGE, /\.sr, #bot-form-earlier:empty \{ position: absolute;/, "and takes no room when empty, but stays in the accessibility tree (nothing focuses it), so its first words are said");
+  assert.match(PAGE, /\.sr, :is\(#bot-form-earlier, #bot-form-status\):empty \{ position: absolute;/, "both status lines take no room when empty, but stay in the accessibility tree, so the first words put in them are said");
+  assert.doesNotMatch(PAGE, /#bot-form-status:empty[^{]*\{ display: none/, "display: none would take the draft's own status out");
   assert.doesNotMatch(PAGE, /#bot-form-earlier:empty[^{]*\{ display: none/, "display: none would take it out");
   assert.match(PAGE, /@media \(max-width: 479\.98px\) \{[^@]*#bot-form-note \{ flex-basis: 100%; \}/, "on a phone the short copy has its own row over the buttons, so it can be read");
   assert.match(open, /setStatus\(\{ status: \$\("bot-form-earlier"\) \}, ""\);/, "each opening starts it empty");
