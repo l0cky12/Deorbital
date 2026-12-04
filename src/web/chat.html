@@ -2072,7 +2072,7 @@ const readBots = newestWins(async () => (await api("/api/bots")).json(), (bots) 
 $("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.setProperty("--c", "var(" + avatarToken(pickedColor(), newBotAt) + ")"));
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
 async function openBotForm() {
-  botFormOpening++;
+  const opening = ++botFormOpening;
   $("bot-form").reset();
   $("bot-fields").disabled = false;
   placeNewFace(newestBots.length);
@@ -2087,11 +2087,13 @@ async function openBotForm() {
   dialogForm.name.focus();
   try {
     const providers = await (await api("/api/providers")).json();
+    if (opening !== botFormOpening) return; // Cancel and reopen: the newer opening fills the form
     fillForm(dialogForm, providers);
     $("bot-submit").disabled = providers.length === 0;
     if (providers.length === 0) setStatus(dialogForm, ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })]);
     loadBotModels(dialogForm);
   } catch (err) {
+    if (opening !== botFormOpening) return;
     dialogForm.hint.textContent = "";
     setStatus(dialogForm, "Could not load the form: " + err.message, "error");
   }
