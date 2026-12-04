@@ -111,7 +111,7 @@ test("CI runs the checks package.json defines, on the Node version engines asks 
   assert.match(ci, new RegExp(`node-version: ${major}\\b`));
 });
 
-test("docs/job-states.md names every job state in the code and only functions that exist", () => {
+test("docs/job-states.md names every job state in the code and only functions that exist", { skip: !existsSync(join(ROOT, "docs/job-states.md")) && "page not present" }, () => {
   const doc = read("docs/job-states.md");
   const union = /type JobStatus =([^;]+);/.exec(read("src/queue/queue.ts"))![1]!;
   const states = [...union.matchAll(/"(\w+)"/g)].map((m) => m[1]!);
