@@ -7,7 +7,6 @@ import { createBots, type Bot } from "../src/bots/bots.ts";
 import { buildPrompt, createChat, ChatError, type ConversationId } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import type { Providers } from "../src/providers/providers.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
@@ -76,30 +75,30 @@ test("a message is stored with the bot's reply, and the bot is run with its own 
   assert.equal(req.prompt, "You are a helpful bot.\n\nhi bot");
 });
 
-test("the owner's about-me text reaches the bot ahead of its instructions without being typed in the chat, and only for that owner", async () => {
-  const { db, chat, bot, calls } = setup();
-  const aboutMe = createAboutMe(db);
+test("a stored About me row stays in the database but never reaches the prompt; the bot's own instructions lead it", async () => {
+  const { db, bots, chat, bot, calls } = setup();
+  db.prepare("INSERT INTO about_me (owner_id, text) VALUES (?, ?)").run(LOCAL_OWNER, "FAKE PROFILE: prefers metric units.");
   const conv = chat.start(LOCAL_OWNER, bot.id);
 
   await chat.send(LOCAL_OWNER, conv.id, "hello");
   assert.equal(calls[0]![2].prompt, "You are a helpful bot.\n\nhello");
 
-  aboutMe.set(LOCAL_OWNER, "  I am a nurse in Leeds.  ");
-  aboutMe.set(BOB, "Bob's secret");
-  await chat.send(LOCAL_OWNER, conv.id, "hello again");
+  bots.update(LOCAL_OWNER, bot.id, { instructions: "Answer in one line." });
+  await chat.send(LOCAL_OWNER, conv.id, "again");
   const prompt = calls[1]![2].prompt;
-  assert.ok(prompt.startsWith("About the person you are talking to:\nI am a nurse in Leeds.\n\nYou are a helpful bot.\n\n"), prompt);
-  assert.ok(!prompt.includes("Bob's secret"));
-
-  aboutMe.set(LOCAL_OWNER, "");
-  await chat.send(LOCAL_OWNER, conv.id, "and now");
-  assert.ok(!calls[2]![2].prompt.includes("nurse"));
+  assert.ok(prompt.startsWith("Answer in one line.\n\nConversation so far:"), prompt);
+  assert.ok(!prompt.includes("FAKE PROFILE") && !prompt.includes("About the person"), prompt);
+  assert.deepEqual(
+    { ...(db.prepare("SELECT owner_id, text FROM about_me").get() as object) },
+    { owner_id: LOCAL_OWNER, text: "FAKE PROFILE: prefers metric units." },
+    "the row is kept as it was",
+  );
 });
 
-test("buildPrompt puts about-me first, then instructions, then the conversation", () => {
+test("buildPrompt puts the instructions first, then the conversation, then the new message", () => {
   assert.equal(
-    buildPrompt("Be brief.", [{ role: "user", content: "a" }], "b", "I like tea."),
-    "About the person you are talking to:\nI like tea.\n\nBe brief.\n\nConversation so far:\nUser: a\n\nThe user's new message:\n\nb",
+    buildPrompt("Be brief.", [{ role: "user", content: "a" }], "b"),
+    "Be brief.\n\nConversation so far:\nUser: a\n\nThe user's new message:\n\nb",
   );
 });
 

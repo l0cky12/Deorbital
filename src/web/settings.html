@@ -68,7 +68,6 @@
   .set > :is(input:not([type="checkbox"]), select, textarea, .select) { width: 100%; }
   .set > :is(button, .btn, [role="switch"]) { justify-self: end; }
   .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .set textarea { min-height: 8lh; resize: vertical; }
   .set.wide .help { max-width: none; }
   .select { position: relative; display: block; min-width: 0; }
   .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; }
@@ -260,7 +259,7 @@
     .sec #provider-title { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
   }
   @media (min-width: 720px) { #scrim { display: none; } }
-  @media (prefers-reduced-motion: reduce) { #side { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #side, body.nav-open #side { transition: none; } }
 </style>
 </head>
 <body>
@@ -272,7 +271,6 @@
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
   <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-2.8-2.2-5-5-5"/><circle cx="12" cy="12" r="1.5"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
-  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
@@ -292,7 +290,6 @@
   </div>
   <div id="nav-groups">
     <div class="group"><p class="group-label" id="g-you">You</p><ul class="nav-list" aria-labelledby="g-you">
-      <li><a class="nav-row" href="#/settings/about" data-slug="about"><svg class="i" aria-hidden="true"><use href="#i-user"/></svg>About me</a></li>
       <li><a class="nav-row" href="#/settings/appearance" data-slug="appearance"><svg class="i" aria-hidden="true"><use href="#i-contrast"/></svg>Appearance</a></li>
       <li hidden><a class="nav-row" href="#/settings/account" data-slug="account"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Account</a></li>
       <li><a class="nav-row" href="#/settings/devices" data-slug="devices"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg>Devices</a></li>
@@ -326,25 +323,6 @@
       <button id="leave-go" class="danger" type="button">Discard changes</button>
     </div>
   </div>
-
-  <section class="sec" data-slug="about" data-words="profile who you are answers units preferences" aria-labelledby="about-title" hidden>
-    <h1 id="about-title" tabindex="-1">About me</h1>
-    <p class="intro">Anything every bot should know about you: who you are, how you like answers, what you work on.</p>
-    <h2 class="card-label">Shared with every bot</h2>
-    <form id="about-form" class="card" autocomplete="off" data-name="About me">
-      <div class="set wide">
-        <div class="set-name">
-          <label for="about-text" class="sr">About me</label>
-          <p class="help">Added before each bot's own instructions, so you never have to repeat it in a chat. Up to 5,000 characters.</p>
-        </div>
-        <textarea id="about-text" maxlength="5000" placeholder="For example: I'm a nurse in Leeds. Keep answers short and use metric units."></textarea>
-      </div>
-      <div class="card-foot">
-        <p id="about-status" class="status" role="status"></p>
-        <button id="about-save" class="primary" type="submit">Save</button>
-      </div>
-    </form>
-  </section>
 
   <section class="sec" data-slug="appearance" data-words="theme dark light mode night day colour color system look" aria-labelledby="look-title" hidden>
     <h1 id="look-title" tabindex="-1">Appearance</h1>
@@ -536,7 +514,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
-const state = { providers: [], loaded: false, fallback: null, aboutMe: "" };
+const state = { providers: [], loaded: false, fallback: null };
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -604,27 +582,40 @@ const authStatus = api("/api/auth/status").then((res) => res.json()).then((s) =>
   filterNav();
 }).catch(() => {});
 
-/**
- * `#/settings/<slug>` names a section, and `#/settings/providers/<id>` one provider's page. An older `#<element-id>`
- * link opens the section that holds that element, or the one in `MOVED`.
- */
+// settings route: start
+/** The section plain Settings and every address it does not know open. */
+const DEFAULT_SECTION = "providers";
 /** Links to elements that are gone, by the section that took their place. The first-run steps open `#provider-form`. */
 const MOVED = { "provider-form": "providers" };
-function route(hash) {
+/**
+ * `#/settings/<slug>` names a section, and `#/settings/providers/<id>` one provider's page. An older `#<element-id>`
+ * link opens the section that holds that element, or the one in `MOVED`. Anything else opens `DEFAULT_SECTION`.
+ * `has(slug)`: the page has that section. `offered(slug)`: this install shows it. `holder(id)`: the slug of the section
+ * holding that element, or null.
+ */
+function pickRoute(hash, { has, offered, holder }) {
   const m = /^#\/settings\/([a-z]+)(?:\/([0-9a-f-]{36}))?$/.exec(hash);
-  let target = null;
-  let asked = m && bySlug.get(m[1]);
-  if (m && m[2] && m[1] !== "providers") asked = null; // only Providers has a page below it
+  let asked = m && (!m[2] || m[1] === "providers") ? m[1] : null; // only Providers has a page below it
+  let id = null;
   if (!m) {
-    let id = "";
-    try { id = decodeURIComponent(hash.slice(1)); } catch { /* a malformed address opens the first section */ }
-    target = id && document.getElementById(id);
-    const section = target && target.closest("section[data-slug]");
-    asked = section ? bySlug.get(section.dataset.slug) : bySlug.get(MOVED[id]);
+    let wanted = "";
+    try { wanted = decodeURIComponent(hash.slice(1)); } catch { /* a malformed address opens the default section */ }
+    const held = wanted ? holder(wanted) : null;
+    asked = held || (Object.hasOwn(MOVED, wanted) ? MOVED[wanted] : null);
+    if (held) id = wanted;
   }
-  if (asked && offered(asked)) return { slug: asked.slug, target, provider: (m && m[2]) || null };
+  if (asked && has(asked) && offered(asked)) return { slug: asked, id, provider: (m && m[2]) || null };
   // `held`: a section this install may not offer, such as Account before the server says a sign-in is asked for
-  return { slug: SECTIONS[0].slug, provider: null, unknown: hash.length > 1, held: Boolean(asked) };
+  return { slug: DEFAULT_SECTION, id: null, provider: null, unknown: hash.length > 1, held: Boolean(asked && has(asked)) };
+}
+// settings route: end
+function route(hash) {
+  const picked = pickRoute(hash, {
+    has: (slug) => bySlug.has(slug),
+    offered: (slug) => offered(bySlug.get(slug)),
+    holder: (id) => document.getElementById(id)?.closest("section[data-slug]")?.dataset.slug ?? null,
+  });
+  return { ...picked, target: picked.id && document.getElementById(picked.id) };
 }
 
 /** The heading of what is showing in a section, which is the provider's name on a provider's page. */
@@ -736,7 +727,6 @@ matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false))
  * Each says how to put back what the server holds. A form is dirty from its first edit until it is saved or put back.
  */
 const GUARDED = {
-  "about-form": { status: "about-status", reset: () => { $("about-text").value = state.aboutMe; } },
   "fallback-form": { status: "fallback-status", reset: () => resetFallbackForm() },
 };
 const dirty = new Set();
@@ -755,7 +745,7 @@ for (const [id, { status }] of Object.entries(GUARDED)) {
     if (values(id) === before[id]) return clean(id);
     if (!dirty.has(id) && $(status).classList.contains("ok")) say($(status), "");
     dirty.add(id);
-    idle();
+    syncFallbackSave();
   };
   $(id).addEventListener("input", mark);
   $(id).addEventListener("change", mark);
@@ -784,20 +774,9 @@ const clean = (id) => {
   for (const field of $(id).querySelectorAll("[aria-invalid]")) clearFieldError(field);
   dirty.delete(id);
   before[id] = values(id);
-  idle();
+  syncFallbackSave();
   if (pending && dirtyHere().length === 0) hideLeave(); // nothing left to warn about
 };
-/** Each form's filled button. The fallback has its own rules. */
-const SUBMIT = {
-  "about-form": { button: "about-save" },
-};
-/** Forms whose save is on its way to the server. */
-const busy = new Set();
-/** A filled button with nothing to do turns the quiet fill, so a clean page shows the accent only where there is work. */
-function idle() {
-  for (const [id, { button }] of Object.entries(SUBMIT)) $(button).disabled = busy.has(id) || !dirty.has(id);
-  syncFallbackSave();
-}
 const dirtyHere = () => [...dirty].filter((id) => $(id).closest("section").dataset.slug === current);
 
 /** The section the person asked for, which would drop an edit in this one. */
@@ -828,33 +807,6 @@ $("leave-go").addEventListener("click", () => {
   heading(current).focus(); // the button that had focus is gone
 });
 window.addEventListener("beforeunload", (e) => { if (dirty.size) e.preventDefault(); });
-
-// ---------- about me
-
-async function loadAboutMe() {
-  state.aboutMe = (await (await api("/api/about-me")).json()).text;
-  $("about-text").value = state.aboutMe;
-}
-
-$("about-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const status = $("about-status");
-  busy.add("about-form");
-  idle();
-  say(status, "Saving…");
-  try {
-    const saved = await (await send("PUT", "/api/about-me", { text: $("about-text").value })).json();
-    state.aboutMe = saved.text;
-    $("about-text").value = saved.text;
-    clean("about-form");
-    say(status, saved.text === "" ? "Cleared. Bots no longer get an About me text." : "Saved. Every bot sees this from its next reply.", "ok");
-  } catch (err) {
-    say(status, err.message, "error");
-  } finally {
-    busy.delete("about-form");
-    idle();
-  }
-});
 
 // ---------- appearance
 
@@ -1628,7 +1580,7 @@ async function signOut(button, path) {
 $("sign-out").addEventListener("click", () => signOut($("sign-out"), "/api/auth/logout"));
 confirmClick($("sign-out-all"), "Click again to sign out everywhere", () => signOut($("sign-out-all"), "/api/auth/logout-all"));
 
-idle();
+syncFallbackSave();
 
 /** Shows the "New version available" link only when the server knows of a newer release. Nothing installs from here. */
 async function loadUpdate() {
@@ -1641,7 +1593,6 @@ async function loadUpdate() {
 }
 
 (async function start() {
-  loadAboutMe().catch((err) => say($("about-status"), "Could not load: " + err.message, "error"));
   loadDevices().catch((err) => say($("dev-status"), "Could not load: " + err.message, "error"));
   loadSecrets().catch((err) => say($("sec-status"), "Could not load: " + err.message, "error"));
   loadUpdate().catch(() => {}); // no answer means no notice; the server logs why
