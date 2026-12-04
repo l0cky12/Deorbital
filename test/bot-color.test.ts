@@ -194,8 +194,12 @@ for (const [where, open, close, id] of [
 }
 
 test("on the light theme picked in Appearance or by the device, each color chip has an edge that reaches 3:1; dark needs none", () => {
-  assert.match(PAGE, /:root:not\(\[data-theme="dark"\]\) \.swatch:not\(\.none\) \.chip \{[^}]*--edge: color-mix\(in srgb, var\(--c\) 60%, var\(--text\)\);[^}]*box-shadow: inset 0 0 0 1px var\(--edge\)/);
+  assert.match(PAGE, /:where\(:root:not\(\[data-theme="dark"\]\)\) \.swatch:not\(\.none\) \.chip \{[^}]*--edge: color-mix\(in srgb, var\(--c\) 60%, var\(--text\)\);[^}]*box-shadow: inset 0 0 0 1px var\(--edge\)/);
   assert.doesNotMatch(PAGE, /prefers-color-scheme[^\n]*\.swatch/, "the edge follows data-theme, which Settings > Appearance sets, not the device alone");
+});
+
+test("in forced colors every color chip has a CanvasText edge, so a pale color shows on any palette", () => {
+  assert.match(PAGE, /@media \(forced-colors: active\) \{[^\n]*\.swatch:not\(\.none\) \.chip \{ box-shadow: inset 0 0 0 1px CanvasText; \}/);
 });
 
 test("no swatch rule outside forced colors sets an outline on a chip, so the forced-colors outline always marks the pick", () => {

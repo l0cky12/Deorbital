@@ -65,7 +65,9 @@ test("the preview is the face the sidebar will deal the new bot: the same drawin
   assert.match(PAGE, /const showNewFace = \(\) => \$\("bot-face"\)\.replaceChildren\(face\(newBotAt, /, "the preview draws with face() at newBotAt");
   assert.match(open, /api\("\/api\/bots"\)/, "opening reads the list fresh");
   assert.match(open, /\$\("bot-scroll"\)\.scrollTop = 0;/, "it opens at the top, whatever scroll Cancel left");
-  assert.match(open, /const mine = \+\+newBotAsked;[\s\S]*if \(mine !== newBotAsked\) return;\s*newBotAt = bots\.length;/, "a late answer from an earlier opening is ignored");
+  assert.match(open, /const mine = newBotAsked;[\s\S]*if \(mine === newBotAsked\) placeNewFace\(bots\.length\);/, "a late answer from an earlier opening is ignored");
+  assert.match(PAGE, /const placeNewFace = \(n\) => \{\s*newBotAsked\+\+;/, "placing the face drops reads still on their way");
+  assert.match(PAGE, /visibilitychange[\s\S]{0,400}if \(\$\("bot-dialog"\)\.open\) placeNewFace\(state\.bots\.length\);/, "coming back to the tab moves an open preview to the list it reloaded");
 });
 
 test("the dialog's field rule leaves padding alone, so Provider and Model keep the room their chevron needs", () => {
