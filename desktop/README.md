@@ -28,7 +28,7 @@ It copies, for your user only and without sudo:
 - the launcher to `~/.local/share/applications/io.github.l0cky12.Deorbital.desktop`
 - the icon to `~/.local/share/icons/hicolor/` (SVG and 256px PNG)
 
-Then pick Deorbital in your app launcher. Picking it again while the window is open brings that window forward instead of opening a second one. If picking it shows nothing at all, run `deorbital-desktop` in a terminal: every reason it stops is printed there.
+Then pick Deorbital in your app launcher. Picking it again while the window is open asks the desktop to bring that window forward instead of opening a second one (on Hyprland, the `focus_on_activate` rule in [`hyprland.conf`](hyprland.conf) lets it). If picking it shows nothing at all, run `deorbital-desktop` in a terminal: every reason it stops is printed there.
 
 ## Which server it opens
 
