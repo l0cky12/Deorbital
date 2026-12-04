@@ -220,6 +220,31 @@ test("a file that is not a usable export is refused before anything is written",
   assert.equal(b.bots.list(LOCAL_OWNER).length, 0);
 });
 
+test("a provider with a blank name refuses the file before any provider is written", () => {
+  const b = install("b");
+  const file = (name: string) => ({ format: "deorbital-export", version: 1, providers: [{ name: "P", kind: "claude_cli" }, { name, kind: "claude_cli" }] });
+  for (const name of ["", "   "]) assert.throws(() => b.transfer.import(LOCAL_OWNER, file(name)), ImportRejected, JSON.stringify(name));
+  assert.equal(b.vault.list(LOCAL_OWNER).length, 0);
+});
+
+test("provider names that differ only in surrounding spaces are one provider, as the vault stores them", () => {
+  const b = install("b");
+  const report = b.transfer.import(LOCAL_OWNER, {
+    format: "deorbital-export",
+    version: 1,
+    providers: [{ name: "P ", kind: "claude_cli" }, { name: "P", kind: "claude_cli" }],
+    bots: [{ name: "B", instructions: "", provider: " P", model: "m", backup: { provider: "P ", model: "n" }, tools: [] }],
+    settings: { fallback: { provider: " P ", model: "f" } },
+  });
+  assert.deepEqual(report.skipped, []);
+  assert.equal(report.created.providers, 1);
+  assert.equal(report.alreadyHad.providers, 1);
+  assert.equal(report.created.bots, 1);
+  assert.deepEqual(b.vault.list(LOCAL_OWNER).map((p) => p.name), ["P"]);
+  assert.equal(b.bots.list(LOCAL_OWNER)[0]!.backup?.model, "n");
+  assert.equal(b.providers.getFallback(LOCAL_OWNER)?.model, "f");
+});
+
 test("an old export without newer sections imports, and sections this version does not read are reported", () => {
   const b = install("b");
   const report = b.transfer.import(LOCAL_OWNER, {
