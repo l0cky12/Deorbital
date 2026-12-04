@@ -404,11 +404,13 @@ export function createWebServer(deps: WebDeps): Server {
       const saved = await chat.stage(owner, id, uploadName(req), req);
       // A file the browser never heard about cannot be sent or removed, so it must not stay waiting.
       const drop = (): void => void chat.unstage(owner, id, saved.path);
-      if (res.destroyed) return drop();
+      if (res.closed || res.destroyed) return drop();
       res.once("close", () => {
         if (!res.writableFinished) drop();
       });
       json(res, 201, saved);
+    } else if ((m = at("GET", `/api/conversations/${ID}/attachments`))) {
+      json(res, 200, chat.staged(owner, m[1] as ConversationId));
     } else if ((m = at("DELETE", `/api/conversations/${ID}/attachments`))) {
       const removed = chat.unstage(owner, m[1] as ConversationId, url.searchParams.get("path") ?? "");
       if (!removed) throw new HttpError(404, "no such attached file");
@@ -441,7 +443,7 @@ export function createWebServer(deps: WebDeps): Server {
 
   return createServer((req, res) => {
     route(req, res).catch((err: unknown) => {
-      if (res.destroyed) return; // the browser went away mid-request: nobody to answer, and not a bug
+      if (res.closed || res.destroyed) return; // the browser went away mid-request: nobody to answer, and not a bug
       if (res.headersSent) return void res.end();
       if (err instanceof HttpError) return json(res, err.status, { ...err.extra, error: err.message });
       if (err instanceof ImportRejected) return json(res, 400, { error: err.message });

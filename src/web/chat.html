@@ -1390,12 +1390,21 @@ function releaseDraft() {
   draftChat = null;
 }
 
-/** Take a file out of the next message: stop its upload, or delete what it saved. */
 function discardFile(f) {
   state.files = state.files.filter((x) => x !== f);
   if (f.request) f.request.abort();
   else if (f.path) api("/api/conversations/" + f.conversationId + "/attachments?path=" + encodeURIComponent(f.path), { method: "DELETE" }).catch(() => {});
   releaseDraft();
+}
+
+/** Files uploaded before the page was closed or reloaded and never sent are still waiting on the server: they show as chips again. */
+function restoreFiles(id, waiting) {
+  if (uploading()) return;
+  const known = new Set(state.files.map((f) => f.path));
+  const back = waiting.filter((a) => !known.has(a.path));
+  if (back.length === 0) return;
+  state.files.push(...back.map((a) => ({ ...a, conversationId: id, loaded: a.size, request: null })));
+  renderFiles();
 }
 
 /** Files wait for one chat. When another chat, or another bot, is open, they go. */
@@ -2689,8 +2698,12 @@ async function loadMessages(focusMessageId) {
   if (!state.conversationId) return showStart();
   const id = state.conversationId;
   const mine = ++loadSeq;
-  const messages = await (await api("/api/conversations/" + id + "/messages")).json();
+  const [messages, waiting] = await Promise.all([
+    api("/api/conversations/" + id + "/messages").then((r) => r.json()),
+    api("/api/conversations/" + id + "/attachments").then((r) => r.json(), () => []),
+  ]);
   if (mine !== loadSeq || id !== state.conversationId) return; // a newer load, a sent message, or another chat took over while this one loaded
+  restoreFiles(id, waiting);
   if (id === state.chats[0]?.id) {
     setSummary(state.botId, state.chats[0], messages);
     renderBots();

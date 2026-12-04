@@ -476,6 +476,14 @@ test("at most the per-message number of files can wait for a send, and removing 
   assert.equal((await upload(id, "fits-now.txt", "x")).status, 201);
 });
 
+test("the files waiting for a message can be listed, so a reopened page can show them", async () => {
+  const id = await newConversation();
+  const [a, b] = [await (await upload(id, "a.txt", "x")).json(), await (await upload(id, "b.txt", "xy")).json()];
+  assert.deepEqual(await getJson(`/api/conversations/${id}/attachments`), [a, b]);
+  await (await post(`/api/conversations/${id}/messages`, { content: "go", attachments: [a.path, b.path] })).text();
+  assert.deepEqual(await getJson(`/api/conversations/${id}/attachments`), [], "sent files are no longer waiting");
+});
+
 test("a file uploaded in one conversation cannot be removed through another", async () => {
   const [one, two] = [await newConversation(), await newConversation()];
   const saved = await (await upload(one, "mine.txt", "x")).json();

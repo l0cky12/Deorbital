@@ -305,13 +305,18 @@ export function createChat(
       const { botId } = conversation(owner, id);
       const bot = bots.get(owner, botId);
       if (!bot) throw new ChatError("not_found", "no such bot");
-      const mine = staged.get(id) ?? new Map<string, Attachment>();
       const inFlight = uploading.get(id) ?? 0;
-      if (mine.size + inFlight >= limits.maxFiles) throw new ChatError("invalid", `attach at most ${limits.maxFiles} files to a message`);
+      if ((staged.get(id)?.size ?? 0) + inFlight >= limits.maxFiles) throw new ChatError("invalid", `attach at most ${limits.maxFiles} files to a message`);
       uploading.set(id, inFlight + 1);
       try {
         const saved = await saveStream(bot.workspacePath, name, body, limits.maxBytes);
-        staged.set(id, mine.set(saved.path, saved));
+        try {
+          conversation(owner, id); // the chat can be deleted while its file is still arriving
+        } catch (err) {
+          removeAttachments(bot.workspacePath, [saved]);
+          throw err;
+        }
+        staged.set(id, (staged.get(id) ?? new Map<string, Attachment>()).set(saved.path, saved));
         return saved;
       } catch (err) {
         if (err instanceof RefusedFile) throw new ChatError(err.reason === "too_large" ? "too_large" : "invalid", err.message);
@@ -321,7 +326,12 @@ export function createChat(
       }
     },
 
-    /** Delete a file uploaded for this conversation and not sent. Returns whether there was one. */
+    /** What is waiting for this conversation's next message, so a page opened again can show it. */
+    staged(owner: OwnerId, id: ConversationId): Attachment[] {
+      conversation(owner, id);
+      return [...(staged.get(id)?.values() ?? [])];
+    },
+
     unstage(owner: OwnerId, id: ConversationId, path: string): boolean {
       const { botId } = conversation(owner, id);
       const file = staged.get(id)?.get(path);

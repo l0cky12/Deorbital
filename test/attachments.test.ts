@@ -110,6 +110,37 @@ test("a file over the limit, an empty one and one too many are refused, and noth
   assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id), []);
 });
 
+test("files uploaded at the same time are all kept, and can be listed and sent", async () => {
+  const { chat, conv } = setup();
+  const paths = await Promise.all(["a.txt", "b.txt", "c.txt"].map((name) => stage(chat, conv.id, name)));
+  assert.deepEqual(chat.staged(LOCAL_OWNER, conv.id).map((a) => a.path).sort(), [...paths].sort());
+  const { user } = await chat.send(LOCAL_OWNER, conv.id, "hi", { attachments: paths });
+  assert.equal(user.attachments.length, 3);
+  assert.deepEqual(chat.staged(LOCAL_OWNER, conv.id), []);
+});
+
+test("two uploads at once cannot both take the last place", async () => {
+  const { chat, conv } = setup({ maxFiles: 1 });
+  const results = await Promise.allSettled([stage(chat, conv.id, "a.txt"), stage(chat, conv.id, "b.txt")]);
+  assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+});
+
+test("a chat deleted while its file is still arriving leaves no file behind", async () => {
+  const { chat, bot, conv } = setup();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  async function* body() {
+    yield Buffer.from("half");
+    await held;
+    yield Buffer.from("rest");
+  }
+  const upload = chat.stage(LOCAL_OWNER, conv.id, "late.txt", body());
+  chat.remove(LOCAL_OWNER, conv.id);
+  release();
+  await assert.rejects(upload, (e: unknown) => e instanceof ChatError && e.code === "not_found");
+  assert.deepEqual(attachmentsOnDisk(bot.workspacePath), []);
+});
+
 test("zero files per message turns attachments off", async () => {
   const { chat, bot, conv } = setup({ maxFiles: 0 });
   await assert.rejects(stage(chat, conv.id, "a.txt"), invalid);

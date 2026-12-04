@@ -5,7 +5,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, afterEach, before, describe, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
@@ -66,6 +66,10 @@ describe("attaching files in the chat page", { skip: browserMissing(), timeout: 
     browser = await launchChromium();
   });
 
+  afterEach(async () => {
+    for (const chat of await chats()) await fetch(`${base}/api/conversations/${chat.id}`, { method: "DELETE" }); // takes its waiting files too
+  });
+
   after(async () => {
     await browser?.close();
     app?.kill();
@@ -85,8 +89,8 @@ describe("attaching files in the chat page", { skip: browserMissing(), timeout: 
       if (/\/attachments$/.test(r.url()) && r.method() === "POST") uploads.push(r.url());
     });
     await page.route(/\/api\/conversations\/[^/]+\/messages$/, (route) => {
-      messages.push({ body: route.request().postDataJSON(), bytes: route.request().postDataBuffer()?.length });
-      return route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${JSON.stringify({ type: "error", message: "stub" })}\n\n` });
+      if (route.request().method() !== "POST") return route.continue();
+      messages.push({ body: route.request().postDataJSON(), bytes: route.request().postDataBuffer()?.length }); // never answered: the sent message stays on screen
     });
     await page.goto(`${base}/?bot=${botId}`);
     await page.locator("#input").waitFor();
@@ -126,11 +130,24 @@ describe("attaching files in the chat page", { skip: browserMissing(), timeout: 
 
     await page.locator("#input").fill("see this");
     await page.locator("#send").click();
-    await page.locator(".msg.assistant.error").waitFor();
+    await page.waitForFunction(() => document.querySelector(".msg.user .attached .file"));
     const sent = messages[0] as { body: { content: string; attachments: string[] }; bytes: number };
     assert.deepEqual(sent.body.attachments, [`attachments/${folder}/run.sh`]);
     assert.ok(sent.bytes < 512, "the message holds no file bytes");
     assert.equal(await page.locator(".msg.user .attached .file", { hasText: "run.sh" }).count(), 1);
+    await page.context().close();
+  });
+
+  test("a file uploaded and never sent comes back as a chip when the page is opened again, and still counts toward the limit", async () => {
+    const { page } = await open();
+    await page.locator("#picker").setInputFiles(file("keep.csv", 40));
+    await page.waitForFunction(() => document.querySelector("#files .file small")?.textContent === "40 B");
+    await page.reload();
+    const chip = page.locator("#files .file", { hasText: "keep.csv" });
+    await chip.waitFor();
+    assert.equal(await chip.locator("small").textContent(), "40 B");
+    await chip.locator("button").click();
+    assert.equal(await page.locator("#files .file").count(), 0);
     await page.context().close();
   });
 
