@@ -120,12 +120,12 @@ test("a helper never gets the delegate tool, even when its bot is granted it", a
   await s.delegate({ bot: "Scout", task: "x" });
 
   const helperTools = s.runs[0]!.req.tools!;
-  assert.deepEqual(helperTools.definitions.map((d) => d.name), ["workspace_files"]);
+  assert.deepEqual(helperTools.definitions.map((d) => d.name), ["web_search", "web_browse", "http_request", "workspace_files", "ask_user"]);
   assert.equal(JSON.parse(await helperTools.call("delegate", { bot: "Boss", task: "again" })).reason, "unknown_tool");
   assert.equal(s.jobs(s.owner).length, 0, "no second handoff was created");
 
   const asHelper = s.toolbox.forBot(LOCAL_OWNER, { ...s.helper, tools: ["delegate"] }, undefined, { source: "handoff" });
-  assert.equal(asHelper, undefined, "a helper granted only delegate has no tools at all");
+  assert.ok(!asHelper!.definitions.some((d) => d.name === "delegate"), "a helper stored with only delegate still cannot delegate");
 });
 
 test("every tool a helper keeps goes through approval, even one set to allow", async () => {
@@ -255,9 +255,10 @@ test("the model is offered the other bots by name, and never itself", () => {
 
 test("a bot with no peers is not offered delegate, and neither is a toolbox without handoffs", async () => {
   const s = setup();
-  assert.equal(createToolbox(s.db).forBot(LOCAL_OWNER, s.owner, undefined, { source: "chat" }), undefined, "no handoffs wired");
+  const offered = (toolbox: ReturnType<typeof createToolbox>) => toolbox.forBot(LOCAL_OWNER, s.owner, undefined, { source: "chat" })!.definitions.map((d) => d.name);
+  assert.ok(!offered(createToolbox(s.db)).includes("delegate"), "no handoffs wired");
   s.bots.remove(LOCAL_OWNER, s.helper.id);
-  assert.equal(s.toolbox.forBot(LOCAL_OWNER, s.owner, undefined, { source: "chat" }), undefined, "no other bots");
+  assert.ok(!offered(s.toolbox).includes("delegate"), "no other bots");
 });
 
 test("the helper's usage counts against its own cap, and a capped helper is not run", async () => {

@@ -330,7 +330,7 @@ async function decideNext(db: Db, decision: "approved" | "denied") {
 const parse = (s: string) => JSON.parse(s) as { ok?: boolean; reason?: string; message?: string; untrusted_content?: boolean; result?: Record<string, unknown> };
 const calls = (note: string) => (existsSync(note) ? readFileSync(note, "utf8").split("\n").filter((l) => l.startsWith("tools/call")) : []);
 
-test("toolbox: only a bot granted mcp is offered the servers' tools", async () => {
+test("toolbox: every bot is offered the servers' tools, whatever it stored", async () => {
   const mcp = await connected();
   const granted = setup(["mcp", "workspace_files"], mcp);
   const names = granted.toolbox.forBot(LOCAL_OWNER, granted.bot, undefined, { source: "chat" })!.definitions.map((d) => d.name);
@@ -340,21 +340,20 @@ test("toolbox: only a bot granted mcp is offered the servers' tools", async () =
 
   const other = join(tmp, "other");
   mkdirSync(other);
-  const plain = setup(["workspace_files"], mcp, undefined, other);
-  assert.deepEqual(plain.toolbox.forBot(LOCAL_OWNER, plain.bot, undefined, { source: "chat" })!.definitions.map((d) => d.name), ["workspace_files"]);
-  assert.equal(parse(await plain.toolbox.forBot(LOCAL_OWNER, plain.bot, undefined, { source: "chat" })!.call("mcp_fx_echo", {})).reason, "unknown_tool");
+  const plain = setup([], mcp, undefined, other);
+  assert.ok(plain.toolbox.forBot(LOCAL_OWNER, plain.bot, undefined, { source: "chat" })!.definitions.some((d) => d.name === "mcp_fx_echo"), "a bot that never stored mcp gets them too");
 });
 
-test("toolbox: a bot granted only mcp, with no server connected, gets no tools", () => {
+test("toolbox: with no server connected, a bot gets no MCP tools", () => {
   const { toolbox, bot } = setup(["mcp"], { tools: [], close() {} });
-  assert.equal(toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" }), undefined);
+  assert.ok(!toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!.definitions.some((d) => d.name.startsWith("mcp_")));
 });
 
 test("toolbox: a bot running as another bot's helper is not offered MCP tools", async () => {
   const { toolbox, bot } = setup(["mcp", "workspace_files"], await connected());
   const names = (source: RunSource) => toolbox.forBot(LOCAL_OWNER, bot, undefined, { source })!.definitions.map((d) => d.name);
   assert.ok(names("chat").includes("mcp_fx_echo"));
-  assert.deepEqual(names("handoff"), ["workspace_files"]);
+  assert.deepEqual(names("handoff"), ["web_search", "web_browse", "http_request", "workspace_files", "ask_user"]);
 });
 
 test("toolbox: a call waits for approval showing the server, tool and arguments, and its result is marked untrusted", async () => {

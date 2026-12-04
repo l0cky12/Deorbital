@@ -420,21 +420,12 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bf-select > input::-webkit-calendar-picker-indicator { display: none !important; }
   .bf-select > input { padding-right: 36px; }
   .bf-select.combo > .i { pointer-events: auto; cursor: pointer; } /* the field takes typing; the chevron lists the models */
-  /* Tools and skills: a folded row that says what is on inside it, and the switches under it, as Settings has them. Text on a hover fill is
-     `text`, never muted. */
-  :is(.bf-fold, #panel-skills-none) { border-top: 1px solid var(--line); }
-  .bf-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 12px 16px; list-style: none; cursor: pointer; }
-  .bf-fold > summary::-webkit-details-marker { display: none; }
-  .bf-fold > summary .i { transition: transform .15s ease; }
-  .bf-fold[open] > summary .i { transform: rotate(180deg); }
-  .bf-count { display: flex; align-items: center; gap: 8px; flex: none; white-space: nowrap; }
-  .bf-fold-names:empty { display: none; }
+  /* The Computer switch, as Settings has its switch rows. Text on a hover fill is `text`, never muted. */
   .bf-switches > label { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 12px 16px; border-top: 1px solid var(--line); cursor: pointer; }
   .bf-switches > label > .bf-name { flex: 1 1 auto; }
-  .bf-fold > p { margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); }
-  :is(.bf-fold > summary, .bf-switches > label):hover { background: var(--hover); }
-  :is(.bf-fold > summary, .bf-switches > label):hover .bf-help { color: var(--text); }
-  @media (prefers-reduced-motion: reduce) { :is(#memory, .bf-switches input)::before, .bf-fold > summary .i { transition: none; } }
+  .bf-switches > label:hover { background: var(--hover); }
+  .bf-switches > label:hover .bf-help { color: var(--text); }
+  @media (prefers-reduced-motion: reduce) { :is(#memory, .bf-switches input)::before { transition: none; } }
   #bot-form-status, #panel-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
   #bot-form-status:empty, #panel-status:empty { display: none; }
   #bot-form-status.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
@@ -606,18 +597,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <datalist id="panel-models"></datalist>
           </div>
           <button id="panel-files" class="bf-row" type="button" disabled><span class="bf-name"><span>Files</span><span class="bf-help">Not available yet: what Files does is still to be decided.</span></span></button>
-          <details class="bf-fold" id="panel-tools-fold">
-            <summary><span class="bf-name"><span id="panel-tools-label">Tools it may use</span><span id="panel-tools-names" class="bf-help bf-fold-names"></span></span><span class="bf-count bf-help"><span id="panel-tools-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
-            <div id="panel-tools" class="bf-switches" role="group" aria-labelledby="panel-tools-label"></div>
-          </details>
-          <details class="bf-fold" id="panel-skills-fold" hidden>
-            <summary><span class="bf-name"><span id="panel-skills-label">Skills it may use</span><span id="panel-skills-names" class="bf-help bf-fold-names"></span></span><span class="bf-count bf-help"><span id="panel-skills-count"></span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></summary>
-            <div id="panel-skills" class="bf-switches" role="group" aria-labelledby="panel-skills-label"></div>
-            <p id="panel-skills-hint" class="bf-help"></p>
-          </details>
-          <div class="bf-row" id="panel-skills-none" hidden>
-            <div class="bf-name"><span>Skills it may use</span><p id="panel-skills-none-text" class="bf-help"></p></div>
-            </div>
+          <div id="panel-tools" class="bf-switches"></div>
           <div class="bf-row">
             <div class="bf-name"><span id="panel-color-label">Chat color</span><p class="bf-help">Shows on the bot's mark in the sidebar and in its chat header.</p></div>
             <fieldset id="panel-color" class="swatches" role="radiogroup" aria-labelledby="panel-color-label">
@@ -694,7 +674,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
           <span class="step-mark" aria-hidden="true"><span class="num">2</span><svg class="i"><use href="#i-check"/></svg></span>
           <div class="step-body">
             <h2>Create a bot</h2>
-            <p>Give it a name, instructions, a model and the tools it may use. Each bot gets its own workspace folder.</p>
+            <p>Give it a name, instructions and a model. Each bot gets its own workspace folder.</p>
             <p class="step-foot"><a class="step-action" id="bot-action" role="link" aria-disabled="true">Create a bot</a><span class="step-status" id="bot-status">Checking</span></p>
           </div>
         </li>
@@ -1855,15 +1835,13 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 }
 
 // bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
-/** Plain names for the tools the server offers, as Settings has them. A test keeps this list in step with the server's, so no tool shows under its code word. */
-const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP server tools", computer: "Use a laptop's screen" };
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 /** The server's current list with only the person's switches applied: what they turned on is added, what they turned off is removed, every other grant stays. */
 const applySwitches = (current, stored, wanted) => [
   ...current.filter((x) => wanted.includes(x) || !stored.includes(x)),
   ...wanted.filter((x) => !stored.includes(x) && !current.includes(x)),
 ];
-/** What the server takes for a new bot. A new bot starts with no tools and no skills, and the default laptop limits. */
+/** What the server takes for a new bot. Every bot has every tool and skill; a new one starts with the computer tool off, and the default laptop limits. */
 const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, tools: [], skills: [] });
 /** The laptop limits as the server stores them, and as the panel's fields show them (all text, as typed). */
 const appLines = (rules) => rules.map((r) => (r.title === undefined ? r.app : r.app + ": " + r.title)).join("\n");
@@ -1888,17 +1866,18 @@ const computerEdits = (stored, f, activeLaptops) => {
 /**
  * What an edit sends: only the fields that differ from the bot as it was when the form opened. A field the form does not show
  * (the laptop's device, if it is not shown) is never in the request, and neither is one you did not touch, so a change made elsewhere meanwhile is kept.
- * A tool or skill list goes whole, as Settings sends it, but built from `current`, the bot as the server has it now: a grant revoked
- * elsewhere since the panel loaded stays revoked. The order the switches were turned on in is no change.
+ * The tool list goes whole, but built from `current`, the bot as the server has it now, with only the Computer switch applied: a grant
+ * changed elsewhere since the panel loaded stays as it is, and the other stored tools are kept untouched.
  * The laptop limits are one setting on the server, so a change to any of them sends all five: the ones you changed over what
  * `latest` (the bot and the paired laptops, read just before saving) holds, so a limit changed in another tab meanwhile is kept too,
  * as it was stored. A laptop that is no longer paired goes as none.
  */
+const shownTools = (tools) => tools.filter((t) => t === "computer");
 const botChanges = (stored, f, current = stored, activeLaptops = [], latest = { computer: stored.computer, laptops: activeLaptops }) => {
   const was = { ...stored, description: stored.description?.replace(/\r\n?/g, "\n") }; // a textarea shows a line break as \n, so a stored CRLF is no edit
   const changes = Object.fromEntries([
     ...Object.entries({ name: f.name.trim(), description: f.description, instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color }).filter(([key, value]) => value !== was[key]),
-    ...["tools", "skills"].filter((key) => f[key] !== undefined && !sameSet(f[key], stored[key])).map((key) => [key, applySwitches(current[key], stored[key], f[key])]),
+    ...(f.tools !== undefined && !sameSet(shownTools(f.tools), shownTools(stored.tools)) ? [["tools", applySwitches(current.tools, shownTools(stored.tools), shownTools(f.tools))]] : []),
   ]);
   const edits = f.computer ? computerEdits(stored, f.computer, activeLaptops) : {};
   if (Object.keys(edits).length > 0) {
@@ -2107,41 +2086,18 @@ const showDescriptionCount = () => {
 const syncPanelSave = () => {
   $("panel-save").disabled = !panelBot || Object.keys(botChanges(panelBot, panelFields(), panelBot, laptopIds())).length === 0;
 };
-const TOOL_HELP = { computer: "Every action waits for your approval, on any provider, except key presses in a window you approved a click into." };
-/** What the server offers to switch on: the tool names, and the skills in its folder. Read with the bot, so a skill added a minute ago is there. */
-let panelOffer = { tools: [], skills: [], skillsDir: "" };
 const checkedIn = (id) => [...$(id).querySelectorAll("input:checked")].map((i) => i.value);
-const panelFields = () => ({ ...fieldsOf(panelForm), tools: checkedIn("panel-tools"), skills: checkedIn("panel-skills") });
+const panelFields = () => ({ ...fieldsOf(panelForm), tools: checkedIn("panel-tools") });
 /** An on/off setting: its name (and any help) on the left, the switch on the right. */
 function switchRow(value, checked, name, help) {
   const box = el("input", { type: "checkbox", value, checked });
   box.setAttribute("role", "switch");
   return el("label", {}, el("span", { className: "bf-name" }, el("span", { textContent: name }), help ? el("span", { className: "bf-help", textContent: help }) : ""), box);
 }
-/** A folded row says what is on inside it, so the panel stays short without hiding the bot's setup. */
-function summarisePanelChoices() {
-  for (const [kind, name] of [["tools", (v) => TOOL_LABEL[v] ?? v], ["skills", (v) => v]]) {
-    const boxes = [...$("panel-" + kind).querySelectorAll("input")];
-    const on = boxes.filter((b) => b.checked).map((b) => name(b.value));
-    $("panel-" + kind + "-names").textContent = on.join(", ");
-    $("panel-" + kind + "-count").textContent = boxes.length ? on.length + " of " + boxes.length : "";
-  }
-}
-/** Shows the switches for `bot`, or for no bot while one loads. A skill the bot has that is no longer in the folder stays listed, so it can be switched off. */
+/** Shows the Computer switch for `bot`, or nothing while one loads. Every other tool and every skill is always on, so it has no switch. */
 function renderPanelChoices(bot) {
-  const named = new Set(panelOffer.skills.map((k) => k.name));
-  const gone = (bot?.skills ?? []).filter((n) => !named.has(n)).map((name) => ({ name, description: "No longer in the skills folder." }));
-  const skills = bot ? [...panelOffer.skills, ...gone] : [];
-  $("panel-tools").replaceChildren(...(bot ? panelOffer.tools : []).map((t) => switchRow(t, bot.tools.includes(t), TOOL_LABEL[t] ?? t, TOOL_HELP[t])));
-  $("panel-skills").replaceChildren(...skills.map((k) => switchRow(k.name, bot.skills.includes(k.name), k.name, k.description)));
-  $("panel-skills-fold").hidden = !bot || skills.length === 0;
-  $("panel-skills-none").hidden = !bot || skills.length > 0;
-  $("panel-skills-none-text").replaceChildren("No skills found. To add one, make a folder in ", panelOffer.skillsDir ? el("code", { textContent: panelOffer.skillsDir }) : "the skills folder", " with a ", el("code", { textContent: "SKILL.md" }), " file in it.");
-  $("panel-skills-hint").replaceChildren(...(panelOffer.skillsDir ? ["Skills are folders in ", el("code", { textContent: panelOffer.skillsDir }), ". "] : []),
-    "A bot sees each skill's name and description, reads the rest only when it uses it, and follows what it says, so read its ", el("code", { textContent: "SKILL.md" }), " before you turn it on. Skills work with OpenRouter bots.");
-  summarisePanelChoices();
+  $("panel-tools").replaceChildren(...(bot ? [switchRow("computer", bot.tools.includes("computer"), "Use a laptop's screen", "Every action waits for your approval, on any provider, except key presses in a window you approved a click into.")] : []));
 }
-$("panel-form").addEventListener("change", (e) => { if (e.target.type === "checkbox") summarisePanelChoices(); });
 /** Reads the selected bot and the providers fresh into the panel. A newer load, from picking another bot, wins. */
 async function loadPanel() {
   const mine = ++panelLoads;
@@ -2160,10 +2116,9 @@ async function loadPanel() {
   syncPanelSave();
   setStatus(panelForm, "Loading…");
   try {
-    const [providers, stored, tools, found] = await Promise.all(["/api/providers", "/api/bots/" + state.botId, "/api/tools", "/api/skills"].map(async (path) => (await api(path)).json()));
+    const [providers, stored] = await Promise.all(["/api/providers", "/api/bots/" + state.botId].map(async (path) => (await api(path)).json()));
     if (mine !== panelLoads) return;
     fillForm(panelForm, providers, stored);
-    panelOffer = { tools, skills: found.skills, skillsDir: found.dir ?? "" };
     renderPanelChoices(stored);
     panelProviders = providers;
     panelLaptops = null; // the laptop rows show when the list arrives; the other fields do not wait for it
@@ -2191,10 +2146,10 @@ $("panel-form").addEventListener("submit", async (e) => {
   $("panel-fields").disabled = true; // an edit made while this saves would be overwritten by its answer
   setStatus(panelForm, "Saving…");
   try {
-    // A list or the laptop limits go out built from the bot as it is now, not as the panel loaded it. Edits to the other fields need no fresh read.
+    // The tool list or the laptop limits go out built from the bot as it is now, not as the panel loaded it. Edits to the other fields need no fresh read.
     let fresh = null;
     let changes = asked;
-    if ("tools" in asked || "skills" in asked || "computer" in asked) {
+    if ("tools" in asked || "computer" in asked) {
       const [current, laptops] = await Promise.all([api("/api/bots/" + stored.id).then((r) => r.json()), "computer" in asked ? readLaptops() : null]);
       fresh = laptops;
       changes = botChanges(stored, wanted, current, laptopIds(), { computer: current.computer, laptops: (laptops ?? []).map((d) => d.id) });

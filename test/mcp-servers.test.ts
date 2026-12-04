@@ -66,9 +66,9 @@ function build() {
   return { db, store: createMcpServers(db), mine: make(LOCAL_OWNER, provider.id), bobs: make(BOB, bobProvider.id) };
 }
 
-/** The tool names a bot is offered on its next run. */
+/** The MCP tool names a bot is offered on its next run, with workspace_files as a marker that the set is there. */
 const offered = (toolbox: ReturnType<typeof createToolbox>, owner: OwnerId, bot: ReturnType<typeof build>["mine"]) =>
-  toolbox.forBot(owner, bot, undefined, { source: "chat" })!.definitions.map((d) => d.name).sort();
+  toolbox.forBot(owner, bot, undefined, { source: "chat" })!.definitions.map((d) => d.name).filter((n) => n.startsWith("mcp_") || n === "workspace_files").sort();
 
 test("a server added while the app runs is offered on the next run, and removing it takes its tools away", async () => {
   const fx = await remote({ session: true });
