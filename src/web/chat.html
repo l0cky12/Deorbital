@@ -113,6 +113,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .composer-row { display: flex; align-items: flex-end; gap: 4px; }
   #input { display: block; flex: 1; min-width: 0; resize: none; max-height: min(40vh, calc(12lh + var(--btn) - 24px)); min-height: var(--btn); padding: calc((var(--btn) - 24px) / 2) 8px; overscroll-behavior: contain; scrollbar-width: none; }
   #input::-webkit-scrollbar { display: none; }
+  #input:placeholder-shown { white-space: nowrap; overflow: hidden; }
   .composer-row > .icon-btn { width: var(--btn); min-height: var(--btn); }
   #input.scrolled { box-shadow: inset 0 1px 0 var(--muted); }
   #input.more { box-shadow: inset 0 -1px 0 var(--muted); }
@@ -458,7 +459,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
-  @media (forced-colors: active) { #composer:has(#input:focus-visible) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } }
+  @media (forced-colors: active) { #composer:has(#input:focus-visible) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #input.scrolled { border-top: 1px solid CanvasText; } #input.more { border-bottom: 1px solid CanvasText; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
@@ -1234,7 +1235,7 @@ function fileChip(name, size, onRemove) {
 /** One short line: a long bot name or a narrow screen would wrap it, and the one-row box shows only the top of a second line. */
 function setPlaceholder(bot) {
   const name = bot?.name ?? "";
-  $("input").placeholder = state.files.length > 0 ? "Add a message" : name && name.length <= 24 ? "Message " + name : "Message";
+  $("input").placeholder = state.files.length > 0 ? "Add a message" : name && name.length <= 12 ? "Message " + name : "Message";
 }
 
 function renderFiles() {
@@ -2547,6 +2548,9 @@ const resend = (row, m, text) =>
     addMessage("user", text);
   });
 
+$("stop").addEventListener("keydown", (e) => {
+  if (e.repeat) e.preventDefault(); // Enter held down to send would otherwise carry on and press Stop
+});
 $("stop").addEventListener("click", async () => {
   $("stop").disabled = true;
   const cancel = state.cancel;
@@ -2562,7 +2566,7 @@ function autosize() {
   const box = $("input");
   keepBottom(() => {
     box.style.height = "auto";
-    box.style.height = Math.min(box.scrollHeight, innerHeight * 0.4) + "px";
+    box.style.height = box.scrollHeight + "px"; // the CSS max-height caps it
   });
   markScroll();
 }
@@ -2573,6 +2577,7 @@ function markScroll() {
   box.classList.toggle("more", box.scrollTop + box.clientHeight < box.scrollHeight - 1);
 }
 $("input").addEventListener("scroll", markScroll, { passive: true });
+addEventListener("resize", () => autosize()); // a shorter window lowers the cap, a taller one raises it
 let inputWidth = 0;
 new ResizeObserver(([entry]) => {
   if (entry.contentRect.width === inputWidth) return;
