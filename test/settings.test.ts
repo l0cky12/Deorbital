@@ -26,18 +26,26 @@ import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createModelPrefs } from "../src/providers/model-prefs.ts";
 import { createModelsApi } from "../src/web/models.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
+import type { ProviderId } from "../src/vault/vault.ts";
 
 const WEB = join(import.meta.dirname, "..", "src", "web");
 
 const GOOD_KEY = "sk-or-v1-GOOD-KEY-MARKER-0123456789abcdef";
 const BAD_KEY = "sk-or-v1-BAD-KEY-MARKER-fedcba9876543210";
+const KEYS = {
+  openrouter: [GOOD_KEY, "sk-or-v1-SECOND-KEY-MARKER-abcdef01234567wxyz"],
+  claude_cli: ["sk-ant-api03-CLAUDE-KEY-MARKER-0123456789wxyz", "sk-ant-api03-CLAUDE-SECOND-MARKER-9876543210abcd"],
+  codex_cli: ["sk-proj-CODEX-KEY-MARKER-0123456789klmn", "sk-proj-CODEX-SECOND-MARKER-9876543210efgh"],
+} as const;
+const REFUSED_KEYS = { openrouter: BAD_KEY, claude_cli: "sk-ant-api03-REFUSED-MARKER-0123456789zzzz", codex_cli: "sk-proj-REFUSED-MARKER-0123456789zzzz" } as const;
+const ACCEPTED = new Set<string>(Object.values(KEYS).flat());
 const BOB = "bob" as OwnerId;
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 
 let tmp: string;
 let stub: Server;
 let stubPort: number;
-let stubCalls: { method: string; url: string; auth?: string; body: string }[];
+let stubCalls: { method: string; url: string; auth?: string; apiKey?: string; body: string }[];
 let servers: Server[];
 let responses: string[]; // every response body this test received, to prove no secret ever came back
 let dbClosed: boolean;
@@ -52,9 +60,13 @@ beforeEach(async () => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => {
-      stubCalls.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body });
-      if (req.url === "/key") {
-        const ok = req.headers.authorization === `Bearer ${GOOD_KEY}`;
+      stubCalls.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, apiKey: req.headers["x-api-key"] as string | undefined, body });
+      if (req.url?.startsWith("/v1/models")) {
+        const key = req.headers["x-api-key"] ?? req.headers.authorization?.replace(/^Bearer /, "");
+        const ok = typeof key === "string" && ACCEPTED.has(key);
+        res.writeHead(ok ? 200 : 401, { "Content-Type": "application/json" }).end(JSON.stringify(ok ? { data: [] } : { error: { message: "invalid x-api-key" } }));
+      } else if (req.url === "/key") {
+        const ok = ACCEPTED.has(req.headers.authorization?.replace(/^Bearer /, "") ?? "");
         res.writeHead(ok ? 200 : 401, { "Content-Type": "application/json" }).end(JSON.stringify(ok ? { data: { label: "ok" } } : { error: { message: "User not found.", code: 401 } }));
       } else if (req.url === "/models") {
         res.writeHead(200, { "Content-Type": "application/json" }).end(fixture("openrouter-models.json"));
@@ -91,7 +103,7 @@ function build() {
   const claude = join(tmp, "claude");
   writeFileSync(claude, `#!/usr/bin/env node\nconsole.log("2.1.334 (Claude Code)");\n`);
   chmodSync(claude, 0o755);
-  const providers = createProviders(db, vault, { openRouter: { baseUrl: `http://127.0.0.1:${stubPort}` }, codexCommand: codex, claudeCommand: claude });
+  const providers = createProviders(db, vault, { openRouter: { baseUrl: `http://127.0.0.1:${stubPort}` }, keyCheck: { anthropicBaseUrl: `http://127.0.0.1:${stubPort}`, openaiBaseUrl: `http://127.0.0.1:${stubPort}` }, codexCommand: codex, claudeCommand: claude });
   const chat = createChat(db, bots, providers);
   return { db, vault, bots, providers, chat };
 }
@@ -139,7 +151,7 @@ test("each kind of provider can be added, the key goes to the vault only, and no
   const base = await serve(LOCAL_OWNER);
   const or = await addOpenRouter(base);
   assert.equal(or.status, 201);
-  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "defaultModel", "enabled", "hasKey", "id", "isDefault", "kind", "name", "starterBot", "usedBy"]);
+  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "defaultModel", "enabled", "hasKey", "id", "isDefault", "keyLast4", "kind", "name", "starterBot", "usedBy"]);
   assert.deepEqual([or.json.name, or.json.kind, or.json.hasKey, or.json.usedBy, or.json.starterBot], ["or", "openrouter", true, [], null], "this stack has no starter bot");
 
   const claude = await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" });
@@ -157,6 +169,118 @@ test("each kind of provider can be added, the key goes to the vault only, and no
   for (const file of [join(tmp, "app.db"), join(tmp, "app.db-wal")].filter(existsSync)) {
     assert.ok(!readFileSync(file).includes(GOOD_KEY), "the key is not in the database file");
   }
+});
+
+const addKind = async (base: string, kind: keyof typeof KEYS) =>
+  (await api(base, "POST", "/api/providers", kind === "openrouter" ? { name: kind, kind, apiKey: GOOD_KEY } : { name: kind, kind })).json.id as string;
+const keyOf = (id: string): string | null => {
+  try {
+    return stack.vault.useSecret(LOCAL_OWNER, id as ProviderId, (s) => s);
+  } catch {
+    return null;
+  }
+};
+
+test("a key is added, replaced and removed on any kind of provider, checked first, and the page only ever hears whether it is set and the last four", async () => {
+  const base = await serve(LOCAL_OWNER);
+  for (const kind of ["openrouter", "claude_cli", "codex_cli"] as const) {
+    const id = await addKind(base, kind);
+    const [first, second] = KEYS[kind];
+    const view = (key: string) => ({ hasKey: true, keyLast4: key.slice(-4), kind, id });
+    stubCalls.length = 0;
+
+    if (kind === "openrouter") assert.deepEqual([(await api(base, "GET", "/api/providers")).json.find((p: any) => p.id === id).keyLast4], [GOOD_KEY.slice(-4)]);
+    else assert.deepEqual((await api(base, "GET", "/api/providers")).json.find((p: any) => p.id === id), { ...(await api(base, "GET", "/api/providers")).json.find((p: any) => p.id === id), hasKey: false, keyLast4: null });
+
+    const added = await api(base, "PUT", `/api/providers/${id}/key`, { apiKey: `  ${first}  ` });
+    assert.equal(added.status, 200, kind);
+    assert.deepEqual({ hasKey: added.json.hasKey, keyLast4: added.json.keyLast4, kind: added.json.kind, id: added.json.id }, view(first));
+    assert.equal(keyOf(id), first);
+
+    const replaced = await api(base, "PUT", `/api/providers/${id}/key`, { apiKey: second });
+    assert.deepEqual([replaced.status, replaced.json.keyLast4], [200, second.slice(-4)]);
+    assert.equal(keyOf(id), second);
+    assert.deepEqual(stubCalls.map((c) => c.apiKey ?? c.auth).filter((v) => v?.includes("MARKER")).map((v) => v!.replace(/^Bearer /, "")), [first, second], `${kind}: each key was checked with its provider before it was stored`);
+
+    const removed = await api(base, "DELETE", `/api/providers/${id}/key`);
+    assert.deepEqual([removed.status, removed.json.hasKey, removed.json.keyLast4], [200, false, null]);
+    assert.equal(keyOf(id), null);
+    const listed = (await api(base, "GET", "/api/providers")).json.find((p: any) => p.id === id);
+    assert.deepEqual([listed.kind, listed.hasKey, listed.keyLast4], [kind, false, null], "the provider stays on the page");
+    assert.equal((await api(base, "DELETE", `/api/providers/${id}/key`)).status, 200, "removing again is harmless");
+  }
+  assert.ok(responses.every((r) => !Object.values(KEYS).flat().some((k) => r.includes(k))), "no response ever contained a key");
+
+  stack.db.close();
+  dbClosed = true;
+  for (const file of [join(tmp, "app.db"), join(tmp, "app.db-wal")].filter(existsSync)) {
+    const bytes = readFileSync(file);
+    for (const k of Object.values(KEYS).flat()) assert.ok(!bytes.includes(k), "no key is in the database file");
+  }
+});
+
+test("a key the provider refuses, one with the wrong shape, or one that cannot be checked is not stored, and the key already there stays", async () => {
+  const base = await serve(LOCAL_OWNER);
+  for (const kind of ["openrouter", "claude_cli", "codex_cli"] as const) {
+    const id = await addKind(base, kind);
+    assert.equal((await api(base, "PUT", `/api/providers/${id}/key`, { apiKey: KEYS[kind][0] })).status, 200);
+
+    const refused = await api(base, "PUT", `/api/providers/${id}/key`, { apiKey: REFUSED_KEYS[kind] });
+    assert.equal(refused.status, 400, kind);
+    assert.match(refused.json.error, /did not accept this key \(401\).*Nothing was changed/);
+    assert.ok(!refused.text.includes(REFUSED_KEYS[kind]));
+    assert.equal(keyOf(id), KEYS[kind][0], `${kind}: the old key is still stored`);
+  }
+
+  const claudeId = (await api(base, "GET", "/api/providers")).json.find((p: any) => p.kind === "claude_cli").id;
+  const codexId = (await api(base, "GET", "/api/providers")).json.find((p: any) => p.kind === "codex_cli").id;
+  stubCalls.length = 0;
+  for (const [id, key] of [[claudeId, "sk-proj-an-openai-key-0123456789"], [codexId, "sk-ant-api03-an-anthropic-key-0123456789"], [claudeId, "not a key"]] as const) {
+    const wrong = await api(base, "PUT", `/api/providers/${id}/key`, { apiKey: key });
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.json.error, /does not look like an (Anthropic|OpenAI) API key.*Nothing was changed/);
+    assert.ok(!wrong.text.includes(key));
+  }
+  assert.deepEqual(stubCalls, [], "a key with the wrong shape is never sent anywhere");
+
+  await new Promise((r) => stub.close(r));
+  for (const id of [claudeId, codexId]) {
+    const down = await api(base, "PUT", `/api/providers/${id}/key`, { apiKey: KEYS[id === claudeId ? "claude_cli" : "codex_cli"][1] });
+    assert.equal(down.status, 502);
+    assert.match(down.json.error, /Could not check the key, so nothing was changed/);
+    assert.equal(keyOf(id), KEYS[id === claudeId ? "claude_cli" : "codex_cli"][0]);
+    assert.ok(!Object.values(KEYS).flat().some((k) => down.text.includes(k)));
+  }
+  stub = createServer(); // afterEach closes it
+  await new Promise<void>((r) => stub.listen(0, "127.0.0.1", r));
+});
+
+test("a key request is checked: it needs an object with text, a provider that exists, and it belongs to its owner", async () => {
+  const alice = await serve(LOCAL_OWNER);
+  const bob = await serve(BOB);
+  const id = await addKind(alice, "claude_cli");
+  await api(alice, "PUT", `/api/providers/${id}/key`, { apiKey: KEYS.claude_cli[0] });
+
+  for (const [label, body, message] of [
+    ["not an object", ["x"], /send \{ apiKey \}/],
+    ["no key", {}, /apiKey must be text/],
+    ["number", { apiKey: 5 }, /apiKey must be text/],
+    ["blank", { apiKey: "   " }, /send the API key/],
+    ["too long", { apiKey: "k".repeat(513) }, /at most 512/],
+  ] as const) {
+    const r = await api(alice, "PUT", `/api/providers/${id}/key`, body);
+    assert.equal(r.status, 400, label);
+    assert.match(r.json.error, message, label);
+  }
+  assert.equal((await api(alice, "PUT", "/api/providers/nope/key", { apiKey: KEYS.claude_cli[1] })).status, 404);
+  assert.equal((await api(alice, "DELETE", "/api/providers/nope/key")).status, 404);
+
+  stubCalls.length = 0;
+  assert.equal((await api(bob, "PUT", `/api/providers/${id}/key`, { apiKey: KEYS.claude_cli[1] })).status, 404);
+  assert.equal((await api(bob, "DELETE", `/api/providers/${id}/key`)).status, 404);
+  assert.deepEqual(stubCalls, [], "another owner's attempt never reaches the provider");
+  assert.equal(keyOf(id), KEYS.claude_cli[0], "Alice's key is unchanged");
+  assert.equal((await api(alice, "GET", "/api/providers")).json[0].hasKey, true);
 });
 
 test("a bad key is refused with a clear message and nothing is stored", async () => {
@@ -777,8 +901,8 @@ test("Settings' Providers section is a grouped list that opens one page per prov
   assert.match(html, /\["On", found\.filter/);
   assert.match(html, /"\/api\/settings\/default-provider"/);
   assert.match(html, /"\/api\/providers\/" \+ p\.id, \{ enabled: on \}/);
-  // The per-provider Remove control is gone (#179). Add provider (#176) is a button beside the search that opens a dialog and posts to the route.
-  assert.doesNotMatch(html, /Click again to remove|send\("DELETE", "\/api\/providers\/" \+ p\.id\)/);
+  // The per-provider Remove control is gone (#179); only a key can be removed from a page (#362). Add provider (#176) is a button beside the search that opens a dialog and posts to the route.
+  assert.doesNotMatch(html, /Click again to remove(?! the key)|send\("DELETE", "\/api\/providers\/" \+ p\.id\)/);
   assert.match(html, /<button id="provider-add-open" class="primary" type="button" aria-haspopup="dialog">Add provider<\/button>/);
   assert.match(html, /send\("POST", "\/api\/providers", body\)/);
   // The first-run steps still link to #provider-form, which no element has now, so it opens Providers.

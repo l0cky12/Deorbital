@@ -59,3 +59,7 @@ export function runProcess(
     child.stdin.end(opts.stdin ?? "");
   });
 }
+
+/** This process's environment with one variable set, for a CLI told to use a stored key. Left alone, a CLI inherits the environment as it is. */
+export const envWith = (name: string, value: string | undefined): NodeJS.ProcessEnv | undefined =>
+  value === undefined ? undefined : { ...process.env, [name]: value };

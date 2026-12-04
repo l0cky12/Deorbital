@@ -282,6 +282,10 @@ export function createWebServer(deps: WebDeps): Server {
     } else if ((m = at("DELETE", `/api/providers/${ID}`))) {
       settings.removeProvider(owner, m[1] as ProviderId);
       json(res, 200, { removed: m[1] });
+    } else if ((m = at("PUT", `/api/providers/${ID}/key`))) {
+      json(res, 200, await settings.setProviderKey(owner, m[1] as ProviderId, await readJson(req), abortOnClose(res)));
+    } else if ((m = at("DELETE", `/api/providers/${ID}/key`))) {
+      json(res, 200, settings.clearProviderKey(owner, m[1] as ProviderId));
     } else if ((m = at("PUT", `/api/providers/${ID}/default-model`))) {
       json(res, 200, settings.setDefaultModel(owner, m[1] as ProviderId, await readJson(req)));
     } else if ((m = at("DELETE", `/api/providers/${ID}/default-model`))) {

@@ -102,7 +102,8 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Deorbital has no runtime 
 2. Open <http://127.0.0.1:3000>, which takes you to the sign-in page, enter the code and choose a password of 12 to 128 characters. With no bots yet, the page then shows two steps.
 3. **Add a provider** in Settings. Pick one:
    - **OpenRouter**: paste an API key. Deorbital checks it with OpenRouter, then stores it encrypted. It is never shown again.
-   - **Claude CLI** or **Codex CLI**: install the tool and sign in to it first. Deorbital runs `claude` or `codex` from your `PATH` and uses that login. Set `DEORBITAL_CLAUDE_COMMAND` or `DEORBITAL_CODEX_COMMAND` to use another command.
+   - **Claude CLI** or **Codex CLI**: install the tool and sign in to it first. Deorbital runs `claude` or `codex` from your `PATH` and uses that login. Set `DEORBITAL_CLAUDE_COMMAND` or `DEORBITAL_CODEX_COMMAND` to use another command. To run on an API key instead, open the provider's page in Settings and add one under Connection.
+   - **Change a key later.** On a provider's page, Connection adds, replaces or removes its API key, for all three kinds. Only the last four characters show. `PUT /api/providers/<id>/key` with `{"apiKey": "..."}` stores a key after checking it, and `DELETE /api/providers/<id>/key` removes it. Removing an OpenRouter key keeps the provider, and its bots stop with a message that it needs a key. A stored Claude or Codex key is used as `ANTHROPIC_API_KEY` or `CODEX_API_KEY`, and wins over the login on the machine. Remove it to go back to that login.
    - **No key yet?** See [Try it with no API key](#try-it-with-no-api-key).
 4. **Create a bot** on the chat page with the **Add a bot** button: a name, an optional chat color, instructions, a provider and model. A new bot gets every tool and every skill in the skills folder.
 5. Go back to the chat page and send a message.
@@ -161,6 +162,7 @@ All are optional.
 | `DEORBITAL_PUBLIC_URL` | the address of the request | The address your browser reaches Deorbital at, such as `https://deorbital.example.com`. Signing in to a remote MCP server sends your browser back to `<this address>/api/mcp/sign-in/callback`. Set it behind a proxy or on HTTPS. Only the scheme, host and port are used. |
 | `DEORBITAL_SEARCH_URL` | built in | A SearXNG-compatible search address, such as `https://searx.example/search`, used in place of the built-in DuckDuckGo search. |
 | `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. The [stand-in provider](#try-it-with-no-api-key) uses it. |
+| `DEORBITAL_ANTHROPIC_URL`, `DEORBITAL_OPENAI_URL` | Anthropic, OpenAI | Base URLs used to check a Claude or Codex API key before it is stored. |
 | `DEORBITAL_SYSTEMD_RESTART` | off | Set to `1` in a systemd unit that has `Restart=always`, to turn on the [update button](#updating). |
 | `DEORBITAL_RELEASES_URL` | the project's releases | Where Settings looks for a newer release, for the "New version available" link and the [update button](#updating). |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |

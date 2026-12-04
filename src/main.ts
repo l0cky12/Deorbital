@@ -120,6 +120,7 @@ const providers = createProviders(db, vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
   codexCommand: env.DEORBITAL_CODEX_COMMAND,
   openRouter: env.DEORBITAL_OPENROUTER_URL ? { baseUrl: env.DEORBITAL_OPENROUTER_URL } : undefined,
+  keyCheck: { anthropicBaseUrl: env.DEORBITAL_ANTHROPIC_URL, openaiBaseUrl: env.DEORBITAL_OPENAI_URL },
 });
 const privateNetworks = env.DEORBITAL_ALLOW_PRIVATE_NETWORKS === "1";
 const memories = createMemories(db);
