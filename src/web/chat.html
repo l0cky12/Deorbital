@@ -521,7 +521,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pv.grow > textarea { flex: 1 1 auto; min-height: 10lh; resize: none; }
   .pv-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .pv-field + .pv-field { margin-top: 16px; }
-  #panel-form [aria-invalid="true"] { border-color: var(--error-text); }
   /* On its page the colors get a line of their own under None, so eight fit in one row at the panel's starting width. */
   .pv .swatches { --chip: 32px; display: grid; grid-template-columns: repeat(auto-fill, var(--chip)); margin-top: 8px; }
   .pv .swatch.none { grid-column: 1 / -1; justify-self: start; }
@@ -532,6 +531,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #panel-name { width: 100%; max-width: 100%; min-height: 36px; padding: 5px 12px; border-color: var(--line); background: transparent; text-align: center; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 600; }
   #panel-name:hover:not(:disabled) { border-color: var(--muted); }
   #panel-name:focus-visible { border-color: var(--line); background: var(--surface); outline-offset: 0; }
+  #panel-form [aria-invalid="true"]:is(*, :hover, :focus-visible) { border-color: var(--error-text); } /* after the name's own states, so a flagged name shows it too */
   @supports (field-sizing: content) { #panel-name { width: auto; min-width: 12ch; field-sizing: content; } } /* the box hugs the name, so its edge and its hit area are the name's */
   /* The settings, in groups: a row names one, shows what it is set to, and opens it. */
   .pg-label { margin: 0 0 8px; padding: 0 4px; font-size: 13px; line-height: 20px; font-weight: 400; color: var(--muted); }
@@ -1986,6 +1986,7 @@ const providerOption = (p) => new Option(p.name + " (" + (PROVIDER_LABEL[p.kind]
 function showBackupModel(b) {
   b.model.disabled = !b.provider.value;
   b.model.required = !!b.provider.value;
+  if (!b.provider.value) b.model.removeAttribute("aria-invalid"); // no backup: an empty model is no longer a problem
 }
 /** Offers None and `providers` for the backup, and shows the bot's backup. A backup whose provider left the list stays shown, so saving something else keeps it. */
 function fillBackup(b, providers, stored) {
@@ -2936,7 +2937,7 @@ document.addEventListener("keydown", (e) => {
     openPalette();
   } else if (e.key === "Escape" && pop) {
     closePop(true);
-  } else if (e.key === "Escape" && panelPage() !== "home" && $("bot-panel").contains(document.activeElement)) {
+  } else if (e.key === "Escape" && !e.isComposing && panelPage() !== "home" && $("bot-panel").contains(document.activeElement)) {
     showPanelPage("home", true);
   } else if (e.key === "Escape" && document.body.classList.contains("nav-open")) {
     setNav(false);

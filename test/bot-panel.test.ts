@@ -136,7 +136,7 @@ test("each setting on the list opens its own page in the panel, Back and Escape 
   assert.deepEqual(pages, ["home", "description", "instructions", "model", "backup", "color"]);
   assert.deepEqual([...opens].sort(), pages.filter((p) => p !== "home").sort(), "every page has a row that opens it");
   assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color" \};/);
-  assert.match(PAGE, /e\.key === "Escape" && panelPage\(\) !== "home"/, "Escape goes back to the list before it closes the drawer");
+  assert.match(PAGE, /e\.key === "Escape" && !e\.isComposing && panelPage\(\) !== "home"/, "Escape goes back to the list before it closes the drawer, unless it is ending a composition");
 });
 
 test("Save cannot send a second request while one is on its way", () => {
@@ -151,6 +151,8 @@ test("Save shows only once a field differs from the bot, beside one status line,
   assert.match(PAGE, /if \(text === "Saved\."\) panelNoteTimer = setTimeout/, "Saved. goes away by itself");
   assert.match(PAGE, /const bad = \$\("panel-fields"\)\.querySelector\("input:invalid, select:invalid, textarea:invalid"\);/);
   assert.match(PAGE, /panelSay\("Fill in " \+ bad\.labels\[0\]\.textContent \+ " to save\.", "error"\);/, "the bar names the empty field, not the browser's bubble");
+  assert.match(PAGE, /for \(const field of \$\("panel-form"\)\.querySelectorAll\("\[aria-invalid\]"\)\) field\.removeAttribute\("aria-invalid"\);/, "another bot starts with no field flagged");
+  assert.match(PAGE, /if \(!b\.provider\.value\) b\.model\.removeAttribute\("aria-invalid"\);/, "a backup set to None drops the flag on its model");
 });
 
 type Fields = { name: string; description: string; instructions: string; providerId: string; model: string; color: string | null; backupProviderId?: string | null; backupModel?: string | null };
