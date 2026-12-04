@@ -13,6 +13,8 @@
     "reset-password": "node --disable-warning=ExperimentalWarning src/auth/reset-password.ts",
     "typecheck": "tsc",
     "pr-ready": "node --disable-warning=ExperimentalWarning scripts/pr-ready.ts",
+    "bench:search": "node --disable-warning=ExperimentalWarning bench/profile-search.mjs",
+    "bench:stream": "node --disable-warning=ExperimentalWarning bench/profile-stream.mjs",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
   },
   "devDependencies": {
