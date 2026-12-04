@@ -5,10 +5,10 @@ import type { BotId, Bots } from "../bots/bots.ts";
 import { MAX_MESSAGE_CHARS, type Chat } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
-import { freshTimestampMs, signaturesMatch, TIMESTAMP_TOLERANCE_MS } from "../devices/link-signature.ts";
 import { isRecord } from "../providers/types.ts";
 import type { Queue } from "../queue/queue.ts";
 import { HttpError, parseJson } from "./http.ts";
+import { freshTimestampMs, signaturesMatch, TIMESTAMP_TOLERANCE_MS } from "./signature.ts";
 
 export const WAKE_SECRET_MIN_CHARS = 32;
 export const TIMESTAMP_HEADER = "x-deorbital-timestamp";

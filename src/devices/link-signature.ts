@@ -1,7 +1,10 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { signaturesMatch } from "../web/signature.ts";
 
-// The link's wire format, shared by the server and the laptop client (`client/`). It uses node:crypto only, so the
-// client imports it without pulling in the server.
+export { freshTimestampMs, signaturesMatch, TIMESTAMP_TOLERANCE_MS } from "../web/signature.ts";
+
+// The link's wire format, shared by the server and the laptop client (`client/`). It uses node:crypto and
+// `src/web/signature.ts` only, so the client imports it without pulling in the server.
 
 export type LinkDirection = "to-server" | "to-laptop";
 
@@ -14,9 +17,6 @@ export const SIGNATURE_HEADER = "x-deorbital-signature";
 export const SEQUENCE_HEADER = "x-deorbital-sequence";
 export const HELLO_HEADER = "x-deorbital-hello";
 
-/** How far a signed timestamp may be from the receiver's clock, either way. */
-export const TIMESTAMP_TOLERANCE_MS = 5 * 60_000;
-
 /**
  * The signature on one link message: `sha256=` and the hex HMAC-SHA256, under the laptop's key, of
  * `deorbital-link/1\n<direction>\n<deviceId>\n<seq>\n<timestamp>\n` and then the body. The direction stops a message
@@ -25,21 +25,6 @@ export const TIMESTAMP_TOLERANCE_MS = 5 * 60_000;
  */
 export function signLink(secret: string, e: LinkEnvelope, body: Buffer | string): string {
   return "sha256=" + createHmac("sha256", secret).update(`deorbital-link/1\n${e.direction}\n${e.deviceId}\n${e.seq}\n${e.timestamp}\n`).update(body).digest("hex");
-}
-
-/** True when two signature strings are equal. The comparison takes the same time wherever they differ. */
-export function signaturesMatch(given: string, expected: string): boolean {
-  const [a, b] = [Buffer.from(given), Buffer.from(expected)];
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-/**
- * A signed timestamp in milliseconds, or undefined when it is not whole seconds since 1970 or is further from `now`
- * than the tolerance, either way.
- */
-export function freshTimestampMs(timestamp: string, now: Date): number | undefined {
-  const at = /^[0-9]{1,15}$/.test(timestamp) ? Number(timestamp) * 1000 : NaN;
-  return Math.abs(now.getTime() - at) <= TIMESTAMP_TOLERANCE_MS ? at : undefined;
 }
 
 /** One message from the server to a laptop, as the stream carries it. `body` is JSON text, and the signature covers its bytes. */
