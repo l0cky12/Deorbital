@@ -16,7 +16,6 @@ import { createDevices, type DeviceId, type Devices } from "../src/devices/devic
 import { COMPUTER_TOOL, createLink, LinkError, type Link, type LinkErrorCode, type LinkSession } from "../src/devices/link.ts";
 import { HELLO_HEADER, linkHeaders, parseHello, readFrame, SEQUENCE_HEADER, SIGNATURE_HEADER, signLink, TIMESTAMP_HEADER, type LinkFrame } from "../src/devices/link-signature.ts";
 import { createMemories } from "../src/memory/memory.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -72,7 +71,6 @@ async function start(): Promise<void> {
     approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
-    aboutMe: createAboutMe(db),
     devices: createDevicesApi({ devices, link, secrets: { names: () => [], set() {}, remove: () => false } }),
     link: createLinkApi({ db, devices, link, now: () => clock, pingTimeoutMs: PING_TIMEOUT_MS }),
     assets: loadAssets(),

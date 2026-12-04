@@ -272,6 +272,24 @@ test("lose: a refresh that finishes after the owner disconnected stores nothing"
   assert.equal(tokens.has(LOCAL_OWNER, f.url), false, "the refresh brought the deleted sign-in back");
 });
 
+test("renew failed: a sign-in server that is down keeps the row connected and says why, and the next call that works clears it", async () => {
+  let down = false;
+  const f = await fixture({ tokenStatus: () => (down ? 503 : undefined) });
+  const { mcp, signIn, stored } = await app();
+  const pair = signIn(f);
+  assert.equal((await mcp.add(LOCAL_OWNER, { name: "rx", url: f.url })).state, "connected");
+  f.expireAccess(pair.access);
+  down = true;
+
+  await assert.rejects(echo(mcp, "rx"), RenewFailed);
+  assert.deepEqual(mcp.status(LOCAL_OWNER), [{ name: "rx", url: f.url, state: "connected", message: "could not renew the sign-in: the sign-in server answered HTTP 503. Try again later", tools: 1 }], "the stored sign-in may still work, so the row stays connected");
+  assert.deepEqual(stored(f.url), pair, "nothing half-stored");
+
+  down = false;
+  await echo(mcp, "rx");
+  assert.deepEqual(mcp.status(LOCAL_OWNER).map((s) => [s.state, s.message]), [["connected", null]]);
+});
+
 test("lose: Disconnect deletes the stored row and the client id, the server says it needs a sign-in, and nothing further sends a token", async () => {
   const f = await fixture();
   const { db, mcp, signIn, tokens } = await app();

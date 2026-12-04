@@ -27,7 +27,6 @@ import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const CHAT_PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
@@ -300,7 +299,7 @@ async function app(openRouterBase: string, tools: ToolName[], http: { allowPriva
   const chat = createChat(db, bots, providers, toolbox);
   const settings = createSettingsApi({ vault, bots, providers });
   const base = await listen(
-    createWebServer({ owner: LOCAL_OWNER, auth: noSignIn(db), bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }), search: createSearch(db), memories: createMemoriesApi({ memories: createMemories(db), bots }), aboutMe: createAboutMe(db), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
+    createWebServer({ owner: LOCAL_OWNER, auth: noSignIn(db), bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }), search: createSearch(db), memories: createMemoriesApi({ memories: createMemories(db), bots }), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
   );
   return { db, bot, chat, base };
 }

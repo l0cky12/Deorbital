@@ -11,7 +11,6 @@ import { createBots, type Bot } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
@@ -86,7 +85,6 @@ async function serve(providersBase = "http://127.0.0.1:1", owner: OwnerId = LOCA
       approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
       memories: createMemoriesApi({ memories: createMemories(db), bots }),
       search: createSearch(db),
-      aboutMe: createAboutMe(db),
       assets: {},
       allowedHosts: ["127.0.0.1"],
     }),

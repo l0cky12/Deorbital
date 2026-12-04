@@ -17,3 +17,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 url = "2"
+# The same versions Tauri already builds on: GIO's D-Bus client for notifications, JSON for the page's answer.
+gtk = "0.18"
+serde_json = "1"
