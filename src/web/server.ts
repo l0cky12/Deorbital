@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { BotId, Bots } from "../bots/bots.ts";
-import { requestBytes, type AttachmentInput } from "../chat/attachments.ts";
 import { ChatError, type Chat, type ConversationId, type Message } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
@@ -58,8 +57,9 @@ export type WebDeps = {
   allowedHosts: readonly string[];
 };
 
-const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502 };
+const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, too_large: 413, empty_reply: 502 };
 const ID = "([0-9a-f-]{36})";
+const UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 /** An import carries whole conversations, so it may be far larger than any other request. */
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
 
@@ -90,16 +90,11 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-/** Files arrive as `{ name, data }` with `data` in base64. Their size and type are checked by the chat. */
-function parseAttachments(value: unknown): AttachmentInput[] {
+/** The paths `POST .../attachments` answered with. The chat checks that each one is waiting for this conversation. */
+function parseAttachments(value: unknown): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new HttpError(400, "attachments must be a list");
-  return value.map((a) => {
-    if (!isRecord(a) || typeof a.name !== "string" || typeof a.data !== "string") {
-      throw new HttpError(400, "each attachment needs a name and base64 data");
-    }
-    return { name: a.name, data: Buffer.from(a.data, "base64") };
-  });
+  if (!Array.isArray(value) || !value.every((a) => typeof a === "string")) throw new HttpError(400, "attachments must be a list of file paths");
+  return value;
 }
 
 /** An abort signal that fires if the browser goes away before the response is finished. */
@@ -177,8 +172,19 @@ export function createWebServer(deps: WebDeps): Server {
     }
   }
 
-  async function messageBody(req: IncomingMessage, withFiles = false): Promise<{ content: string; attachments: AttachmentInput[] }> {
-    const body = await readJson(req, withFiles ? requestBytes(chat.limits) : undefined);
+  /** The name the browser gave the file, percent-encoded in `X-File-Name` so any name fits in a header. */
+  function uploadName(req: IncomingMessage): string {
+    const raw = req.headers["x-file-name"];
+    if (typeof raw !== "string" || raw === "") throw new HttpError(400, "send the file name in X-File-Name");
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      throw new HttpError(400, "X-File-Name is not valid");
+    }
+  }
+
+  async function messageBody(req: IncomingMessage, withFiles = false): Promise<{ content: string; attachments: string[] }> {
+    const body = await readJson(req);
     if (!isRecord(body) || typeof body.content !== "string") throw new HttpError(400, "content must be a string");
     return { content: body.content, attachments: withFiles ? parseAttachments(body.attachments) : [] };
   }
@@ -389,6 +395,27 @@ export function createWebServer(deps: WebDeps): Server {
       const id = m[1] as ConversationId;
       const { content, attachments } = await messageBody(req, true);
       await streamTurn(res, (opts) => chat.send(owner, id, content, { ...opts, attachments }));
+    } else if ((m = at("POST", `/api/conversations/${ID}/attachments`))) {
+      const declared = Number(req.headers["content-length"]);
+      if (declared > chat.limits.maxBytes) {
+        res.setHeader("Connection", "close"); // do not read the rest of a file that is already too big
+        throw new HttpError(413, `the file is larger than ${chat.limits.maxBytes} bytes`);
+      }
+      const id = m[1] as ConversationId;
+      const saved = await chat.stage(owner, id, uploadName(req), req);
+      // A file the browser never heard about cannot be sent or removed, so it must not stay waiting.
+      const drop = (): void => void chat.unstage(owner, id, saved.path);
+      if (res.closed || res.destroyed) return drop();
+      res.once("close", () => {
+        if (!res.writableFinished) drop();
+      });
+      json(res, 201, saved);
+    } else if ((m = at("GET", `/api/conversations/${ID}/attachments`))) {
+      json(res, 200, chat.staged(owner, m[1] as ConversationId));
+    } else if ((m = at("DELETE", `/api/conversations/${ID}/attachments`))) {
+      const removed = chat.unstage(owner, m[1] as ConversationId, url.searchParams.get("path") ?? "");
+      if (!removed) throw new HttpError(404, "no such attached file");
+      json(res, 200, { removed: true });
     } else if ((m = at("POST", `/api/conversations/${ID}/regenerate`))) {
       const id = m[1] as ConversationId;
       await streamTurn(res, (opts) => chat.regenerate(owner, id, opts));
@@ -415,8 +442,10 @@ export function createWebServer(deps: WebDeps): Server {
     }
   }
 
-  return createServer((req, res) => {
+  // Node ends any request still being received after 5 minutes. A 100 MB upload on a slow link needs longer.
+  return createServer({ requestTimeout: UPLOAD_TIMEOUT_MS }, (req, res) => {
     route(req, res).catch((err: unknown) => {
+      if (res.closed || res.destroyed) return; // the browser went away mid-request: nobody to answer, and not a bug
       if (res.headersSent) return void res.end();
       if (err instanceof HttpError) return json(res, err.status, { ...err.extra, error: err.message });
       if (err instanceof ImportRejected) return json(res, 400, { error: err.message });

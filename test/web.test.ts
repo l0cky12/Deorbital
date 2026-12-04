@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { createBots, type Bot } from "../src/bots/bots.ts";
-import { requestBytes } from "../src/chat/attachments.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
@@ -24,6 +23,9 @@ import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
+
+/** Lowered so a file just over it is a few bytes, not 100 MB. */
+const ATTACHMENT_LIMIT = 1024;
 
 const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
 
@@ -46,7 +48,7 @@ function build(dbPath: string) {
       return { text: await impl({ ...req, model: "stub" }) };
     },
   };
-  const chat = createChat(db, bots, providers);
+  const chat = createChat(db, bots, providers, undefined, { maxBytes: ATTACHMENT_LIMIT });
   return { db, vault, bots, chat };
 }
 
@@ -330,7 +332,7 @@ test("requests are refused for a foreign Host, a non-JSON body, an oversized bod
 
   const plain = await fetch(base + path, { method: "POST", headers: { "Content-Type": "text/plain" }, body: '{"content":"hi"}' });
   assert.equal(plain.status, 415);
-  assert.equal((await post(path, { content: "x".repeat(requestBytes(stack.chat.limits)) })).status, 413);
+  assert.equal((await post(path, { content: "x".repeat(300 * 1024) })).status, 413, "a message body has no room for file bytes");
   const bad = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{oops" });
   assert.equal(bad.status, 400);
   assert.equal(seenRequests.length, 0, "the bot was never run for a refused request");
@@ -349,31 +351,145 @@ test("search finds a stored message over HTTP, and bad input is a plain answer, 
   assert.equal((await fetch(base + "/api/search?q=" + "x".repeat(201))).status, 400);
 });
 
-test("files sent with a message are saved for the bot, listed on the message, and bad ones are refused", async () => {
+const upload = (id: string, name: string, body: BodyInit, headers: Record<string, string> = {}) =>
+  fetch(`${base}/api/conversations/${id}/attachments`, { method: "POST", headers: { "X-File-Name": encodeURIComponent(name), ...headers }, body });
+const stagedFolders = () => (existsSync(join(bot.workspacePath, "attachments")) ? readdirSync(join(bot.workspacePath, "attachments")) : []);
+
+test("the attachment limits name a count and a size, and no list of allowed types", async () => {
+  assert.deepEqual(await getJson("/api/attachment-limits"), { maxFiles: 5, maxBytes: ATTACHMENT_LIMIT });
+});
+
+test("a message sends the paths of uploaded files; the bot is told where they are and the transcript lists them", async () => {
   const id = await newConversation();
   const path = `/api/conversations/${id}/messages`;
-  const b64 = (text: string) => Buffer.from(text).toString("base64");
+  const saved = await (await upload(id, "sales.csv", "a,1\nb,2\n")).json();
 
-  const limits = await getJson("/api/attachment-limits");
-  assert.equal(limits.maxFiles, 5);
-  assert.ok(limits.extensions.includes(".csv") && !limits.extensions.includes(".sh"));
-
-  const res = await post(path, { content: "total?", attachments: [{ name: "sales.csv", data: b64("a,1\nb,2\n") }] });
+  const res = await post(path, { content: "total?", attachments: [saved.path] });
   assert.equal(res.status, 200);
   let done!: Event;
   for await (const e of events(res)) if (e.type === "done") done = e;
-  assert.deepEqual(done.user.attachments.map((a: any) => [a.name, a.size]), [["sales.csv", 8]]);
-  assert.ok(seenRequests[0]!.prompt.includes(done.user.attachments[0].path));
+  assert.deepEqual(done.user.attachments, [saved]);
+  assert.ok(seenRequests[0]!.prompt.includes(saved.path));
   const stored = await getJson(`/api/conversations/${id}/messages`);
-  assert.deepEqual(stored[0].attachments, done.user.attachments);
-  assert.equal(readFileSync(join(bot.workspacePath, done.user.attachments[0].path), "utf8"), "a,1\nb,2\n");
+  assert.deepEqual(stored[0].attachments, [saved]);
+  assert.equal(readFileSync(join(bot.workspacePath, saved.path), "utf8"), "a,1\nb,2\n");
 
   seenRequests.length = 0;
-  assert.equal((await post(path, { content: "x", attachments: [{ name: "run.sh", data: b64("echo hi") }] })).status, 400);
-  assert.equal((await post(path, { content: "x", attachments: [{ name: "big.txt", data: b64("x".repeat(limits.maxBytes + 1)) }] })).status, 400);
+  assert.equal((await post(path, { content: "x", attachments: [saved.path] })).status, 400, "a file already sent is not waiting any more");
+  assert.equal((await post(path, { content: "x", attachments: ["attachments/00000000/none.txt"] })).status, 400);
   assert.equal((await post(path, { content: "x", attachments: "nope" })).status, 400);
-  assert.equal((await post(path, { content: "x", attachments: [{ name: "a.txt" }] })).status, 400);
-  assert.equal(seenRequests.length, 0, "the bot was never run for a refused file");
+  assert.equal((await post(path, { content: "x", attachments: [{ name: "a.txt", data: "eA==" }] })).status, 400, "file bytes no longer ride in the message");
+  assert.equal(seenRequests.length, 0, "the bot was never run for a refused message");
+});
+
+test("an uploaded file of any type is saved for the bot, not executable, and answered with its name, path and size", async () => {
+  const id = await newConversation();
+  for (const name of ["run.sh", "tool.exe", "noext", "clip.mp4", "backup.tar.gz"]) {
+    const res = await upload(id, name, Buffer.from("MZ\0data"));
+    assert.equal(res.status, 201, name);
+    const saved = await res.json();
+    assert.deepEqual([saved.name, saved.size], [name, 7]);
+    assert.match(saved.path, /^attachments\/[0-9a-f]{8}\/[^/]+$/);
+    const onDisk = join(bot.workspacePath, saved.path);
+    assert.equal(readFileSync(onDisk).length, 7);
+    assert.equal(statSync(onDisk).mode & 0o111, 0, "saved without any execute bit");
+  }
+  assert.equal(seenRequests.length, 0, "nothing was run");
+});
+
+test("an uploaded name that looks like a path stays one name inside its own folder", async () => {
+  const id = await newConversation();
+  for (const [sent, kept] of [["../../escape.txt", "escape.txt"], ["..\\win.txt", "win.txt"], [".hidden", "hidden"]] as const) {
+    const saved = await (await upload(id, sent, "x")).json();
+    assert.equal(saved.name, kept);
+    assert.equal(saved.path.split("/").length, 3);
+    assert.ok(existsSync(join(bot.workspacePath, saved.path)));
+  }
+  assert.equal((await upload(id, "x", "x", { "X-File-Name": "%E0%A4%A" })).status, 400, "a broken name is refused");
+});
+
+test("a file at the limit is saved and one byte over is refused, with the partial file removed", async () => {
+  const id = await newConversation();
+  assert.equal((await upload(id, "fits.bin", Buffer.alloc(ATTACHMENT_LIMIT))).status, 201);
+  const kept = stagedFolders();
+
+  // No Content-Length, so the server only learns the size by counting what arrives.
+  const chunks = new ReadableStream({
+    start(c) {
+      c.enqueue(Buffer.alloc(ATTACHMENT_LIMIT / 2));
+      c.enqueue(Buffer.alloc(ATTACHMENT_LIMIT / 2 + 1));
+      c.close();
+    },
+  });
+  const streamed = await fetch(`${base}/api/conversations/${id}/attachments`, {
+    method: "POST",
+    headers: { "X-File-Name": "big.bin" },
+    body: chunks,
+    duplex: "half",
+  } as RequestInit);
+  assert.equal(streamed.status, 413);
+  assert.match((await streamed.json()).error, /larger than 1024 bytes/);
+
+  const declared = await upload(id, "big.bin", Buffer.alloc(ATTACHMENT_LIMIT + 1));
+  assert.equal(declared.status, 413, "refused from the size the browser declared");
+  assert.deepEqual(stagedFolders(), kept, "no partial file or empty folder is left");
+});
+
+test("an empty file, an unknown conversation and a missing name are refused", async () => {
+  const id = await newConversation();
+  assert.equal((await upload(id, "empty.txt", Buffer.alloc(0))).status, 400);
+  assert.equal((await upload("00000000-0000-0000-0000-000000000000", "a.txt", "x")).status, 404);
+  const noName = await fetch(`${base}/api/conversations/${id}/attachments`, { method: "POST", body: "x" });
+  assert.equal(noName.status, 400);
+  assert.deepEqual(stagedFolders(), []);
+});
+
+test("an upload cut off part way leaves nothing behind", async () => {
+  const id = await newConversation();
+  await new Promise<void>((resolve, reject) => {
+    const url = new URL(`${base}/api/conversations/${id}/attachments`);
+    const req = request({ host: url.hostname, port: url.port, path: url.pathname, method: "POST", headers: { "X-File-Name": "half.bin", "Content-Length": "900" } });
+    req.on("error", () => {});
+    req.write(Buffer.alloc(300), (err) => {
+      if (err) return reject(err);
+      setTimeout(() => (req.destroy(), resolve()), 50);
+    });
+  });
+  for (let i = 0; i < 50 && stagedFolders().length > 0; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(stagedFolders(), []);
+});
+
+test("at most the per-message number of files can wait for a send, and removing one frees its place", async () => {
+  const id = await newConversation();
+  const { maxFiles } = stack.chat.limits;
+  const saved = [];
+  for (let n = 0; n < maxFiles; n++) saved.push(await (await upload(id, `f${n}.txt`, "x")).json());
+  const over = await upload(id, "one-too-many.txt", "x");
+  assert.equal(over.status, 400);
+  assert.match((await over.json()).error, /at most 5 files/);
+
+  const gone = await fetch(`${base}/api/conversations/${id}/attachments?path=${encodeURIComponent(saved[0].path)}`, { method: "DELETE" });
+  assert.equal(gone.status, 200);
+  assert.ok(!existsSync(join(bot.workspacePath, saved[0].path)));
+  assert.equal(stagedFolders().length, maxFiles - 1);
+  assert.equal((await fetch(`${base}/api/conversations/${id}/attachments?path=${encodeURIComponent(saved[0].path)}`, { method: "DELETE" })).status, 404);
+  assert.equal((await upload(id, "fits-now.txt", "x")).status, 201);
+});
+
+test("the files waiting for a message can be listed, so a reopened page can show them", async () => {
+  const id = await newConversation();
+  const [a, b] = [await (await upload(id, "a.txt", "x")).json(), await (await upload(id, "b.txt", "xy")).json()];
+  assert.deepEqual(await getJson(`/api/conversations/${id}/attachments`), [a, b]);
+  await (await post(`/api/conversations/${id}/messages`, { content: "go", attachments: [a.path, b.path] })).text();
+  assert.deepEqual(await getJson(`/api/conversations/${id}/attachments`), [], "sent files are no longer waiting");
+});
+
+test("a file uploaded in one conversation cannot be removed through another", async () => {
+  const [one, two] = [await newConversation(), await newConversation()];
+  const saved = await (await upload(one, "mine.txt", "x")).json();
+  const res = await fetch(`${base}/api/conversations/${two}/attachments?path=${encodeURIComponent(saved.path)}`, { method: "DELETE" });
+  assert.equal(res.status, 404);
+  assert.ok(existsSync(join(bot.workspacePath, saved.path)));
 });
 
 const patch = (path: string, body: unknown) =>
