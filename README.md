@@ -169,8 +169,6 @@ All are optional.
 | `DEORBITAL_RELEASES_URL` | the project's releases | Where Settings looks for a newer release, for the "New version available" link. |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
 
-The laptop client reads one more, `DEORBITAL_CLIENT_HOME`. See [The laptop client](#the-laptop-client).
-
 **Working on Deorbital.** Run `npm install` once, then `npm test` and `npm run typecheck`.
 
 ## Sign-in
@@ -338,76 +336,6 @@ A paired laptop keeps one stream open to Deorbital. The server sends it one acti
 - **Revoke** rejects the laptop's actions, tells it to stop, closes its stream, and refuses its next request.
 
 The kill switch and the check need a session. `GET /api/devices` also gives each laptop's `connection`: the hello it sent when its stream opened, or `null` when it is not connected. The Devices card shows the screen size, and the scale when the laptop sent one.
-
-## The laptop client
-
-`client/` is the program that runs on a laptop and carries out the [computer tool's](#computer-use) actions. It needs Node 22.18 or newer and no npm packages, and it runs on Linux with an X11 desktop and on Windows 10 and 11. It does not run on Wayland, which lets no program read the screen or send input to other programs without a portal, or on macOS.
-
-Both platforms run the same `node client/main.ts pair` and `node client/main.ts run`, send the same link messages and keep the same never-capture list. Only the way the client reads the screen and sends input differs.
-
-### On Linux
-
-**Install.** Copy this repository to the laptop, and install xdotool and ImageMagick:
-
-```
-sudo apt install xdotool imagemagick        # Debian or Ubuntu
-sudo dnf install xdotool ImageMagick        # Fedora
-```
-
-**Pair.** In Settings, under **Devices**, press **Pair a laptop**. On the laptop, run:
-
-```
-node client/main.ts pair https://deorbital.example.ts.net BCDF-GHJK --name "Work laptop"
-```
-
-The name defaults to the laptop's host name. The laptop's key goes in `device.json` in `~/.config/deorbital-client/` (or in `$XDG_CONFIG_HOME/deorbital-client/` when that is set, or in the folder named by `DEORBITAL_CLIENT_HOME`), readable by you only. Pairing again replaces it; revoke the old entry in the Devices card.
-
-**Run.** From a terminal on the laptop's desktop, as yourself and never as root:
-
-```
-node client/main.ts run
-```
-
-The client checks for xdotool and ImageMagick, X11 and a non-root user, and says what to fix if one is missing. It then opens the link and sends the platform and screen size. While it runs, a red bar at the top middle of the screen says the laptop is under remote control. Where the X server supports it, which nearly all do, the bar lets clicks through. The terminal prints each action as it is carried out. Screenshots are JPEG, scaled down to fit 1280 by 800, after each action, and input goes through xdotool at the screen point under the screenshot point.
-
-### On Windows
-
-**Install.** Install Node 22.18 or newer and copy this repository to the laptop. Nothing else is needed: the client uses Windows PowerShell 5.1, which every Windows 10 and 11 has. It runs one PowerShell script, `client/windows-helper.ps1`, for screenshots and input. The client loads that script into PowerShell's memory rather than running it as a file, so no execution policy blocks it, even one set by your organisation's Group Policy, and it changes no setting on the laptop.
-
-**Pair.** In Settings, under **Devices**, press **Pair a laptop**. In a terminal on the laptop, run:
-
-```
-node client\main.ts pair https://deorbital.example.ts.net BCDF-GHJK --name "Work laptop"
-```
-
-The laptop's key goes in `device.json` in `%APPDATA%\deorbital-client\` (or in the folder named by `DEORBITAL_CLIENT_HOME`). Pairing again replaces it; revoke the old entry in the Devices card.
-
-**Run.** From a terminal in your signed-in desktop session, as yourself and not as an administrator:
-
-```
-node client\main.ts run
-```
-
-The client checks for Windows PowerShell, then starts the helper, which takes a few seconds the first time because it compiles a small program. It then opens the link and sends the platform, the screen size in real pixels, and the display scale. The Devices card shows them as, for example, "Screen 1920 × 1200 at 150%", and the terminal says the same. Screenshots and clicks use real pixels at any display scale, so the screenshot is scaled to fit 1280 by 800 as on Linux. A red bar at the top middle of the primary screen says the laptop is under remote control. It stays on top, never takes the keyboard focus, and lets clicks through.
-
-Some things the client will not do, and says so instead of pretending the input arrived:
-
-- **An administrator.** The client refuses to start when run as administrator, and refuses to click or type into a window that runs as administrator, because Windows blocks that input from a normal program. A terminal you opened as administrator is one.
-- **The lock screen and permission prompts.** While the laptop is locked or a Windows permission prompt (UAC) is open, every action is refused, screenshots included. Unlock the laptop or answer the prompt.
-
-### Both platforms
-
-- **Never-capture list.** `never-capture.txt`, in the same folder as `device.json`, lists windows the bot must never see, one per line, such as `KeePassXC` or `My Bank`. A line matches a window whose title, class or program name contains it, ignoring case. On Windows the program name is the program's file name without `.exe`, such as `chrome`. The client paints the whole of a matching window black in every screenshot, refuses any click, double-click, move or scroll on it, and refuses typing and key presses while it has the keyboard. It never tells the server that window's title. Minimised windows and windows on another virtual desktop are not on screen, so they are not painted. Known gap on Linux: some window managers have an overview or window switcher that draws live thumbnails of windows, minimised ones included. The client does not black out those thumbnails yet, so a screenshot taken while one of these views is open can show a never-capture window. Which window managers do this has not been checked yet. To be safe, close a never-capture window, rather than minimising it, before the bot works. Changes apply to the next action. Pairing creates the file with a short explanation.
-- **Allowed apps.** Before each action the client looks up the window it reaches: the one on top at the point, or the one with the keyboard. It refuses the action when that window is not one of the bot's allowed apps, which the server sends with each action. This check is in shared client code (`client/steps.ts`), so Linux and Windows get the same check. On Windows the program is the program's file name without `.exe`, such as `chrome`.
-
-**Stop.** Any of these stops the action that is running, at once, and lets go of any key or button it held down:
-
-- **Ctrl+Alt+Shift+Esc** on the laptop stops the client. The client refuses to start if another program already uses that key.
-- **Ctrl+C** in the client's terminal does the same.
-- **Stop everything** in the Devices card stops the action, and the client stays connected for the next one.
-- **The link dropping**, or the server going away, stops the client. Run it again to reconnect.
-
-**Tests.** `npm run test:client` runs the suites for the platform it is on. On Linux it runs the client on a throwaway Xvfb display, at a free display number, and checks in an `xev` window's own log that each click, key and scroll arrived where it should. It needs `sudo apt install xvfb x11-utils xdotool imagemagick`. On Windows it does the same on the real desktop, in a window that logs the input it gets, so it moves the real mouse and types on the real keyboard: leave the laptop alone while it runs, and run it as a normal user, not as an administrator. The suites for the other platform skip themselves. A locked screen, a permission prompt and a window running as administrator cannot be made by a test, so those refusals are not covered by it.
 
 ## Computer use
 

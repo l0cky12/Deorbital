@@ -42,24 +42,6 @@ jobs:
       - run: npm test
         if: steps.project.outputs.present == 'true'
 
-  # The laptop client's tests run it on a throwaway Xvfb display and check in an xev window that the input arrived.
-  client:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb x11-utils xdotool imagemagick
-
-      - run: npm ci
-
-      - run: npm run test:client
-
   # Rust is pinned so a new stable release's clippy lints cannot turn
   # unrelated pull requests red.
   desktop:
