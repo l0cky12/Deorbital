@@ -460,9 +460,9 @@
    </div>
   </section>
 
-  <section class="sec" data-slug="fallback" data-words="retry retries backup another model out of retries" aria-labelledby="fallback-title" hidden>
+  <section class="sec" data-slug="fallback" data-words="retry retries backup another model out of retries bad key refused key" aria-labelledby="fallback-title" hidden>
     <h1 id="fallback-title" tabindex="-1">Fallback model</h1>
-    <p class="intro">A bot tries this model when its own provider has run out of retries.</p>
+    <p class="intro">A bot tries this model when its own provider has run out of retries or has refused its key.</p>
     <form id="fallback-form" autocomplete="off" data-name="the fallback model">
     <h2 class="card-label">Current fallback</h2>
     <div class="card">
@@ -1356,7 +1356,7 @@ function showFallback(fallback) {
   const mark = fallback && markFor(provider);
   $("fallback-current").replaceChildren(...(fallback
     ? [mark, el("span", { className: "prov-main" }, el("span", { className: "prov-name", textContent: provider ? provider.name : "A provider" }), el("span", { className: "help" }, el("code", { textContent: fallback.model })))]
-    : [el("span", { className: "help", textContent: "No fallback is set. When a bot's provider runs out of retries, the reply fails and you get an alert." })]));
+    : [el("span", { className: "help", textContent: "No fallback is set. When a bot's provider runs out of retries or refuses its key, the reply fails and you get an alert." })]));
   $("fallback-off").hidden = !fallback;
   const none = state.providers.length === 0;
   $("fallback-provider-label").hidden = none;

@@ -8,7 +8,7 @@ import type { ModelSelection } from "./types.ts";
  *
  * Invariant, checked on random chains in test/providers-model.test.ts ("a bot's backup is tried before the owner's
  * fallback"): when a model is exhausted, `providers.run` tries the bot's backup first and this fallback after it,
- * asks no model twice for one call, and moves on only for `Exhausted`. Any other error ends the chain.
+ * asks no model twice for one call, and moves on only for `Exhausted` and `Unauthorized`. Any other error ends the chain.
  */
 export function createFallbacks(db: DatabaseSync, vault: Vault) {
   return {
