@@ -70,8 +70,8 @@ Real captures of the app, taken by a script driving it in a headless browser, on
 
 | Creating a bot | The first message |
 | --- | --- |
-| <img src="docs/media/create-bot.png" alt="The chat page's New bot dialog filled in: name, instructions, provider, model" width="440"> | <img src="docs/media/first-message.png" alt="A chat with a bot, answered by the echoing stand-in provider" width="440"> |
-| A name, instructions, a provider and a model. | The stand-in provider echoes the message back. |
+| <img src="docs/media/create-bot.png" alt="The chat page's New bot dialog filled in: the new bot's face, name, chat color, instructions, provider, model" width="440"> | <img src="docs/media/first-message.png" alt="A chat with a bot, answered by the echoing stand-in provider" width="440"> |
+| A name, a chat color, instructions, a provider and a model. The face beside the name is the one the bot gets. | The stand-in provider echoes the message back. |
 
 | A chat | An approval prompt |
 | --- | --- |
@@ -108,7 +108,7 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Deorbital has no runtime 
    - **OpenRouter**: paste an API key. Deorbital checks it with OpenRouter, then stores it encrypted. It is never shown again.
    - **Claude CLI** or **Codex CLI**: install the tool and sign in to it first. Deorbital runs `claude` or `codex` from your `PATH` and uses that login. Set `DEORBITAL_CLAUDE_COMMAND` or `DEORBITAL_CODEX_COMMAND` to use another command.
    - **No key yet?** See [Try it with no API key](#try-it-with-no-api-key).
-4. **Create a bot** on the chat page with the **Add a bot** button: a name, instructions, a provider and model. A new bot gets every tool and every skill in the skills folder.
+4. **Create a bot** on the chat page with the **Add a bot** button: a name, an optional chat color, instructions, a provider and model. A new bot gets every tool and every skill in the skills folder.
 5. Go back to the chat page and send a message.
 
 Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits on the chat page, and its row in the bot list shows the count.

@@ -177,14 +177,36 @@ test("picking a color or None is an edit the panel sends, and an untouched color
   assert.deepEqual(plain(m.botChanges({ ...FIELDS, color: "blue" }, { ...FIELDS, color: "blue", name: "New" })), { name: "New" });
 });
 
-test("the bot panel has one color group: None first, then the eight colors, as radio buttons the keyboard can use", () => {
-  const panel = PAGE.slice(PAGE.indexOf('<aside id="bot-panel"'), PAGE.indexOf("</aside>", PAGE.indexOf('<aside id="bot-panel"')));
-  const group = panel.match(/<fieldset\b[^>]*\bid="panel-color"[^>]*>/)?.[0];
-  assert.ok(group, "the panel has a color group");
-  assert.match(group, /role="radiogroup"/);
-  const radios = [...panel.matchAll(/<input\b[^>]*\bname="panel-color"[^>]*>/g)].map((x) => x[0]);
-  assert.deepEqual(radios.map((r) => r.match(/\bvalue="([^"]*)"/)?.[1]), ["", ...BOT_COLORS]);
-  assert.ok(radios.every((r) => /type="radio"/.test(r)));
+for (const [where, open, close, id] of [
+  ["bot panel", '<aside id="bot-panel"', "</aside>", "panel-color"],
+  ["new-bot dialog", '<dialog id="bot-dialog"', "</dialog>", "bot-color"],
+] as const) {
+  test(`the ${where} has one color group: None first and checked, then the eight colors, as radio buttons the keyboard can use`, () => {
+    const part = PAGE.slice(PAGE.indexOf(open), PAGE.indexOf(close, PAGE.indexOf(open)));
+    const group = part.match(new RegExp(`<fieldset\\b[^>]*\\bid="${id}"[^>]*>`))?.[0];
+    assert.ok(group, `the ${where} has a color group`);
+    assert.match(group, /role="radiogroup"/);
+    const radios = [...part.matchAll(new RegExp(`<input\\b[^>]*\\bname="${id}"[^>]*>`, "g"))].map((x) => x[0]);
+    assert.deepEqual(radios.map((r) => r.match(/\bvalue="([^"]*)"/)?.[1]), ["", ...BOT_COLORS]);
+    assert.ok(radios.every((r) => /type="radio"/.test(r)));
+    assert.match(radios[0]!, /\schecked\b/, "None is the starting pick");
+  });
+}
+
+test("on the light theme picked in Appearance or by the device, each color chip has an edge that reaches 3:1; dark needs none", () => {
+  assert.match(PAGE, /:where\(:root:not\(\[data-theme="dark"\]\)\) \.swatch:not\(\.none\) \.chip \{[^}]*--edge: color-mix\(in srgb, var\(--c\) 60%, var\(--text\)\);[^}]*box-shadow: inset 0 0 0 1px var\(--edge\)/);
+  assert.doesNotMatch(PAGE, /prefers-color-scheme[^\n]*\.swatch/, "the edge follows data-theme, which Settings > Appearance sets, not the device alone");
+});
+
+test("in forced colors every color chip has a CanvasText edge, so a pale color shows on any palette", () => {
+  assert.match(PAGE, /@media \(forced-colors: active\) \{[^\n]*\.swatch:not\(\.none\) \.chip \{ box-shadow: inset 0 0 0 1px CanvasText; \}/);
+});
+
+test("no swatch rule outside forced colors sets an outline on a chip, so the forced-colors outline always marks the pick", () => {
+  const css = PAGE.slice(PAGE.indexOf("<style>"), PAGE.indexOf("</style>")).replace(/@media \(forced-colors: active\) \{[^\n]*\}\s*\}/g, "");
+  const chipRules = [...css.matchAll(/([^{}\n]*\.swatch[^{}\n]*\.chip[^{}\n]*)\{([^}]*)\}/g)];
+  assert.ok(chipRules.length > 0, "there are chip rules to check");
+  for (const [, selector, body] of chipRules) assert.doesNotMatch(body!, /outline/, `${selector!.trim()} sets an outline`);
 });
 
 test("the chat header keeps the bot's mark on a phone too, so its color shows there", () => {

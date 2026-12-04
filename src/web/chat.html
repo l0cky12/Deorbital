@@ -32,7 +32,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   [hidden] { display: none !important; }
   .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
   .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sr, :is(#bot-form-earlier, #bot-form-status):empty { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   #app { display: flex; height: 100%; }
   #welcome { display: none; height: 100%; overflow-y: auto; flex-direction: column; }
@@ -418,9 +418,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .sk, .msg.pending .body::after { animation: none; }
     #sidebar, .brand-link .go { transition: none; }
   }
-  /* The bot form: one dialog for a new bot. Rows stack, name over control, so the 520px dialog never needs a second layout. */
-  #bot-form { flex: 1 1 auto; }
-  #bot-scroll, #panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  /* The bot panel's rows, name over control. The new-bot dialog shares their label, help and select parts. */
+  #panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .bf-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
   .bf-row + .bf-row { border-top: 1px solid var(--line); }
   .bf-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
@@ -430,21 +429,67 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bf-count { text-align: right; font-variant-numeric: tabular-nums; }
   .bf-select { position: relative; display: block; min-width: 0; }
   .bf-select > select { appearance: none; padding-right: 36px; cursor: pointer; }
+  .bf-select > :is(select, input) { text-overflow: ellipsis; }
   .bf-select > .i { position: absolute; top: 50%; right: 12px; translate: 0 -50%; pointer-events: none; color: var(--muted); }
   .bf-select > input::-webkit-calendar-picker-indicator { display: none !important; }
   .bf-select > input { padding-right: 36px; }
   .bf-select.combo > .i { pointer-events: auto; cursor: pointer; } /* the field takes typing; the chevron lists the models */
-  #bot-form-status, #panel-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
-  #bot-form-status:empty, #panel-status:empty { display: none; }
-  #bot-form-status.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
+  #bot-form-status, #bot-form-earlier, #panel-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
+  #panel-status:empty { display: none; }
+  #bot-form-status.error, #bot-form-earlier.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
   #bot-form-status a { color: var(--text); }
   :is(#bot-form, #panel-form) .bf-help a { color: var(--text); }
-  /* The chat color picker in the bot panel: None, then the eight bot identity colors. The checked one has a ring in the text color, so it
-     does not depend on telling colors apart. */
+  /* The new-bot dialog: the face the bot will get beside its name, then the other fields. The head and the buttons stay put, and only the middle scrolls
+     when the window is short. Provider and Model sit side by side when both fit at 200px. */
+  #bot-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+  #bot-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #bot-form .dialog-head { flex: none; margin: 0; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); }
+  #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px; scroll-padding-block: 24px; }
+  /* Inside the scroll area, not around it: a fieldset does not hand a flexed height on to what it holds, so wrapped around the scroll area
+     it would let the fields run under the buttons on a short window. */
+  #bot-fields { display: flex; flex-direction: column; gap: 24px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .nb-who { display: flex; align-items: start; gap: 16px; }
+  .nb-who > .nb-field { flex: 1 1 auto; }
+  #bot-face { flex: none; }
+  #bot-face .avatar { width: 96px; height: 96px; margin: -4px; }
+  #bot-face .body { transition: fill .2s ease-out, stroke .2s ease-out; }
+  .nb-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+  .nb-field :is(input, select, textarea) { width: 100%; min-height: 40px; }
+  .nb-field textarea { min-height: calc(4lh + 16px); resize: vertical; overflow-x: hidden; }
+  .nb-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px 16px; align-items: start; }
+  /* The dialog is as tall as its fields and sits in the middle of the window, so a hint that grew from "Loading models…" to the two-line
+     count would move the whole dialog. On a phone the dialog already fills the window, so nothing moves. */
+  #bot-model-hint { min-height: 2lh; }
+  /* The status lines head the scroll area, over the fields they are about, so a long error scrolls with them instead of pushing the
+     dialog past the window. Empty, they are hidden like .sr (top of this sheet), so they stay live regions. */
+  #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 0 24px; overflow-wrap: anywhere; }
+  /* A late create result's line can be scrolled away, so a short copy sits by the buttons, which stay put. Screen readers have the line. */
+  #bot-form-note { flex: 1 1 0; min-width: 0; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--muted); }
+  #bot-form-note.error { color: var(--error-text); }
+  #bot-form-note:empty { display: none; }
+  #bot-form .dialog-actions { flex: none; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
+  @media (max-width: 479.98px) {
+    #bot-form .dialog-head { padding-left: 16px; }
+    #bot-scroll { padding: 16px; scroll-padding-block: 16px; }
+    #bot-fields { gap: 16px; }
+    .nb-pair { row-gap: 16px; }
+    #bot-model-hint { min-height: 0; }
+    .nb-who { gap: 12px; }
+    #bot-face .avatar { width: 64px; height: 64px; }
+    #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 0 16px; }
+    #bot-form .dialog-actions { padding: 12px 16px; }
+    #bot-form-note { flex-basis: 100%; } /* too narrow to share the row with the buttons */
+  }
+  @media (prefers-reduced-motion: reduce) { #bot-face .body { transition: none; } }
+  /* The chat color picker in the bot panel and the new-bot dialog: None, then the eight bot identity colors. The checked one has a ring in
+     the text color, so it does not depend on telling colors apart. On the light theme, each color has an edge mixed toward the text color, so
+     yellow on white still reaches 3:1; on dark every color already does. The edge is a shadow, so forced colors' outline still marks the pick,
+     and in forced colors the edge is CanvasText, whatever the palette. */
   .swatches { display: flex; flex-wrap: wrap; gap: 12px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .swatch { position: relative; display: block; border-radius: 8px; cursor: pointer; }
-  .bf-row .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+  :is(.bf-row, .nb-field) .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
   .swatch .chip { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 8px; background: var(--c); }
+  :where(:root:not([data-theme="dark"])) .swatch:not(.none) .chip { --edge: color-mix(in srgb, var(--c) 60%, var(--text)); box-shadow: inset 0 0 0 1px var(--edge); }
   .swatch.none .chip { padding: 0 12px; border: 1px solid var(--line); background: var(--surface); }
   .swatch input[value="red"] + .chip { --c: var(--bot-1); }
   .swatch input[value="orange"] + .chip { --c: var(--bot-2); }
@@ -456,9 +501,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
   @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #send:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; } #input { border-block-color: Canvas; } #field.scrolled #input { border-top-color: CanvasText; } #field.more #input { border-bottom-color: CanvasText; } }
-  @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
+  @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:not(.none) .chip { box-shadow: inset 0 0 0 1px CanvasText; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
-  /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
+  /* The bot panel: the open bot's fields, in the rows above. It sits on the right of the thread, a drag on its
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
   #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 12px 16px 16px; background: var(--bg); }
@@ -732,32 +777,57 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 </dialog>
 
 <dialog id="bot-dialog" aria-labelledby="bot-form-title">
-  <form id="bot-form" class="dialog-body" autocomplete="off">
+  <form id="bot-form" autocomplete="off">
     <div class="dialog-head">
       <h2 id="bot-form-title">New bot</h2>
       <button id="bot-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div id="bot-scroll">
-      <div class="bf-row">
-        <div class="bf-name"><label for="bot-name">Name</label><p class="bf-help">A workspace folder is created for the bot automatically.</p></div>
-        <input id="bot-name" required maxlength="80">
-      </div>
-      <div class="bf-row">
-        <div class="bf-name"><label for="bot-instructions">Instructions</label><p class="bf-help">This bot reads these before every reply.</p></div>
-        <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea>
-      </div>
-      <div class="bf-row">
-        <div class="bf-name"><label for="bot-provider">Provider</label></div>
-        <span class="bf-select"><select id="bot-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-      </div>
-      <div class="bf-row">
-        <div class="bf-name"><label for="bot-model">Model</label><p id="bot-model-hint" class="bf-help"></p></div>
-        <span class="bf-select combo"><input id="bot-model" required list="bot-models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-        <datalist id="bot-models"></datalist>
-      </div>
+      <p id="bot-form-earlier" role="status"></p>
+      <p id="bot-form-status" role="status" tabindex="-1"></p>
+      <fieldset id="bot-fields">
+        <div class="nb-who">
+          <div id="bot-face" aria-hidden="true"></div>
+          <div class="nb-field">
+            <div class="bf-name"><label for="bot-name">Name</label><p id="bot-name-help" class="bf-help">A workspace folder is created for the bot automatically.</p></div>
+            <input id="bot-name" required maxlength="80" aria-describedby="bot-name-help">
+          </div>
+        </div>
+        <div class="nb-field">
+          <div class="bf-name"><span id="bot-color-label">Chat color</span><p id="bot-color-help" class="bf-help">Shows on the bot's mark in the sidebar and in its chat header. None picks one for you.</p></div>
+          <fieldset id="bot-color" class="swatches" role="radiogroup" aria-labelledby="bot-color-label" aria-describedby="bot-color-help">
+            <label class="swatch none"><input type="radio" name="bot-color" value="" checked><span class="chip">None</span></label>
+            <label class="swatch" title="Red"><input type="radio" name="bot-color" value="red" aria-label="Red"><span class="chip"></span></label>
+            <label class="swatch" title="Orange"><input type="radio" name="bot-color" value="orange" aria-label="Orange"><span class="chip"></span></label>
+            <label class="swatch" title="Yellow"><input type="radio" name="bot-color" value="yellow" aria-label="Yellow"><span class="chip"></span></label>
+            <label class="swatch" title="Green"><input type="radio" name="bot-color" value="green" aria-label="Green"><span class="chip"></span></label>
+            <label class="swatch" title="Teal"><input type="radio" name="bot-color" value="teal" aria-label="Teal"><span class="chip"></span></label>
+            <label class="swatch" title="Blue"><input type="radio" name="bot-color" value="blue" aria-label="Blue"><span class="chip"></span></label>
+            <label class="swatch" title="Violet"><input type="radio" name="bot-color" value="violet" aria-label="Violet"><span class="chip"></span></label>
+            <label class="swatch" title="Pink"><input type="radio" name="bot-color" value="pink" aria-label="Pink"><span class="chip"></span></label>
+          </fieldset>
+        </div>
+        <div class="nb-field">
+          <div class="bf-name"><label for="bot-instructions">Instructions</label><p id="bot-instructions-help" class="bf-help">This bot reads these before every reply.</p></div>
+          <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer." aria-describedby="bot-instructions-help"></textarea>
+        </div>
+        <div class="nb-pair">
+          <div class="nb-field">
+            <label for="bot-provider">Provider</label>
+            <span class="bf-select"><select id="bot-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          </div>
+          <div class="nb-field">
+            <label for="bot-model">Model</label>
+            <span class="bf-select combo"><input id="bot-model" required list="bot-models" maxlength="200" placeholder="Pick or type a model" aria-describedby="bot-model-hint"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+            <datalist id="bot-models"></datalist>
+            <p id="bot-model-hint" class="bf-help"></p>
+          </div>
+        </div>
+      </fieldset>
     </div>
-    <p id="bot-form-status" role="status"></p>
+    <p id="bot-form-busy" class="sr" role="status"></p>
     <div class="dialog-actions">
+      <span id="bot-form-note" aria-hidden="true"></span>
       <button id="bot-cancel" type="button">Cancel</button>
       <button id="bot-submit" class="primary" type="submit">Create bot</button>
     </div>
@@ -1267,17 +1337,20 @@ const BOT_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "violet"
 const avatarToken = (color, n) => "--bot-" + (BOT_COLORS.includes(color) ? 1 + BOT_COLORS.indexOf(color) : 1 + ((n * 3) % 8));
 // bot color model: end
 function avatar(botId) {
+  const i = state.bots.findIndex((b) => b.id === botId);
+  return face(i >= 0 ? i : hashOf(botId), botOf(botId)?.color);
+}
+/** The face dealt to place `n` in the list, in `color`, or for None in the colour dealt with it. */
+function face(n, color) {
   const ns = "http://www.w3.org/2000/svg";
   const make = (tag, attrs) => {
     const node = document.createElementNS(ns, tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
     return node;
   };
-  const i = state.bots.findIndex((b) => b.id === botId);
-  const n = i >= 0 ? i : hashOf(botId);
   const shape = SHAPES[(n * 2) % SHAPES.length];
   const svg = make("svg", { class: "avatar", viewBox: "0 0 48 48", "aria-hidden": "true" });
-  svg.style.setProperty("--c", "var(" + avatarToken(botOf(botId)?.color, n) + ")");
+  svg.style.setProperty("--c", "var(" + avatarToken(color, n) + ")");
   for (const [tag, attrs] of shape.draw) svg.append(make(tag, { class: "body", "stroke-width": 0, ...attrs }));
   const [x, y] = shape.eyes;
   for (const dx of [-1, 8]) svg.append(make("ellipse", { class: "eye", cx: x + dx, cy: y, rx: 2.6, ry: 4.4, transform: "rotate(-12 " + (x + dx) + " " + y + ")" }));
@@ -1496,7 +1569,7 @@ function openBot(id) {
 }
 /** Fetches the bots again, and the rows of any new ones. A bot that is gone leaves the list. */
 async function reloadBots() {
-  state.bots = await (await api("/api/bots")).json();
+  state.bots = await readBots();
   await refreshSummaries(state.bots.filter((b) => !summaries.has(b.id)).map((b) => b.id));
 }
 /** A copy keeps the bot's instructions, model, tools and skills, under a name nobody has yet. */
@@ -1506,7 +1579,7 @@ async function duplicateBot(b) {
     let made = null;
     for (let tries = 1; !made; tries++) {
       // The names are read fresh each try: another tab may have taken one since this page loaded.
-      const taken = new Set((await (await api("/api/bots")).json()).map((x) => x.name));
+      const taken = new Set((await readBots()).map((x) => x.name));
       const body = { name: copyName(name, taken, 80), instructions, providerId, model, tools, skills };
       made = await sendJson("POST", "/api/bots", body).then((res) => res.json(), (err) => {
         if (tries >= 3 || !err.message.includes("already have a bot named")) throw err;
@@ -1745,7 +1818,7 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 
 // bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** What the server takes for a new bot. Every bot has every tool and skill. */
-const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, tools: [], skills: [] });
+const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), tools: [], skills: [] });
 /**
  * What an edit sends: only the fields that differ from the bot as it was when the form opened. A field you did not touch
  * is never in the request, so a change made elsewhere meanwhile is kept.
@@ -1778,7 +1851,7 @@ const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", cod
 const formOf = (prefix, status) => ({
   name: $(prefix + "-name"), instructions: $(prefix + "-instructions"), provider: $(prefix + "-provider"), model: $(prefix + "-model"),
   models: $(prefix + "-models"), hint: $(prefix + "-model-hint"), status: $(status), asked: 0,
-  colors: document.getElementById(prefix + "-color"), // only the panel has one: the dialog makes a bot with None
+  colors: $(prefix + "-color"),
 });
 const dialogForm = formOf("bot", "bot-form-status");
 const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description") };
@@ -1820,25 +1893,78 @@ function fillForm(f, providers, stored) {
     f.instructions.value = stored.instructions;
     f.provider.value = stored.providerId;
     f.model.value = stored.model;
-    if (f.colors) showColor(f, stored.color);
+    showColor(f, stored.color);
     if (f.provider.value !== stored.providerId) throw new Error("its provider is not in your list");
   }
   f.provider.disabled = providers.length === 0;
 }
+/** The new bot's place in the list: it gets the face dealt to that place, in the colour picked so far. */
+let newBotAt = 0;
+const pickedColor = () => dialogForm.colors.querySelector("input:checked").value;
+const placeNewFace = (n) => {
+  newBotAt = n;
+  $("bot-face").replaceChildren(face(newBotAt, pickedColor()));
+};
+// bot list reads: start
+/** Reads can come back in any order. Each answer goes to `use` unless a read started after it has already been used, and every
+ *  caller gets the newest answer used so far, so a slow older read cannot put back a list a newer one replaced. */
+function newestWins(read, use) {
+  let started = 0;
+  let used = 0;
+  let newest;
+  return async () => {
+    const mine = ++started;
+    const value = await read();
+    if (mine > used) {
+      used = mine;
+      newest = value;
+      use(value);
+    }
+    return newest;
+  };
+}
+// bot list reads: end
+/** The newest bot list read so far. The new-bot preview only ever shows the place a new bot gets in it. */
+let newestBots = [];
+/** Every read of the bot list goes through here. */
+const readBots = newestWins(async () => (await api("/api/bots")).json(), (bots) => {
+  newestBots = bots;
+  if ($("bot-dialog").open && !$("bot-fields").disabled) placeNewFace(newestBots.length); // while it creates, the preview is the bot being made
+});
+$("bot-form-status").addEventListener("blur", () => $("bot-form-status").removeAttribute("aria-live"));
+$("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.setProperty("--c", "var(" + avatarToken(pickedColor(), newBotAt) + ")"));
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
 async function openBotForm() {
+  const opening = ++botFormOpening;
   $("bot-form").reset();
-  setStatus(dialogForm, "Loading…");
+  $("bot-fields").disabled = false;
+  placeNewFace(newestBots.length);
+  readBots().catch(() => {}); // another tab may have made a bot since this one last read the list
+  // "Loading…" goes in the model hint, which keeps two lines of room, not the status line, which would grow the centred dialog and
+  // move it when it cleared.
+  setStatus(dialogForm, "");
+  setStatus({ status: $("bot-form-earlier") }, "");
+  setStatus({ status: $("bot-form-note") }, "");
+  dialogForm.asked++; // a model list read for the last opening does not land in this one
+  fillForm(dialogForm, []);
+  dialogForm.models.replaceChildren();
+  dialogForm.hint.textContent = "Loading…";
+  $("bot-submit").textContent = "Create bot";
+  $("bot-form-busy").textContent = "";
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();
+  $("bot-scroll").scrollTop = 0;
   dialogForm.name.focus();
   try {
     const providers = await (await api("/api/providers")).json();
+    if (opening !== botFormOpening) return; // Cancel and reopen: the newer opening fills the form
     fillForm(dialogForm, providers);
     $("bot-submit").disabled = providers.length === 0;
-    setStatus(dialogForm, providers.length === 0 ? ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })] : "");
+    if (providers.length === 0) setStatus(dialogForm, ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })]);
     loadBotModels(dialogForm);
   } catch (err) {
+    if (opening !== botFormOpening) return;
+    dialogForm.hint.textContent = "";
     setStatus(dialogForm, "Could not load the form: " + err.message, "error");
   }
 }
@@ -1858,22 +1984,58 @@ for (const icon of document.querySelectorAll(".combo > .i")) {
     try { input.showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
   });
 }
-async function createBot(fields) {
-  setStatus(dialogForm, "Creating…");
+/** Says how a create went. While a newer draft is open the dialog covers the toast, so it goes in the dialog, on its own line: the
+ *  draft's status line is the draft's own (its error, the add-a-provider link). */
+function tellCreate(text, short, kind) {
+  if (!$("bot-dialog").open) return toast(text);
+  setStatus({ status: $("bot-form-earlier") }, text, kind);
+  setStatus({ status: $("bot-form-note") }, short, kind);
+  if ($("bot-scroll").contains(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" }); // on a phone the note's row shortens the middle
+}
+/** Which opening of the new-bot dialog is showing. A create answers only the opening that sent it, not a new draft opened since. */
+let botFormOpening = 0;
+async function createBot(fields, opening) {
   const bot = await (await postJson("/api/bots", botBody(fields))).json();
-  $("bot-dialog").close();
-  state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
-  await start();
-  toast("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".");
+  let made = "Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".";
+  if (opening === botFormOpening && $("bot-dialog").open) {
+    $("bot-dialog").close();
+    state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
+    await start();
+  } else {
+    // After Cancel you may be mid-reply or mid-edit somewhere else: only the list changes, and the welcome screen opens the new bot.
+    // If the list cannot be read, the screen stays as it was and still works; the bot is made all the same.
+    const failed = await reloadBots().then(() => (document.body.dataset.view === "welcome" ? start() : null), (err) => err);
+    if (failed) made += " The bot list did not refresh: " + failed.message;
+  }
+  tellCreate(made, "Created " + bot.name + ".");
 }
 $("bot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const opening = botFormOpening;
+  const fields = fieldsOf(dialogForm);
+  // The wait shows on the button: a line in the status would grow the centred dialog and move it under the pointer.
+  setStatus(dialogForm, "");
+  $("bot-submit").textContent = "Creating…";
+  $("bot-form-busy").textContent = "Creating " + fields.name + "…"; // focus has gone and the button is disabled, so the wait is said here
   $("bot-submit").disabled = true;
+  $("bot-fields").disabled = true; // an edit made while this creates would not be in the bot, though the preview would show it
   try {
-    await createBot(fieldsOf(dialogForm));
+    await createBot(fields, opening);
   } catch (err) {
+    if (opening !== botFormOpening || !$("bot-dialog").open) return tellCreate("Could not create " + fields.name + ": " + err.message, "Could not create " + fields.name + ".", "error");
+    $("bot-fields").disabled = false;
+    placeNewFace(newestBots.length);
+    $("bot-form-busy").textContent = "";
+    // Locking the fields dropped focus. It goes to the error, which a taken name needs read, and the next Tab is Name; going back to
+    // the field it was in could leave it scrolled out of sight. Focus reads it, so it is not also a live update until focus leaves.
+    // Focus you have moved on, to Cancel say, stays, and the live update reads it.
+    const focusError = document.activeElement === document.body;
+    if (focusError) dialogForm.status.setAttribute("aria-live", "off");
     setStatus(dialogForm, err.message, "error");
+    $("bot-submit").textContent = "Create bot";
     $("bot-submit").disabled = false;
+    if (focusError) dialogForm.status.focus({ preventScroll: true });
+    dialogForm.status.scrollIntoView({ block: "start" }); // from its first line, even when it is taller than a tiny window's middle
   }
 });
 
@@ -2070,8 +2232,13 @@ async function loadMessages(focusMessageId) {
   }
 }
 
+// bot selection: start
+/** A bot opened since takes over: an older selectBot() whose chats answer late stops before it fills them, unlocks the composer
+ *  or moves focus, so the composer cannot point at one bot's chat under another's header. */
+let selectSeq = 0;
 /** Controls stay disabled while a bot's chats load, so a message can never go to the previous bot. */
 async function selectBot(botId, conversationId, focusMessageId) {
+  const mine = ++selectSeq;
   setNav(false);
   setBusy(true);
   try {
@@ -2085,14 +2252,17 @@ async function selectBot(botId, conversationId, focusMessageId) {
     renderHead();
     panelReady = loadPanel();
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
+    if (mine !== selectSeq) return;
     fillConversations(list, conversationId === undefined ? list[0]?.id ?? null : conversationId);
     await Promise.all([loadMessages(focusMessageId), refreshWaiting()]);
   } finally {
-    setBusy(false);
+    if (mine === selectSeq) setBusy(false);
   }
+  if (mine !== selectSeq) return;
   if (document.visibilityState === "visible" && markBotSeen(botId)) renderBots(); // its finished jobs stop counting now, not at the next poll
   if (!focusMessageId) focusInput();
 }
+// bot selection: end
 
 async function refreshConversations(selectedId) {
   fillConversations(await (await api("/api/bots/" + state.botId + "/conversations")).json(), selectedId);
@@ -2542,7 +2712,7 @@ function setStep(name, stepState, status, href, label, primary) {
     action.setAttribute("role", "link");
   }
 }
-async function showWelcome() {
+async function showWelcome(current) {
   let providers = [];
   let problem = null;
   try {
@@ -2550,6 +2720,7 @@ async function showWelcome() {
   } catch (err) {
     problem = err.message;
   }
+  if (!current()) return;
   const names = providers.slice(0, 2).map((p) => p.name).join(", ") + (providers.length > 2 ? " and " + (providers.length - 2) + " more" : "");
   if (problem) setStep("provider", "todo", "Could not check your providers: " + problem, "/settings#provider-form", "Add a provider", true);
   else if (providers.length === 0) setStep("provider", "todo", "Not added yet", "/settings#provider-form", "Add a provider", true);
@@ -2561,14 +2732,22 @@ async function showWelcome() {
 }
 
 let polling = null;
+// start runs: start
+/** A start() begun since has newer answers, so an older one stops before it shows its own. A failed start() shows the problem
+ *  and also returns it, for a caller with its own message to give. */
+let starts = 0;
 async function start() {
+  const run = ++starts;
+  selectSeq++; // a bot still opening is dropped: this run opens one itself, and its chats must not unlock the composer meanwhile
   setBusy(true);
   try {
-    const [limits, bots] = await Promise.all(["/api/attachment-limits", "/api/bots"].map(async (path) => (await api(path)).json()));
+    const [limits] = await Promise.all([api("/api/attachment-limits").then((r) => r.json()), readBots()]);
+    if (run !== starts) return;
+    const bots = newestBots; // not this run's own read: the list may have been read again, with a bot just made, while limits loaded
     state.limits = limits;
     $("picker").accept = limits.extensions.join(",");
     state.bots = bots;
-    if (bots.length === 0) return await showWelcome();
+    if (bots.length === 0) return await showWelcome(() => run === starts);
     // Choices about bots deleted since (in another tab or another browser) are dropped.
     const live = new Set(bots.map((b) => b.id));
     if (JSON.stringify(keepBots(prefs, (id) => live.has(id))) !== JSON.stringify(prefs)) changePrefs((p) => keepBots(p, (id) => live.has(id)));
@@ -2578,6 +2757,7 @@ async function start() {
     // Only a bot with no selection yet opens its newest saved chat.
     const selection = open === state.botId ? state.conversationId : undefined;
     await Promise.all([selectBot(open, selection), refreshNotifications(), refreshSummaries(bots.filter((b) => b.id !== open).map((b) => b.id))]);
+    if (run !== starts) return;
     listReady = true;
     renderBots(true);
     setView("chat");
@@ -2586,12 +2766,15 @@ async function start() {
       refreshNotifications();
     }, 1500);
   } catch (err) {
+    if (run !== starts) return;
     showProblem("Could not load: " + err.message);
     $("bots").replaceChildren();
     renderHead();
     setView("chat");
+    return err;
   }
 }
+// start runs: end
 // Coming back from Settings with the back button can show this page as it was. Ask again what exists now.
 addEventListener("pageshow", (e) => {
   if (e.persisted && !state.turn) start();
