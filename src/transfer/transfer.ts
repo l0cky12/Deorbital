@@ -98,7 +98,9 @@ function parseExport(value: unknown): ExportFile & { ignored: string[] } {
     const r = record(p, `provider ${i + 1}`);
     const kind = PROVIDER_KINDS.find((k) => k === r.kind);
     if (!kind) reject(`provider ${i + 1} has an unknown type`);
-    return { name: text(r.name, `provider ${i + 1} name`), kind: kind! };
+    const name = text(r.name, `provider ${i + 1} name`).trim();
+    if (name === "") reject(`provider ${i + 1} has no name`);
+    return { name, kind: kind! };
   });
 
   const bots = list(file.bots, "bots").map((b, i): ExportedBot => {
@@ -114,13 +116,13 @@ function parseExport(value: unknown): ExportFile & { ignored: string[] } {
     let backup: ExportedBot["backup"] = null;
     if (r.backup !== undefined && r.backup !== null) {
       const x = record(r.backup, `bot ${i + 1} backup`);
-      backup = { provider: text(x.provider, `bot ${i + 1} backup provider`), model: text(x.model, `bot ${i + 1} backup model`) };
+      backup = { provider: text(x.provider, `bot ${i + 1} backup provider`).trim(), model: text(x.model, `bot ${i + 1} backup model`) };
     }
     return {
       name: text(r.name, `bot ${i + 1} name`),
       description: text(r.description ?? "", `bot ${i + 1} description`),
       instructions: text(r.instructions ?? "", `bot ${i + 1} instructions`),
-      provider: text(r.provider, `bot ${i + 1} provider`),
+      provider: text(r.provider, `bot ${i + 1} provider`).trim(),
       model: text(r.model, `bot ${i + 1} model`),
       backup,
       tools: TOOLS.filter((t) => toolList.includes(t)), // a tool this version does not have is dropped, as a rule it cannot apply is
@@ -134,7 +136,7 @@ function parseExport(value: unknown): ExportFile & { ignored: string[] } {
     const settings = record(file.settings, "settings");
     if (settings.fallback !== undefined && settings.fallback !== null) {
       const f = record(settings.fallback, "the fallback");
-      fallback = { provider: text(f.provider, "the fallback provider"), model: text(f.model, "the fallback model") };
+      fallback = { provider: text(f.provider, "the fallback provider").trim(), model: text(f.model, "the fallback model") };
     }
   }
 
