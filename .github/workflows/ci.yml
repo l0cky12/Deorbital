@@ -60,8 +60,8 @@ jobs:
 
       - run: npm run test:client
 
-  # Builds and tests the Tauri shell in desktop/. Rust is pinned so a new
-  # stable release's clippy lints cannot turn unrelated pull requests red.
+  # Rust is pinned so a new stable release's clippy lints cannot turn
+  # unrelated pull requests red.
   desktop:
     runs-on: ubuntu-latest
     timeout-minutes: 10
