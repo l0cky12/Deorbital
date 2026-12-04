@@ -7,10 +7,21 @@ import { HttpError } from "./http.ts";
 /** A server an owner added, and how it is doing: connected, needs a sign-in, or failed with a reason. */
 export type McpServerView = StoredMcpServer & Pick<McpServerStatus, "state" | "message" | "tools">;
 
-export type McpServersDeps = { store: McpServers; mcp: Pick<McpRuntime, "add" | "remove" | "status"> };
+export type McpServersDeps = {
+  store: McpServers;
+  mcp: Pick<McpRuntime, "add" | "remove" | "status">;
+  /**
+   * Delete the owner's stored sign-in for a server URL: its tokens and the client id it was made with (#208). Returns
+   * whether there was a sign-in to delete. Without it, Disconnect is not offered.
+   */
+  signOut?: (owner: OwnerId, url: string) => boolean;
+};
 
-/** The calls behind the Servers settings: list, add (connecting at once) and remove. Each only ever touches the owner's own servers. */
-export function createMcpServersApi({ store, mcp }: McpServersDeps) {
+/**
+ * The calls behind the Servers settings: list, add (connecting at once), disconnect and remove. Each only ever touches the
+ * owner's own servers.
+ */
+export function createMcpServersApi({ store, mcp, signOut }: McpServersDeps) {
   const view = (s: StoredMcpServer, status?: McpServerStatus): McpServerView => ({
     ...s,
     state: status?.state ?? "failed",
@@ -43,11 +54,33 @@ export function createMcpServersApi({ store, mcp }: McpServersDeps) {
       }
     },
 
-    /** Stops offering the server's tools at once. Returns the removed server. */
+    /**
+     * Deletes the stored sign-in for the server and connects it again without one, so the server stays saved and the
+     * status says what it is now (usually that it needs a sign-in). Nothing stored can be sent to it after this returns.
+     */
+    async disconnect(owner: OwnerId, id: string): Promise<McpServerView & { signedOut: boolean }> {
+      if (!signOut) throw new HttpError(404, "not found");
+      const server = store.get(owner, id);
+      if (!server) throw new HttpError(404, "no such server");
+      const signedOut = signOut(owner, server.url);
+      await mcp.remove(owner, server.name);
+      return { ...view(server, await mcp.add(owner, { name: server.name, url: server.url })), signedOut };
+    },
+
+    /** Connects the owner's saved servers at `url` again, after a sign-in stored a token for it, so no restart is needed. */
+    async reconnect(owner: OwnerId, url: string): Promise<void> {
+      for (const s of store.list(owner).filter((s) => s.url === url)) {
+        await mcp.remove(owner, s.name);
+        await mcp.add(owner, { name: s.name, url: s.url });
+      }
+    },
+
+    /** Stops offering the server's tools at once, and deletes its stored sign-in. Returns the removed server. */
     async remove(owner: OwnerId, id: string): Promise<StoredMcpServer> {
       const server = store.get(owner, id);
       if (!server) throw new HttpError(404, "no such server");
       store.remove(owner, id);
+      signOut?.(owner, server.url);
       await mcp.remove(owner, server.name);
       return server;
     },

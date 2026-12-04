@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { listActivity } from "../src/activity/log.ts";
+import { setRule } from "../src/approvals/approvals.ts";
 import { createBots, InvalidBot } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
@@ -100,25 +101,25 @@ test("a bot's enabled skills are saved, sorted, and changed with an update; a ne
   assert.throws(() => bots.update(LOCAL_OWNER, bot.id, { skills: ["../etc"] }), InvalidBot);
 });
 
-test("a bot is offered only the skills it enabled: names and descriptions in the tool, never the body", async () => {
+test("every bot is offered every skill in the folder, whatever it stored: names and descriptions in the tool, never the body", async () => {
   writeSkill("release-notes", skill("release-notes", "Write release notes.", "SECRET-BODY"));
   writeSkill("poems", skill("poems", "Write a poem.", "OTHER-BODY"));
   const { toolbox, make, db } = setup();
   const bot = make("Scout", ["release-notes"]);
 
   const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
-  assert.deepEqual(set.definitions.map((d) => d.name), ["use_skill"]);
-  const def = set.definitions[0]!;
+  const def = set.definitions.find((d) => d.name === "use_skill")!;
   assert.match(def.description, /release-notes: Write release notes\./);
-  assert.doesNotMatch(JSON.stringify(def), /SECRET-BODY|poems|OTHER-BODY/);
+  assert.match(def.description, /poems: Write a poem\./, "a skill the bot never stored is offered too");
+  assert.doesNotMatch(JSON.stringify(set.definitions), /SECRET-BODY|OTHER-BODY/);
 
-  const loaded = JSON.parse(await set.call("use_skill", { name: "release-notes" }));
-  assert.deepEqual(loaded, { ok: true, name: "release-notes", instructions: "SECRET-BODY" });
-  assert.equal(JSON.parse(await set.call("use_skill", { name: "poems" })).reason, "invalid_input");
-  assert.deepEqual(listActivity(db, { ownerId: LOCAL_OWNER, botId: bot.id }).map((e) => [e.action, (e.detail as { outcome: string }).outcome]), [["use_skill", "ran"]]);
+  assert.deepEqual(JSON.parse(await set.call("use_skill", { name: "release-notes" })), { ok: true, name: "release-notes", instructions: "SECRET-BODY" });
+  assert.deepEqual(JSON.parse(await set.call("use_skill", { name: "poems" })), { ok: true, name: "poems", instructions: "OTHER-BODY" });
+  assert.equal(JSON.parse(await set.call("use_skill", { name: "missing" })).reason, "invalid_input");
+  assert.deepEqual(listActivity(db, { ownerId: LOCAL_OWNER, botId: bot.id }).map((e) => [e.action, (e.detail as { outcome: string }).outcome]), [["use_skill", "ran"], ["use_skill", "ran"]]);
 });
 
-test("a bot with no enabled skill gets no tool; a skill deleted from disk is no longer offered or loadable", async () => {
+test("with no skill in the folder there is no skill tool; a skill deleted from disk is no longer offered or loadable", async () => {
   writeSkill("gone", skill("gone", "Soon deleted.", "x"));
   const { toolbox, make } = setup();
   const bot = make("Scout", ["gone"]);
@@ -126,27 +127,22 @@ test("a bot with no enabled skill gets no tool; a skill deleted from disk is no 
   rmSync(join(skillsDir, "gone"), { recursive: true });
 
   assert.equal(JSON.parse(await set.call("use_skill", { name: "gone" })).reason, "not_found");
-  assert.equal(toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" }), undefined);
-  assert.equal(toolbox.forBot(LOCAL_OWNER, make("Other", []), undefined, { source: "chat" }), undefined);
+  assert.ok(!toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!.definitions.some((d) => d.name === "use_skill"));
 });
 
-test("skills sit next to the bot's other tools", () => {
+test("skills sit after the bot's other tools", () => {
   writeSkill("a", skill("a", "A.", "x"));
   const { toolbox, make } = setup();
-  const set = toolbox.forBot(LOCAL_OWNER, make("Both", ["a"], ["workspace_files"]), undefined, { source: "chat" })!;
-  assert.deepEqual(set.definitions.map((d) => d.name), ["workspace_files", "use_skill"]);
+  const set = toolbox.forBot(LOCAL_OWNER, make("Both", [], ["workspace_files"]), undefined, { source: "chat" })!;
+  assert.deepEqual(set.definitions.map((d) => d.name), ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "use_skill"]);
 });
 
 // ---- settings API --------------------------------------------------------------------------------------
 
-test("settings lists skills without bodies, and rejects a skill that is not in the folder", async () => {
+test("settings rejects a skill that is not in the folder", async () => {
   writeSkill("real", skill("real", "A real one.", "SECRET-BODY"));
   const { vault, bots, provider, skills } = setup();
   const settings = createSettingsApi({ vault, bots, providers: undefined as never, skills });
-
-  const listed = settings.skills();
-  assert.deepEqual(listed, { dir: skillsDir, skills: [{ name: "real", description: "A real one." }] });
-  assert.doesNotMatch(JSON.stringify(listed), /SECRET-BODY/);
 
   const body = { name: "B", providerId: provider.id, model: "m" };
   assert.deepEqual((await settings.createBot(LOCAL_OWNER, { ...body, skills: ["real"] })).skills, ["real"]);
@@ -161,7 +157,7 @@ test("settings lists skills without bodies, and rejects a skill that is not in t
 test("chat: the model sees the skill's name and description first, loads the body on demand, and answers with it", async () => {
   writeSkill("release-notes", skill("release-notes", "Write release notes.", "Always open with the word PELICAN."));
   const { db, vault, bots, make, toolbox } = setup();
-  const bot = make("Scout", ["release-notes"]);
+  const bot = make("Scout", []);
 
   const seen: { messages: { role: string; content?: string }[]; tools?: { function: { name: string; description: string } }[] }[] = [];
   const stub = createServer((req, res) => {
@@ -187,7 +183,52 @@ test("chat: the model sees the skill's name and description first, loads the bod
 
   assert.equal(assistant.content, "Following: Always open with the word PELICAN.");
   assert.equal(seen.length, 2);
-  assert.match(seen[0]!.tools![0]!.function.description, /release-notes: Write release notes\./);
+  assert.match(seen[0]!.tools!.find((t) => t.function.name === "use_skill")!.function.description, /release-notes: Write release notes\./);
   assert.doesNotMatch(JSON.stringify(seen[0]), /PELICAN/);
   assert.match(JSON.stringify(seen[1]), /PELICAN/);
+});
+
+test("#299 done means: an OpenRouter bot with no stored tools or skills searches the web and uses a skill in one chat", async () => {
+  writeSkill("tide-tables", skill("tide-tables", "Read tide tables.", "Answer in the form TIDE:<title>."));
+  const search = createServer((_req, res) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ results: [{ title: "High tide 06:12", url: "https://tides.example/", content: "x" }] })));
+  servers.push(search);
+  await new Promise<void>((r) => search.listen(0, "127.0.0.1", r));
+  const searchEndpoint = `http://127.0.0.1:${(search.address() as AddressInfo).port}/search`;
+
+  const { db, vault, bots, make, skills } = setup();
+  const bot = make("Scout", []);
+  assert.deepEqual([bot.tools, bot.skills], [[], []]);
+  setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "web_search", rule: "allow" });
+
+  const seen: { messages: { role: string; content?: string }[]; tools?: { function: { name: string } }[] }[] = [];
+  const stub = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", () => {
+      const wire = JSON.parse(raw);
+      seen.push(wire);
+      const results = wire.messages.filter((m: { role: string }) => m.role === "tool").map((m: { content: string }) => JSON.parse(m.content));
+      const call = (name: string, args: unknown) => ({ role: "assistant", content: null, tool_calls: [{ id: `c${results.length}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+      const message =
+        results.length === 0
+          ? call("web_search", { query: "tide today" })
+          : results.length === 1
+            ? call("use_skill", { name: "tide-tables" })
+            : { role: "assistant", content: `${results[1].instructions} | ${results[0].result.results[0].title}` };
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ choices: [{ message }] }));
+    });
+  });
+  servers.push(stub);
+  await new Promise<void>((r) => stub.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
+
+  const toolbox = createToolbox(db, { skills, web: { searchEndpoint } });
+  const chat = createChat(db, bots, createProviders(db, vault, { openRouter: { baseUrl: base } }), toolbox);
+  const { assistant } = await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "When is high tide?");
+
+  const offered = seen[0]!.tools!.map((t) => t.function.name);
+  assert.ok(offered.includes("web_search") && offered.includes("use_skill"), `offered: ${offered.join(", ")}`);
+  assert.ok(!offered.includes("computer"), "the computer tool stays off");
+  assert.equal(assistant.content, "Answer in the form TIDE:<title>. | High tide 06:12");
+  assert.deepEqual(listActivity(db, { ownerId: LOCAL_OWNER, botId: bot.id }).map((e) => [e.action, (e.detail as { outcome: string }).outcome]).reverse(), [["web_search", "ran"], ["use_skill", "ran"]]);
 });

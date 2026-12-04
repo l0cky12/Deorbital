@@ -66,9 +66,9 @@ function build() {
   return { db, store: createMcpServers(db), mine: make(LOCAL_OWNER, provider.id), bobs: make(BOB, bobProvider.id) };
 }
 
-/** The tool names a bot is offered on its next run. */
+/** The MCP tool names a bot is offered on its next run, with workspace_files as a marker that the set is there. */
 const offered = (toolbox: ReturnType<typeof createToolbox>, owner: OwnerId, bot: ReturnType<typeof build>["mine"]) =>
-  toolbox.forBot(owner, bot, undefined, { source: "chat" })!.definitions.map((d) => d.name).sort();
+  toolbox.forBot(owner, bot, undefined, { source: "chat" })!.definitions.map((d) => d.name).filter((n) => n.startsWith("mcp_") || n === "workspace_files").sort();
 
 test("a server added while the app runs is offered on the next run, and removing it takes its tools away", async () => {
   const fx = await remote({ session: true });
@@ -230,6 +230,40 @@ test("over HTTP: add a server while the app runs, list it, and remove it", async
   assert.equal((await call("DELETE", `/api/mcp-servers/${made.json.id}`)).status, 200);
   assert.equal((await call("DELETE", `/api/mcp-servers/${made.json.id}`)).status, 404);
   assert.deepEqual([(await call("GET", "/api/mcp-servers")).json, mcp.toolsFor(LOCAL_OWNER)], [[], []]);
+});
+
+test("over HTTP: Disconnect signs the owner out of a saved server, which stays saved, and is not served without a sign-in store", async () => {
+  const fx = await remote();
+  const { db, store } = build();
+  const mcp = await runtime();
+  const signedOut: string[] = [];
+  const serve = async (signOut?: (owner: OwnerId, url: string) => boolean) => {
+    const web = createWebServer({
+      owner: LOCAL_OWNER,
+      auth: noSignIn(db, LOCAL_OWNER),
+      mcpServers: createMcpServersApi({ store, mcp, signOut }),
+      assets: {},
+      allowedHosts: ["127.0.0.1"],
+    } as unknown as WebDeps);
+    await new Promise<void>((r) => web.listen(0, "127.0.0.1", r));
+    closers.push(() => new Promise((r) => (web.closeAllConnections(), web.close(r))));
+    const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
+    return async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(base + path, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: res.status, json: (await res.json()) as any };
+    };
+  };
+  const call = await serve((owner, url) => (signedOut.push(`${owner} ${url}`), true));
+
+  const made = await call("POST", "/api/mcp-servers", { name: "rx", url: fx.url });
+  const out = await call("POST", `/api/mcp-servers/${made.json.id}/disconnect`);
+  assert.deepEqual([out.status, out.json.name, out.json.state, out.json.signedOut], [200, "rx", "connected", true], "a server with no sign-in reconnects as it was");
+  assert.deepEqual(signedOut, [`${LOCAL_OWNER} ${fx.url}`]);
+  assert.equal((await call("POST", "/api/mcp-servers/00000000-0000-0000-0000-000000000000/disconnect")).status, 404);
+  assert.deepEqual((await call("GET", "/api/mcp-servers")).json.map((s: any) => s.name), ["rx"]);
+
+  const without = await serve();
+  assert.equal((await without("POST", `/api/mcp-servers/${made.json.id}/disconnect`)).status, 404);
 });
 
 test("at startup every saved server connects, and one that is down or asks for a sign-in is reported while the rest go on", async () => {

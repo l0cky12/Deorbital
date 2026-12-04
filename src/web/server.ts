@@ -127,13 +127,6 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 
 const listRequest = (url: URL, res: ServerResponse): ListRequest => ({ fresh: url.searchParams.get("fresh") === "1", signal: abortOnClose(res) });
 
-const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
-/** The page the owner's browser lands on after a sign-in to an MCP server: one sentence, and the way back to Settings. */
-const callbackPage = (ok: boolean, message: string): string =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${ok ? "Signed in" : "Sign-in did not finish"} · Deorbital</title></head>` +
-  `<body style="font: 16px/1.5 system-ui, sans-serif; margin: 32px auto; max-width: 40rem; padding: 0 16px"><h1>${ok ? "Signed in" : "Sign-in did not finish"}</h1><p>${escapeHtml(message)}</p><p><a href="/settings">Back to Settings</a></p></body></html>`;
-
 export function createWebServer(deps: WebDeps): Server {
   const { owner, auth, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
   const watchesApi = (): WatchesApi => {
@@ -283,10 +276,6 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, { text: aboutMe.get(owner) });
     } else if (at("GET", "/api/attachment-limits")) {
       json(res, 200, chat.limits);
-    } else if (at("GET", "/api/tools")) {
-      json(res, 200, settings.tools());
-    } else if (at("GET", "/api/skills")) {
-      json(res, 200, settings.skills());
     } else if (at("GET", "/api/providers")) {
       json(res, 200, settings.listProviders(owner));
     } else if (at("POST", "/api/providers")) {
@@ -301,16 +290,18 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, mcpServersApi().list(owner));
     } else if (at("POST", "/api/mcp-servers")) {
       json(res, 201, await mcpServersApi().add(owner, await readJson(req)));
+    } else if ((m = at("POST", `/api/mcp-servers/${ID}/disconnect`))) {
+      json(res, 200, await mcpServersApi().disconnect(owner, m[1]!));
     } else if ((m = at("DELETE", `/api/mcp-servers/${ID}`))) {
       await mcpServersApi().remove(owner, m[1]!);
       json(res, 200, { removed: m[1] });
     } else if (at("POST", "/api/mcp/sign-in")) {
       json(res, 200, await mcpSignInApi().start(owner, auth.sessionKey(req)!, req.headers.host, await readJson(req)));
     } else if (at("GET", "/api/mcp/sign-in/callback")) {
-      const done = await mcpSignInApi().callback(owner, auth.sessionKey(req)!, url.searchParams);
-      res
-        .writeHead(done.ok ? 200 : 400, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff" })
-        .end(callbackPage(done.ok, done.message));
+      await mcpSignInApi().callback(owner, auth.sessionKey(req)!, url.searchParams);
+      res.writeHead(303, { Location: "/settings#/settings/servers", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }).end();
+    } else if (at("GET", "/api/mcp/sign-in/result")) {
+      json(res, 200, { result: mcpSignInApi().result(auth.sessionKey(req)!) });
     } else if ((m = at("DELETE", `/api/providers/${ID}`))) {
       settings.removeProvider(owner, m[1] as ProviderId);
       json(res, 200, { removed: m[1] });

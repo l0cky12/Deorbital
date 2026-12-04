@@ -277,12 +277,16 @@ async function web(publicUrl?: string) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
-    return { status: res.status, text, json: text.startsWith("{") ? JSON.parse(text) : undefined, type: res.headers.get("content-type") ?? "" };
+    return { status: res.status, text, json: text.startsWith("{") ? JSON.parse(text) : undefined, type: res.headers.get("content-type") ?? "", location: res.headers.get("location") };
   };
-  return { o, s, base, one, two, call };
+  /** How the session's last sign-in ended, as Settings reads it after the callback sends the browser back. */
+  const result = async (cookie: string) => (await call("GET", "/api/mcp/sign-in/result", cookie)).json.result;
+  return { o, s, base, one, two, call, result };
 }
 
-test("over HTTP: only the signed-in owner can start or finish, and the whole flow stores the token", async () => {
+test("over HTTP: only the signed-in owner can start or finish, and the whole flow stores the token", async (t) => {
+  const logged: string[] = [];
+  for (const k of ["log", "info", "warn", "error"] as const) t.mock.method(console, k, (...a: unknown[]) => void logged.push(a.map(String).join(" ")));
   const w = await web();
   // No session, no sign-in. A bot or a woken run has none.
   assert.equal((await w.call("POST", "/api/mcp/sign-in", undefined, { serverUrl: w.o.mcpUrl })).status, 401);
@@ -302,24 +306,26 @@ test("over HTTP: only the signed-in owner can start or finish, and the whole flo
 
   // The same owner's other session cannot finish it, and that does not cancel it.
   const other = await w.call("GET", `/api/mcp/sign-in/callback?code=c&state=${state}`, w.two);
-  assert.equal(other.status, 400);
-  assert.match(other.text, /not one Deorbital started/);
+  assert.deepEqual([other.status, other.location], [303, "/settings#/settings/servers"], "the browser goes back to Settings either way");
+  assert.match((await w.result(w.two)).message, /not one Deorbital started/);
   assert.equal(w.s.tokens.has(LOCAL_OWNER, w.o.mcpUrl), false);
 
   const done = await w.call("GET", `/api/mcp/sign-in/callback?code=the-code&state=${state}`, w.one);
-  assert.deepEqual([done.status, /text\/html/.test(done.type)], [200, true]);
-  assert.match(done.text, new RegExp(`Signed in to ${w.o.mcpUrl.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}`));
+  assert.deepEqual([done.status, done.location], [303, "/settings#/settings/servers"]);
+  const said = await w.result(w.one);
+  assert.deepEqual(said, { ok: true, message: `Signed in to ${w.o.mcpUrl}.`, serverUrl: w.o.mcpUrl });
+  assert.equal(await w.result(w.one), null, "it is said once");
   assert.equal(w.s.tokens.useToken(LOCAL_OWNER, w.o.mcpUrl, (t) => t), ACCESS);
-  assert.ok(!done.text.includes(ACCESS) && !started.text.includes(ACCESS), "no page ever carries the token");
+  assert.ok(![done.text, done.location, started.text, JSON.stringify(said)].some((t) => t?.includes(ACCESS) || t?.includes(REFRESH)), "no answer ever carries the token");
+  assert.ok(!logged.some((line) => line.includes(ACCESS) || line.includes(REFRESH)), "and no log line does");
 });
 
-test("over HTTP: a failed sign-in says why on a page, with the server's words escaped, and bad requests are 400", async () => {
+test("over HTTP: a failed sign-in says why to Settings, with the server's words kept out of the address, and bad requests are 400", async () => {
   const w = await web();
   const state = stateOf((await w.call("POST", "/api/mcp/sign-in", w.one, { serverUrl: w.o.mcpUrl })).json.authorizationUrl);
   const failed = await w.call("GET", `/api/mcp/sign-in/callback?error=server_error&error_description=${encodeURIComponent("<script>alert(1)</script>")}&state=${state}`, w.one);
-  assert.equal(failed.status, 400);
-  assert.ok(!failed.text.includes("<script>alert"), "the server's words are not HTML");
-  assert.match(failed.text, /&lt;script&gt;/);
+  assert.deepEqual([failed.status, failed.location, failed.text], [303, "/settings#/settings/servers", ""], "the server's words are not in the answer or the address");
+  assert.deepEqual(await w.result(w.one), { ok: false, message: "the server refused the sign-in (server_error: <script>alert(1)</script>)", serverUrl: w.o.mcpUrl });
   assert.equal(w.s.tokens.has(LOCAL_OWNER, w.o.mcpUrl), false);
 
   for (const body of [undefined, {}, { serverUrl: 7 }, { serverUrl: w.o.mcpUrl, clientId: 7 }, { serverUrl: w.o.mcpUrl, scopes: "all" }, { serverUrl: w.o.mcpUrl, scopes: ["mcp:admin"] }, { serverUrl: "ftp://x.example.com" }]) {

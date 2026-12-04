@@ -1,6 +1,6 @@
 import { InvalidAction, parseAppRules, type AppRule } from "../devices/actions.ts";
 import { InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type ComputerSettings, type NewBot } from "../bots/bots.ts";
-import { TOOLS, type ToolName } from "../bots/tools.ts";
+import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { DeviceId } from "../devices/devices.ts";
 import { KeyRejected } from "../providers/openrouter.ts";
@@ -41,8 +41,8 @@ export type SettingsDeps = {
   vault: Pick<Vault, "add" | "get" | "list" | "remove" | "states" | "setEnabled" | "setDefault">;
   bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove">;
   providers: Pick<Providers, "listModels" | "verifyKey" | "getFallback" | "setFallback">;
-  /** The shared skills folder. Left out, there are no skills to switch on. */
-  skills?: Pick<Skills, "dir" | "list">;
+  /** The shared skills folder, to check the skill names a bot is saved with. Left out, no name is known. */
+  skills?: Pick<Skills, "list">;
   /** Makes the owner's starter bot when they add their first provider. Left out, none is made. */
   starter?: Pick<Starter, "offer">;
 };
@@ -197,11 +197,6 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
   }
 
   return {
-    tools: (): readonly ToolName[] => TOOLS,
-
-    /** The skills found in the shared folder: name and description only. Instructions are never sent to the page. */
-    skills: (): { dir: string | null; skills: SkillSummary[] } => ({ dir: skills?.dir ?? null, skills: knownSkills() }),
-
     listProviders: (owner: OwnerId): ProviderView[] => {
       const states = vault.states(owner);
       return vault.list(owner).map((p) => toProviderView(owner, p, states));

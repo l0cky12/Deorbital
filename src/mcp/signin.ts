@@ -13,8 +13,13 @@ import type { McpTokens } from "../vault/mcp-tokens.ts";
  * a restart cancels them. A sign-in either ends with a token stored through the vault's `store` or stores nothing.
  */
 
-/** Something the owner can read and act on: the sign-in did not finish and nothing was stored. */
-export class SignInError extends Error {}
+/**
+ * Something the owner can read and act on: the sign-in did not finish and nothing was stored. `serverUrl` names the server
+ * when the sign-in was one Deorbital started, so Settings can say it on that server's row.
+ */
+export class SignInError extends Error {
+  serverUrl?: string;
+}
 
 const GONE = "this sign-in is not one Deorbital started, or it has expired. Start it again.";
 const MAX_TOKEN_CHARS = 8192;
@@ -122,51 +127,59 @@ export function createSignIn(deps: SignInDeps) {
       // Someone else's state is refused the same way as an unknown one, and is not used up, so it does not cancel their sign-in.
       if (!p || p.owner !== owner || p.session !== session) throw new SignInError(GONE);
       pending.delete(query.state!);
-
-      if (query.error) {
-        throw new SignInError(query.error === "access_denied" ? "the sign-in was cancelled at the server" : `the server refused the sign-in (${plain(query.error)}${query.error_description ? `: ${plain(query.error_description)}` : ""})`);
-      }
-      if (!printable(query.code, 2048)) throw new SignInError("the server's reply had no usable code");
-
-      const url = new URL(p.tokenEndpoint);
-      const body = Buffer.from(
-        new URLSearchParams({ grant_type: "authorization_code", code: query.code, redirect_uri: p.redirectUri, client_id: p.clientId, code_verifier: p.verifier, resource: p.resource }).toString(),
-      );
-      let got: Received;
       try {
-        got = await send(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body, allowPrivate: allowPrivateNetworks, maxBytes: MAX_REPLY_BYTES, timeoutMs: 15_000 });
+        return await exchangeCode(owner, p, query);
       } catch (err) {
-        if (isBlockedAddress(err)) throw new SignInError("that address is not on the public internet. Set DEORBITAL_ALLOW_PRIVATE_NETWORKS=1 to allow it");
-        throw new SignInError(`could not reach ${url.origin} to finish the sign-in`);
+        if (err instanceof SignInError) err.serverUrl = p.resource;
+        throw err;
       }
-      if (got.status >= 300 && got.status < 400) throw new SignInError(`${url.origin} answered with a redirect, which is not followed`);
-      if (got.truncated) throw new SignInError(`the token reply from ${url.origin} is too large`);
-      let reply: unknown;
-      try {
-        reply = JSON.parse(got.body.toString("utf8"));
-      } catch {
-        reply = undefined;
-      }
-      if (got.status !== 200) {
-        const why = isRecord(reply) ? plain(reply.error_description) || plain(reply.error) : "";
-        throw new SignInError(`${url.origin} refused the sign-in (HTTP ${got.status}${why ? `: ${why}` : ""})`);
-      }
-      if (!isRecord(reply)) throw new SignInError(`the token reply from ${url.origin} is not a JSON object`);
-      if (!printable(reply.access_token, MAX_TOKEN_CHARS)) throw new SignInError(`the token reply from ${url.origin} has no usable access token`);
-      if (typeof reply.token_type !== "string" || reply.token_type.toLowerCase() !== "bearer") throw new SignInError(`the token reply from ${url.origin} is not a bearer token`);
-      if (reply.refresh_token !== undefined && !printable(reply.refresh_token, MAX_TOKEN_CHARS)) throw new SignInError(`the token reply from ${url.origin} has an unusable refresh token`);
-      // A token made for another server is not stored. Only audiences that are addresses can be compared.
-      for (const named of [audiences(reply.resource), audiences(reply.aud), audiences(jwtAudience(reply.access_token))]) {
-        if (named.length > 0 && !named.includes(p.resource)) throw new SignInError(`the server issued a token for ${named[0]}, not for ${p.resource}, so it is not kept`);
-      }
-
-      deps.tokens.store(owner, p.resource, { accessToken: reply.access_token, refreshToken: typeof reply.refresh_token === "string" ? reply.refresh_token : undefined });
-      return { serverUrl: p.resource };
     },
 
     /** How many sign-ins are waiting for their browser to come back. */
     pendingCount: (): number => (prune(), pending.size),
   };
+
+  async function exchangeCode(owner: OwnerId, p: Pending, query: { code?: string | null; error?: string | null; error_description?: string | null }): Promise<{ serverUrl: string }> {
+    if (query.error) {
+      throw new SignInError(query.error === "access_denied" ? "the sign-in was cancelled at the server" : `the server refused the sign-in (${plain(query.error)}${query.error_description ? `: ${plain(query.error_description)}` : ""})`);
+    }
+    if (!printable(query.code, 2048)) throw new SignInError("the server's reply had no usable code");
+
+    const url = new URL(p.tokenEndpoint);
+    const body = Buffer.from(
+      new URLSearchParams({ grant_type: "authorization_code", code: query.code, redirect_uri: p.redirectUri, client_id: p.clientId, code_verifier: p.verifier, resource: p.resource }).toString(),
+    );
+    let got: Received;
+    try {
+      got = await send(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body, allowPrivate: allowPrivateNetworks, maxBytes: MAX_REPLY_BYTES, timeoutMs: 15_000 });
+    } catch (err) {
+      if (isBlockedAddress(err)) throw new SignInError("that address is not on the public internet. Set DEORBITAL_ALLOW_PRIVATE_NETWORKS=1 to allow it");
+      throw new SignInError(`could not reach ${url.origin} to finish the sign-in`);
+    }
+    if (got.status >= 300 && got.status < 400) throw new SignInError(`${url.origin} answered with a redirect, which is not followed`);
+    if (got.truncated) throw new SignInError(`the token reply from ${url.origin} is too large`);
+    let reply: unknown;
+    try {
+      reply = JSON.parse(got.body.toString("utf8"));
+    } catch {
+      reply = undefined;
+    }
+    if (got.status !== 200) {
+      const why = isRecord(reply) ? plain(reply.error_description) || plain(reply.error) : "";
+      throw new SignInError(`${url.origin} refused the sign-in (HTTP ${got.status}${why ? `: ${why}` : ""})`);
+    }
+    if (!isRecord(reply)) throw new SignInError(`the token reply from ${url.origin} is not a JSON object`);
+    if (!printable(reply.access_token, MAX_TOKEN_CHARS)) throw new SignInError(`the token reply from ${url.origin} has no usable access token`);
+    if (typeof reply.token_type !== "string" || reply.token_type.toLowerCase() !== "bearer") throw new SignInError(`the token reply from ${url.origin} is not a bearer token`);
+    if (reply.refresh_token !== undefined && !printable(reply.refresh_token, MAX_TOKEN_CHARS)) throw new SignInError(`the token reply from ${url.origin} has an unusable refresh token`);
+    // A token made for another server is not stored. Only audiences that are addresses can be compared.
+    for (const named of [audiences(reply.resource), audiences(reply.aud), audiences(jwtAudience(reply.access_token))]) {
+      if (named.length > 0 && !named.includes(p.resource)) throw new SignInError(`the server issued a token for ${named[0]}, not for ${p.resource}, so it is not kept`);
+    }
+
+    deps.tokens.store(owner, p.resource, { accessToken: reply.access_token, refreshToken: typeof reply.refresh_token === "string" ? reply.refresh_token : undefined });
+    return { serverUrl: p.resource };
+  }
 }
 
 export type SignIn = ReturnType<typeof createSignIn>;

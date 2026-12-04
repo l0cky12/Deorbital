@@ -207,7 +207,7 @@ test("a job cut off by a restart is recovered and answered once, in the chat it 
   const base = await start();
   const done = await until("the recovered job", async () => (await notes(base)).find((n) => n.kind === "job_done"));
   assert.deepEqual(jobs().map((j) => j.status), ["succeeded"], "the same job ran again; the schedule did not add another");
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 3, "the hung ask, then the tool call and the answer after the restart");
 
   const chats = await get<{ id: string }[]>(base, `/api/bots/${bot.id}/conversations`);
   assert.deepEqual(chats.map((c) => c.id), [done.conversationId]);

@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { asksForEveryTool, checkTool, getApproval, listRules, resolveApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
 import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
-import type { ToolName } from "../bots/tools.ts";
+import { grantedTools, type ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ToolDefinition, ToolSet } from "../providers/types.ts";
 import type { Skills } from "../skills/skills.ts";
@@ -27,7 +27,7 @@ export type ToolboxOptions = {
   http?: HttpOptions;
   /** Where the `memory` tool keeps its entries. Without it a bot cannot be given that tool. */
   memories?: Memories;
-  /** The MCP servers' tools. A bot is offered them only when it has the `mcp` tool. */
+  /** The MCP servers' tools. Every bot is offered them, except a helper run from a handoff. */
   mcp?: Pick<Mcp, "tools"> & { toolsFor?(owner: OwnerId): readonly McpTool[] };
   /** Where the `delegate` tool hands tasks. Without it no bot is offered that tool. */
   handoffs?: Pick<Handoffs, "helpers" | "delegate">;
@@ -166,7 +166,7 @@ const UNTRUSTED_TOOLS: readonly BuiltinTool[] = ["web_search", "web_browse", "ht
 const refused = (reason: string, message: string): string => JSON.stringify({ ok: false, reason, message });
 
 /**
- * Turns a bot's granted tools into the `ToolSet` a provider offers its model. Every call goes through the
+ * Turns a bot's tools (every tool but `computer`, plus `computer` when it is switched on) into the `ToolSet` a provider offers its model. Every call goes through the
  * approval layer before it runs: an `allow` rule runs it, a `block` rule or a denied or unanswered request
  * refuses it, and a request that needs a person holds the call until they answer or it times out.
  */
@@ -180,7 +180,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
   const skills = opts.skills;
 
   /**
-   * One tool serves every skill the bot has switched on. Its description carries each skill's name and
+   * One tool serves every skill in the folder. Its description carries each skill's name and
    * description, so the model always knows what exists. A skill's instructions are read only when it is used.
    */
   function skillTool(enabled: { name: string; description: string }[], skillStore: Pick<Skills, "get">): { definition: ToolDefinition; gated: Gated } {
@@ -271,23 +271,24 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
      */
     forBot(
       owner: OwnerId,
-      bot: Pick<Bot, "id" | "name" | "tools" | "skills" | "workspacePath" | "selection" | "computer">,
+      bot: Pick<Bot, "id" | "name" | "tools" | "workspacePath" | "selection" | "computer">,
       signal: AbortSignal | undefined,
       turn: { memory?: boolean; source: RunSource },
     ): ToolSet | undefined {
       const helper = turn.source === "handoff";
-      const peers = opts.handoffs && bot.tools.includes(DELEGATE) ? opts.handoffs.helpers(owner, bot) : [];
+      const allowed = grantedTools(bot.tools);
+      const peers = opts.handoffs && allowed.includes(DELEGATE) ? opts.handoffs.helpers(owner, bot) : [];
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
-      const wantsScreen = opts.computer !== undefined && bot.tools.includes(COMPUTER_TOOL) && (!helper || HELPER_ALLOWED.computer);
+      const wantsScreen = opts.computer !== undefined && allowed.includes(COMPUTER_TOOL) && (!helper || HELPER_ALLOWED.computer);
       const computer = wantsScreen ? createComputerTool({ db, ...opts.computer! }, { owner, bot, signal, keyPass: !asksForEveryTool(turn.source) }) : undefined;
       const screenUnavailable =
         wantsScreen && !computer ? `${bot.name} may use a laptop's screen, but its laptop is not picked or no longer paired. Pick one in its Bot panel on the chat page.` : undefined;
-      const tools = bot.tools.filter(
+      const tools = allowed.filter(
         (name): name is BuiltinTool =>
-          name !== "mcp" && name !== COMPUTER_TOOL && (name !== "memory" || turn.memory !== false) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),
+          name !== "mcp" && name !== COMPUTER_TOOL && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),
       );
-      const mcpTools = bot.tools.includes("mcp") && (!helper || HELPER_ALLOWED.mcp) ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
-      const enabled = skills ? skills.list().filter((s) => bot.skills.includes(s.name)) : [];
+      const mcpTools = allowed.includes("mcp") && (!helper || HELPER_ALLOWED.mcp) ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
+      const enabled = skills ? skills.list() : [];
       if (tools.length === 0 && enabled.length === 0 && mcpTools.length === 0 && !computer && !screenUnavailable) return undefined;
       const granted = new Map(
         tools

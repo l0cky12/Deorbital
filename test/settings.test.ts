@@ -330,7 +330,8 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const list = (await api(base, "GET", "/api/bots")).json;
   assert.deepEqual(list, [{ id: made.json.id, name: "Coder", model: "sonnet", color: null }], "the list stays short and shows no instructions");
   assert.deepEqual((await api(base, "GET", "/api/providers")).json[0].usedBy, ["Coder"]);
-  assert.deepEqual((await api(base, "GET", "/api/tools")).json, ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate", "mcp", "computer"]);
+  assert.equal((await api(base, "GET", "/api/tools")).status, 404, "the page no longer needs the list of tools to offer");
+  assert.equal((await api(base, "GET", "/api/skills")).status, 404, "nor the list of skills");
 
   // Defaults: no instructions and no tools.
   const bare = await api(base, "POST", "/api/bots", { name: "Bare", providerId: provider.id, model: "haiku" });
@@ -812,7 +813,7 @@ test("Settings has no Your data page, so #/settings/data is an unknown address a
 test("Settings has no Schedules, Watches, Triggers or Memories page, so their old addresses open About me", () => {
   const html = String(loadAssets()["/settings"]!.body);
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["about", "account", "devices", "providers", "fallback"]);
+  assert.deepEqual(rows, ["about", "account", "devices", "providers", "fallback", "servers"]);
   for (const slug of ["schedules", "watches", "triggers", "memories"]) {
     assert.ok(!rows.includes(slug), `no row opens #/settings/${slug}`);
     assert.doesNotMatch(html, new RegExp(`data-slug="${slug}"|settings/${slug}`), `no section or link answers #/settings/${slug}`);
