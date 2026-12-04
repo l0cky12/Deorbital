@@ -430,6 +430,13 @@ test("an edit sends the description when it changed, including when it is cleare
   assert.deepEqual(local(m.botChanges(stored, { ...stored, name: "Scout" })), { name: "Scout" });
 });
 
+test("instructions stored with Windows line breaks are no edit when the panel shows them, so renaming does not resend them", () => {
+  const stored = { ...FIELDS, instructions: "one\r\ntwo\rthree" };
+  assert.deepEqual(local(m.botChanges(stored, { ...stored, instructions: "one\ntwo\nthree" })), {});
+  assert.deepEqual(local(m.botChanges(stored, { ...stored, instructions: "one\ntwo\nthree", name: "Scout" })), { name: "Scout" });
+  assert.deepEqual(local(m.botChanges(stored, { ...stored, instructions: "one\ntwo" })), { instructions: "one\ntwo" });
+});
+
 test("a description stored with Windows line breaks is no edit when the panel shows it, so renaming does not resend it", () => {
   const stored = { ...FIELDS, description: "one\r\ntwo\rthree" };
   assert.deepEqual(local(m.botChanges(stored, { ...stored, description: "one\ntwo\nthree" })), {});

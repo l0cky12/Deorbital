@@ -99,58 +99,60 @@ test("the CSS drawer breakpoint and the script's agree, so the panel is never a 
   assert.ok(PAGE.includes(`matchMedia("(max-width: ${breakpoint})")`), "and the script asks the same question");
 });
 
-test("the panel lists a Files row that is disabled, says why in one line, and nothing in the page acts on it", () => {
+/** A row for something not built yet: its opening tag, its tooltip (the title of its list item) and its text as read out. */
+function soonRow(name: string): { tag: string; title: string; text: string; html: string } {
   const panel = section('<aside id="bot-panel"', "</aside>");
-  const row = panel.match(/<button\b[^>]*\bid="panel-files"[^>]*>([\s\S]*?)<\/button>/);
-  assert.ok(row, "the panel has a Files row");
-  assert.match(row[0], /<button\b[^>]*\bdisabled\b/, "greyed and not pressable, so a click does nothing");
-  assert.match(row[0], /type="button"/, "and it never submits the bot's form");
-  const text = row[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  assert.match(text, /^Files\b/);
-  assert.match(text, /not available yet/i, "the row says why it cannot be used");
-  assert.doesNotMatch(row[1], /<a\b/, "it goes nowhere");
-  assert.equal(PAGE.split("panel-files").length - 1, 2, "only its markup and its style mention it: no script reads or listens to it");
+  const match = panel.match(new RegExp(`<li title="([^"]+)">(<button\\b[^>]*>)((?:(?!</button>)[\\s\\S])*?<span class="prow-name">${name}</span>[\\s\\S]*?)</button></li>`));
+  assert.ok(match, `the panel has a ${name} row`);
+  return { title: match[1]!, tag: match[2]!, html: match[3]!, text: match[3]!.replace(/<span class="soon"[^>]*>[^<]*<\/span>/, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() };
+}
+
+for (const [name, id] of [["Files", "panel-files"], ["Tables", "panel-tables"], ["Apps", null], ["Publish agent", "panel-publish"], ["Notify me", "panel-notify"]] as const) {
+  test(`the panel lists ${name} as one greyed row marked Soon, with its reason as the tooltip and in what a screen reader hears`, () => {
+    const row = soonRow(name);
+    assert.match(row.tag, /\baria-disabled="true"/, "greyed and said to be unavailable, yet still reachable by Tab and touch, so its reason can be had");
+    assert.doesNotMatch(row.tag, /\sdisabled\b/);
+    assert.match(row.tag, /type="button"/, "it can never submit the bot form");
+    assert.doesNotMatch(row.tag + row.html, /(?<!<use )\bhref=|\bonclick=|\bformaction=|<(?:a|input|select|textarea)\b/, "it goes nowhere and holds no field");
+    assert.match(row.html, /<span class="soon" aria-hidden="true">Soon<\/span>/, "it shows Soon, which is not read out twice");
+    assert.match(row.text, new RegExp(`^${name} Not (?:available )?yet\\b`), "it is read as its name and then why it cannot be used yet");
+    assert.ok(row.text.split(/\s+/).length >= 5, "the reason is a reason, not only the state");
+    assert.equal(row.title, row.text.slice(name.length + 1), "and the tooltip gives the same reason");
+    if (id) assert.equal(PAGE.split(id).length - 1, 1, "only its markup mentions it: no style or script reads, stores or sends anything for it");
+    assert.match(PAGE, /for \(const row of \$\("panel-form"\)\.querySelectorAll\('\.prow\[aria-disabled="true"\]'\)\) \{\n  row\.addEventListener\("click", \(\) => row\.classList\.toggle\("asked"\)\);\n\}/, "pressing it only shows the reason under its name");
+  });
+}
+
+test("the unbuilt rows sit in the list under the fields, and Save stays last", () => {
+  const panel = section('<aside id="bot-panel"', "</aside>");
+  assert.ok(panel.indexOf('id="panel-publish"') > panel.indexOf('id="panel-fields"'));
+  assert.ok(panel.indexOf('id="panel-notify"') < panel.indexOf('id="panel-save"'));
 });
 
-test("the panel shows a greyed Publish agent row with its reason, under the fields, and it does nothing", () => {
+test("each setting on the list opens its own page in the panel, Back and Escape return to the list, and every page is in the markup", () => {
   const panel = section('<aside id="bot-panel"', "</aside>");
-  const row = panel.match(/<button\b[^>]*\bid="panel-publish"[^>]*>[\s\S]*?<\/button>/)?.[0];
-  assert.ok(row, "the panel has a Publish agent row");
-  assert.match(row, /Publish agent/);
-  assert.match(row, /\bdisabled\b/, "greyed, and the browser sends it no click");
-  assert.match(row, /type="button"/, "it can never submit the bot form");
-  assert.match(row, /<small[^>]*>[^<]*\S[^<]*<\/small>/, "it says why it cannot be used yet");
-  assert.ok(panel.indexOf('id="panel-publish"') > panel.indexOf('id="panel-fields"'), "it sits under the fields");
-  assert.ok(panel.indexOf('id="panel-publish"') < panel.indexOf('id="panel-save"'), "above Save, which stays last");
-  const script = PAGE.slice(PAGE.indexOf("<script", PAGE.indexOf(`<aside id="bot-panel"`)));
-  assert.doesNotMatch(script, /panel-publish/, "no script after the markup touches it, so it stores nothing, sends nothing and goes nowhere");
+  const opens = [...panel.matchAll(/data-open="([a-z]+)"/g)].map((m) => m[1]);
+  const pages = [...panel.matchAll(/class="pv[^"]*" data-pv="([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(pages, ["home", "description", "instructions", "model", "backup", "color"]);
+  assert.deepEqual([...opens].sort(), pages.filter((p) => p !== "home").sort(), "every page has a row that opens it");
+  assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color" \};/);
+  assert.match(PAGE, /e\.key === "Escape" && !e\.isComposing && panelPage\(\) !== "home"/, "Escape goes back to the list before it closes the drawer, unless it is ending a composition");
 });
 
-test("the panel shows a greyed Tables row that says why it cannot be used yet, and clicking it does nothing", () => {
-  const panel = section('<aside id="bot-panel"', "</aside>");
-  const row = panel.match(/<button\b[^>]*\bid="panel-tables"[^>]*>[\s\S]*?<\/button>/)?.[0];
-  assert.ok(row, "the panel has a Tables row");
-  assert.match(row, /type="button"/, "it never submits the bot form");
-  assert.match(row, /\bdisabled\b/, "it is greyed and cannot be pressed");
-  assert.match(row, />Tables</, "it is named Tables");
-  assert.match(row, /Not available yet/, "and says in a line why it cannot be used");
-  assert.doesNotMatch(row, /\bhref=|\bonclick=/, "it goes nowhere");
-  assert.doesNotMatch(PAGE.slice(PAGE.lastIndexOf("<script")), /panel-tables/, "and no script listens to it or stores anything for it");
+test("Save cannot send a second request while one is on its way", () => {
+  assert.match(PAGE, /\$\("panel-save"\)\.disabled = !changed \|\| !!panelSave;/);
+  assert.match(PAGE, /e\.preventDefault\(\);\n  if \(panelSave\) return;/);
 });
 
-test("the panel has a greyed Notify me row that says why it cannot be used yet, and nothing on the page acts on it", () => {
-  const panel = section('<aside id="bot-panel"', "</aside>");
-  const row = panel.match(/<button\b[^>]*\bid="panel-notify"[^>]*>([\s\S]*?)<\/button>/);
-  assert.ok(row, "the panel has a Notify me row");
-  const tag = row[0].slice(0, row[0].indexOf(">"));
-  assert.match(tag, /\bdisabled\b/, "a disabled button cannot be pressed, so the row is greyed and inert");
-  assert.doesNotMatch(tag, /\btype="submit"|\bhref=|\bformaction=/, "it neither saves the form nor goes anywhere");
-  assert.match(row[1], /Notify me/);
-  const reason = row[1].match(/<[a-z]+\b[^>]*\bclass="bf-help"[^>]*>([^<]+)</)?.[1] ?? "";
-  assert.match(reason, /\S/, "and it gives its reason in one line of help text");
-  const scripts = [...PAGE.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((x) => x[1]).join("\n");
-  assert.ok(scripts.length > 10_000, "the page's script was found");
-  assert.doesNotMatch(scripts, /panel-notify|panelNotify/, "no script reads, stores or sends anything for it");
+test("Save shows only once a field differs from the bot, beside one status line, and a field the browser would flag on a hidden page is shown first", () => {
+  assert.match(section('<aside id="bot-panel"', "</aside>"), /<div id="panel-actions" class="panel-actions idle">\s*<p id="panel-status" role="status"><\/p>\s*<button id="panel-save" class="primary" type="submit" disabled hidden>Save<\/button>/);
+  assert.match(PAGE, /\$\("panel-save"\)\.hidden = !changed && !panelSave;/);
+  assert.match(PAGE, /const text = panelNote\.text \|\| \(changed \? "Unsaved changes" : ""\);/, "with nothing else to say the bar says there are unsaved changes");
+  assert.match(PAGE, /if \(text === "Saved\."\) panelNoteTimer = setTimeout/, "Saved. goes away by itself");
+  assert.match(PAGE, /const bad = \$\("panel-fields"\)\.querySelector\("input:invalid, select:invalid, textarea:invalid"\);/);
+  assert.match(PAGE, /panelSay\("Fill in " \+ bad\.labels\[0\]\.textContent \+ " to save\.", "error"\);/, "the bar names the empty field, not the browser's bubble");
+  assert.match(PAGE, /for \(const field of \$\("panel-form"\)\.querySelectorAll\("\[aria-invalid\]"\)\) field\.removeAttribute\("aria-invalid"\);/, "another bot starts with no field flagged");
+  assert.match(PAGE, /if \(!b\.provider\.value\) b\.model\.removeAttribute\("aria-invalid"\);/, "a backup set to None drops the flag on its model");
 });
 
 type Fields = { name: string; description: string; instructions: string; providerId: string; model: string; color: string | null; backupProviderId?: string | null; backupModel?: string | null };
@@ -173,7 +175,8 @@ test("the panel offers a backup provider with None, then a backup model that wai
   assert.ok(model, "and a backup model field");
   assert.match(model, /\bdisabled\b/, "off until a provider is picked");
   assert.ok(panel.indexOf('id="panel-backup-provider"') > panel.indexOf('id="panel-model"'), "both sit under Model");
-  assert.ok(panel.indexOf('id="panel-backup-model"') < panel.indexOf('id="panel-files"'), "and above the Files row");
+  const backupPage = panel.slice(panel.indexOf('data-pv="backup"'), panel.indexOf('data-pv="color"'));
+  assert.ok(backupPage.includes('id="panel-backup-provider"') && backupPage.includes('id="panel-backup-model"'), "and they have their own page, opened from a Backup model row");
   assert.match(PAGE, /new Option\("None", ""\)/, "the select starts with None, whose value is empty");
 });
 
@@ -200,6 +203,6 @@ test("the panel reads the backup from the bot, shows it after Save, and a change
   assert.match(script, /fillBackup\(backupForm, providers, stored\)/, "opening the panel fills the backup from the bot");
   assert.match(script, /backupForm\.provider\.value = backupId;\s*\n\s*backupForm\.model\.value = bot\.backupModel \?\? ""/, "Save shows the backup the server answered with");
   assert.match(script, /backupForm\.provider\.addEventListener\("change"[\s\S]*?syncPanelSave\(\)/, "picking a backup provider wakes Save");
-  assert.match(script, /\$\("panel-form"\)\.addEventListener\("input", syncPanelSave\)/, "typing a backup model does too");
+  assert.match(script, /\$\("panel-form"\)\.addEventListener\("input", \(\) => \([^\n]*syncPanelSave\(\)\)\)/, "typing a backup model does too");
   assert.match(script, /backupProviderId: f\.backup\.provider\.value \|\| null/, "None reads as null");
 });
