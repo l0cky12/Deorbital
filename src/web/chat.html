@@ -570,7 +570,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     </div>
     <div id="dock">
       <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
-      <form id="composer" tabindex="-1">
+      <form id="composer" tabindex="-1" aria-label="Write a message">
         <ul id="files" aria-label="Files to send" hidden></ul>
         <div class="composer-row">
           <input id="picker" type="file" multiple hidden>
@@ -2617,7 +2617,7 @@ $("input").addEventListener("input", () => {
 });
 // The box is only its text lines; a press on the space around them is still a press on the box, and must not move focus to the form.
 $("composer").addEventListener("mousedown", (e) => {
-  if (e.target.closest("button, textarea, #files") || $("input").disabled) return;
+  if (e.target.closest("button, textarea") || $("input").disabled) return;
   e.preventDefault();
   $("input").focus();
 });
