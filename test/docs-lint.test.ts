@@ -35,23 +35,20 @@ test("every repo path a doc names in backticks exists", () => {
 });
 
 test("every DEORBITAL_ variable the code reads is in the README, and the README names no other", () => {
-  const code = [...walk("src"), ...walk("client")].filter((p) => /\.(ts|mjs|js|html)$/.test(p) && !p.includes("/test/"));
+  const code = walk("src").filter((p) => /\.(ts|mjs|js|html)$/.test(p) && !p.includes("/test/"));
   const used = new Set(code.flatMap((p) => [...read(p).matchAll(/DEORBITAL_[A-Z_]+/g)].map((m) => m[0])));
   const documented = new Set([...read("README.md").matchAll(/DEORBITAL_[A-Z_]+/g)].map((m) => m[0]));
-  const NOT_USER_FACING = new Set<string>([
-    "DEORBITAL_RELAY_TOKEN", // set by the app for the relay it starts
-    "DEORBITAL_HELPER_SCRIPT", // the Windows client passes its helper's path to PowerShell
-  ]);
-  assert.deepEqual([...used].filter((v) => !documented.has(v) && !NOT_USER_FACING.has(v)).sort(), [], "read by the code, missing from README.md");
+  assert.deepEqual([...used].filter((v) => !documented.has(v)).sort(), [], "read by the code, missing from README.md");
   assert.deepEqual([...documented].filter((v) => !used.has(v)).sort(), [], "in README.md, read by no code");
 });
 
 test("CI runs the checks package.json defines, on the Node version engines asks for", () => {
   const pkg = JSON.parse(read("package.json")) as { engines: { node: string }; scripts: Record<string, string> };
   const ci = read(".github/workflows/ci.yml");
-  for (const script of ["typecheck", "test", "test:client"]) {
+  for (const script of ["typecheck", "test"]) {
     assert.ok(pkg.scripts[script], `package.json has no "${script}" script`);
-    assert.match(ci, new RegExp(`npm run ${script}\\b`), `ci.yml does not run npm run ${script}`);
+    const command = script === "test" ? "npm (?:run )?test" : `npm run ${script}`;
+    assert.match(ci, new RegExp(`${command}\\b`), `ci.yml does not run the ${script} script`);
   }
   const major = /(\d+)/.exec(pkg.engines.node)![1];
   assert.match(ci, new RegExp(`node-version: ${major}\\b`));

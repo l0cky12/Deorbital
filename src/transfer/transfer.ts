@@ -115,7 +115,7 @@ function parseExport(value: unknown): ExportFile & { ignored: string[] } {
       instructions: text(r.instructions ?? "", `bot ${i + 1} instructions`),
       provider: text(r.provider, `bot ${i + 1} provider`),
       model: text(r.model, `bot ${i + 1} model`),
-      tools: toolList as ToolName[], // the bots module rejects names it does not know
+      tools: TOOLS.filter((t) => toolList.includes(t)), // a tool this version does not have is dropped, as a rule it cannot apply is
       toolRules,
       color: BOT_COLORS.find((c) => c === r.color) ?? null, // a color this version does not know is dropped, as a rule it cannot apply is
     };

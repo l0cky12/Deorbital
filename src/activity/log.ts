@@ -3,7 +3,7 @@ import type { OwnerId } from "../db/owner.ts";
 
 export type Decision = "approved" | "denied";
 
-/** How a tool call ended. The toolbox writes one of these as `outcome` in an action's detail. `refused`: outside the bot's allowed apps, or otherwise refused by the laptop or the tool before anyone was asked. */
+/** How a tool call ended. The toolbox writes one of these as `outcome` in an action's detail. Only older entries have `refused`, which the removed computer tool wrote. */
 export const OUTCOMES = ["ran", "failed", "blocked", "denied", "timed_out", "refused"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 

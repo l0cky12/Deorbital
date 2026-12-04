@@ -23,7 +23,6 @@ import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
 
@@ -56,9 +55,8 @@ async function serve(owner: OwnerId): Promise<string> {
     search: createSearch(stack.db),
     settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
-    aboutMe: createAboutMe(stack.db),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });
@@ -178,7 +176,6 @@ test("rules: every tool starts on its default, a rule can be set, changed and cl
     { tool: "memory", rule: null },
     { tool: "delegate", rule: null },
     { tool: "mcp", rule: null },
-    { tool: "computer", rule: null },
   ]);
   assert.equal(verdict("web_browse"), "pending"); // the default for an internet tool is to ask
 

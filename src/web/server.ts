@@ -4,7 +4,6 @@ import { requestBytes, type AttachmentInput } from "../chat/attachments.ts";
 import { ChatError, type Chat, type ConversationId, type Message } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { DeviceId } from "../devices/devices.ts";
-import { MAX_ABOUT_ME, type AboutMe } from "../profile/about-me.ts";
 import { isRecord } from "../providers/types.ts";
 import type { ScheduleId } from "../scheduler/scheduler.ts";
 import type { TriggerId } from "../triggers/triggers.ts";
@@ -50,7 +49,6 @@ export type WebDeps = {
   approvals: ApprovalsApi;
   transfer?: Pick<Transfer, "export" | "import">;
   memories: MemoriesApi;
-  aboutMe: AboutMe;
   /** Starts a run from a signed outside call. Without it POST /api/bots/:id/wake is not served. */
   wake?: WakeApi;
   /** Pages the bots watch. Without it the /api/watches routes are not served. */
@@ -126,7 +124,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 const listRequest = (url: URL, res: ServerResponse): ListRequest => ({ fresh: url.searchParams.get("fresh") === "1", signal: abortOnClose(res) });
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, auth, bots, chat, search, settings, approvals, schedules, memories, aboutMe, transfer } = deps;
+  const { owner, auth, bots, chat, search, settings, approvals, schedules, memories, transfer } = deps;
   const watchesApi = (): WatchesApi => {
     if (!deps.watches) throw new HttpError(404, "not found");
     return deps.watches;
@@ -264,14 +262,6 @@ export function createWebServer(deps: WebDeps): Server {
       const q = url.searchParams.get("q") ?? "";
       if (q.length > 200) throw new HttpError(400, "search for at most 200 characters");
       json(res, 200, search.search(owner, q));
-    } else if (at("GET", "/api/about-me")) {
-      json(res, 200, { text: aboutMe.get(owner) });
-    } else if (at("PUT", "/api/about-me")) {
-      const body = await readJson(req);
-      if (!isRecord(body) || typeof body.text !== "string") throw new HttpError(400, "text must be a string");
-      if (body.text.length > MAX_ABOUT_ME) throw new HttpError(400, `about me is at most ${MAX_ABOUT_ME} characters`);
-      aboutMe.set(owner, body.text);
-      json(res, 200, { text: aboutMe.get(owner) });
     } else if (at("GET", "/api/attachment-limits")) {
       json(res, 200, chat.limits);
     } else if (at("GET", "/api/providers")) {
@@ -392,9 +382,6 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.notifications(owner));
     } else if ((m = at("GET", `/api/bots/${ID}/activity`))) {
       json(res, 200, approvals.activity(owner, m[1] as BotId, url.searchParams));
-    } else if ((m = at("GET", "/api/screenshots/([0-9]+)"))) {
-      const shot = approvals.screenshot(owner, Number(m[1]));
-      res.writeHead(200, { "Content-Type": shot.mime, "Content-Length": shot.data.length, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }).end(shot.data);
     } else if ((m = at("GET", `/api/bots/${ID}/rules`))) {
       json(res, 200, approvals.rules(owner, m[1] as BotId));
     } else if ((m = at("PUT", `/api/bots/${ID}/rules/([a-z_]+)`))) {

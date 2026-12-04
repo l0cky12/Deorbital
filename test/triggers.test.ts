@@ -12,7 +12,6 @@ import { createChat, MAX_MESSAGE_CHARS } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createMemories } from "../src/memory/memory.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import type { Providers } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { startWorker } from "../src/queue/worker.ts";
@@ -77,10 +76,9 @@ beforeEach(async () => {
     chat,
     settings: createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
-    approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ db, bots }),
     search: createSearch(db),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
-    aboutMe: createAboutMe(db),
     triggers: createTriggersApi({ triggers, now: () => clock }),
     assets: {},
     allowedHosts: ["127.0.0.1"],

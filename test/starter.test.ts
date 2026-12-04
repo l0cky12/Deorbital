@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { createBots } from "../src/bots/bots.ts";
-import { grantedTools } from "../src/bots/tools.ts";
 import { createStarter, starterModel, STARTER_INSTRUCTIONS } from "../src/bots/starter.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
@@ -41,7 +40,7 @@ function setup(models: (signal?: AbortSignal) => Promise<ModelInfo[]> = async ()
   return { db, vault, bots, providers, starter, settings, errors, add, openRouter };
 }
 
-test("the first provider an owner adds gets them Milo, on that provider, with a cheap model and the computer tool off", async () => {
+test("the first provider an owner adds gets them Milo, on that provider, with a cheap model", async () => {
   const { bots, openRouter } = setup();
   const added = await openRouter(LOCAL_OWNER);
 
@@ -53,8 +52,7 @@ test("the first provider an owner adds gets them Milo, on that provider, with a 
   assert.equal(milo.instructions, STARTER_INSTRUCTIONS);
   assert.match(milo.instructions, /^You are Milo\. Your one job: /);
   assert.deepEqual(milo.selection, { providerId: added.id, model: "z-ai/glm-5.3-flash" });
-  assert.deepEqual(milo.tools, [], "nothing stored: every bot has every tool but the computer, which stays off");
-  assert.ok(!grantedTools(milo.tools).includes("computer"));
+  assert.deepEqual(milo.tools, [], "nothing stored: every bot has every tool");
 });
 
 test("whatever kind of provider comes first, Milo uses it", async () => {

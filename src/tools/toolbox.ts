@@ -2,15 +2,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { asksForEveryTool, checkTool, getApproval, listRules, resolveApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
 import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
-import { grantedTools, type ToolName } from "../bots/tools.ts";
+import { TOOLS, type ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ToolDefinition, ToolSet } from "../providers/types.ts";
 import type { Skills } from "../skills/skills.ts";
 import type { Mcp, McpTool } from "../mcp/mcp.ts";
 import type { Handoffs } from "../handoff/handoff.ts";
 import { createAskUser } from "./ask-user.ts";
-import { COMPUTER_TOOL } from "../devices/link.ts";
-import { createComputerTool, type ComputerDeps } from "./computer.ts";
 import { createDelegateTool, DELEGATE } from "./delegate.ts";
 import { createHttpTool, type HttpOptions } from "./http.ts";
 import type { Memories } from "../memory/memory.ts";
@@ -35,8 +33,6 @@ export type ToolboxOptions = {
   approvalPollMs?: number;
   /** How long an `ask_user` question waits for an answer. Default: the same as an approval request. */
   questionTtlMs?: number;
-  /** The paired laptops and the link to them. Without it no bot is offered the `computer` tool. */
-  computer?: Omit<ComputerDeps, "db">;
 };
 
 /** What every tool module offers: a risk, and a `prepare` that checks input and never acts. */
@@ -46,8 +42,6 @@ type Gated = {
   ruleTool?: string;
   /** The result comes from outside Deorbital, so the model is told to read it as data and not as orders. */
   untrusted?: boolean;
-  /** Every call waits for a person, even under an `allow` rule. A `block` rule still blocks. */
-  alwaysAsk?: boolean;
   prepare(raw: unknown): Prepared | Promise<Prepared>;
 };
 
@@ -56,21 +50,11 @@ type Prepared =
   | {
       ok: true;
       summary: string;
-      /** What the approval card shows besides the summary. */
-      approval?: unknown;
-      /** The owner's earlier answer in this run covers this call, so no card is shown. A `block` rule still blocks. */
-      covered?: boolean;
-      /** `cancel` is the caller giving up on the call; a tool that can stop part way listens to it. */
-      run(cancel?: AbortSignal): unknown;
-      /** Fields the activity entry keeps besides the summary, read once the call ended. An `outcome` here replaces the toolbox's. */
-      logged?(): Record<string, unknown>;
+      run(): unknown;
     };
 
-/**
- * Every tool but `mcp`, which stands for whatever tools the MCP servers offer, and `computer`, whose definition
- * depends on the bot's model and laptop. Neither has a fixed spec.
- */
-type BuiltinTool = Exclude<ToolName, "mcp" | "computer">;
+/** Every tool but `mcp`, which stands for whatever tools the MCP servers offer, so it has no fixed spec. */
+type BuiltinTool = Exclude<ToolName, "mcp">;
 
 /** What the model is told about each tool. A table keyed by every ToolName, so a new tool cannot skip it. */
 const SPECS: Record<BuiltinTool, Omit<ToolDefinition, "name">> = {
@@ -154,7 +138,6 @@ const HELPER_ALLOWED: Record<ToolName, boolean> = {
   memory: true,
   delegate: false,
   mcp: false,
-  computer: false,
 };
 
 export const USE_SKILL = "use_skill";
@@ -166,7 +149,7 @@ const UNTRUSTED_TOOLS: readonly BuiltinTool[] = ["web_search", "web_browse", "ht
 const refused = (reason: string, message: string): string => JSON.stringify({ ok: false, reason, message });
 
 /**
- * Turns a bot's tools (every tool but `computer`, plus `computer` when it is switched on) into the `ToolSet` a provider offers its model. Every call goes through the
+ * Turns a bot's tools (every tool in `TOOLS`) into the `ToolSet` a provider offers its model. Every call goes through the
  * approval layer before it runs: an `allow` rule runs it, a `block` rule or a denied or unanswered request
  * refuses it, and a request that needs a person holds the call until they answer or it times out.
  */
@@ -271,25 +254,20 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
      */
     forBot(
       owner: OwnerId,
-      bot: Pick<Bot, "id" | "name" | "tools" | "workspacePath" | "selection" | "computer">,
+      bot: Pick<Bot, "id" | "name" | "tools" | "workspacePath">,
       signal: AbortSignal | undefined,
       turn: { memory?: boolean; source: RunSource },
     ): ToolSet | undefined {
       const helper = turn.source === "handoff";
-      const allowed = grantedTools(bot.tools);
-      const peers = opts.handoffs && allowed.includes(DELEGATE) ? opts.handoffs.helpers(owner, bot) : [];
+      const peers = opts.handoffs ? opts.handoffs.helpers(owner, bot) : [];
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
-      const wantsScreen = opts.computer !== undefined && allowed.includes(COMPUTER_TOOL) && (!helper || HELPER_ALLOWED.computer);
-      const computer = wantsScreen ? createComputerTool({ db, ...opts.computer! }, { owner, bot, signal, keyPass: !asksForEveryTool(turn.source) }) : undefined;
-      const screenUnavailable =
-        wantsScreen && !computer ? `${bot.name} may use a laptop's screen, but its laptop is not picked or no longer paired. Pick one in its Bot panel on the chat page.` : undefined;
-      const tools = allowed.filter(
+      const tools = TOOLS.filter(
         (name): name is BuiltinTool =>
-          name !== "mcp" && name !== COMPUTER_TOOL && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),
+          name !== "mcp" && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),
       );
-      const mcpTools = allowed.includes("mcp") && (!helper || HELPER_ALLOWED.mcp) ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
+      const mcpTools = !helper || HELPER_ALLOWED.mcp ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
       const enabled = skills ? skills.list() : [];
-      if (tools.length === 0 && enabled.length === 0 && mcpTools.length === 0 && !computer && !screenUnavailable) return undefined;
+      if (tools.length === 0 && enabled.length === 0 && mcpTools.length === 0) return undefined;
       const granted = new Map(
         tools
           .filter((name) => name !== DELEGATE)
@@ -302,9 +280,8 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const skill = enabled.length > 0 ? skillTool(enabled, skills!) : undefined;
       if (skill) granted.set(USE_SKILL, skill.gated);
       for (const t of mcpTools) granted.set(t.name, mcpTool(t, signal));
-      if (computer) granted.set(COMPUTER_TOOL, computer.gated);
 
-      async function call(name: string, args: unknown, cancel?: AbortSignal): Promise<string> {
+      async function call(name: string, args: unknown): Promise<string> {
         const tool = granted.get(name);
         if (!tool) return refused("unknown_tool", `you have no tool named ${name}`);
         const pending = tool.prepare(args);
@@ -313,16 +290,13 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
 
         const subject = { ownerId: owner, botId: bot.id, tool: tool.ruleTool ?? name };
         const log = (outcome: Outcome): void => {
-          if (outcome === "blocked" || outcome === "denied" || outcome === "timed_out") computer?.endPass();
-          recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome, ...prepared.logged?.() } });
+          recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome } });
         };
         const verdict = checkTool(db, {
           ...subject,
           risk: tool.risk,
           summary: prepared.summary,
-          detail: prepared.approval,
-          requireApproval: asksForEveryTool(turn.source) || tool.alwaysAsk === true,
-          covered: prepared.covered,
+          requireApproval: asksForEveryTool(turn.source),
         });
         if (verdict.outcome === "block") {
           log("blocked");
@@ -330,11 +304,10 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         }
         if (verdict.outcome === "pending") {
           const answer = (): string | undefined => getApproval(db, { ownerId: owner, id: verdict.approvalId })?.status;
-          const wait = signal && cancel ? AbortSignal.any([signal, cancel]) : (signal ?? cancel);
           let status = answer();
           try {
             while (status === "pending") {
-              await sleep(approvalPollMs, wait);
+              await sleep(approvalPollMs, signal);
               status = answer();
             }
           } catch (err) {
@@ -359,7 +332,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         }
 
         try {
-          const result = await prepared.run(cancel);
+          const result = await prepared.run();
           log("ran");
           return JSON.stringify(tool.untrusted ? fromOutside(result) : result);
         } catch (err) {
@@ -374,11 +347,8 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
           ...tools.map((name) => (name === DELEGATE ? delegate!.definition : { name, ...SPECS[name] })),
           ...(skill ? [skill.definition] : []),
           ...mcpTools.map((t) => ({ name: t.name, description: t.description, parameters: t.inputSchema })),
-          ...(computer ? [computer.definition] : []),
         ],
         call,
-        ...(computer ? { screen: computer.loop } : {}),
-        ...(screenUnavailable ? { screenUnavailable } : {}),
       };
     },
   };

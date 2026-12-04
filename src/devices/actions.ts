@@ -1,7 +1,7 @@
 /**
- * What the server asks a paired laptop to do, and what the laptop answers. The server and the laptop client both use
- * this file, so the format is defined once. Coordinates are pixels of the laptop's latest screenshot, origin at the top
- * left. Each parser accepts exactly these shapes and refuses anything else, extra fields included.
+ * What the server asks a paired laptop to do, and what the laptop answers. Coordinates are pixels of the laptop's latest
+ * screenshot, origin at the top left. Each parser accepts exactly these shapes and refuses anything else, extra fields
+ * included.
  *
  * Each action is two steps on the link. `locate` asks which window the action would reach, so the server can check the
  * bot's allowed apps and show the window on the approval card. `act` carries the approved action and the allowed apps,

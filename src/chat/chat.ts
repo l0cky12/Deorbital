@@ -4,7 +4,6 @@ import { asksForEveryTool, type RunSource } from "../approvals/approvals.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
-import { createAboutMe } from "../profile/about-me.ts";
 import type { Providers } from "../providers/providers.ts";
 import { spentBefore } from "../providers/types.ts";
 import type { Toolbox } from "../tools/toolbox.ts";
@@ -52,14 +51,13 @@ const MAX_TITLE_CHARS = 200;
 const MAX_HISTORY_CHARS = 60_000;
 
 /**
- * The single prompt a driver receives: what the owner wrote about themselves, the bot's instructions, as much
- * recent conversation as fits, then the new message. Providers keep no session, so every reply is built from what is stored.
+ * The single prompt a driver receives: the bot's instructions, as much recent conversation as fits, then the new
+ * message. Providers keep no session, so every reply is built from what is stored.
  */
 export function buildPrompt(
   instructions: string,
   history: (Pick<Message, "role" | "content"> & { attachments?: Attachment[] })[],
   message: string,
-  aboutMe = "",
 ): string {
   const turns = history.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${withAttachments(m.content, m.attachments ?? [])}`);
   const kept: string[] = [];
@@ -70,7 +68,6 @@ export function buildPrompt(
     kept.unshift(turns[i]!);
   }
   return [
-    aboutMe.trim() === "" ? "" : `About the person you are talking to:\n${aboutMe.trim()}`,
     instructions.trim(),
     kept.length > 0 ? `Conversation so far:\n${kept.join("\n\n")}\n\nThe user's new message:` : "",
     message,
@@ -97,7 +94,6 @@ export function createChat(
   const limits: AttachmentLimits = { ...DEFAULT_LIMITS, ...attachmentLimits };
   /** The conversations a bot is answering now, each with the way to stop it. */
   const running = new Map<ConversationId, AbortController>();
-  const aboutMe = createAboutMe(db);
 
   function conversation(owner: OwnerId, id: ConversationId): { botId: BotId; memory: boolean } {
     const row = db.prepare("SELECT bot_id, memory_off FROM conversations WHERE owner_id = ? AND id = ?").get(owner, id) as
@@ -181,7 +177,7 @@ export function createChat(
       let text: string;
       try {
         const reply = await providers.run(owner, bot.selection, {
-          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), aboutMe.get(owner)),
+          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments)),
           cwd: bot.workspacePath,
           signal,
           onText: (chunk) => {

@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { createBots } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
@@ -22,7 +23,6 @@ import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createModelPrefs } from "../src/providers/model-prefs.ts";
 import { createModelsApi } from "../src/web/models.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
@@ -107,9 +107,8 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     settings,
     models: createModelsApi({ vault: stack.vault, providers: stack.providers, prefs: createModelPrefs(stack.db) }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
-    aboutMe: createAboutMe(stack.db),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },
     allowedHosts: ["127.0.0.1", "localhost"],
   });
@@ -318,7 +317,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const made = await api(base, "POST", "/api/bots", { name: " Coder ", instructions: "Be careful.", providerId: provider.id, model: "sonnet", tools: ["workspace_files", "web_search", "web_search"] });
 
   assert.equal(made.status, 201);
-  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "computer", "createdAt", "description", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
+  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "createdAt", "description", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
   assert.deepEqual([made.json.name, made.json.instructions, made.json.model, made.json.tools], ["Coder", "Be careful.", "sonnet", ["web_search", "workspace_files"]]);
   assert.equal(made.json.workspacePath, join(tmp, "workspaces", made.json.id));
   assert.ok(statSync(made.json.workspacePath).isDirectory());
@@ -694,9 +693,8 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
     search: createSearch(stack.db),
     settings: createSettingsApi(stack),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
-    aboutMe: createAboutMe(stack.db),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],
   });
@@ -727,9 +725,8 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   }
   assert.ok(got["/"]!.body.includes('href="/settings"'));
   assert.ok(got["/settings"]!.body.includes('href="/"'));
-  // The Tool permissions screen is gone, so no row, section or link points at it. The page script sends an unknown address to About me.
+  // The Tool permissions screen is gone, so no row, section or link points at it.
   assert.doesNotMatch(got["/settings"]!.body, /Tool permissions|data-slug="permissions"|settings\/permissions|perm-rules/);
-  assert.match(got["/settings"]!.body, /href="#\/settings\/about" data-slug="about"/);
 
   // The Add form is gone (#179), so the page holds no key field; #176 brings an Add button back.
   assert.doesNotMatch(got["/settings"]!.body, /id="provider-(form|key|kind|add)"/);
@@ -748,9 +745,7 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
 test("Settings' Providers section is a grouped list that opens one page per provider, with switches, and no Remove button", () => {
   const html = readFileSync(join(import.meta.dirname, "..", "src", "web", "settings.html"), "utf8");
   const css = readFileSync(join(import.meta.dirname, "..", "src", "web", "app.css"), "utf8");
-  // One address per provider, and only Providers has a page below it.
-  assert.match(html, /\^#\\\/settings\\\/\(\[a-z\]\+\)\(\?:\\\/\(\[0-9a-f-\]\{36\}\)\)\?\$/);
-  assert.match(html, /m\[1\] !== "providers"/);
+  // One address per provider, and only Providers has a page below it: "Settings links to pages that still ship" runs the route.
   for (const id of ["provider-search", "providers", "provider-page", "provider-enabled", "provider-default", "models", "models-count", "models-reset", "models-hide-all", "model-search", "models-more"]) {
     assert.ok(html.includes(`id="${id}"`), `the page has #${id}`);
   }
@@ -797,25 +792,64 @@ test("every provider kind has an official icon, a real square PNG of at least 48
   assert.throws(() => pngSize(Buffer.from("<svg></svg>")), "a file that is not a PNG fails the check");
 });
 
-test("Settings has no Your data page, so #/settings/data is an unknown address and opens About me", () => {
+/** The Settings page's address-to-section choice, run as the page has it: the block between its markers, with no DOM. */
+type Picked = { slug: string; id: string | null; provider: string | null; unknown?: boolean; held?: boolean };
+type Pick = (hash: string, page: { has(slug: string): boolean; offered(slug: string): boolean; holder(id: string): string | null }) => Picked;
+function settingsRoute(): { html: string; pickRoute: Pick; slugs: string[]; holder: (id: string) => string | null } {
   const html = String(loadAssets()["/settings"]!.body);
-  const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  const sections = [...html.matchAll(/<section class="sec"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.equal(rows[0], "about", "the first row is the page an unknown address opens");
-  assert.deepEqual([...rows].sort(), [...sections].sort(), "every row opens a section and every section has a row");
-  assert.ok(!rows.includes("data"), "no row or section answers #/settings/data");
-  assert.doesNotMatch(html, /Your data|\/api\/export|\/api\/import|import-file|export-json/, "the page offers no export or import");
+  const start = html.indexOf("// settings route: start");
+  const end = html.indexOf("// settings route: end");
+  assert.ok(start > 0 && end > start, "the page marks its route block");
+  const pickRoute = runInNewContext(`${html.slice(start, end)}\npickRoute`) as Pick;
+  const sections = [...html.matchAll(/<section class="sec"[^>]*data-slug="([a-z]+)"[^>]*>([\s\S]*?)<\/section>/g)];
+  const owner = new Map(sections.flatMap(([, slug, body]) => [...body!.matchAll(/\bid="([^"]+)"/g)].map((m) => [m[1]!, slug!] as const)));
+  return { html, pickRoute, slugs: sections.map((m) => m[1]!), holder: (id) => owner.get(id) ?? null };
+}
+/** Where an address lands, given whether this install asks for a sign-in (Account is offered only then). */
+function landing(hash: string, signIn = true): Picked {
+  const { pickRoute, slugs, holder } = settingsRoute();
+  return { ...pickRoute(hash, { has: (s) => slugs.includes(s), offered: (s) => signIn || s !== "account", holder }) };
+}
+
+test("Settings has no About me page, row, form or search words, and nothing links to it", () => {
+  const assets = loadAssets();
+  const html = String(assets["/settings"]!.body);
+  assert.doesNotMatch(html, /data-slug="about"|settings\/about|About me|about-(form|text|save|status|title)|\/api\/about-me|aboutMe/);
+  assert.doesNotMatch(html, /data-words="[^"]*\bprofile\b/, "no section is found by the old About me search words");
+  for (const [path, { body }] of Object.entries(assets)) {
+    if (typeof body !== "string") continue; // the icons are PNGs
+    assert.doesNotMatch(body, /settings\/about|About me|\/api\/about-me/, `${path} has no About me link or call`);
+  }
 });
 
-test("Settings has no Schedules, Watches, Triggers or Memories page, so their old addresses open About me", () => {
-  const html = String(loadAssets()["/settings"]!.body);
+test("plain Settings, removed pages and unknown addresses open Providers, which leads the Models group", () => {
+  const { html, slugs } = settingsRoute();
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["about", "appearance", "account", "devices", "providers", "fallback", "servers"]);
-  for (const slug of ["schedules", "watches", "triggers", "memories"]) {
-    assert.ok(!rows.includes(slug), `no row opens #/settings/${slug}`);
-    assert.doesNotMatch(html, new RegExp(`data-slug="${slug}"|settings/${slug}`), `no section or link answers #/settings/${slug}`);
+  assert.deepEqual(rows, ["appearance", "account", "devices", "providers", "fallback", "servers"]);
+  assert.deepEqual([...rows].sort(), [...slugs].sort(), "every row opens a section and every section has a row");
+  assert.match(html, /const DEFAULT_SECTION = "providers";/);
+  assert.deepEqual(landing(""), { slug: "providers", id: null, provider: null, unknown: false, held: false }, "plain /settings");
+  for (const old of ["about", "schedules", "watches", "triggers", "memories", "data", "permissions", "bots", "nonsense"]) {
+    assert.ok(!slugs.includes(old), `no section answers #/settings/${old}`);
+    assert.deepEqual(landing(`#/settings/${old}`), { slug: "providers", id: null, provider: null, unknown: true, held: false }, `#/settings/${old}`);
   }
-  assert.doesNotMatch(html, /id="(sched|allsched|watch|trig|mem)-|id="g-memory"/, "no field, list or group of the removed pages is left");
+  for (const odd of ["#zzz", "#%E0%A4%A", "#toString", "#__proto__", "#/settings/", "#/settings/fallback/0123", "#/settings/servers/00000000-0000-0000-0000-000000000000"]) {
+    assert.equal(landing(odd).slug, "providers", odd);
+    assert.equal(landing(odd).unknown, true, `${odd} is put right in the address bar`);
+  }
+});
+
+test("Settings links to pages that still ship open those pages, and Account waits for the sign-in answer", () => {
+  for (const slug of ["appearance", "account", "devices", "providers", "fallback", "servers"]) {
+    assert.deepEqual(landing(`#/settings/${slug}`), { slug, id: null, provider: null }, `#/settings/${slug}`);
+  }
+  const id = "0123abcd-0000-4000-8000-00000000abcd";
+  assert.deepEqual(landing(`#/settings/providers/${id}`), { slug: "providers", id: null, provider: id }, "one provider's page");
+  assert.deepEqual(landing("#provider-form"), { slug: "providers", id: null, provider: null }, "the first-run steps' link");
+  assert.deepEqual(landing("#srv-list"), { slug: "servers", id: "srv-list", provider: null }, "an element's id opens the section that holds it");
+  assert.deepEqual(landing("#dev-list"), { slug: "devices", id: "dev-list", provider: null });
+  assert.deepEqual(landing("#/settings/account", false), { slug: "providers", id: null, provider: null, unknown: true, held: true },
+    "before the server says sign-in is on, Account is held and the page asks again once it knows");
 });
 
 test("Settings has no Bots section, and no page links to Settings to create or edit a bot", () => {
@@ -830,24 +864,12 @@ test("Settings has no Bots section, and no page links to Settings to create or e
   }
 });
 
-test("the about-me text is saved and read back, cleared by blank text, kept per owner, and refused when too long or not text", async () => {
+test("the About me API is gone, and a row saved before stays in the database", async () => {
+  stack.db.prepare("INSERT INTO about_me (owner_id, text) VALUES (?, ?)").run(LOCAL_OWNER, "FAKE PROFILE: prefers metric units.");
   const mine = await serve(LOCAL_OWNER);
-  const bobs = await serve(BOB);
-  assert.deepEqual((await api(mine, "GET", "/api/about-me")).json, { text: "" });
-
-  const saved = await api(mine, "PUT", "/api/about-me", { text: "I am a nurse. Keep answers short." });
-  assert.deepEqual([saved.status, saved.json], [200, { text: "I am a nurse. Keep answers short." }]);
-  assert.equal((await api(mine, "GET", "/api/about-me")).json.text, "I am a nurse. Keep answers short.");
-  assert.equal((await api(bobs, "GET", "/api/about-me")).json.text, "");
-
-  assert.equal((await api(mine, "PUT", "/api/about-me", { text: "x".repeat(5001) })).status, 400);
-  assert.equal((await api(mine, "PUT", "/api/about-me", { text: 7 })).status, 400);
-  assert.equal((await api(mine, "PUT", "/api/about-me", {})).status, 400);
-  assert.equal((await api(mine, "GET", "/api/about-me")).json.text, "I am a nurse. Keep answers short.");
-  assert.equal((await api(mine, "PUT", "/api/about-me", { text: "x".repeat(5000) })).status, 200);
-
-  assert.deepEqual((await api(mine, "PUT", "/api/about-me", { text: "  \n " })).json, { text: "" });
-  assert.equal((await api(mine, "GET", "/api/about-me")).json.text, "");
+  assert.equal((await api(mine, "GET", "/api/about-me")).status, 404);
+  assert.equal((await api(mine, "PUT", "/api/about-me", { text: "replaced" })).status, 404);
+  assert.deepEqual({ ...(stack.db.prepare("SELECT owner_id, text FROM about_me").get() as object) }, { owner_id: LOCAL_OWNER, text: "FAKE PROFILE: prefers metric units." });
 });
 
 test("the description is saved and read back through the API, kept when another field is edited, and refused over 2,000 characters or when it is not text", async () => {

@@ -4,8 +4,6 @@ import { answerQuestion, listPendingQuestions, type Question } from "../approval
 import type { BotId, Bots } from "../bots/bots.ts";
 import { TOOLS } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
-import { windowName, type WindowInfo } from "../devices/actions.ts";
-import { getScreenshot, storedScreenshots, type StoredScreenshot } from "../devices/screenshots.ts";
 import { listNotifications, type Notification } from "../notifications/notifications.ts";
 import { isRecord } from "../providers/types.ts";
 import type { DatabaseSync } from "node:sqlite";
@@ -17,11 +15,9 @@ export type RuleView = { tool: string; rule: Rule | null };
 /**
  * One line of a bot's activity, as the page shows it. `asked` is the summary the person was shown for the call,
  * or null when the entry has none (a wake). An approval that nobody answered in time is recorded as denied.
- * `screenshotId` is the screen a computer action left behind, or null, also once it was deleted for its age. `window` is
- * the window a computer action reached or aimed at, in words, and `reason` why it was refused.
  */
 export type ActivityView = { id: number; at: string; tool: string; asked: string | null } & (
-  | { kind: "action"; outcome: Outcome | null; screenshotId: number | null; window: string | null; reason: string | null }
+  | { kind: "action"; outcome: Outcome | null }
   | { kind: "approval"; decision: Decision; timedOut: boolean }
 );
 
@@ -47,20 +43,13 @@ function activityQuery(params: URLSearchParams): { before?: number; limit: numbe
 export type ApprovalsDeps = {
   db: DatabaseSync;
   bots: Pick<Bots, "get">;
-  /** The vault key, which unseals screenshots. */
-  key: Buffer;
 };
-
-function windowOf(v: unknown): string | null {
-  if (!isRecord(v) || typeof v.title !== "string" || typeof v.class !== "string" || typeof v.program !== "string") return null;
-  return windowName(v as WindowInfo);
-}
 
 /**
  * The calls behind the approval prompt, the bot's questions, the notification list, the activity log and the tool-permission settings. Every call takes the owner and
  * only ever touches that owner's records, the same as the settings API.
  */
-export function createApprovalsApi({ db, bots, key }: ApprovalsDeps) {
+export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
   function ownedBot(owner: OwnerId, id: BotId): void {
     if (!bots.get(owner, id)) throw new HttpError(404, "no such bot");
   }
@@ -119,29 +108,13 @@ export function createApprovalsApi({ db, bots, key }: ApprovalsDeps) {
       const q = activityQuery(params);
       const found = listActivity(db, { ownerId: owner, botId, kind: q.kind, before: q.before, limit: q.limit + 1 });
       const details = found.slice(0, q.limit).map((e) => (isRecord(e.detail) ? e.detail : {}));
-      const kept = storedScreenshots(db, owner, details.flatMap((d) => (typeof d.screenshotId === "number" ? [d.screenshotId] : [])));
       const entries = found.slice(0, q.limit).map((e, i): ActivityView => {
         const detail = details[i]!;
         const base = { id: e.id, at: e.createdAt, tool: e.action, asked: typeof detail.summary === "string" ? detail.summary : null };
         if (e.kind === "approval") return { ...base, kind: "approval", decision: e.decision, timedOut: detail.status === "timed_out" };
-        const screenshotId = typeof detail.screenshotId === "number" && kept.has(detail.screenshotId) ? detail.screenshotId : null;
-        return {
-          ...base,
-          kind: "action",
-          outcome: OUTCOMES.find((o) => o === detail.outcome) ?? null,
-          screenshotId,
-          window: windowOf(detail.target),
-          reason: typeof detail.reason === "string" ? detail.reason : null,
-        };
+        return { ...base, kind: "action", outcome: OUTCOMES.find((o) => o === detail.outcome) ?? null };
       });
       return { entries, before: found.length > q.limit ? entries.at(-1)!.id : null };
-    },
-
-    /** A screenshot a laptop sent after one of the owner's bots acted on it, for the approval card and the activity log. */
-    screenshot(owner: OwnerId, id: number): StoredScreenshot {
-      const shot = getScreenshot(db, key, owner, id);
-      if (!shot) throw new HttpError(404, "no such screenshot: Deorbital deletes screenshots after a few days");
-      return shot;
     },
 
     /** Every tool the bot could be given, with the person's rule for it or null for the default. */

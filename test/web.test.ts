@@ -23,7 +23,6 @@ import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
@@ -64,9 +63,8 @@ async function serve(stack: Stack): Promise<void> {
     search: createSearch(stack.db),
     settings,
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ db: stack.db, bots: stack.bots, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ db: stack.db, bots: stack.bots }),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
-    aboutMe: createAboutMe(stack.db),
     assets: { "/": { type: "text/html; charset=utf-8", body: PAGE } },
     allowedHosts: ["127.0.0.1", "localhost"],
   });

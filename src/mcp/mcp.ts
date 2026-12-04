@@ -3,7 +3,7 @@ import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
 import { connectStdio, type ConnectOptions, type McpCallResult, type McpClient, type McpServerConfig } from "./client.ts";
 import type { Exchange, Received } from "../tools/public-net.ts";
-import { connectHttp, remoteUrl, SignInRequired } from "./http.ts";
+import { connectHttp, remoteUrl, SignInRequired, SignInTrouble } from "./http.ts";
 
 /** One tool from one connected server, under the name the model sees. */
 export type McpTool = {
@@ -198,20 +198,22 @@ export async function startMcp(
         }
         entry.client = client;
         const taken = new Set([...tools.map((t) => t.name), ...ownersEntries(owner).flatMap((e) => e.tools.map((t) => t.name))]);
-        // A call that finds the sign-in gone moves the server to needs-sign-in, so Settings says so; one that works moves it back.
+        // A call that finds the sign-in gone moves the server to needs-sign-in, so Settings says so. Other sign-in trouble, such as a
+        // renewal the sign-in server cannot do now, keeps it connected, since the stored sign-in may still work, and says why. A call
+        // that works clears both.
         entry.tools = toolsOf(name, client, taken, onError).map((t) => ({
           ...t,
           async call(args, signal) {
             try {
               const out = await t.call(args, signal);
-              if (owned.get(keyOf(owner, name)) === entry && entry.state === "needs-sign-in") {
+              if (owned.get(keyOf(owner, name)) === entry && (entry.state === "needs-sign-in" || entry.message !== null)) {
                 entry.state = "connected";
                 entry.message = null;
               }
               return out;
             } catch (e) {
-              if (e instanceof SignInRequired && owned.get(keyOf(owner, name)) === entry) {
-                entry.state = "needs-sign-in";
+              if (e instanceof SignInTrouble && owned.get(keyOf(owner, name)) === entry) {
+                if (e instanceof SignInRequired) entry.state = "needs-sign-in";
                 entry.message = e.message;
               }
               throw e;

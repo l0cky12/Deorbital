@@ -12,7 +12,6 @@ import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
 import { createDevices } from "./devices/devices.ts";
 import { createLink } from "./devices/link.ts";
-import { DEFAULT_SCREENSHOT_DAYS, startScreenshotSweep } from "./devices/screenshots.ts";
 import { createComputerSecrets } from "./devices/secrets.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
 import { createMcpClients, findMcpClient, forgetMcpClient } from "./mcp/clients.ts";
@@ -23,7 +22,6 @@ import { createTokenRefresh } from "./mcp/token-refresh.ts";
 import { createTokenRequests } from "./mcp/token-request.ts";
 import { createHandoffs } from "./handoff/handoff.ts";
 import { createMemories } from "./memory/memory.ts";
-import { createAboutMe } from "./profile/about-me.ts";
 import { createModelPrefs } from "./providers/model-prefs.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
@@ -89,9 +87,6 @@ if (!(attachmentMaxMb > 0 && attachmentMaxMb <= 100)) throw new Error(`DEORBITAL
 const attachmentTypes = env.DEORBITAL_ATTACHMENT_TYPES
   ? env.DEORBITAL_ATTACHMENT_TYPES.split(",").map((t) => `.${t.trim().replace(/^\./, "").toLowerCase()}`).filter((t) => t !== ".")
   : DEFAULT_EXTENSIONS;
-
-const screenshotDays = Number(env.DEORBITAL_SCREENSHOT_DAYS ?? DEFAULT_SCREENSHOT_DAYS);
-if (!Number.isInteger(screenshotDays) || screenshotDays < 1 || screenshotDays > 365) throw new Error(`DEORBITAL_SCREENSHOT_DAYS must be a whole number from 1 to 365, got "${env.DEORBITAL_SCREENSHOT_DAYS}"`);
 
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, "app.db"));
@@ -164,12 +159,7 @@ const handoffs = createHandoffs(db, {
 const devices = createDevices(db, { key: vaultKey });
 const link = createLink(db, { devices });
 const computerSecrets = createComputerSecrets(db, vaultKey);
-const stopScreenshotSweep = startScreenshotSweep(db, {
-  days: screenshotDays,
-  onError: (err) => console.error(`Deorbital: deleting old screenshots failed: ${err.message}`),
-});
 const toolbox = createToolbox(db, {
-  computer: { link, devices, key: vaultKey, secrets: computerSecrets },
   mcp,
   memories,
   skills,
@@ -218,9 +208,8 @@ const server = createWebServer({
   triggers: createTriggersApi({ triggers }),
   devices: createDevicesApi({ devices, link, secrets: computerSecrets }),
   link: createLinkApi({ db, devices, link }),
-  approvals: createApprovalsApi({ db, bots, key: vaultKey }),
+  approvals: createApprovalsApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),
-  aboutMe: createAboutMe(db),
   transfer: createTransfer({ db, vault, bots, providers }),
   wake: createWakeApi({ secret: wakeSecret, db, bots, chat, queue }),
   assets: loadAssets(),
@@ -247,7 +236,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stopScheduler();
     stopWatches();
     stopWorker();
-    stopScreenshotSweep();
     backups?.stop();
     const mcpClosed = Promise.resolve(mcp.close());
     server.close(() => {

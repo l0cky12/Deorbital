@@ -347,7 +347,7 @@ test("a picked color goes with a new bot, and None sends no color, so the bot ke
   assert.equal("color" in m.botBody({ ...FIELDS, color: null }), false);
 });
 
-test("what the form sends is what the server stores: the bot is created with no tools and the default laptop limits", async () => {
+test("what the form sends is what the server stores: the bot is created with no tools", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-bot-form-"));
   const db = openDb(join(tmp, "app.db"));
   try {
@@ -366,7 +366,6 @@ test("what the form sends is what the server stores: the bot is created with no 
     assert.equal(stored.providerId, provider.id);
     assert.deepEqual([...stored.tools], []);
     assert.deepEqual([...stored.skills], []);
-    assert.deepEqual(local(stored.computer), { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25, allowedApps: [] });
     assert.equal(stored.color, null);
     const teal = await settings.createBot(LOCAL_OWNER, m.botBody({ ...FIELDS, name: "Teal", providerId: provider.id, color: "teal" }));
     assert.equal(settings.getBot(LOCAL_OWNER, teal.id).color, "teal");
@@ -381,9 +380,10 @@ test("an edit sends only what changed, and nothing when nothing did", () => {
   assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, name: "  Helper  " })), {}, "the server trims a name, so a padded copy of the same name is no change");
   assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, name: "Scout" })), { name: "Scout" });
   assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, providerId: "p2", model: "opus" })), { providerId: "p2", model: "opus" });
+  assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, tools: ["memory"], skills: ["triage"] })), {}, "an edit never sends tools or skills");
 });
 
-test("renaming a bot with tools, a skill and the computer tool on, through the form's own request, changes the name and nothing else", async () => {
+test("renaming a bot with tools and a skill, through the form's own request, changes the name and nothing else", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-bot-edit-"));
   const db = openDb(join(tmp, "app.db"));
   try {
@@ -395,18 +395,16 @@ test("renaming a bot with tools, a skill and the computer tool on, through the f
     const skills = { dir: join(tmp, "skills"), list: () => [{ name: "triage", description: "Sort incoming mail" }] };
     const settings = createSettingsApi({ vault, bots, skills, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } });
     const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
-    db.prepare("INSERT INTO devices (id, owner_id, name, platform, secret, created_at) VALUES ('laptop-1', ?, 'Test laptop', 'Linux', x'00', '2026-12-02T10:00:00Z')").run(LOCAL_OWNER);
     const made = await settings.createBot(LOCAL_OWNER, {
       name: "Driver",
-      instructions: "Handle the laptop.",
+      instructions: "Handle the mail.",
       providerId: provider.id,
       model: "sonnet",
-      tools: ["http_request", "memory", "computer"],
+      tools: ["http_request", "memory"],
       skills: ["triage"],
-      computer: { deviceId: "laptop-1", maxSteps: 77, maxMinutes: 33, maxSpendUsd: 1.5, allowedApps: [{ app: "gedit" }, { app: "firefox", title: "GitHub" }] },
     });
     const before = local(settings.getBot(LOCAL_OWNER, made.id));
-    assert.deepEqual(before.tools, ["http_request", "memory", "computer"], "the bot starts with the tools the test checks for");
+    assert.deepEqual(before.tools, ["http_request", "memory"], "the bot starts with the tools the test checks for");
 
     const stored = { name: before.name, instructions: before.instructions, providerId: before.providerId, model: before.model, tools: before.tools, skills: before.skills };
     const changes = m.botChanges(stored, { ...stored, name: "Renamed" });
@@ -416,8 +414,6 @@ test("renaming a bot with tools, a skill and the computer tool on, through the f
     assert.equal(after.name, "Renamed");
     assert.deepEqual(after.tools, before.tools);
     assert.deepEqual(after.skills, before.skills);
-    assert.deepEqual(after.computer, before.computer);
-    assert.deepEqual(after.computer, { deviceId: "laptop-1", maxSteps: 77, maxMinutes: 33, maxSpendUsd: 1.5, allowedApps: [{ app: "gedit" }, { app: "firefox", title: "GitHub" }] });
     assert.deepEqual({ ...after, name: before.name }, before, "every other field of the bot, as the API shows it, is the same");
     assert.deepEqual(local(settings.getBot(LOCAL_OWNER, made.id)), after, "and it is what is stored");
   } finally {
