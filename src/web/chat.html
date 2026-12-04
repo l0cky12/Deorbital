@@ -112,7 +112,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
   .composer-row { display: flex; align-items: flex-end; gap: 4px; }
   /* The field holds the top and bottom space and the two cue borders; the box inside has none, so the text is cut off at the cue line, not under it. */
-  #field { flex: 1; min-width: 0; padding-block: calc((var(--btn) - 26px) / 2); border-block: 1px solid transparent; }
+  #field { flex: 1; min-width: 0; cursor: text; padding-block: calc((var(--btn) - 26px) / 2); border-block: 1px solid transparent; }
   #input { display: block; width: 100%; resize: none; max-height: 40vh; max-height: min(calc(40vh - var(--btn) + 24px), 12lh); min-height: 1lh; padding: 0 8px; overscroll-behavior: contain; scroll-padding-block: 1lh; scrollbar-width: none; }
   #input::-webkit-scrollbar { display: none; }
   #input::placeholder { white-space: nowrap; }
@@ -2559,6 +2559,7 @@ const resend = (row, m, text) =>
   });
 
 $("stop").addEventListener("click", async (e) => {
+  if (e.detail > 1) return; // the second click of a double-click on Send lands here, because Stop takes Send's place
   if (e.detail === 0) holdFocus(true); // pressed with Space or Enter: a tap or click has a count of 1
   $("stop").disabled = true;
   const cancel = state.cancel;
@@ -2610,6 +2611,12 @@ $("composer").addEventListener("submit", (e) => {
 $("input").addEventListener("input", () => {
   autosize();
   syncSend();
+});
+// The box is only its text lines; a press on the space around them is still a press on the box, and must not move focus to the form.
+$("composer").addEventListener("mousedown", (e) => {
+  if (e.target.closest("button, textarea, #files") || $("input").disabled) return;
+  e.preventDefault();
+  $("input").focus();
 });
 let keyboardStop = false; // Stop was reached or pressed from the keyboard, so the box gets the focus back at the end
 /** The form can hold focus while the box is disabled and Stop is hidden, so it does not fall to the page. */
