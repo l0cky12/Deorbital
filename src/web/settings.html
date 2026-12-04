@@ -43,10 +43,14 @@
   .side-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; }
   #side > .status { margin: 0; }
   #side > .status:empty { display: none; }
-  .update { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-top: auto; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 20px; text-decoration: none; }
+  .update-box { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+  .update-box[hidden] { display: none; }
+  .update-box .status:empty { display: none; }
+  .update-box .status { margin: 0; overflow-wrap: anywhere; }
+  .update { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 20px; text-decoration: none; }
   .update[hidden] { display: none; }
   .update .i { color: var(--accent); }
-  .update:not([hidden]) + .side-foot { margin-top: 8px; }
+  .update-box:not([hidden]) ~ .side-foot { margin-top: 8px; }
   .brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 4px; }
   .brand .i { width: 24px; height: 24px; }
 
@@ -313,7 +317,11 @@
     </ul></div>
   </div>
   <p id="nav-none" role="status" hidden></p>
-  <a id="update" class="update" href="#" target="_blank" rel="noopener noreferrer" hidden><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><span id="update-text">New version available</span></a>
+  <div id="update-box" class="update-box" hidden>
+    <a id="update" class="update" href="#" target="_blank" rel="noopener noreferrer" hidden><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><span id="update-text">New version available</span></a>
+    <button id="update-apply" type="button">Update</button>
+    <p id="update-status" class="status" role="status"></p>
+  </div>
   <p id="sign-out-status" class="status" role="status"></p>
   <div class="side-foot">
     <span class="brand"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>Deorbital</span>
@@ -1492,7 +1500,7 @@ $("sign-out").addEventListener("click", async () => {
 
 syncFallbackSave();
 
-/** Shows the "New version available" link only when the server knows of a newer release. Nothing installs from here. */
+/** Shows the "New version available" link, and an Update button that asks twice before it posts the version shown. */
 async function loadUpdate() {
   const update = await (await api("/api/update")).json();
   if (!update.available) return;
@@ -1500,6 +1508,36 @@ async function loadUpdate() {
   $("update").href = update.url;
   $("update").title = "You run " + update.current + ". Opens the release notes.";
   $("update").hidden = false;
+  $("update-apply").textContent = "Update to " + update.latest;
+  confirmClick($("update-apply"), "Click again to install and restart", () => installUpdate(update));
+  $("update-box").hidden = false;
+}
+
+async function installUpdate(update) {
+  const button = $("update-apply");
+  const status = $("update-status");
+  button.disabled = true;
+  say(status, "Installing " + update.latest + "…");
+  let lost = false;
+  try {
+    await send("POST", "/api/update", { confirm: true, version: update.latest });
+  } catch (err) {
+    lost = err.status === undefined || [502, 503, 504].includes(err.status); // a proxy or a restart cut the answer off; the install may still finish
+    if (!lost) {
+      say(status, "Not updated: " + err.message + ". You still run " + update.current + ".", "error");
+      button.disabled = false;
+      return;
+    }
+  }
+  say(status, lost ? "Lost contact while installing " + update.latest + ". Waiting to see whether the server comes back on it…" : "Installed " + update.latest + ". Restarting; this page reloads when the server is back.", lost ? "" : "ok");
+  for (let waited = 0; waited < 120; waited += 2) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    try {
+      const res = await fetch("/api/update");
+      if (res.ok && (await res.json()).current === update.latest) return location.reload();
+    } catch {} // the server is down while it restarts
+  }
+  say(status, lost ? "Could not tell whether " + update.latest + " installed. Reload this page to see which version runs." : "Installed " + update.latest + ", but the server has not come back. Check that its service is running.", "error");
 }
 
 (async function start() {

@@ -38,7 +38,7 @@ export type WebDeps = {
   models?: ModelsApi;
   /** The remote MCP servers an owner adds from Settings. Without it the routes are not served. */
   mcpServers?: McpServersApi;
-  /** Whether a newer release than the running one exists. Without it GET /api/update is not served. */
+  /** Whether a newer release than the running one exists, and installing it. Without it /api/update is not served. */
   updates?: UpdatesApi;
   /** Signing in to remote MCP servers. Without it the sign-in routes are not served. */
   mcpSignIn?: McpSignInApi;
@@ -258,6 +258,11 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.setDefaultProvider(owner, await readJson(req)));
     } else if (at("GET", "/api/update")) {
       json(res, 200, await updatesApi().status());
+    } else if (at("POST", "/api/update")) {
+      const done = await updatesApi().apply(await readJson(req));
+      if (res.closed) done.restart();
+      else res.once("close", done.restart);
+      json(res, 200, { updated: done.updated, restarting: true });
     } else if (at("GET", "/api/mcp-servers")) {
       json(res, 200, mcpServersApi().list(owner));
     } else if (at("POST", "/api/mcp-servers")) {
