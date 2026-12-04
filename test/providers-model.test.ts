@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createProviders } from "../src/providers/providers.ts";
-import { Exhausted, retryingFetch } from "../src/providers/retry.ts";
+import { Exhausted, retryingFetch, Unauthorized } from "../src/providers/retry.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { eachCase, type Rng } from "./fixtures/seeded.ts";
@@ -106,9 +106,10 @@ test("retries stop at the policy's cap, waits never pass the wait cap, Retry-Aft
 const tmp = mkdtempSync(join(tmpdir(), "deorbital-providers-model-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
-type Behavior = "ok" | "exhausted" | "broken";
+type Behavior = "ok" | "exhausted" | "unauthorized" | "broken";
+const STATUS: Record<Exclude<Behavior, "ok">, number> = { exhausted: 429, unauthorized: 401, broken: 400 };
 
-test("a bot's backup is tried before the owner's fallback, each model once, and only an exhausted provider moves the chain on", async () => {
+test("a bot's backup is tried before the owner's fallback, each model once, and only an exhausted or unauthorized provider moves the chain on", async () => {
   const db = openDb(":memory:");
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
   const provider = vault.add(LOCAL_OWNER, { name: "p", kind: "openrouter", apiKey: "sk-test" });
@@ -119,7 +120,7 @@ test("a bot's backup is tried before the owner's fallback, each model once, and 
     asked.push(model);
     const behavior = behaviors.get(model)!;
     if (behavior === "ok") return new Response(JSON.stringify({ choices: [{ message: { content: `from ${model}` } }] }), { status: 200 });
-    return new Response(JSON.stringify({ error: { message: `stub ${model}` } }), { status: behavior === "exhausted" ? 429 : 401 });
+    return new Response(JSON.stringify({ error: { message: `stub ${model}` } }), { status: STATUS[behavior] });
   }) as typeof fetch;
   const providers = createProviders(db, vault, { openRouter: { fetch: fetcher }, retry: { maxRetries: 0, sleep: async () => {}, now: () => NOW } });
 
@@ -128,7 +129,7 @@ test("a bot's backup is tried before the owner's fallback, each model once, and 
       behaviors.clear();
       asked.length = 0;
       const models = ["m0", "m1", "m2"];
-      for (const m of models) behaviors.set(m, r.pick<Behavior>(["ok", "exhausted", "exhausted", "broken"]));
+      for (const m of models) behaviors.set(m, r.pick<Behavior>(["ok", "exhausted", "exhausted", "unauthorized", "unauthorized", "broken"]));
       const backup = r.chance(0.7) ? r.pick(models) : null;
       const fallback = r.chance(0.7) ? r.pick(models) : null;
       providers.setFallback(LOCAL_OWNER, fallback === null ? null : { providerId: provider.id, model: fallback });
@@ -161,7 +162,11 @@ test("a bot's backup is tried before the owner's fallback, each model once, and 
       }
       assert.equal(new Set(asked).size, asked.length, "no model is asked twice for one call");
       if (answer !== undefined) assert.equal((out as { text: string }).text, answer);
-      else assert.ok(out instanceof Error && (last === "exhausted" ? out instanceof Exhausted : !(out instanceof Exhausted)), "the error is the last model's");
+      else {
+        assert.ok(out instanceof Error, "the chain failed");
+        assert.equal(out instanceof Exhausted, last === "exhausted", "the error is the last model's");
+        assert.equal(out instanceof Unauthorized, last === "unauthorized", "the error is the last model's");
+      }
     });
   } finally {
     db.close();

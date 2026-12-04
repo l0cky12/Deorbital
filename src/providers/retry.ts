@@ -2,8 +2,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Driver } from "./types.ts";
 
 /**
- * A provider gave out: it is rate limited or down, and waiting here will not fix it soon. `run` swaps to the
- * owner's fallback only for this error. Anything else (a bad key, a bad request) would fail the same way again.
+ * A provider gave out: it is rate limited or down, and waiting here will not fix it soon. `run` hands the call
+ * to the bot's backup and the owner's fallback for this error and for `Unauthorized`. Anything else (a bad
+ * request) would fail the same way on the next provider too.
  */
 export class Exhausted extends Error {
   /** How long the provider asked us to wait, if it said. */
@@ -13,6 +14,15 @@ export class Exhausted extends Error {
     this.retryAfterMs = retryAfterMs;
   }
 }
+
+/**
+ * The provider refused our credentials: a bad, revoked or missing key, or a CLI that is not logged in. Retrying
+ * cannot fix it, but the backup and the fallback have their own credentials, so `run` moves on.
+ */
+export class Unauthorized extends Error {}
+
+/** Whether another provider may answer the call this error ended. */
+export const movesOn = (err: unknown): boolean => err instanceof Exhausted || err instanceof Unauthorized;
 
 /*
  * Invariants, checked on random policies and provider answers in test/providers-model.test.ts ("retries stop at the
@@ -122,16 +132,22 @@ export function retryingFetch(base: typeof fetch, overrides: Partial<RetryPolicy
 /** What a CLI prints when its account is out of quota or the model is busy. The CLIs keep their own retries. */
 const LIMIT_MESSAGE = /rate.?limit|usage limit|too many requests|overloaded|\b(429|529)\b/i;
 
+/** What a CLI prints when its key is wrong or its login has lapsed. */
+const AUTH_MESSAGE = /invalid api key|incorrect api key|invalid_api_key|authentication_error|unauthori[sz]ed|not logged in|please run \/login|missing bearer|\b401\b/i;
+
 /**
- * The CLI drivers have no headers to read, and they already retry inside the CLI, so a limit message from
- * one means it gave up. Turn that into Exhausted so the owner's fallback can take over.
+ * The CLI drivers have no headers or status to read, and they already retry inside the CLI, so a limit message
+ * from one means it gave up, and an auth message means its key or login is refused. Turn them into Exhausted and
+ * Unauthorized so the bot's backup and the owner's fallback can take over.
  */
-export function rateLimitAware(driver: Driver): Driver {
+export function failoverAware(driver: Driver): Driver {
   return {
     ...driver,
     run: (req) =>
       driver.run(req).catch((err: unknown) => {
-        throw err instanceof Error && !(err instanceof Exhausted) && LIMIT_MESSAGE.test(err.message) ? new Exhausted(err.message) : err;
+        if (!(err instanceof Error) || movesOn(err)) throw err;
+        if (LIMIT_MESSAGE.test(err.message)) throw new Exhausted(err.message);
+        throw AUTH_MESSAGE.test(err.message) ? new Unauthorized(err.message) : err;
       }),
   };
 }

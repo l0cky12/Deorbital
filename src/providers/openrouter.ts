@@ -1,3 +1,4 @@
+import { Unauthorized } from "./retry.ts";
 import { addUsage, isRecord, parseUsage, withSpent, type Driver, type ModelInfo, type ToolSet, type Usage } from "./types.ts";
 
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
@@ -137,7 +138,7 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
     if (!res.ok) {
       const body: unknown = await res.json().catch(() => undefined);
       const message = isRecord(body) && isRecord(body.error) ? String(body.error.message) : res.statusText;
-      throw new Error(`OpenRouter ${res.status}: ${message}`);
+      throw new (res.status === 401 || res.status === 403 ? Unauthorized : Error)(`OpenRouter ${res.status}: ${message}`);
     }
     return res;
   }

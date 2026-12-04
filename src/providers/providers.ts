@@ -8,7 +8,7 @@ import { createFallbacks } from "./fallback.ts";
 import { checkCliKey, type KeyCheckOptions } from "./key-check.ts";
 import { checkApiKey, openRouterDriver, type OpenRouterOptions } from "./openrouter.ts";
 import { CatalogUnavailable, createProbe, type Catalog, type ProbeOptions } from "./probe.ts";
-import { Exhausted, rateLimitAware, retryingFetch, type RetryPolicy } from "./retry.ts";
+import { failoverAware, movesOn, retryingFetch, type RetryPolicy } from "./retry.ts";
 import { addUsage, spentBefore, withSpent, type Driver, type ModelSelection, type RunRequest, type RunResult } from "./types.ts";
 
 export { CatalogUnavailable, type Catalog };
@@ -30,7 +30,7 @@ export type ProviderOptions = {
  * with every call, so switching a bot's model or provider needs no state here.
  *
  * A rate-limited OpenRouter request is retried inside the driver's `fetch`, waiting as the response headers
- * ask. When a provider is exhausted, `run` answers from the bot's backup, then the owner's fallback, instead. Every failed call
+ * ask. When a provider is exhausted or refuses its key, `run` answers from the bot's backup, then the owner's fallback, instead. Every failed call
  * leaves one provider alert, whether or not the fallback saved the turn. What the failed call spent before it gave
  * up is added to the fallback's usage, or to its error's when the fallback fails too.
  */
@@ -54,9 +54,9 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
         if (!hasKey) throw new NeedsKey(`${provider.name} has no API key. Add one on its page in Settings.`);
         return withKey((apiKey) => use(openRouterDriver({ ...opts.openRouter, apiKey, fetch: retryingFetch(opts.openRouter?.fetch ?? fetch, opts.retry) })));
       case "claude_cli":
-        return hasKey ? withKey((apiKey) => use(rateLimitAware(claudeDriver(opts.claudeCommand, undefined, apiKey)))) : use(rateLimitAware(claudeDriver(opts.claudeCommand)));
+        return hasKey ? withKey((apiKey) => use(failoverAware(claudeDriver(opts.claudeCommand, undefined, apiKey)))) : use(failoverAware(claudeDriver(opts.claudeCommand)));
       case "codex_cli":
-        return hasKey ? withKey((apiKey) => use(rateLimitAware(codexDriver(opts.codexCommand, apiKey)))) : use(rateLimitAware(codexDriver(opts.codexCommand)));
+        return hasKey ? withKey((apiKey) => use(failoverAware(codexDriver(opts.codexCommand, apiKey)))) : use(failoverAware(codexDriver(opts.codexCommand)));
       default: {
         const unhandled: never = provider.kind;
         throw new Error(`no driver for provider kind ${unhandled}`);
@@ -116,8 +116,9 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
      * The selection's effort belongs to its model, so a backup or fallback answers with its own default, never this one.
      * `at` names the bot the call runs for, and its job if one is running, so a failure's alert can say which.
      * `at.backup` is the bot's own backup model. When the model runs out of retries, the backup is tried first and
-     * the owner's fallback after it; a backup that also runs out of retries moves on to the fallback. Any other
-     * error stops the chain.
+     * the owner's fallback after it; a backup that also runs out of retries or refuses its key moves on to the
+     * fallback. Any other error stops the chain. Each model gets the same prompt, which holds the whole conversation
+     * as text, so no provider depends on what an earlier one saw.
      * `openRouterOnly` is for a run whose tool limits only OpenRouter obeys: an OpenRouter call does not try a CLI
      * provider, backup or fallback, because those drivers ignore the tool set. A CLI call already ignores it, so it
      * keeps both.
@@ -134,7 +135,7 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
       } catch (err) {
         const kind = (id: ModelSelection["providerId"]) => vault.get(owner, id)?.kind;
         const hops: { on: ModelSelection; backup: boolean }[] = [];
-        if (err instanceof Exhausted) {
+        if (movesOn(err)) {
           const fallback = fallbacks.get(owner);
           for (const hop of [at.backup ? { on: at.backup, backup: true } : undefined, fallback ? { on: fallback, backup: false } : undefined]) {
             if (!hop) continue;
@@ -158,7 +159,7 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
           } catch (hopErr) {
             failed.push({ on, err: hopErr });
             spent = addUsage(spent, spentBefore(hopErr));
-            if (!(hopErr instanceof Exhausted)) break;
+            if (!movesOn(hopErr)) break;
           }
         }
         const last = failed[failed.length - 1]!;
@@ -179,7 +180,7 @@ export type RunFor = { botId: string; jobId?: number };
 
 /**
  * The error with every copy of the key replaced, in place so its class survives (the fallback looks for
- * `Exhausted`). A provider may echo the key back in its error text, and that text reaches the chat, the job's
+ * `Exhausted` and `Unauthorized`). A provider may echo the key back in its error text, and that text reaches the chat, the job's
  * reason and the bell.
  */
 function withoutSecret(err: unknown, secret: string): unknown {
