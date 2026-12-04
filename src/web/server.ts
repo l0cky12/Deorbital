@@ -59,6 +59,7 @@ export type WebDeps = {
 
 const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, too_large: 413, empty_reply: 502 };
 const ID = "([0-9a-f-]{36})";
+const UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 /** An import carries whole conversations, so it may be far larger than any other request. */
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
 
@@ -441,7 +442,8 @@ export function createWebServer(deps: WebDeps): Server {
     }
   }
 
-  return createServer((req, res) => {
+  // Node ends any request still being received after 5 minutes. A 100 MB upload on a slow link needs longer.
+  return createServer({ requestTimeout: UPLOAD_TIMEOUT_MS }, (req, res) => {
     route(req, res).catch((err: unknown) => {
       if (res.closed || res.destroyed) return; // the browser went away mid-request: nobody to answer, and not a bug
       if (res.headersSent) return void res.end();
