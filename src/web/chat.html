@@ -2852,9 +2852,7 @@ addEventListener("focus", () => {
 // A bot made, copied or deleted in another tab shows up, or leaves, when you come back to this one.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !listReady || state.turn) return;
-  reloadBots().then(() => { // the header shows the bot's name and color, which another tab may have changed
-    return botOf(state.botId) ? renderHead() : start();
-  }, () => {});
+  reloadBots().then(() => (botOf(state.botId) ? renderHead() : start()), () => {}); // the header shows the bot's name and color, which another tab may have changed
 });
 start();
 </script>
