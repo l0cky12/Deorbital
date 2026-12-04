@@ -418,14 +418,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .sk, .msg.pending .body::after { animation: none; }
     #sidebar, .brand-link .go { transition: none; }
   }
-  /* The bot panel's rows, name over control. The new-bot dialog shares their label, help and select parts. */
-  #panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-  .bf-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
-  .bf-row + .bf-row { border-top: 1px solid var(--line); }
+  /* Label and help text, and the select with its chevron: shared by the bot panel's pages and the new-bot dialog. */
   .bf-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
   .bf-help { margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); }
-  .bf-row :is(input, select, textarea) { width: 100%; min-height: 36px; padding: 5px 12px; }
-  .bf-row textarea { min-height: 4lh; resize: vertical; }
   .bf-count { text-align: right; font-variant-numeric: tabular-nums; }
   .bf-select { position: relative; display: block; min-width: 0; }
   .bf-select > select { appearance: none; padding-right: 36px; cursor: pointer; }
@@ -487,7 +482,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
      and in forced colors the edge is CanvasText, whatever the palette. */
   .swatches { display: flex; flex-wrap: wrap; gap: 12px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .swatch { position: relative; display: block; border-radius: 8px; cursor: pointer; }
-  :is(.bf-row, .nb-field) .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+  :is(.pv, .nb-field) .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
   .swatch .chip { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 8px; background: var(--c); }
   :where(:root:not([data-theme="dark"])) .swatch:not(.none) .chip { --edge: color-mix(in srgb, var(--c) 60%, var(--text)); box-shadow: inset 0 0 0 1px var(--edge); }
   .swatch.none .chip { padding: 0 12px; border: 1px solid var(--line); background: var(--surface); }
@@ -506,21 +501,54 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* The bot panel: the open bot's fields, in the rows above. It sits on the right of the thread, a drag on its
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
-  #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 12px 16px 16px; background: var(--bg); }
-  .panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-  #bot-panel h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
+  #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 8px 12px 0; background: var(--bg); }
+  .panel-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; margin-bottom: 4px; }
+  #panel-close { margin-left: auto; }
+  #bot-panel h2 { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 600; }
+  /* On the list the face and name are the heading, so the title is only read out. */
+  #panel-form[data-view="home"] #panel-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #panel-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #panel-fields { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
-  #panel-files { width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--muted); opacity: 1; font: inherit; text-align: left; cursor: default; } /* a placeholder: greyed, with its reason, and nothing behind it */
-  /* A row for something that is not built yet: shown, greyed, with its reason, and it does nothing (a locked first-run step looks the same). */
-  .panel-row { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 0; width: 100%; margin-top: 16px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--muted); text-align: left; cursor: default; }
-  .panel-row:disabled { opacity: 1; } /* greyed by its muted text, not by dimming it, so the reason keeps its contrast */
-  .panel-row small { font-size: 13px; line-height: 20px; }
-  #panel-scroll { flex: 0 1 auto; }
-  .panel-actions { flex: none; display: flex; justify-content: flex-end; margin-top: 16px; }
-  .panel-row .i { flex: none; margin-top: 2px; }
-  .panel-row > span { display: flex; flex-direction: column; min-width: 0; }
-  #panel-notify { flex-direction: row; gap: 12px; }
+  #panel-scroll { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; margin: 0 -12px; padding: 0 12px 16px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  /* A page of the panel: the list of settings, or one setting opened from it. */
+  .pv { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pv[data-pv="home"] { gap: 0; }
+  .pv > textarea, .pv-field :is(input, select) { width: 100%; min-height: 36px; padding: 5px 12px; }
+  .pv > textarea { min-height: 6lh; resize: vertical; }
+  .pv.grow > textarea { flex: 1 1 auto; min-height: 10lh; resize: none; }
+  .pv-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pv-field + .pv-field { margin-top: 16px; }
+  .pv .swatches { margin-top: 8px; }
+  /* Who the bot is: its face, and its name, which is edited where it stands. */
+  .panel-who { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0 24px; }
+  .panel-face { display: grid; width: 64px; height: 64px; }
+  .panel-face .avatar { width: 72px; height: 72px; margin: -4px; }
+  #panel-name { width: 100%; min-height: 36px; padding: 5px 12px; border-color: transparent; background: transparent; text-align: center; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 600; }
+  #panel-name:hover:not(:disabled) { border-color: var(--line); }
+  #panel-name:focus-visible { border-color: var(--line); background: var(--surface); outline-offset: 0; }
+  @media (hover: none) { #panel-name { border-color: var(--line); } }
+  /* The settings, in groups: a row names one, shows what it is set to, and opens it. */
+  .pg-label { margin: 0 0 8px; padding: 0 4px; font-size: 13px; line-height: 20px; font-weight: 400; color: var(--muted); }
+  .pg + .pg-label { margin-top: 20px; }
+  .pg { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .pg > li + li { border-top: 1px solid var(--line); }
+  .prow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; }
+  .prow:hover:not(:disabled) { background: var(--hover); }
+  .prow:active:not(:disabled) { background: var(--tint); }
+  .prow:focus-visible { outline-offset: -2px; }
+  .prow > .i { color: var(--muted); }
+  .prow-name { flex: none; }
+  .prow-value { flex: 1 1 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; line-height: 20px; }
+  #panel-model-value { display: block; text-align: right; font-family: var(--mono); }
+  #panel-instructions-value, #panel-description-value { display: block; text-align: right; }
+  .prow-value .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
+  /* A setting that is not built yet: greyed, marked Soon, and it does nothing. Its reason is its tooltip and is read out with it. */
+  .prow:disabled { opacity: 1; color: var(--muted); pointer-events: none; }
+  .soon { margin-left: auto; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; line-height: 18px; }
+  #panel-status { margin: 8px 0; }
+  .panel-actions { flex: none; display: flex; align-items: center; gap: 12px; margin: 0 -12px; padding: 12px; border-top: 1px solid var(--line); }
+  .panel-dirty { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 20px; color: var(--muted); }
+  #panel-status:not(:empty) ~ .panel-actions .panel-dirty { visibility: hidden; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
   #panel-edge:is(:hover, .dragging)::after { background: var(--muted); }
@@ -544,6 +572,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .menu > button, .menu > a { min-height: 44px; }
     #bots > .quiet-link { min-height: 44px; }
     #bot-form :is(input, select, button), #panel-form :is(input:not([type="checkbox"]), select, button) { min-height: 44px; }
+    .prow { min-height: 48px; }
     .swatch .chip { min-width: 44px; height: 44px; }
   }
 </style>
@@ -566,6 +595,15 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A4.7 4.7 0 0 0 22 9.7C22 5.9 17.5 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 4h16l1 5H3zM3 9a3 3 0 0 0 6 0M9 9a3 3 0 0 0 6 0M15 9a3 3 0 0 0 6 0M5 12v8h14v-8M10 20v-4h4v4"/></symbol>
   <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-2.8-2.2-5-5-5"/><circle cx="12" cy="12" r="1.5"/></symbol>
@@ -623,48 +661,80 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   </main>
   <aside id="bot-panel" aria-labelledby="panel-title">
     <div id="panel-edge" role="separator" aria-orientation="vertical" aria-label="Resize the bot panel" aria-valuemin="280" aria-valuemax="560" tabindex="0"></div>
-    <form id="panel-form" autocomplete="off">
+    <form id="panel-form" autocomplete="off" data-view="home">
       <div class="panel-head">
-        <h2 id="panel-title">Bot</h2>
+        <button id="panel-back" class="icon-btn" type="button" aria-label="Back to the bot's settings" title="Back" hidden><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button>
+        <h2 id="panel-title">Bot settings</h2>
         <button id="panel-close" class="icon-btn" type="button" aria-label="Collapse the bot panel" title="Collapse"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
       <fieldset id="panel-fields" disabled>
         <div id="panel-scroll">
-          <div class="bf-row">
-            <div class="bf-name"><label for="panel-name">Name</label><p class="bf-help">A workspace folder is created for the bot automatically.</p></div>
-            <input id="panel-name" required maxlength="80">
+          <div class="pv" data-pv="home">
+            <div class="panel-who">
+              <span id="panel-face" class="panel-face" aria-hidden="true"></span>
+              <label class="sr" for="panel-name">Name</label>
+              <input id="panel-name" required maxlength="80" spellcheck="false">
+            </div>
+            <h3 class="pg-label" id="pg-brain">Brain</h3>
+            <ul class="pg" aria-labelledby="pg-brain">
+              <li><button class="prow" type="button" data-open="model"><svg class="i" aria-hidden="true"><use href="#i-chip"/></svg><span class="prow-name">Model</span><span id="panel-model-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
+              <li><button class="prow" type="button" data-open="instructions"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg><span class="prow-name">Instructions</span><span id="panel-instructions-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
+            </ul>
+            <h3 class="pg-label" id="pg-profile">Profile</h3>
+            <ul class="pg" aria-labelledby="pg-profile">
+              <li><button class="prow" type="button" data-open="description"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg><span class="prow-name">Description</span><span id="panel-description-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
+              <li><button class="prow" type="button" data-open="color"><svg class="i" aria-hidden="true"><use href="#i-palette"/></svg><span class="prow-name">Chat color</span><span class="prow-value"><span id="panel-color-dot" class="dot" hidden></span><span id="panel-color-value"></span></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
+            </ul>
+            <h3 class="pg-label" id="pg-knows">Knows</h3>
+            <ul class="pg" aria-labelledby="pg-knows">
+              <li title="Not available yet: what Files does is still to be decided."><button id="panel-files" class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="prow-name">Files</span><span class="sr">Not available yet: what Files does is still to be decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet: it is not defined."><button id="panel-tables" class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-table"/></svg><span class="prow-name">Tables</span><span class="sr">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+            </ul>
+            <h3 class="pg-label" id="pg-does">Does</h3>
+            <ul class="pg" aria-labelledby="pg-does">
+              <li title="Not available yet. What Apps does has not been decided."><button class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span class="prow-name">Apps</span><span class="sr">Not available yet. What Apps does has not been decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not yet. It needs a privacy review first."><button id="panel-publish" class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span class="prow-name">Publish agent</span><span class="sr">Not yet. It needs a privacy review first.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet: it is not defined."><button id="panel-notify" class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="prow-name">Notify me</span><span class="sr">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+            </ul>
           </div>
-          <div class="bf-row">
-            <div class="bf-name"><label for="panel-description">Description</label><p class="bf-help">A note for you on what this bot does. It is not sent to the model.</p></div>
-            <textarea id="panel-description" maxlength="2000" aria-describedby="panel-description-count" placeholder="What this bot does."></textarea>
+          <div class="pv" data-pv="description" hidden>
+            <label class="sr" for="panel-description">Description</label>
+            <p id="panel-description-help" class="bf-help">A note for you on what this bot does. It is not sent to the model.</p>
+            <textarea id="panel-description" maxlength="2000" aria-describedby="panel-description-help panel-description-count" placeholder="What this bot does."></textarea>
             <p id="panel-description-count" class="bf-help bf-count">0 / 2,000</p>
           </div>
-          <div class="bf-row">
-            <div class="bf-name"><label for="panel-instructions">Instructions</label><p class="bf-help">This bot reads these before every reply.</p></div>
-            <textarea id="panel-instructions" placeholder="What this bot is for and how it should answer."></textarea>
+          <div class="pv grow" data-pv="instructions" hidden>
+            <label class="sr" for="panel-instructions">Instructions</label>
+            <p id="panel-instructions-help" class="bf-help">This bot reads these before every reply.</p>
+            <textarea id="panel-instructions" aria-describedby="panel-instructions-help" placeholder="What this bot is for and how it should answer."></textarea>
           </div>
-          <div class="bf-row">
-            <div class="bf-name"><label for="panel-provider">Provider</label></div>
-            <span class="bf-select"><select id="panel-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          <div class="pv" data-pv="model" hidden>
+            <div class="pv-field">
+              <label for="panel-provider">Provider</label>
+              <span class="bf-select"><select id="panel-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+            </div>
+            <div class="pv-field">
+              <label for="panel-model">Model</label>
+              <span class="bf-select combo"><input id="panel-model" required list="panel-models" maxlength="200" placeholder="Pick or type a model" aria-describedby="panel-model-hint"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+              <datalist id="panel-models"></datalist>
+              <p id="panel-model-hint" class="bf-help"></p>
+            </div>
+            <div class="pv-field">
+              <label for="panel-backup-provider">Backup provider</label>
+              <span class="bf-select"><select id="panel-backup-provider" aria-describedby="panel-backup-help"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+              <p id="panel-backup-help" class="bf-help">A second model for this bot. None means no backup.</p>
+            </div>
+            <div class="pv-field">
+              <label for="panel-backup-model">Backup model</label>
+              <span class="bf-select combo"><input id="panel-backup-model" list="panel-backup-models" maxlength="200" placeholder="Pick or type a model" aria-describedby="panel-backup-model-hint" disabled><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+              <datalist id="panel-backup-models"></datalist>
+              <p id="panel-backup-model-hint" class="bf-help"></p>
+            </div>
           </div>
-          <div class="bf-row">
-            <div class="bf-name"><label for="panel-model">Model</label><p id="panel-model-hint" class="bf-help"></p></div>
-            <span class="bf-select combo"><input id="panel-model" required list="panel-models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-            <datalist id="panel-models"></datalist>
-          </div>
-          <div class="bf-row">
-            <div class="bf-name"><label for="panel-backup-provider">Backup provider</label><p class="bf-help">A second model for this bot. None means no backup.</p></div>
-            <span class="bf-select"><select id="panel-backup-provider"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-          </div>
-          <div class="bf-row">
-            <div class="bf-name"><label for="panel-backup-model">Backup model</label><p id="panel-backup-model-hint" class="bf-help"></p></div>
-            <span class="bf-select combo"><input id="panel-backup-model" list="panel-backup-models" maxlength="200" placeholder="Pick or type a model" disabled><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-            <datalist id="panel-backup-models"></datalist>
-          </div>
-          <button id="panel-files" class="bf-row" type="button" disabled><span class="bf-name"><span>Files</span><span class="bf-help">Not available yet: what Files does is still to be decided.</span></span></button>
-          <div class="bf-row">
-            <div class="bf-name"><span id="panel-color-label">Chat color</span><p class="bf-help">Shows on the bot's mark in the sidebar and in its chat header.</p></div>
-            <fieldset id="panel-color" class="swatches" role="radiogroup" aria-labelledby="panel-color-label">
+          <div class="pv" data-pv="color" hidden>
+            <span id="panel-color-label" class="sr">Chat color</span>
+            <p id="panel-color-help" class="bf-help">Shows on the bot's mark in the sidebar and in its chat header. None picks one for you.</p>
+            <fieldset id="panel-color" class="swatches" role="radiogroup" aria-labelledby="panel-color-label" aria-describedby="panel-color-help">
               <label class="swatch none"><input type="radio" name="panel-color" value="" checked><span class="chip">None</span></label>
               <label class="swatch" title="Red"><input type="radio" name="panel-color" value="red" aria-label="Red"><span class="chip"></span></label>
               <label class="swatch" title="Orange"><input type="radio" name="panel-color" value="orange" aria-label="Orange"><span class="chip"></span></label>
@@ -677,16 +747,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             </fieldset>
           </div>
         </div>
-        <button id="panel-tables" class="panel-row" type="button" disabled><span>Tables</span><small>Not available yet: it is not defined.</small></button>
-        <button class="panel-row" type="button" disabled><span>Apps</span><small>Not available yet. What Apps does has not been decided.</small></button>
       </fieldset>
-      <button id="panel-publish" class="panel-row" type="button" disabled>Publish agent<small>Not yet. It needs a privacy review first.</small></button>
-      <button id="panel-notify" class="panel-row" type="button" disabled>
-        <svg class="i" aria-hidden="true"><use href="#i-bell"/></svg>
-        <span>Notify me<span class="bf-help">Not available yet: it is not defined.</span></span>
-      </button>
       <p id="panel-status" role="status">Loading…</p>
-      <div class="panel-actions">
+      <div id="panel-actions" class="panel-actions" hidden>
+        <span class="panel-dirty">Unsaved changes</span>
         <button id="panel-save" class="primary" type="submit" disabled>Save</button>
       </div>
     </form>
@@ -2087,15 +2151,67 @@ let panelSave = null; // the save that has the fields locked
 const showDescriptionCount = () => {
   $("panel-description-count").textContent = descriptionCount(panelForm.description.value);
 };
-/** Save wakes with the first edit and sleeps again when the fields match the bot, as Settings' Save does. */
+/** Save shows with the first edit and goes again when the fields match the bot. The rows and the face follow the fields as they change. */
 const syncPanelSave = () => {
-  $("panel-save").disabled = !panelBot || Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length === 0;
+  const changed = !!panelBot && Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length > 0;
+  $("panel-save").disabled = !changed;
+  $("panel-actions").hidden = !changed && !panelSave;
+  showPanelSummary();
 };
+const wordCount = (text) => (text.trim() ? text.trim().split(/\s+/).length : 0);
+/** What each row of the panel's list says it is set to, from the fields as they are now. */
+function showPanelSummary() {
+  const color = panelForm.colors.querySelector("input:checked");
+  const words = wordCount(panelForm.instructions.value);
+  $("panel-model-value").textContent = panelForm.model.value.trim() || "None";
+  $("panel-instructions-value").textContent = words === 0 ? "Empty" : words.toLocaleString("en-US") + (words === 1 ? " word" : " words");
+  $("panel-description-value").textContent = panelForm.description.value.trim().replace(/\s+/g, " ") || "Empty";
+  $("panel-color-value").textContent = color.value ? color.closest(".swatch").title : "None";
+  $("panel-color-dot").hidden = !color.value;
+  if (color.value) $("panel-color-dot").style.setProperty("--c", "var(" + avatarToken(color.value, 0) + ")");
+  const at = state.bots.findIndex((b) => b.id === state.botId);
+  $("panel-face").replaceChildren(...(state.botId ? [face(at >= 0 ? at : hashOf(state.botId), color.value || null)] : []));
+}
+/** The panel shows its list of settings, or one setting opened from a row of it. Back, or Escape, returns to the row. */
+const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", color: "Chat color" };
+let panelOpener = null;
+const panelPage = () => $("panel-form").dataset.view;
+function showPanelPage(page, focus) {
+  const home = !(page in PANEL_PAGES);
+  $("panel-form").dataset.view = home ? "home" : page;
+  for (const pv of $("panel-form").querySelectorAll(".pv")) pv.hidden = pv.dataset.pv !== $("panel-form").dataset.view;
+  $("panel-title").textContent = home ? "Bot settings" : PANEL_PAGES[page];
+  $("panel-back").hidden = home;
+  $("panel-scroll").scrollTop = 0;
+  if (focus) focusPanel();
+}
+/** Focus goes to what the page is for: on the list, the row just come back from or the name; on a setting, its field. */
+function focusPanel() {
+  const page = $("panel-form").querySelector('.pv[data-pv="' + panelPage() + '"]');
+  const target = panelPage() === "home"
+    ? (panelOpener && page.contains(panelOpener) ? panelOpener : panelForm.name)
+    : ["input:checked", "select", "textarea", "input"].map((x) => page.querySelector(x)).find(Boolean);
+  target?.focus({ preventScroll: true });
+}
+for (const row of $("panel-form").querySelectorAll(".prow[data-open]")) {
+  row.addEventListener("click", () => {
+    panelOpener = row;
+    showPanelPage(row.dataset.open, true);
+  });
+}
+$("panel-back").addEventListener("click", () => showPanelPage("home", true));
+/** Save checks the fields before the browser does, so a field it would flag on a page not shown is shown first. */
+$("panel-save").addEventListener("click", () => {
+  const bad = $("panel-fields").querySelector("input:invalid, select:invalid, textarea:invalid")?.closest(".pv");
+  if (bad?.hidden) showPanelPage(bad.dataset.pv, false);
+});
 /** Reads the selected bot and the providers fresh into the panel. A newer load, from picking another bot, wins. */
 async function loadPanel() {
   const mine = ++panelLoads;
   panelBot = null;
   $("panel-form").reset(); // the last bot's values do not stay up while this one loads
+  showPanelPage("home", false);
+  panelOpener = null;
   showDescriptionCount();
   panelForm.asked++; // a model list still on its way belongs to the last bot
   panelForm.models.replaceChildren();
@@ -2114,6 +2230,7 @@ async function loadPanel() {
     fillBackup(backupForm, providers, stored);
     panelBot = stored;
     showDescriptionCount();
+    syncPanelSave();
     $("panel-fields").disabled = false;
     setStatus(panelForm, "");
     if (panelIsOpen()) { // a model list can cost a request or a process, so a hidden panel waits until it shows
@@ -2162,7 +2279,6 @@ $("panel-form").addEventListener("submit", async (e) => {
       if (backupId !== shownBackup) loadBotModels(backupForm);
     }
     if (panelBot?.id !== stored.id) return; // another bot was picked while this reloaded
-    syncPanelSave();
     setStatus(panelForm, "Saved.");
   } catch (err) {
     if (panelBot !== stored) return;
@@ -2171,7 +2287,11 @@ $("panel-form").addEventListener("submit", async (e) => {
   } finally {
     if (panelSave === mineSave) {
       panelSave = null;
-      if (panelBot?.id === stored.id) $("panel-fields").disabled = false;
+      if (panelBot?.id === stored.id) {
+        $("panel-fields").disabled = false;
+        syncPanelSave();
+        if (!$("bot-panel").contains(document.activeElement)) focusPanel(); // Save went away with the changes, or the fields were locked while it saved
+      }
     }
   }
 });
@@ -2203,7 +2323,7 @@ function setPanel(open) {
       loadBotModels(panelForm);
       loadBotModels(backupForm);
     }
-    if (panelDrawer.matches) panelForm.name.focus();
+    if (panelDrawer.matches) focusPanel();
   }
 }
 function setPanelWidth(width, save) {
@@ -2255,6 +2375,7 @@ async function openBotPanel(b) {
   setNav(false); // the sidebar drawer, when Edit was picked in it
   setPanel(true);
   await panelReady;
+  showPanelPage("home", false);
   panelForm.name.focus();
 }
 
@@ -2731,6 +2852,8 @@ document.addEventListener("keydown", (e) => {
     openPalette();
   } else if (e.key === "Escape" && pop) {
     closePop(true);
+  } else if (e.key === "Escape" && panelPage() !== "home" && $("bot-panel").contains(document.activeElement)) {
+    showPanelPage("home", true);
   } else if (e.key === "Escape" && document.body.classList.contains("nav-open")) {
     setNav(false);
   } else if (e.key === "Escape" && document.body.classList.contains("panel-open")) {
