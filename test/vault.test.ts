@@ -7,8 +7,8 @@ import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.ts";
 import { openDb } from "../src/db/open.ts";
 import { DatabaseSync } from "node:sqlite";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
-import { loadMasterKey } from "../src/vault/crypto.ts";
-import { PROVIDER_KINDS, ProviderIsDefault, createVault, type NewProvider } from "../src/vault/vault.ts";
+import { loadMasterKey, seal } from "../src/vault/crypto.ts";
+import { PROVIDER_KINDS, ProviderIsDefault, createVault, type NewProvider, type ProviderId } from "../src/vault/vault.ts";
 
 const API_KEY = "sk-or-v1-PLAINTEXT-MARKER-0123456789abcdef";
 const BOB = "bob" as OwnerId;
@@ -95,12 +95,63 @@ test("the database refuses illegal provider rows even without the vault", () => 
   const insert = (id: string, name: string, kind: string, secret: Uint8Array | null) =>
     db.prepare("INSERT INTO providers (id, owner_id, name, kind, secret) VALUES (?, 'local', ?, ?, ?)").run(id, name, kind, secret);
 
-  assert.throws(() => insert("1", "x", "openrouter", null), /CHECK/);
-  assert.throws(() => insert("2", "x", "claude_cli", new Uint8Array([1])), /CHECK/);
+  insert("1", "keyless", "openrouter", null);
+  insert("2", "keyed", "claude_cli", new Uint8Array([1]));
+  assert.throws(() => db.prepare("UPDATE providers SET key_hint = 'abcd' WHERE id = '1'").run(), /CHECK/);
+  assert.throws(() => db.prepare("UPDATE providers SET key_hint = 'abcde' WHERE id = '2'").run(), /CHECK/);
   assert.throws(() => insert("3", "x", "carrier_pigeon", null), /CHECK/);
   assert.throws(() => insert("4", "", "claude_cli", null), /CHECK/);
   insert("5", "dup", "claude_cli", null);
   assert.throws(() => insert("6", "dup", "claude_cli", null), /UNIQUE/);
+});
+
+test("a key can be added, replaced and removed for every kind, and the provider stays", () => {
+  const { db, vault } = setup();
+  const openRouter = vault.add(LOCAL_OWNER, openrouter());
+  const claude = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  const codex = vault.add(LOCAL_OWNER, { name: "codex", kind: "codex_cli" });
+  assert.deepEqual([...vault.keys(LOCAL_OWNER)], [[openRouter.id, { last4: "cdef" }]]);
+
+  const CLAUDE_KEY = "sk-ant-api03-PLAINTEXT-MARKER-wxyz";
+  assert.equal(vault.setSecret(LOCAL_OWNER, claude.id, CLAUDE_KEY), true);
+  assert.equal(vault.useSecret(LOCAL_OWNER, claude.id, (s) => s), CLAUDE_KEY);
+  assert.deepEqual(vault.keys(LOCAL_OWNER).get(claude.id), { last4: "wxyz" });
+
+  const REPLACED = "sk-or-v1-REPLACEMENT-MARKER-0000abcd";
+  assert.equal(vault.setSecret(LOCAL_OWNER, openRouter.id, REPLACED), true);
+  assert.equal(vault.useSecret(LOCAL_OWNER, openRouter.id, (s) => s), REPLACED);
+  assert.deepEqual(vault.keys(LOCAL_OWNER).get(openRouter.id), { last4: "abcd" });
+
+  assert.equal(vault.clearSecret(LOCAL_OWNER, openRouter.id), true);
+  assert.equal(vault.clearSecret(LOCAL_OWNER, codex.id), true);
+  assert.throws(() => vault.useSecret(LOCAL_OWNER, openRouter.id, (s) => s), /no stored secret/);
+  assert.deepEqual([...vault.keys(LOCAL_OWNER).keys()], [claude.id]);
+  assert.deepEqual(vault.list(LOCAL_OWNER).map((p) => p.id).sort(), [openRouter.id, claude.id, codex.id].sort());
+
+  db.close();
+  for (const file of [dbPath, `${dbPath}-wal`].filter(existsSync)) {
+    const bytes = readFileSync(file);
+    for (const marker of [API_KEY, CLAUDE_KEY, REPLACED]) assert.ok(!bytes.includes(marker), `${file} contains a plaintext key`);
+  }
+});
+
+test("a short key keeps no hint, and an empty key is refused", () => {
+  const { vault } = setup();
+  const claude = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
+  assert.equal(vault.setSecret(LOCAL_OWNER, claude.id, "short-key"), true);
+  assert.deepEqual(vault.keys(LOCAL_OWNER).get(claude.id), { last4: null });
+  assert.throws(() => vault.setSecret(LOCAL_OWNER, claude.id, "  "), /cannot be empty/);
+  assert.equal(vault.useSecret(LOCAL_OWNER, claude.id, (s) => s), "short-key");
+});
+
+test("one owner cannot set, clear or see another owner's key", () => {
+  const { vault } = setup();
+  const mine = vault.add(LOCAL_OWNER, openrouter());
+
+  assert.equal(vault.setSecret(BOB, mine.id, "sk-or-v1-bobs-attempt-000000"), false);
+  assert.equal(vault.clearSecret(BOB, mine.id), false);
+  assert.equal(vault.keys(BOB).size, 0);
+  assert.equal(vault.useSecret(LOCAL_OWNER, mine.id, (s) => s), API_KEY);
 });
 
 test("empty names and keys are rejected before anything is stored", () => {
@@ -253,4 +304,30 @@ test("a default model is kept per owner and provider, replaced on a second save,
   assert.deepEqual(models(), [[a.id, null], [b.id, "gpt-5"]]);
   vault.remove(LOCAL_OWNER, b.id);
   assert.equal((db.prepare("SELECT count(*) AS n FROM provider_default_models").get() as { n: number }).n, 0);
+});
+
+test("the key migration keeps every provider, its key, and the rows that point at it", () => {
+  const before = join(tmp, "before-0029");
+  mkdirSync(before);
+  for (const f of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && f < "0029")) copyFileSync(join(MIGRATIONS_DIR, f), join(before, f));
+  const old = new DatabaseSync(dbPath);
+  old.exec("PRAGMA foreign_keys = ON");
+  migrate(old, before);
+  const key = loadMasterKey(join(tmp, "vault.key"));
+  const insert = old.prepare("INSERT INTO providers (id, owner_id, name, kind, secret, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+  insert.run("p-or", LOCAL_OWNER, "main", "openrouter", seal(key, `${LOCAL_OWNER}:p-or`, API_KEY), "2026-01-01T00:00:00.000Z");
+  insert.run("p-cl", LOCAL_OWNER, "claude", "claude_cli", null, "2026-01-02T00:00:00.000Z");
+  old.prepare("INSERT INTO provider_defaults (owner_id, provider_id) VALUES (?, 'p-or')").run(LOCAL_OWNER);
+  old.prepare("INSERT INTO provider_default_models (owner_id, provider_id, model) VALUES (?, 'p-or', 'm1')").run(LOCAL_OWNER);
+  old.close();
+
+  const db = openDb(dbPath);
+  const vault = createVault(db, key);
+  assert.deepEqual(vault.list(LOCAL_OWNER).map((p) => p.id), ["p-or", "p-cl"]);
+  assert.equal(vault.useSecret(LOCAL_OWNER, "p-or" as ProviderId, (s) => s), API_KEY);
+  assert.deepEqual(vault.keys(LOCAL_OWNER).get("p-or"), { last4: null });
+  assert.equal(vault.states(LOCAL_OWNER).get("p-or")?.defaultModel, "m1");
+  assert.equal(vault.states(LOCAL_OWNER).get("p-or")?.isDefault, true);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  assert.equal(db.prepare("PRAGMA foreign_keys").get()?.foreign_keys, 1);
 });

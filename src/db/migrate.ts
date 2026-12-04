@@ -7,6 +7,9 @@ export const MIGRATIONS_DIR = join(import.meta.dirname, "migrations");
 /** Tables that hold no owned records. Everything else needs an owner. */
 const OWNERLESS = new Set(["users", "schema_migrations"]);
 
+/** The first line of a migration that rebuilds a table with foreign keys off. The runner checks the keys before it commits. */
+export const REBUILD_MARKER = "-- rebuild-table: foreign keys off";
+
 type ColumnInfo = { name: string; notnull: number };
 type ForeignKey = { from: string; table: string; to: string };
 
@@ -39,21 +42,31 @@ export function migrate(db: DatabaseSync, dir: string = MIGRATIONS_DIR): string[
 
   const ran: string[] = [];
   for (const file of files) {
-    // IMMEDIATE takes the write lock first, so a concurrent migrator waits, then sees the row below.
-    db.exec("BEGIN IMMEDIATE");
+    const sql = readFileSync(join(dir, file), "utf8");
+    // A migration that rebuilds a table other tables point at must run with foreign keys off, or dropping the old table
+    // cascades into its children. The pragma has no effect inside a transaction, so it is set around it.
+    const rebuild = sql.startsWith(REBUILD_MARKER);
+    if (rebuild) db.exec("PRAGMA foreign_keys = OFF");
     try {
-      if (db.prepare("SELECT 1 FROM schema_migrations WHERE name = ?").get(file)) {
+      // IMMEDIATE takes the write lock first, so a concurrent migrator waits, then sees the row below.
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        if (db.prepare("SELECT 1 FROM schema_migrations WHERE name = ?").get(file)) {
+          db.exec("COMMIT");
+          continue;
+        }
+        db.exec(sql);
+        db.prepare("INSERT INTO schema_migrations (name) VALUES (?)").run(file);
+        assertEveryTableHasOwner(db, file);
+        if (rebuild && db.prepare("PRAGMA foreign_key_check").all().length > 0) throw new Error(`${file}: the rebuild left rows with a missing parent`);
         db.exec("COMMIT");
-        continue;
+        ran.push(file);
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
       }
-      db.exec(readFileSync(join(dir, file), "utf8"));
-      db.prepare("INSERT INTO schema_migrations (name) VALUES (?)").run(file);
-      assertEveryTableHasOwner(db, file);
-      db.exec("COMMIT");
-      ran.push(file);
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
+    } finally {
+      if (rebuild) db.exec("PRAGMA foreign_keys = ON");
     }
   }
   return ran;

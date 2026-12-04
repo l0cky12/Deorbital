@@ -30,6 +30,9 @@ function toProvider(row: Row): Provider {
   return { id: row.id as ProviderId, name: row.name, kind, createdAt: row.created_at };
 }
 
+/** The last four characters of a key, so a page can say which key is set. A key too short to show them safely has no hint. */
+const hintOf = (apiKey: string): string | null => (apiKey.length >= 16 ? apiKey.slice(-4) : null);
+
 /** The context a secret is bound to, so a sealed value cannot be moved to another row or owner. */
 const bind = (owner: OwnerId, id: string) => `${owner}:${id}`;
 
@@ -42,12 +45,13 @@ export function createVault(db: DatabaseSync, key: Buffer) {
 
       const id = randomUUID();
       const secret = input.kind === "openrouter" ? seal(key, bind(owner, id), input.apiKey) : null;
-      db.prepare("INSERT INTO providers (id, owner_id, name, kind, secret) VALUES (?, ?, ?, ?, ?)").run(
+      db.prepare("INSERT INTO providers (id, owner_id, name, kind, secret, key_hint) VALUES (?, ?, ?, ?, ?, ?)").run(
         id,
         owner,
         name,
         input.kind,
         secret,
+        input.kind === "openrouter" ? hintOf(input.apiKey) : null,
       );
       // The first provider an owner adds is the one new bots start on.
       db.prepare("INSERT OR IGNORE INTO provider_defaults (owner_id, provider_id) VALUES (?, ?)").run(owner, id);
@@ -116,6 +120,27 @@ export function createVault(db: DatabaseSync, key: Buffer) {
         db.prepare("INSERT INTO provider_defaults (owner_id, provider_id) VALUES (?, ?) ON CONFLICT (owner_id) DO UPDATE SET provider_id = excluded.provider_id").run(owner, id);
         return true;
       });
+    },
+
+    /** Store `apiKey` for a provider of any kind, replacing the one it has. Returns false if `owner` has no such provider. */
+    setSecret(owner: OwnerId, id: ProviderId, apiKey: string): boolean {
+      if (apiKey.trim() === "") throw new Error("an API key cannot be empty");
+      return (
+        db
+          .prepare("UPDATE providers SET secret = ?, key_hint = ? WHERE owner_id = ? AND id = ?")
+          .run(seal(key, bind(owner, id), apiKey), hintOf(apiKey), owner, id).changes > 0
+      );
+    },
+
+    /** Forget a provider's key. The provider stays. Returns false if `owner` has no such provider. */
+    clearSecret(owner: OwnerId, id: ProviderId): boolean {
+      return db.prepare("UPDATE providers SET secret = NULL, key_hint = NULL WHERE owner_id = ? AND id = ?").run(owner, id).changes > 0;
+    },
+
+    /** The owner's providers that hold a key, by id, with the last four characters written when it was stored (null for a key stored before that was kept). Nothing is decrypted. */
+    keys(owner: OwnerId): Map<string, { last4: string | null }> {
+      const rows = db.prepare("SELECT id, key_hint FROM providers WHERE owner_id = ? AND secret IS NOT NULL").all(owner) as { id: string; key_hint: string | null }[];
+      return new Map(rows.map((r) => [r.id, { last4: r.key_hint }]));
     },
 
     /**
