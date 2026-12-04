@@ -132,6 +132,7 @@ test("of two start() runs, the one begun last decides what shows, whichever read
       showWelcome: async (current: () => boolean) => { seen.welcome.push(current); if (current()) seen.views.push("welcome"); },
       setView: (v: string) => seen.views.push(v),
       showProblem: (m: string) => seen.problems.push(m),
+      selectSeq: 0,
     };
     const startFn = runInNewContext(`${PAGE.slice(start, end)}\nstart`, ctx) as () => Promise<Error | undefined>;
     return { start: startFn, seen, state };
@@ -213,6 +214,42 @@ test("of two bots opened in turn, the one opened last owns the chat list, the co
   assert.deepEqual(seen.seenBots, ["scout"], "the older bot is not marked seen while you are on another");
   assert.equal(seen.focused, 1, "and focus moves once");
   assert.deepEqual(seen.busy, [true, true, false], "and only the newer opening unlocks");
+});
+
+test("a start() begun while a bot is still opening drops that opening, so its late chats cannot unlock the composer", async () => {
+  const slice = (from: string, to: string) => PAGE.slice(PAGE.indexOf(from), PAGE.indexOf(to));
+  const code = slice("// bot selection: start", "// bot selection: end") + slice("// start runs: start", "// start runs: end");
+  const held = <T,>() => { let settle!: (v: T) => void; const p = new Promise<T>((s) => { settle = s; }); return { p, settle }; };
+  const miloChats = held<{ id: string }[]>();
+  const limits = held<unknown>();
+  const seen = { filled: [] as string[], busy: [] as boolean[] };
+  const state = { botId: null as string | null, conversationId: null, limits: null, bots: [] as { id: string }[] };
+  const ctx = {
+    state, document: { visibilityState: "visible" }, shownWaiting: null, waitingNote: null, answerSeq: 0, panelReady: null, polling: 1, listReady: false,
+    prefs: {}, location: { search: "" }, URLSearchParams,
+    setNav() {}, remember() {}, flagged: () => false, changePrefs() {}, withFlag() {}, renderHead() {}, loadPanel: () => null, renderBots() {},
+    markBotSeen: () => false, focusInput() {}, setView() {}, showProblem() {}, showWelcome: async () => {}, remembered: () => null, keepBots: (p: unknown) => p,
+    refreshNotifications: async () => {}, refreshSummaries: async () => {}, loadMessages: async () => {}, refreshWaiting: async () => {},
+    $: () => ({ checked: false, hidden: false, replaceChildren() {} }),
+    setBusy: (b: boolean) => seen.busy.push(b),
+    api: async (path: string) => ({ json: () => (path === "/api/attachment-limits" ? limits.p : path.includes("/milo/") ? miloChats.p : Promise.resolve([{ id: "scout-chat" }])) }),
+    readBots: async () => [{ id: "milo" }, { id: "scout" }],
+    botOf: (id: string) => state.bots.find((b) => b.id === id),
+    fillConversations: (list: { id: string }[]) => seen.filled.push(list[0]!.id),
+  };
+  const { selectBot, start } = runInNewContext(`${code}\n({ selectBot, start })`, ctx) as { selectBot: (id: string) => Promise<void>; start: () => Promise<unknown> };
+  const opening = selectBot("milo"); // the page's earlier start(), its chats slow
+  state.botId = "scout"; // Scout is created, and the app starts again on it
+  const starting = start();
+  miloChats.settle([{ id: "milo-chat" }]); // Milo's chats answer before this start() reaches selectBot()
+  await opening;
+  assert.deepEqual(seen.filled, [], "Milo's chats are not filled");
+  assert.deepEqual(seen.busy, [true, true], "and the composer stays locked while Scout opens");
+  limits.settle({ extensions: [] });
+  await starting;
+  assert.deepEqual(seen.filled, ["scout-chat"]);
+  assert.equal(seen.busy.at(-1), false, "Scout's chats unlock it");
+  assert.equal(state.botId, "scout");
 });
 
 test("while a bot is being created its fields are locked, as the panel's are while it saves, so the preview cannot show a color the bot will not get", () => {
