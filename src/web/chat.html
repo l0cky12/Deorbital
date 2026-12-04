@@ -449,8 +449,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
   #bot-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #bot-form .dialog-head { flex: none; margin: 0; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); }
-  #bot-fields { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
-  #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 24px; padding: 24px; }
+  #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px; }
+  /* Inside the scroll area, not around it: a fieldset does not hand a flexed height on to what it holds, so wrapped around the scroll area
+     it would let the fields run under the buttons on a short window. */
+  #bot-fields { display: flex; flex-direction: column; gap: 24px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .nb-who { display: flex; align-items: start; gap: 16px; }
   .nb-who > .nb-field { flex: 1 1 auto; }
   #bot-face { flex: none; }
@@ -467,7 +469,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-form .dialog-actions { flex: none; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
   @media (max-width: 479.98px) {
     #bot-form .dialog-head { padding-left: 16px; }
-    #bot-scroll { gap: 16px; padding: 16px; }
+    #bot-scroll { padding: 16px; }
+    #bot-fields { gap: 16px; }
     .nb-pair { row-gap: 16px; }
     #bot-model-hint { min-height: 0; }
     .nb-who { gap: 12px; }
@@ -797,8 +800,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
       <h2 id="bot-form-title">New bot</h2>
       <button id="bot-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
-    <fieldset id="bot-fields">
-      <div id="bot-scroll">
+    <div id="bot-scroll">
+      <fieldset id="bot-fields">
         <div class="nb-who">
           <div id="bot-face" aria-hidden="true"></div>
           <div class="nb-field">
@@ -836,8 +839,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <p id="bot-model-hint" class="bf-help"></p>
           </div>
         </div>
-      </div>
-    </fieldset>
+      </fieldset>
+    </div>
     <p id="bot-form-status" role="status"></p>
     <div class="dialog-actions">
       <button id="bot-cancel" type="button">Cancel</button>
@@ -2122,6 +2125,7 @@ $("bot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const opening = botFormOpening;
   const fields = fieldsOf(dialogForm);
+  const had = document.activeElement; // locking the fields drops focus; a failed create gives it back, to fix the name for one
   $("bot-submit").disabled = true;
   $("bot-fields").disabled = true; // an edit made while this creates would not be in the bot, though the preview would show it
   try {
@@ -2131,6 +2135,7 @@ $("bot-form").addEventListener("submit", async (e) => {
     $("bot-fields").disabled = false;
     setStatus(dialogForm, err.message, "error");
     $("bot-submit").disabled = false;
+    had.focus();
   }
 });
 
