@@ -135,8 +135,8 @@ In `./data`, or the folder in `DEORBITAL_DATA_DIR`:
 
 | Path | What it is |
 | --- | --- |
-| `app.db` | Bots, chats, settings, memories, schedules, usage, the hash of your password, the sign-in sessions, and a paired laptop's [screenshots and secrets](#what-is-stored-for-how-long-and-what-leaves-the-machine). |
-| `vault.key` | The key that encrypts provider API keys, laptop screenshots and the secrets a bot can type. Not part of any backup or export. |
+| `app.db` | Bots, chats, settings, memories, schedules, usage, the hash of your password, the sign-in sessions, and any [laptop records](#what-is-stored-for-how-long-and-what-leaves-the-machine) left from earlier versions. |
+| `vault.key` | The key that encrypts provider API keys, and any laptop screenshots and typeable secrets left from earlier versions. Not part of any backup or export. |
 | `backups/` | Snapshots of `app.db`. |
 | `workspaces/` | One folder per bot, for its files. |
 | `skills/` | Your [skills](#skills-v3). |
@@ -301,7 +301,7 @@ Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorb
 
 Database backups (`DEORBITAL_BACKUP_HOURS`) copy `app.db`, so a screenshot stays in a backup until that backup is rotated out. It stays encrypted there. In versions before screenshots were encrypted, they were stored unencrypted. The upgrade that started encrypting them deleted those from `app.db`, but backups taken before that upgrade still hold them, so delete those backups. Removing pairing and the link deletes no screenshots.
 
-What leaves the server: nothing in this table. Bots no longer act on a laptop's screen, and Deorbital no longer talks to laptops, so no screenshot, window title or secret goes to a model provider or a laptop.
+What leaves the server: laptop traffic has ended. Bots no longer act on a laptop's screen, and Deorbital no longer talks to laptops, so no screenshot, window title or secret goes to a model provider or a laptop. Old laptop actions stay in a bot's activity, so your signed-in browser still shows their summaries, which can name a typeable secret but never its value.
 
 ## Wake on webhook (v3)
 
