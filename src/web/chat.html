@@ -495,6 +495,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
   @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #send:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; } #input { border-block-color: Canvas; } #field.scrolled #input { border-top-color: CanvasText; } #field.more #input { border-bottom-color: CanvasText; } }
+  @media (forced-colors: active) { .prow[aria-disabled="true"] { color: GrayText; } .prow:hover:not([aria-disabled="true"], :disabled) { outline: 1px solid Highlight; outline-offset: -1px; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:not(.none) .chip { box-shadow: inset 0 0 0 1px CanvasText; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's fields, in the rows above. It sits on the right of the thread, a drag on its
@@ -538,15 +539,19 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .prow:hover:not(:disabled) { background: var(--hover); }
   .prow:active:not(:disabled) { background: var(--tint); }
   .prow:focus-visible { outline-offset: -2px; }
+  .pg > li:first-child > .prow { border-radius: 12px 12px 0 0; } /* so a focus ring keeps the group's round corners */
+  .pg > li:last-child > .prow { border-radius: 0 0 12px 12px; }
+  .pg > li:only-child > .prow { border-radius: 12px; }
   .prow > .i { color: var(--muted); }
   .prow-name { flex: none; }
   .prow-value { flex: 0 1 auto; max-width: 60%; margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; line-height: 20px; }
-  #panel-model-value { display: block; text-align: right; font-family: var(--mono); }
-  #panel-backup-value { display: block; text-align: right; font-family: var(--mono); }
+  #panel-model-value, #panel-backup-value { display: block; text-align: right; }
+  .prow-value.id { font-family: var(--mono); } /* a model id is machine text; None is not */
   #panel-instructions-value, #panel-description-value { display: block; text-align: right; }
   .prow-value .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
   /* A setting that is not built yet: greyed and marked Soon. Its reason is its tooltip, is read out with it, and shows when it is pressed. */
-  .prow[aria-disabled="true"] { flex-wrap: wrap; color: var(--muted); cursor: default; }
+  .prow:disabled { opacity: 1; color: var(--muted); } /* locked while the bot loads or saves; a rule of its own also makes forced colors repaint the row when it unlocks */
+  .prow[aria-disabled="true"] { flex-wrap: wrap; row-gap: 0; color: var(--muted); cursor: default; }
   /* The reason is read out with the row; pressing the row shows it under the name, where a finger or a key can get it too. */
   .why { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .prow.asked .why { position: static; order: 1; flex-basis: 100%; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; padding-left: 28px; font-size: 13px; line-height: 20px; }
@@ -687,7 +692,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <ul class="pg" aria-labelledby="pg-brain">
               <li><button class="prow" type="button" data-open="model"><svg class="i" aria-hidden="true"><use href="#i-chip"/></svg><span class="prow-name">Model</span><span id="panel-model-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
               <li><button class="prow" type="button" data-open="backup"><svg class="i" aria-hidden="true"><use href="#i-backup"/></svg><span class="prow-name">Backup model</span><span id="panel-backup-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
-              <li><button class="prow" type="button" data-open="instructions"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg><span class="prow-name">Instructions</span><span id="panel-instructions-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
             </ul>
             <h3 class="pg-label" id="pg-profile">Profile</h3>
             <ul class="pg" aria-labelledby="pg-profile">
@@ -696,6 +700,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             </ul>
             <h3 class="pg-label" id="pg-knows">Knows</h3>
             <ul class="pg" aria-labelledby="pg-knows">
+              <li><button class="prow" type="button" data-open="instructions"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg><span class="prow-name">Instructions</span><span id="panel-instructions-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
               <li title="Not available yet: what Files does is still to be decided."><button id="panel-files" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="prow-name">Files</span><span class="why">Not available yet: what Files does is still to be decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
               <li title="Not available yet: it is not defined."><button id="panel-tables" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-table"/></svg><span class="prow-name">Tables</span><span class="why">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
             </ul>
@@ -706,7 +711,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
               <li title="Not available yet: it is not defined."><button id="panel-notify" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="prow-name">Notify me</span><span class="why">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
             </ul>
           </div>
-          <div class="pv" data-pv="description" hidden>
+          <div class="pv grow" data-pv="description" hidden>
             <label class="sr" for="panel-description">Description</label>
             <p id="panel-description-help" class="bf-help">A note for you on what this bot does. It is not sent to the model.</p>
             <textarea id="panel-description" maxlength="2000" aria-describedby="panel-description-help panel-description-count" placeholder="What this bot does."></textarea>
@@ -2188,7 +2193,7 @@ function showPanelSummary() {
   const backup = backupForm.provider.value && backupForm.model.value.trim();
   const line = (text) => text.trim().replace(/\s+/g, " ");
   const full = { model: model || "None", backup: backup || "None", instructions: line(panelForm.instructions.value) || "Empty", description: line(panelForm.description.value) || "Empty" };
-  const clip = (text) => (text.length > 80 ? text.slice(0, 80) + "…" : text); // a row is read out by its text, so a long text is cut, not only hidden
+  const clip = (text) => (text.length > 24 ? text.slice(0, 24).trimEnd() + "…" : text); // a row is read out by its text, so a long text is cut, not only hidden
   const values = !panelBot
     ? { model: "", backup: "", instructions: "", description: "", color: "" }
     : {
@@ -2199,6 +2204,8 @@ function showPanelSummary() {
         color: color.value ? color.closest(".swatch").title : "None",
       };
   for (const [key, text] of Object.entries(values)) $("panel-" + key + "-value").textContent = text;
+  $("panel-model-value").classList.toggle("id", !!model);
+  $("panel-backup-value").classList.toggle("id", !!backup);
   for (const key of Object.keys(full)) $("panel-" + key + "-value").closest(".prow").title = panelBot ? full[key].slice(0, 300) : "";
   $("panel-color-dot").hidden = !panelBot || !color.value;
   if (color.value) $("panel-color-dot").style.setProperty("--c", "var(" + avatarToken(color.value, 0) + ")");
