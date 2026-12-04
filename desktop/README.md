@@ -30,6 +30,12 @@ It copies, for your user only and without sudo:
 
 Then pick Deorbital in your app launcher. Picking it again while the window is open asks the desktop to bring that window forward instead of opening a second one (on Hyprland, the `focus_on_activate` rule in [`hyprland.conf`](hyprland.conf) lets it). If picking it shows nothing at all, run `deorbital-desktop` in a terminal: every reason it stops is printed there.
 
+## The window
+
+The window has no title and no bar. The page fills it, and three small buttons (minimize, maximize or restore, close) float over its top-right corner. They are drawn with your GTK theme's colors, a little see-through until you point at them, and the close button turns red. The page keeps its own top-right controls clear of them through the `--window-controls` CSS variable that the program sets on every page ([`src/controls.rs`](src/controls.rs)).
+
+Without a title bar there is nothing to drag. Move the window the way your desktop does for any window (on Hyprland, `SUPER` and a left drag when it floats), and resize it from its edges. On Hyprland a tiled window needs neither.
+
 ## Which server it opens
 
 1. `DEORBITAL_URL`, if set, such as `DEORBITAL_URL=http://127.0.0.1:3000 deorbital-desktop`.

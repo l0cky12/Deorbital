@@ -5,6 +5,7 @@
 //! `notify`); a click on it brings the window forward.
 
 mod address;
+mod controls;
 mod notify;
 mod watch;
 
@@ -146,6 +147,9 @@ fn main() {
                 .title("Deorbital")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(400.0, 500.0)
+                // No frame: no title and no bar. `controls` floats the three buttons over the page.
+                .decorations(false)
+                .initialization_script(controls::page_script())
                 // Watches the page's own notification poll. It gives the page nothing to call.
                 .initialization_script(watch::OBSERVER)
                 .on_navigation(move |url| {
@@ -163,6 +167,13 @@ fn main() {
                 // get none: this first shell has one window and opens nothing else.
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .build()?;
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(e) = controls::install(&window) {
+                    // A window with no frame and no buttons cannot be closed or minimized.
+                    eprintln!("deorbital-desktop: could not add the window buttons: {e}");
+                    let _ = window.set_decorations(true);
+                }
+            }
             start_notifications(app.handle());
             Ok(())
         })

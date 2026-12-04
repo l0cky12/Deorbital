@@ -271,7 +271,7 @@
     body.nav-open #side { visibility: visible; transform: none; transition: transform .2s ease; } /* visible at once, so the search can take focus */
     #scrim { position: fixed; z-index: 19; inset: 0; }
     #pane { padding: 0 16px 48px; border-left: 0; }
-    .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; min-height: 56px; margin: 0 -16px 24px; padding: 8px; border-bottom: 1px solid var(--line); }
+    .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; min-height: 56px; margin: 0 -16px 24px; padding: 8px calc(8px + var(--window-controls, 0px)) 8px 8px; border-bottom: 1px solid var(--line); }
     .leave { top: 64px; }
     .sec h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .sec .intro { margin-top: 0; }
