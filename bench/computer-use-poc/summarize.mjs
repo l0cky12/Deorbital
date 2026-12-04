@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// summarize.mjs  Print the numbers in docs/computer-use-poc.md from results/: cards, approvals, cost, tokens,
+// summarize.mjs  Print the proof-of-concept numbers from results/: cards, approvals, cost, tokens,
 // and the machine time per step (approval to the next card: the action, the screenshot after it, and one model call).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
