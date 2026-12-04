@@ -56,6 +56,7 @@ test("the dialog grows to the window and scrolls only its middle, with no border
   assert.doesNotMatch(scroll[2]!, /#panel-scroll/, "the panel's bordered box is its own rule");
   assert.doesNotMatch(scroll[3]!, /border/);
   assert.match(scroll[3]!, /overflow-y: auto/);
+  assert.match(PAGE, /#bot-form #bot-form-status \{[^}]*overflow-wrap: anywhere/, "a long error wraps inside the dialog");
 });
 
 test("the preview is the face the sidebar will deal the new bot: the same drawing, at the list's length, read fresh and newest read wins", () => {
@@ -63,6 +64,7 @@ test("the preview is the face the sidebar will deal the new bot: the same drawin
   assert.match(PAGE, /function avatar\(botId\) \{[^}]*return face\(/, "the sidebar draws with face()");
   assert.match(PAGE, /const showNewFace = \(\) => \$\("bot-face"\)\.replaceChildren\(face\(newBotAt, /, "the preview draws with face() at newBotAt");
   assert.match(open, /api\("\/api\/bots"\)/, "opening reads the list fresh");
+  assert.match(open, /\$\("bot-scroll"\)\.scrollTop = 0;/, "it opens at the top, whatever scroll Cancel left");
   assert.match(open, /const mine = \+\+newBotAsked;[\s\S]*if \(mine !== newBotAsked\) return;\s*newBotAt = bots\.length;/, "a late answer from an earlier opening is ignored");
 });
 
