@@ -98,7 +98,9 @@
   .rows > li + li { border-top: 1px solid var(--line); }
   .row-main { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
   .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-  .row-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .fallback-now { min-width: 0; display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+  .fallback-now code { white-space: normal; }
+  .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
   @media (min-width: 720px) { .row-actions { margin-block: -4px; } } /* 32px buttons centre on the title's 24px line */
   .row-note { font-size: 13px; line-height: 20px; }
   .row-note.ok { color: var(--ok-text); }
@@ -430,7 +432,7 @@
     <h2 class="card-label">Current fallback</h2>
     <div class="card">
       <div class="set status-row">
-        <div id="fallback-current" class="set-name" role="status"><span>Loading…</span></div>
+        <div id="fallback-current" class="fallback-now" role="status"><span class="help">Loading…</span></div>
         <button id="fallback-off" type="button" hidden>Turn off</button>
       </div>
     </div>
@@ -1203,9 +1205,14 @@ async function loadFallback() {
 function showFallback(fallback) {
   state.fallback = fallback;
   const provider = fallback && state.providers.find((p) => p.id === fallback.providerId);
+  const mark = fallback && el("span", { className: "mark" });
+  if (mark) {
+    mark.setAttribute("aria-hidden", "true");
+    fillMark(mark, provider);
+  }
   $("fallback-current").replaceChildren(...(fallback
-    ? [el("span", { textContent: "Fallback is on" }), el("span", { className: "help" }, el("code", { textContent: fallback.model }), " from " + (provider ? providerLabel(provider) : "a provider"))]
-    : [el("span", { textContent: "Fallback is off" }), el("span", { className: "help", textContent: "When a bot's provider runs out of retries, the reply fails and you get an alert." })]));
+    ? [mark, el("span", { className: "prov-main" }, el("span", { className: "prov-name", textContent: provider ? provider.name : "A provider" }), el("span", { className: "help" }, el("code", { textContent: fallback.model })))]
+    : [el("span", { className: "help", textContent: "No fallback is set. When a bot's provider runs out of retries, the reply fails and you get an alert." })]));
   $("fallback-off").hidden = !fallback;
   const none = state.providers.length === 0;
   $("fallback-provider-label").hidden = none;
