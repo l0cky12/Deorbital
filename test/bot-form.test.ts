@@ -173,16 +173,18 @@ test("of two bots opened in turn, the one opened last owns the chat list, the co
   assert.ok(start > 0 && end > start, "the page marks its bot selection");
   const chats: Record<string, { settle: (list: { id: string }[]) => void; p: Promise<{ id: string }[]> }> = {};
   for (const bot of ["milo", "scout"]) { let settle!: (list: { id: string }[]) => void; chats[bot] = { p: new Promise((s) => { settle = s; }), settle: (l) => settle(l) }; }
-  const seen = { filled: [] as string[], busy: [] as boolean[], focused: 0 };
+  const seen = { filled: [] as string[], busy: [] as boolean[], focused: 0, seenBots: [] as string[] };
   const state = { botId: null as string | null };
+  const messages: Record<string, Promise<void>> = {};
   const ctx = {
     state, document: { visibilityState: "visible" }, shownWaiting: null, waitingNote: null, answerSeq: 0, panelReady: null,
-    setNav() {}, remember() {}, flagged: () => false, changePrefs() {}, withFlag() {}, renderHead() {}, loadPanel: () => null, renderBots() {}, markBotSeen: () => false,
+    setNav() {}, remember() {}, flagged: () => false, changePrefs() {}, withFlag() {}, renderHead() {}, loadPanel: () => null, renderBots() {},
+    markBotSeen: (id: string) => { seen.seenBots.push(id); return false; },
     $: () => ({ checked: false, hidden: false }),
     setBusy: (b: boolean) => seen.busy.push(b),
     api: async (path: string) => ({ json: () => chats[path.split("/")[3]!]!.p }),
     fillConversations: (list: { id: string }[]) => seen.filled.push(list[0]!.id),
-    loadMessages: async () => {}, refreshWaiting: async () => {},
+    loadMessages: () => messages[state.botId!] ?? Promise.resolve(), refreshWaiting: async () => {},
     focusInput: () => seen.focused++,
   };
   const selectBot = runInNewContext(`${PAGE.slice(start, end)}\nselectBot`, ctx) as (id: string) => Promise<void>;
@@ -197,6 +199,20 @@ test("of two bots opened in turn, the one opened last owns the chat list, the co
   assert.deepEqual(seen.busy, [true, true, false], "nor does the older opening unlock or lock anything");
   assert.equal(seen.focused, 1, "nor move focus");
   assert.equal(state.botId, "scout");
+  // The older bot's chats answered in time, but its messages answer after the newer bot opened.
+  Object.assign(seen, { filled: [], busy: [], focused: 0, seenBots: [] });
+  chats.milo = { p: Promise.resolve([{ id: "milo-chat" }]), settle() {} };
+  let releaseMilo!: () => void;
+  messages.milo = new Promise((s) => { releaseMilo = s; });
+  const slow = selectBot("milo");
+  await new Promise((s) => setImmediate(s));
+  assert.deepEqual(seen.filled, ["milo-chat"], "the older bot's chats did answer before the newer one opened");
+  await selectBot("scout");
+  releaseMilo();
+  await slow;
+  assert.deepEqual(seen.seenBots, ["scout"], "the older bot is not marked seen while you are on another");
+  assert.equal(seen.focused, 1, "and focus moves once");
+  assert.deepEqual(seen.busy, [true, true, false], "and only the newer opening unlocks");
 });
 
 test("while a bot is being created its fields are locked, as the panel's are while it saves, so the preview cannot show a color the bot will not get", () => {

@@ -2427,11 +2427,11 @@ async function loadMessages(focusMessageId) {
   }
 }
 
-/** Controls stay disabled while a bot's chats load, so a message can never go to the previous bot. */
 // bot selection: start
 /** A bot opened since takes over: an older selectBot() whose chats answer late stops before it fills them, unlocks the composer
  *  or moves focus, so the composer cannot point at one bot's chat under another's header. */
 let selectSeq = 0;
+/** Controls stay disabled while a bot's chats load, so a message can never go to the previous bot. */
 async function selectBot(botId, conversationId, focusMessageId) {
   const mine = ++selectSeq;
   setNav(false);
