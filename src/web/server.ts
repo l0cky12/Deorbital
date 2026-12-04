@@ -26,7 +26,6 @@ import type { SchedulesApi } from "./schedules.ts";
 import type { SettingsApi } from "./settings.ts";
 import type { TriggersApi } from "./triggers.ts";
 import type { UpdatesApi } from "./updates.ts";
-import type { UsageApi } from "./usage.ts";
 import type { WakeApi } from "./wake.ts";
 import type { WatchesApi } from "./watches.ts";
 
@@ -50,7 +49,6 @@ export type WebDeps = {
   schedules: SchedulesApi;
   approvals: ApprovalsApi;
   transfer?: Pick<Transfer, "export" | "import">;
-  usage: UsageApi;
   memories: MemoriesApi;
   aboutMe: AboutMe;
   /** Starts a run from a signed outside call. Without it POST /api/bots/:id/wake is not served. */
@@ -69,7 +67,7 @@ export type WebDeps = {
   allowedHosts: readonly string[];
 };
 
-const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502, capped: 402 };
+const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502 };
 const ID = "([0-9a-f-]{36})";
 /** An import carries whole conversations, so it may be far larger than any other request. */
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
@@ -128,7 +126,7 @@ function abortOnClose(res: ServerResponse): AbortSignal {
 const listRequest = (url: URL, res: ServerResponse): ListRequest => ({ fresh: url.searchParams.get("fresh") === "1", signal: abortOnClose(res) });
 
 export function createWebServer(deps: WebDeps): Server {
-  const { owner, auth, bots, chat, search, settings, approvals, schedules, memories, aboutMe, usage, transfer } = deps;
+  const { owner, auth, bots, chat, search, settings, approvals, schedules, memories, aboutMe, transfer } = deps;
   const watchesApi = (): WatchesApi => {
     if (!deps.watches) throw new HttpError(404, "not found");
     return deps.watches;
@@ -406,10 +404,6 @@ export function createWebServer(deps: WebDeps): Server {
     } else if ((m = at("POST", `/api/bots/${ID}/wake`))) {
       if (!deps.wake) throw new HttpError(404, "not found");
       json(res, 202, deps.wake.wake(owner, m[1] as BotId, { headers: req.headers, path, body: await readBody(req) }));
-    } else if (at("GET", "/api/usage")) {
-      json(res, 200, usage.list(owner));
-    } else if ((m = at("PUT", `/api/bots/${ID}/cap`))) {
-      json(res, 200, usage.setCap(owner, m[1] as BotId, await readJson(req)));
     } else if ((m = at("GET", `/api/bots/${ID}/memories`))) {
       json(res, 200, memories.list(owner, m[1] as BotId));
     } else if ((m = at("PATCH", "/api/memories/([0-9]+)"))) {

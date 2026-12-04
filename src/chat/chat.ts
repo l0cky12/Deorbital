@@ -18,7 +18,7 @@ import {
   type AttachmentInput,
   type AttachmentLimits,
 } from "./attachments.ts";
-import { CapReached, enforceCap, recordUsage } from "../usage/usage.ts";
+import { recordUsage } from "../usage/usage.ts";
 
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
@@ -36,7 +36,7 @@ export type Conversation = {
   memory: boolean;
 };
 
-export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply" | "stopped" | "capped";
+export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply" | "stopped";
 /** An expected failure. Callers can show the message. */
 export class ChatError extends Error {
   code: ChatErrorCode;
@@ -171,12 +171,6 @@ export function createChat(
       .prepare("SELECT id FROM jobs WHERE owner_id = ? AND conversation_id = ? AND status IN ('queued', 'running', 'awaiting_approval')")
       .get(owner, id) as { id: number } | undefined;
     if (job && job.id !== opts.jobId) throw new ChatError("busy", "a queued run has not answered in this chat yet");
-
-    try {
-      enforceCap(db, owner, bot, { jobId: opts.jobId });
-    } catch (err) {
-      throw err instanceof CapReached ? new ChatError("capped", err.message) : err;
-    }
 
     const stopper = new AbortController();
     running.set(id, stopper);

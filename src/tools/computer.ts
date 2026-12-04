@@ -30,7 +30,6 @@ import { COMPUTER_TOOL, LinkError, type Link, type LinkSession } from "../device
 import { saveScreenshot } from "../devices/screenshots.ts";
 import type { ComputerSecrets } from "../devices/secrets.ts";
 import { isRecord, type ScreenLoop, type ToolDefinition, type Usage } from "../providers/types.ts";
-import { getCap, spentToday } from "../usage/usage.ts";
 
 /**
  * How a model gives a point. `pixels`: the screenshot's own pixels. `grid_1000`: 0 to 1000 across each side of the
@@ -355,8 +354,6 @@ export function createComputerTool(
       const cost = spent?.costUsd ?? 0;
       const next = last?.costUsd ?? 0;
       if (cost + next > settings.maxSpendUsd) return `Stopped: another step would pass this run's spend limit of ${usd(settings.maxSpendUsd)} (${usd(cost)} spent).`;
-      const cap = getCap(db, owner, who.bot.id);
-      if (cap !== null && spentToday(db, owner, who.bot.id, now()) + cost + next >= cap) return `Stopped: another step would reach ${who.bot.name}'s daily cap of ${usd(cap)}.`;
       return undefined;
     },
     takeScreenshot() {

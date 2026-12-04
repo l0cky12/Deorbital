@@ -32,7 +32,6 @@ import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 import { createTriggers } from "../src/triggers/triggers.ts";
 import { createTriggersApi, githubSignature, GITHUB_SIGNATURE_HEADER } from "../src/web/triggers.ts";
 import { createWakeApi, signWake, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
@@ -81,7 +80,6 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
     schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
     approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
-    usage: createUsageApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
     aboutMe: createAboutMe(db),
     transfer: createTransfer({ db, vault, bots, providers }),
@@ -149,7 +147,7 @@ function routesFromSource(): Route[] {
   });
   const assets = readFileSync(join(SRC, "assets.ts"), "utf8");
   const pages = [...assets.matchAll(/^\s*"(\/[^"]*)":\s*\{/gm)].map((m) => ({ method: "GET", path: m[1]! }));
-  assert.ok(pages.length >= 5, "found the served pages");
+  assert.ok(pages.length >= 4, "found the served pages");
   return [...pages, ...routes];
 }
 
@@ -182,7 +180,7 @@ test("with no session every route except the public ones answers 401, and with o
 
 test("unknown paths and the pages need a session; the public routes do not", async () => {
   await serve(true);
-  for (const path of ["/", "/settings", "/usage", "/nope", "/login/extra", "/app.css.map"]) {
+  for (const path of ["/", "/settings", "/nope", "/login/extra", "/app.css.map"]) {
     const res = await send("GET", path);
     assert.equal(res.status, 401, path);
     const body = await res.text();

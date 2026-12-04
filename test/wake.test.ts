@@ -25,7 +25,6 @@ import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 import { createWakeApi, signWake, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { startWorker } from "../src/queue/worker.ts";
@@ -78,7 +77,6 @@ beforeEach(async () => {
     schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
     approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
-    usage: createUsageApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
     aboutMe: createAboutMe(db),
     wake: createWakeApi({ secret: SECRET, db, bots, chat, queue, now: () => clock }),
@@ -202,7 +200,6 @@ test("with no secret configured every call is refused", async () => {
     schedules: undefined as never,
     approvals: undefined as never,
     search: undefined as never,
-    usage: undefined as never,
     memories: undefined as never,
     aboutMe: undefined as never,
     wake: createWakeApi({ secret: undefined, db, bots: { get: () => undefined }, chat: undefined as never, queue: undefined as never }),
@@ -325,7 +322,6 @@ test("the wake path is not served when the server has no wake api", async () => 
     schedules: undefined as never,
     approvals: undefined as never,
     search: undefined as never,
-    usage: undefined as never,
     memories: undefined as never,
     aboutMe: undefined as never,
     assets: {},

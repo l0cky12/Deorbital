@@ -8,16 +8,12 @@ import { test } from "node:test";
 // value, add it to LEGACY with a reason; the list may only shrink.
 
 const WEB = join(import.meta.dirname, "..", "src", "web");
-const FILES = ["app.css", "chat.html", "settings.html", "usage.html", "login.html"];
+const FILES = ["app.css", "chat.html", "settings.html", "login.html"];
 const read = (name: string) => readFileSync(join(WEB, name), "utf8");
 
 /** Values that predate the rule. Each entry is `file value` and may not be used by a new page. */
 const LEGACY = new Set([
   "app.css font-size 1.05rem",
-  "usage.html font-size 1.1rem",
-  "usage.html font-size .9rem",
-  "usage.html font-size .85rem",
-  "usage.html font-size .95rem",
   "chat.html border-radius 10px",
 ]);
 
@@ -66,7 +62,7 @@ test("LEGACY entries are still in use, so the list only shrinks", () => {
 
 test("hex colours are defined once, in the :root blocks of app.css, and every page styles from the variables", () => {
   const HEX = /#[0-9a-fA-F]{6}\b/g;
-  const withoutRoot = read("app.css").replace(/:root\s*\{[^}]*\}/g, "");
+  const withoutRoot = read("app.css").replace(/:root[^{]*\{[^}]*\}/g, "");
   assert.deepEqual(withoutRoot.match(HEX) ?? [], [], "app.css hard-codes a colour outside :root");
   for (const file of FILES.filter((f) => f !== "app.css")) {
     assert.deepEqual(read(file).match(HEX) ?? [], [], `${file} hard-codes a colour`);
@@ -99,7 +95,7 @@ test("the only blurred shadow is var(--shadow); other shadows are zero-blur ring
 type Rgb = [number, number, number];
 function tokens(scheme: "light" | "dark"): Record<string, string> {
   const css = read("app.css");
-  const block = scheme === "light" ? /:root\s*\{([^}]*)\}/.exec(css)![1]! : /prefers-color-scheme: dark\)\s*\{\s*:root\s*\{([^}]*)\}/.exec(css)![1]!;
+  const block = (scheme === "light" ? /:root, \.theme-light\s*\{([^}]*)\}/ : /:root\[data-theme="dark"\], \.theme-dark\s*\{([^}]*)\}/).exec(css)![1]!;
   const light = scheme === "dark" ? tokens("light") : {};
   const out = { ...light };
   for (const m of block.matchAll(/(--[\w-]+):\s*([^;]+);/g)) out[m[1]!] = m[2]!.trim();
@@ -151,6 +147,23 @@ for (const scheme of ["light", "dark"] as const) {
     assert.deepEqual(low, []);
   });
 }
+
+test("the dark palette sets every colour the light one does, except the bot colours and the mono font they share", () => {
+  const names = (block: RegExp) => [...block.exec(read("app.css"))![1]!.matchAll(/(--[\w-]+):/g)].map((m) => m[1]!);
+  const light = names(/:root, \.theme-light\s*\{([^}]*)\}/).filter((n) => !/^--(bot-|mono)/.test(n));
+  assert.deepEqual(names(/:root\[data-theme="dark"\], \.theme-dark\s*\{([^}]*)\}/).sort(), light.sort());
+});
+
+test("every page sets its theme in the head with the same script, before the body paints", () => {
+  const script = (file: string) => /<link rel="stylesheet" href="\/app\.css">\n(<script>[\s\S]*?<\/script>)/.exec(read(file))?.[1];
+  const pages = FILES.filter((f) => f.endsWith(".html"));
+  const first = script(pages[0]!);
+  assert.match(first ?? "", /dataset\.theme =/, `${pages[0]} sets data-theme right after app.css`);
+  for (const file of pages) {
+    assert.equal(script(file), first, `${file} runs the same theme script as ${pages[0]}`);
+    assert.ok(read(file).indexOf(first!) < read(file).indexOf("<body"), `${file} sets the theme before <body>`);
+  }
+});
 
 // The vocabulary rule: the page says "chat", never "conversation", and never "agent".
 // This reads the markup a person sees before any script runs; strings a script writes are not covered.
