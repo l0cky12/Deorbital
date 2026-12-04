@@ -33,6 +33,8 @@ export type ExportedBot = {
   instructions: string;
   provider: string;
   model: string;
+  /** The bot's backup model, named by provider and model like the main one, or null for none. A file from before backups has no such field. */
+  backup: { provider: string; model: string } | null;
   tools: ToolName[];
   /** Explicit rules only. A tool absent here follows its default. */
   toolRules: Partial<Record<ToolName, Rule>>;
@@ -109,12 +111,18 @@ function parseExport(value: unknown): ExportFile & { ignored: string[] } {
       const valid = RULES.find((x) => x === rule);
       if (known && valid) toolRules[known] = valid; // a rule this version cannot apply is dropped, not fatal
     }
+    let backup: ExportedBot["backup"] = null;
+    if (r.backup !== undefined && r.backup !== null) {
+      const x = record(r.backup, `bot ${i + 1} backup`);
+      backup = { provider: text(x.provider, `bot ${i + 1} backup provider`), model: text(x.model, `bot ${i + 1} backup model`) };
+    }
     return {
       name: text(r.name, `bot ${i + 1} name`),
       description: text(r.description ?? "", `bot ${i + 1} description`),
       instructions: text(r.instructions ?? "", `bot ${i + 1} instructions`),
       provider: text(r.provider, `bot ${i + 1} provider`),
       model: text(r.model, `bot ${i + 1} model`),
+      backup,
       tools: TOOLS.filter((t) => toolList.includes(t)), // a tool this version does not have is dropped, as a rule it cannot apply is
       toolRules,
       color: BOT_COLORS.find((c) => c === r.color) ?? null, // a color this version does not know is dropped, as a rule it cannot apply is
@@ -186,6 +194,7 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
           instructions: b.instructions,
           provider: providerName.get(b.selection.providerId)!,
           model: b.selection.model,
+          backup: b.backup ? { provider: providerName.get(b.backup.providerId)!, model: b.backup.model } : null,
           tools: b.tools,
           toolRules,
           color: b.color,
@@ -264,11 +273,21 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
         report.skipped.push(`Bot "${b.name}" uses provider "${b.provider}", which is not set up here. Add it in Settings, then import again.`);
         continue;
       }
+      const backupProvider = b.backup && b.backup.model.trim() !== "" ? providerFor(b.backup.provider, exportedKind.get(b.backup.provider)) : undefined;
       try {
-        const bot = bots.create(owner, { name: b.name, description: b.description, instructions: b.instructions, selection: { providerId: provider.id as ProviderId, model: b.model }, tools: b.tools, color: b.color });
+        const bot = bots.create(owner, {
+          name: b.name,
+          description: b.description,
+          instructions: b.instructions,
+          selection: { providerId: provider.id as ProviderId, model: b.model },
+          backup: backupProvider ? { providerId: backupProvider.id as ProviderId, model: b.backup!.model } : null,
+          tools: b.tools,
+          color: b.color,
+        });
         for (const [tool, rule] of Object.entries(b.toolRules)) setRule(db, { ownerId: owner, botId: bot.id, tool, rule });
         localBots.set(bot.name, bot);
         report.created.bots++;
+        if (b.backup && !backupProvider) report.skipped.push(`The backup model on "${b.name}" was not imported because that provider is not set up here.`);
       } catch (err) {
         if (!(err instanceof InvalidBot)) throw err;
         report.skipped.push(`Bot "${b.name}" was not imported: ${err.message}.`);
@@ -339,7 +358,9 @@ export function exportToMarkdown(file: ExportFile): string {
   ];
   if (file.bots.length === 0) out.push("None.", "");
   for (const b of file.bots) {
-    out.push(`### ${b.name}`, "", `- Model: ${b.model} on ${b.provider}`, `- Tools: ${b.tools.length === 0 ? "none" : b.tools.join(", ")}`);
+    out.push(`### ${b.name}`, "", `- Model: ${b.model} on ${b.provider}`);
+    if (b.backup) out.push(`- Backup model: ${b.backup.model} on ${b.backup.provider}`);
+    out.push(`- Tools: ${b.tools.length === 0 ? "none" : b.tools.join(", ")}`);
     const rules = Object.entries(b.toolRules);
     if (b.color) out.push(`- Chat color: ${b.color}`);
     if (rules.length > 0) out.push(`- Tool rules: ${rules.map(([tool, rule]) => `${tool} = ${rule}`).join(", ")}`);

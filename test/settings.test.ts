@@ -139,7 +139,7 @@ test("each kind of provider can be added, the key goes to the vault only, and no
   const base = await serve(LOCAL_OWNER);
   const or = await addOpenRouter(base);
   assert.equal(or.status, 201);
-  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "enabled", "hasKey", "id", "isDefault", "kind", "name", "starterBot", "usedBy"]);
+  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "defaultModel", "enabled", "hasKey", "id", "isDefault", "kind", "name", "starterBot", "usedBy"]);
   assert.deepEqual([or.json.name, or.json.kind, or.json.hasKey, or.json.usedBy, or.json.starterBot], ["or", "openrouter", true, [], null], "this stack has no starter bot");
 
   const claude = await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" });
@@ -317,7 +317,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const made = await api(base, "POST", "/api/bots", { name: " Coder ", instructions: "Be careful.", providerId: provider.id, model: "sonnet", tools: ["workspace_files", "web_search", "web_search"] });
 
   assert.equal(made.status, 201);
-  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "createdAt", "description", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
+  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "createdAt", "description", "effort", "effortSeq", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
   assert.deepEqual([made.json.name, made.json.instructions, made.json.model, made.json.tools], ["Coder", "Be careful.", "sonnet", ["web_search", "workspace_files"]]);
   assert.equal(made.json.workspacePath, join(tmp, "workspaces", made.json.id));
   assert.ok(statSync(made.json.workspacePath).isDirectory());
@@ -814,8 +814,8 @@ test("every provider kind has an official icon, a real square PNG of at least 48
 });
 
 /** The Settings page's address-to-section choice, run as the page has it: the block between its markers, with no DOM. */
-type Picked = { slug: string; id: string | null; provider: string | null; unknown?: boolean; held?: boolean };
-type Pick = (hash: string, page: { has(slug: string): boolean; offered(slug: string): boolean; holder(id: string): string | null }) => Picked;
+type Picked = { slug: string; id: string | null; provider: string | null; unknown?: boolean };
+type Pick = (hash: string, page: { has(slug: string): boolean; holder(id: string): string | null }) => Picked;
 function settingsRoute(): { html: string; pickRoute: Pick; slugs: string[]; holder: (id: string) => string | null } {
   const html = String(loadAssets()["/settings"]!.body);
   const start = html.indexOf("// settings route: start");
@@ -826,10 +826,10 @@ function settingsRoute(): { html: string; pickRoute: Pick; slugs: string[]; hold
   const owner = new Map(sections.flatMap(([, slug, body]) => [...body!.matchAll(/\bid="([^"]+)"/g)].map((m) => [m[1]!, slug!] as const)));
   return { html, pickRoute, slugs: sections.map((m) => m[1]!), holder: (id) => owner.get(id) ?? null };
 }
-/** Where an address lands, given whether this install asks for a sign-in (Account is offered only then). */
-function landing(hash: string, signIn = true): Picked {
+/** Where an address lands. */
+function landing(hash: string): Picked {
   const { pickRoute, slugs, holder } = settingsRoute();
-  return { ...pickRoute(hash, { has: (s) => slugs.includes(s), offered: (s) => signIn || s !== "account", holder }) };
+  return { ...pickRoute(hash, { has: (s) => slugs.includes(s), holder }) };
 }
 
 test("Settings has no About me page, row, form or search words, and nothing links to it", () => {
@@ -856,20 +856,20 @@ test("Settings has no Devices page, row, icon, script or search words, and nothi
 
 test("old Devices links open Providers and put the address right", () => {
   for (const old of ["#/settings/devices", "#dev-list", "#dev-pair", "#sec-form"]) {
-    assert.deepEqual(landing(old), { slug: "providers", id: null, provider: null, unknown: true, held: false }, old);
+    assert.deepEqual(landing(old), { slug: "providers", id: null, provider: null, unknown: true }, old);
   }
 });
 
 test("plain Settings, removed pages and unknown addresses open Providers, which leads the Models group", () => {
   const { html, slugs } = settingsRoute();
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["appearance", "account", "providers", "fallback", "servers"]);
+  assert.deepEqual(rows, ["appearance", "providers", "fallback", "servers"]);
   assert.deepEqual([...rows].sort(), [...slugs].sort(), "every row opens a section and every section has a row");
   assert.match(html, /const DEFAULT_SECTION = "providers";/);
-  assert.deepEqual(landing(""), { slug: "providers", id: null, provider: null, unknown: false, held: false }, "plain /settings");
-  for (const old of ["about", "devices", "schedules", "watches", "triggers", "memories", "data", "permissions", "bots", "nonsense"]) {
+  assert.deepEqual(landing(""), { slug: "providers", id: null, provider: null, unknown: false }, "plain /settings");
+  for (const old of ["about", "devices", "schedules", "watches", "triggers", "memories", "data", "permissions", "bots", "nonsense", "account"]) {
     assert.ok(!slugs.includes(old), `no section answers #/settings/${old}`);
-    assert.deepEqual(landing(`#/settings/${old}`), { slug: "providers", id: null, provider: null, unknown: true, held: false }, `#/settings/${old}`);
+    assert.deepEqual(landing(`#/settings/${old}`), { slug: "providers", id: null, provider: null, unknown: true }, `#/settings/${old}`);
   }
   for (const odd of ["#zzz", "#%E0%A4%A", "#toString", "#__proto__", "#/settings/", "#/settings/fallback/0123", "#/settings/servers/00000000-0000-0000-0000-000000000000"]) {
     assert.equal(landing(odd).slug, "providers", odd);
@@ -877,16 +877,28 @@ test("plain Settings, removed pages and unknown addresses open Providers, which 
   }
 });
 
-test("Settings links to pages that still ship open those pages, and Account waits for the sign-in answer", () => {
-  for (const slug of ["appearance", "account", "providers", "fallback", "servers"]) {
+test("Settings links to pages that still ship open those pages", () => {
+  for (const slug of ["appearance", "providers", "fallback", "servers"]) {
     assert.deepEqual(landing(`#/settings/${slug}`), { slug, id: null, provider: null }, `#/settings/${slug}`);
   }
   const id = "0123abcd-0000-4000-8000-00000000abcd";
   assert.deepEqual(landing(`#/settings/providers/${id}`), { slug: "providers", id: null, provider: id }, "one provider's page");
   assert.deepEqual(landing("#provider-form"), { slug: "providers", id: null, provider: null }, "the first-run steps' link");
   assert.deepEqual(landing("#srv-list"), { slug: "servers", id: "srv-list", provider: null }, "an element's id opens the section that holds it");
-  assert.deepEqual(landing("#/settings/account", false), { slug: "providers", id: null, provider: null, unknown: true, held: true },
-    "before the server says sign-in is on, Account is held and the page asks again once it knows");
+});
+
+test("Settings has no Account page, row, search words or Sign out of all devices, and Sign out sits in the footer", () => {
+  const { html, slugs } = settingsRoute();
+  assert.doesNotMatch(html, /data-slug="account"|settings\/account|id="account|data-sign-in|sign-out-all|logout-all|Sign out of all devices|i-lock|npm run reset-password/);
+  assert.doesNotMatch(html, /data-words="[^"]*\b(sign out|log out|session|sessions|password)\b/, "no section is found by the old Account search words");
+  assert.ok(!slugs.includes("account"));
+  assert.deepEqual(landing("#/settings/account"), { slug: "providers", id: null, provider: null, unknown: true }, "an old Account link opens Providers and the address is put right");
+  assert.deepEqual(landing("#account-status"), { slug: "providers", id: null, provider: null, unknown: true }, "so does a link to an element that was on Account");
+  const foot = /<div class="side-foot">([\s\S]*?)<\/div>/.exec(html)![1]!;
+  assert.match(foot, /<button id="sign-out" class="quiet" type="button" hidden>Sign out<\/button>/, "hidden until the server says a sign-in is asked for");
+  assert.match(html, /\$\("sign-out"\)\.hidden = !s\.signInRequired/);
+  assert.equal(html.match(/\/api\/auth\/logout/g)!.length, 1, "the page calls only the one-session sign-out");
+  assert.match(html, /api\("\/api\/auth\/logout", \{ method: "POST" \}\)/);
 });
 
 test("Settings has no Bots section, and no page links to Settings to create or edit a bot", () => {
@@ -931,4 +943,92 @@ test("the description is saved and read back through the API, kept when another 
   assert.match((await api(base, "PATCH", `/api/bots/${made.json.id}`, { description: "x".repeat(2001) })).json.error, /description is at most 2000 characters/);
   assert.match((await api(base, "POST", "/api/bots", { name: "Long", description: "x".repeat(2001), providerId: provider.id, model: "sonnet" })).json.error, /description is at most 2000 characters/);
   assert.equal((await api(base, "GET", `/api/bots/${made.json.id}`)).json.description.length, 2000, "a refused edit changed nothing");
+});
+
+test("a provider's default model is saved, comes back with the provider list, can be changed and cleared, and belongs to that provider", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const a = (await addOpenRouter(base, "a")).json;
+  const b = (await addOpenRouter(base, "b")).json;
+  const view = async () => (await api(base, "GET", "/api/providers")).json.map((p: any) => [p.name, p.defaultModel]);
+  assert.deepEqual(await view(), [["a", null], ["b", null]], "a new provider has no default");
+
+  const saved = await api(base, "PUT", `/api/providers/${a.id}/default-model`, { model: "  openai/gpt-5  " });
+  assert.deepEqual([saved.status, saved.json.defaultModel], [200, "openai/gpt-5"], "the id is trimmed");
+  assert.deepEqual(await view(), [["a", "openai/gpt-5"], ["b", null]], "it is there on reload, and b has none");
+  await api(base, "PUT", `/api/providers/${a.id}/default-model`, { model: "openai/gpt-6" });
+  assert.deepEqual(await view(), [["a", "openai/gpt-6"], ["b", null]], "a second save replaces the first");
+
+  const cleared = await api(base, "DELETE", `/api/providers/${a.id}/default-model`);
+  assert.deepEqual([cleared.status, cleared.json.defaultModel], [200, null]);
+  assert.deepEqual(await view(), [["a", null], ["b", null]]);
+  await api(base, "PUT", `/api/providers/${b.id}/default-model`, { model: "m/one" });
+  assert.equal((await api(base, "PUT", `/api/providers/${b.id}/default-model`, { model: null })).json.defaultModel, null, "null clears it too");
+  assert.equal((await api(base, "DELETE", `/api/providers/${b.id}/default-model`)).status, 200, "clearing nothing is fine");
+});
+
+test("a default model is stored as typed, even when it is hidden or not listed, and visibility and the default never change each other", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const p = (await addOpenRouter(base)).json;
+  const models = async () => (await api(base, "GET", `/api/providers/${p.id}/models`)).json.map((m: any) => m.id);
+  const shown = await models();
+  assert.ok(shown.length > 1, "the fixture lists models");
+  const [first, second] = shown as [string, string];
+
+  await api(base, "PUT", `/api/providers/${p.id}/default-model`, { model: first });
+  assert.equal((await api(base, "GET", `/api/providers/${p.id}/catalog`)).json.prefs, null, "choosing a default leaves visibility alone");
+  assert.deepEqual(await models(), shown);
+
+  await api(base, "PUT", `/api/providers/${p.id}/visibility`, { model: first, shown: false });
+  assert.ok(!(await models()).includes(first), "the default is hidden now");
+  assert.equal((await api(base, "GET", "/api/providers")).json[0].defaultModel, first, "and still stored");
+  await api(base, "PUT", `/api/providers/${p.id}/visibility`, { base: "none" });
+  await api(base, "DELETE", `/api/providers/${p.id}/visibility`);
+  assert.equal((await api(base, "GET", "/api/providers")).json[0].defaultModel, first, "Hide all and Reset to default keep it");
+
+  await api(base, "DELETE", `/api/providers/${p.id}/default-model`);
+  assert.deepEqual(await models(), shown, "clearing the default does not hide or show anything");
+  await api(base, "PUT", `/api/providers/${p.id}/visibility`, { model: second, shown: false });
+  await api(base, "DELETE", `/api/providers/${p.id}/default-model`);
+  assert.ok(!(await models()).includes(second), "nor does it undo a hidden model");
+
+  const typed = "not/in-any-list-" + "x".repeat(200 - "not/in-any-list-".length);
+  assert.equal(typed.length, 200);
+  assert.equal((await api(base, "PUT", `/api/providers/${p.id}/default-model`, { model: typed })).json.defaultModel, typed, "an id no list has, at the 200 limit");
+});
+
+test("a default model is checked: bad bodies and a long id are 400, an unknown provider is 404, and another owner's provider is 404 and unchanged", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const mine = (await addOpenRouter(base, "mine")).json;
+  await api(base, "PUT", `/api/providers/${mine.id}/default-model`, { model: "m/kept" });
+  const before = (await api(base, "GET", "/api/providers")).text;
+  const url = `/api/providers/${mine.id}/default-model`;
+
+  for (const body of [{}, { model: 7 }, { model: "" }, { model: "   " }, { model: "x".repeat(201) }, ["m"]]) assert.equal((await api(base, "PUT", url, body)).status, 400, JSON.stringify(body).slice(0, 40));
+  assert.equal((await api(base, "PUT", "/api/providers/00000000-0000-0000-0000-000000000000/default-model", { model: "m/x" })).status, 404);
+
+  stack.vault.add(BOB, { name: "bobs", kind: "claude_cli" });
+  const bobBase = await serve(BOB);
+  assert.equal((await api(bobBase, "PUT", url, { model: "m/bobs" })).status, 404);
+  assert.equal((await api(bobBase, "DELETE", url)).status, 404);
+  assert.equal((await api(base, "GET", "/api/providers")).text, before, "none of that changed anything");
+  assert.deepEqual((await api(bobBase, "GET", "/api/providers")).json.map((p: any) => p.defaultModel), [null]);
+});
+
+test("removing a provider removes its default model, and a provider added later does not inherit it", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const p = (await addOpenRouter(base, "gone")).json;
+  await api(base, "PUT", `/api/providers/${p.id}/default-model`, { model: "m/one" });
+  const count = () => (stack.db.prepare("SELECT count(*) AS n FROM provider_default_models").get() as { n: number }).n;
+  assert.equal(count(), 1);
+  assert.equal((await api(base, "DELETE", `/api/providers/${p.id}`)).status, 200);
+  assert.equal(count(), 0);
+  const again = (await addOpenRouter(base, "gone")).json;
+  assert.equal(again.defaultModel, null);
+});
+
+test("the Providers page has a Default model select that saves through the default-model route, and Fallback starts from the provider's default", () => {
+  const html = readFileSync(join(WEB, "settings.html"), "utf8");
+  assert.match(html, /<select id="default-model"/);
+  assert.match(html, /"\/api\/providers\/" \+ p\.id \+ "\/default-model"/);
+  assert.match(html, /provider\.defaultModel/);
 });
