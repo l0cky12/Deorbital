@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { listActivity } from "../src/activity/log.ts";
-import { createBots, InvalidBot, type Bot } from "../src/bots/bots.ts";
+import { listPending } from "../src/approvals/approvals.ts";
+import { createChat } from "../src/chat/chat.ts";
+import { BotChanged, createBots, InvalidBot, type Bot } from "../src/bots/bots.ts";
 import { TOOLS, toolsInScope, type ToolName } from "../src/bots/tools.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
@@ -72,7 +74,8 @@ test("a call to a tool that was not offered is refused with a clear error and do
   const viaMcp = parse(await set.call("mcp_rx_echo", {}));
   assert.deepEqual([viaMcp.ok, viaMcp.reason], [false, "not_allowed"]);
   assert.equal(parse(await set.call("no_such_tool", {})).reason, "unknown_tool", "a name that never existed keeps its own error");
-  assert.deepEqual(listActivity(s.db, { ownerId: LOCAL_OWNER, botId: bot.id }), [], "nothing reached the approval layer or the log");
+  assert.deepEqual(listActivity(s.db, { ownerId: LOCAL_OWNER, botId: bot.id }), [], "nothing reached the log");
+  assert.deepEqual(listPending(s.db, { ownerId: LOCAL_OWNER }), [], "and no approval card was raised");
 });
 
 test("a scope names tools of the toolbox only, in the order of TOOLS, and an unknown name is refused", () => {
@@ -119,4 +122,30 @@ test("the settings API saves a scope from the panel's PATCH and returns it, and 
   assert.deepEqual((await api.updateBot(LOCAL_OWNER, bot.id, { description: "x" })).toolScope, ["workspace_files", "ask_user"]);
   await assert.rejects(api.updateBot(LOCAL_OWNER, bot.id, { toolScope: "all" }), /list of names/);
   assert.equal((await api.updateBot(LOCAL_OWNER, bot.id, { toolScope: null })).toolScope, null);
+});
+
+test("a save made from a stale scope is refused, and the scope another save made stays", async () => {
+  const s = setup();
+  const api = createSettingsApi({ vault: s.vault, bots: s.bots, providers: {} as never });
+  const bot = s.make();
+  const noHttp = TOOLS.filter((t) => t !== "http_request");
+  await api.updateBot(LOCAL_OWNER, bot.id, { toolScope: noHttp, expectToolScope: null }); // tab one
+  const noMcp = TOOLS.filter((t) => t !== "mcp");
+  await assert.rejects(api.updateBot(LOCAL_OWNER, bot.id, { toolScope: noMcp, expectToolScope: null }), (e) => (e as { status?: number }).status === 409); // tab two, opened before tab one saved
+  assert.deepEqual(s.bots.get(LOCAL_OWNER, bot.id)!.toolScope, noHttp);
+  assert.throws(() => s.bots.update(LOCAL_OWNER, bot.id, { toolScope: [], expectToolScope: [] }), BotChanged);
+  assert.deepEqual((await api.updateBot(LOCAL_OWNER, bot.id, { toolScope: [...TOOLS], expectToolScope: noHttp })).toolScope, [...TOOLS], "a save from the current scope goes through");
+});
+
+test("a bot with a scope never falls back to a Claude or Codex run, which ignore the toolbox", async () => {
+  const s = setup();
+  const seen: (boolean | undefined)[] = [];
+  const run = async (_o: unknown, _s: unknown, _r: unknown, at: { openRouterOnly?: boolean }) => (seen.push(at.openRouterOnly), { text: "ok", usage: undefined });
+  const chat = createChat(s.db, s.bots, { run } as never);
+  const bot = s.make();
+  for (const scope of [null, ["ask_user"] as ToolName[], [] as ToolName[]]) {
+    s.bots.update(LOCAL_OWNER, bot.id, { toolScope: scope });
+    await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "hi");
+  }
+  assert.deepEqual(seen, [false, true, true]);
 });

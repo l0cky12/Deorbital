@@ -2226,7 +2226,7 @@ const botChanges = (stored, f) => {
   const now = { name: f.name.trim(), description: f.description, instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color };
   if (f.backupProviderId !== undefined) Object.assign(now, { backupProviderId: f.backupProviderId, backupModel: f.backupModel === null ? null : f.backupModel.trim() });
   const changes = Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== was[key]));
-  if (f.toolScope !== undefined && !sameScope(f.toolScope, stored.toolScope ?? null)) changes.toolScope = normScope(f.toolScope); // the whole list goes, null when every switch is on
+  if (f.toolScope !== undefined && !sameScope(f.toolScope, stored.toolScope ?? null)) Object.assign(changes, { toolScope: normScope(f.toolScope), expectToolScope: stored.toolScope ?? null }); // the whole list goes, null when every switch is on, with the scope this page saw so a save made from a stale page is refused
   if ("backupProviderId" in changes || "backupModel" in changes) Object.assign(changes, { backupProviderId: now.backupProviderId, backupModel: now.backupModel }); // the server takes a backup as a pair
   return changes;
 };

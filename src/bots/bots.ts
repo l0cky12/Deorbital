@@ -10,6 +10,8 @@ import { SKILL_NAME } from "../skills/skills.ts";
 import { checkPicture, PICTURE_COLORS, PICTURE_SHAPES, type PictureColor, type PicturePreset, type PictureShape, type PictureType } from "./picture.ts";
 import { TOOLS, toolsInScope, type ToolName } from "./tools.ts";
 
+const sameScope = (a: readonly ToolName[] | null, b: readonly ToolName[] | null): boolean => toolsInScope(a).join() === toolsInScope(b).join();
+
 export type BotId = string & { readonly __brand: "BotId" };
 
 /** The chat colors, in the order of the `--bot-1` to `--bot-8` tokens of app.css. Migration 0023 checks the same list. */
@@ -61,10 +63,14 @@ export type NewBot = Pick<Bot, "name" | "instructions" | "selection"> & {
   /** Left out, a new bot has none and an update keeps what the bot had. Null clears it, and deletes an uploaded file. */
   picture?: PicturePreset | null;
 };
-export type BotPatch = Partial<NewBot>;
+/** `expectToolScope` is the scope the caller last saw. If the bot's scope is no longer that, nothing is written and BotChanged is thrown. */
+export type BotPatch = Partial<NewBot> & { expectToolScope?: readonly ToolName[] | null };
 
 /** The caller sent something wrong. Callers can show the message; anything else thrown is a bug. */
 export class InvalidBot extends Error {}
+
+/** A save was made from a stale copy of the bot's tool scope: another save changed it first. */
+export class BotChanged extends Error {}
 
 const MAX_NAME = 80;
 export const MAX_DESCRIPTION = 2000;
@@ -267,6 +273,9 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
       const bot = inTransaction(db, () => {
         const current = get(owner, id);
         if (!current) return undefined;
+        if (patch.expectToolScope !== undefined && !sameScope(patch.expectToolScope, current.toolScope)) {
+          throw new BotChanged("this bot's tools were changed somewhere else. Reopen the bot and try again");
+        }
         const next: NewBot = { ...current, picture: undefined, ...patch, toolScope: patch.toolScope === undefined ? current.toolScope : patch.toolScope }; // an undefined scope keeps the bot's, never widens it
         const { name, tools, toolScope, skills } = validate(owner, next, current);
         const model = next.selection.model.trim();

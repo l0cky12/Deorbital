@@ -51,10 +51,10 @@ test("a bot with no scope and every switch on is no edit, and a copy keeps the s
 
 test("switching one tool off sends the rest, and switching it back on sends no scope", () => {
   const rest = TOOLS.filter((t) => t !== "http_request");
-  assert.deepEqual(local(m.botChanges({ ...BOT, toolScope: null }, { ...BOT, toolScope: rest })), { toolScope: rest });
-  assert.deepEqual(local(m.botChanges({ ...BOT, toolScope: rest }, { ...BOT, toolScope: [...TOOLS] })), { toolScope: null });
+  assert.deepEqual(local(m.botChanges({ ...BOT, toolScope: null }, { ...BOT, toolScope: rest })), { toolScope: rest, expectToolScope: null });
+  assert.deepEqual(local(m.botChanges({ ...BOT, toolScope: rest }, { ...BOT, toolScope: [...TOOLS] })), { toolScope: null, expectToolScope: rest });
   assert.deepEqual(local(m.botChanges({ ...BOT, toolScope: rest }, { ...BOT, toolScope: [...rest].reverse() })), {}, "the order of the switches is no edit");
-  assert.deepEqual(local(m.botChanges({ ...BOT, toolScope: rest }, { ...BOT, toolScope: [] })), { toolScope: [] }, "all off is an empty list, not no scope");
+  assert.deepEqual(local(m.botChanges({ ...BOT, toolScope: rest }, { ...BOT, toolScope: [] })), { toolScope: [], expectToolScope: rest }, "all off is an empty list, not no scope");
 });
 
 test("an edit that does not touch the Tools page never sends a scope", () => {
@@ -84,7 +84,7 @@ test("what the panel sends is saved, comes back after a reload of the database, 
     const stored = first.api.getBot(LOCAL_OWNER, bot.id);
     const rest = TOOLS.filter((t) => t !== "http_request");
     const sent = m.botChanges(local(stored) as unknown as Fields, { ...BOT, ...local(stored), toolScope: rest } as Fields);
-    assert.deepEqual(local(sent), { toolScope: rest });
+    assert.deepEqual(local(sent), { toolScope: rest, expectToolScope: null });
     await first.api.updateBot(LOCAL_OWNER, bot.id, sent);
     first.db.close();
 

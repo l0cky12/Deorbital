@@ -23,7 +23,8 @@ import { PROVIDER_KINDS, type ProviderKind, type ProviderId, type Vault } from "
  * it, and a provider is written as its name and kind only.
  */
 export const EXPORT_FORMAT = "deorbital-export";
-export const EXPORT_VERSION = 1;
+/** The newest format this build reads. A file with no tool scope is still written as version 1; one that carries a scope is version 2, so a build that ignores `toolScope` refuses it instead of giving the bot every tool. */
+export const EXPORT_VERSION = 2;
 
 export type ExportedProvider = { name: string; kind: ProviderKind };
 export type ExportedBot = {
@@ -227,7 +228,7 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
     const fallback = providers.getFallback(owner);
     return {
       format: EXPORT_FORMAT,
-      version: EXPORT_VERSION,
+      version: exportedBots.some((b) => b.toolScope !== null) ? 2 : 1,
       exportedAt: now.toISOString(),
       providers: vaultList.map((p) => ({ name: p.name, kind: p.kind })).sort(byName),
       bots: exportedBots,

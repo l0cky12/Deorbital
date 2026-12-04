@@ -1,4 +1,4 @@
-import { InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type NewBot } from "../bots/bots.ts";
+import { BotChanged, InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type NewBot } from "../bots/bots.ts";
 import { InvalidPicture, type PicturePreset } from "../bots/picture.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
@@ -170,6 +170,7 @@ function asRequest<T>(fn: () => T): T {
     return fn();
   } catch (err) {
     if (err instanceof InvalidBot) throw new HttpError(400, err.message);
+    if (err instanceof BotChanged) throw new HttpError(409, err.message);
     throw err;
   }
 }
@@ -354,6 +355,7 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       if (body.instructions !== undefined) patch.instructions = text(body.instructions, "instructions", 20_000);
       if (body.tools !== undefined) patch.tools = parseTools(body.tools);
       if (body.toolScope !== undefined) patch.toolScope = parseToolScope(body.toolScope);
+      if (body.expectToolScope !== undefined) patch.expectToolScope = parseToolScope(body.expectToolScope);
       if (body.skills !== undefined) patch.skills = parseSkillNames(body.skills, knownSkills());
       if (body.color !== undefined) patch.color = parseColor(body.color);
       const backup = parseBackup(body);
