@@ -44,11 +44,9 @@
   #side > .status { margin: 0; }
   #side > .status:empty { display: none; }
   .update-box { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
-  .update-box[hidden] { display: none; }
   .update-box .status:empty { display: none; }
   .update-box .status { margin: 0; overflow-wrap: anywhere; }
   .update { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 20px; text-decoration: none; }
-  .update[hidden] { display: none; }
   .update .i { color: var(--accent); }
   .update-box:not([hidden]) ~ .side-foot { margin-top: 8px; }
   .brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 4px; }
@@ -62,7 +60,7 @@
   .help { margin: 0; max-width: 65ch; }
   .card-label { margin: 24px 0 8px; }
   .card { margin: 0; container-type: inline-size; }
-  .card > * + *, .fields > * + * { border-top: 1px solid var(--line); }
+  .card > * + * { border-top: 1px solid var(--line); }
   .card-note { margin: 8px 0 0; max-width: 65ch; }
   .sec > .status { margin: 8px 0 0; }
   .sec > .status:empty { margin: 0; }
@@ -70,8 +68,8 @@
   /* A setting is its name (and any help) on the left and its control on the right, until the card is too narrow. */
   .set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 18rem); align-items: center; gap: 8px 24px; padding: 12px 16px; }
   .set-name { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-  .set > :is(input:not([type="checkbox"]), select, textarea, .select) { width: 100%; }
-  .set > :is(button, .btn, [role="switch"]) { justify-self: end; }
+  .set > :is(input:not([type="checkbox"]), select, .select) { width: 100%; }
+  .set > :is(button, [role="switch"]) { justify-self: end; }
   .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
   .select { position: relative; display: block; min-width: 0; }
   .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; text-overflow: ellipsis; }
@@ -80,8 +78,8 @@
   .set:has(> .field-error) { align-items: start; } /* the field on its name's line, its error right under it */
   .set:has(> .field-error) > .set-name { grid-row: span 2; }
   @container (max-width: 519.98px) {
-    .set:not(summary, :has(> [role="switch"], > .badge)), .set.status-row:not(summary, :has(> [role="switch"], > .badge)) { grid-template-columns: minmax(0, 1fr); }
-    .set > :is(button:not(.danger), .btn) { justify-self: stretch; }
+    .set:not(:has(> [role="switch"], > .badge)), .set.status-row:not(:has(> [role="switch"], > .badge)) { grid-template-columns: minmax(0, 1fr); }
+    .set > button:not(.danger) { justify-self: stretch; }
     .set:has(> .field-error) > .set-name { grid-row: auto; }
   }
   .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 12px 16px; }
@@ -105,7 +103,6 @@
   .row-note { font-size: 13px; line-height: 20px; }
   .row-note.ok { color: var(--ok-text); }
   .row-note.error { color: var(--error-text); }
-  .rows .select { flex: none; width: 18rem; max-width: 100%; margin-left: auto; }
   .rows > li > .client-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
   .client-id > input { flex: 1 1 14rem; }
   .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
@@ -118,7 +115,6 @@
   .find-row > .find { flex: 1 1 12rem; }
   .find-row > button { flex: none; }
   #models-find { margin: 0 16px 12px; }
-  #providers > .card-label:first-child { margin-top: 24px; }
   #providers > .card:first-child { margin-top: 16px; }
   #default-provider-card { margin-top: 24px; }
   @container (min-width: 520px) { #default-provider-card .set { grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); } } /* a wider control for a long provider name, until the card is narrow */
@@ -158,11 +154,9 @@
     .pf-fields { gap: 16px; padding: 16px; }
     .pf-actions { padding: 12px 16px; }
   }
-  .back-row { margin-top: 0; }
   .prov-head { display: flex; align-items: flex-start; gap: 12px; margin-top: 16px; }
   .prov-head > div { min-width: 0; }
   .prov-head h1 { overflow-wrap: anywhere; }
-  .prov-head .help { margin-top: 0; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 12px 16px; list-style: none; }
   .chips > li { min-width: 0; padding: 4px 8px; border-radius: 4px; background: var(--hover); overflow-wrap: anywhere; }
   #conn-key[hidden] + #conn-cli { border-top: 0; } /* the key row is hidden for a command-line provider, so the command-line row is the first */
@@ -179,7 +173,6 @@
   .model-row:hover { background: var(--hover); }
   .model-row .set-name { flex: 1 1 auto; }
   .model-foot { display: flex; justify-content: center; padding: 8px 16px; border-top: 1px solid var(--line); }
-  .card > .model-foot:first-child { border-top: 0; }
 
   /* Appearance: one tile per theme, each a small drawing of the chat page in that theme's own colours. */
   .themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px; }
@@ -238,9 +231,9 @@
   .card { background: var(--surface); border: 1px solid var(--line); }
   #nav-search { background: var(--surface); }
   a { color: var(--accent); }
+  :is(.help, .card-note) a { color: var(--text); } /* a link in running text is underlined, not accent: the accent is for actions */
   .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
   .danger, .field-error { color: var(--error-text); }
-  :is(.help, .card-note) a { color: var(--text); } /* a link in running text is underlined, not accent: the accent is for actions */
   .badge { background: var(--hover); color: var(--text); }
   .status.error { background: var(--error-bg); color: var(--error-text); }
   .status.ok { color: var(--ok-text); }
@@ -249,21 +242,18 @@
 
   /* 4. Details. Radius 8 for controls and rows, 12 for cards, the search field and bars, 4 for chips. Flat with 1px lines;
      only the drawer floats. Every pressable thing has hover, active and focus states. */
-  input, select, textarea { min-height: 36px; padding: 5px 12px; }
-  input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
-  input:hover:not(:disabled, :focus), select:hover:not(:disabled), textarea:hover:not(:focus) { border-color: var(--muted); }
+  input, select { min-height: 36px; padding: 5px 12px; }
+  input::placeholder { color: var(--muted); opacity: 1; }
+  input:hover:not(:disabled, :focus), select:hover:not(:disabled) { border-color: var(--muted); }
   #nav-search { border-radius: 12px; }
   #nav-search::-webkit-search-cancel-button { appearance: none; display: none; }
   .card, .leave { border-radius: 12px; }
-  button, .btn { min-height: 32px; padding: 3px 12px; }
-  .btn { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); text-decoration: none; white-space: nowrap; }
-  .btn:hover { border-color: var(--accent); }
-  button:active:not(:disabled), .btn:active { background: var(--bg); }
+  button { min-height: 32px; padding: 3px 12px; }
+  button:active:not(:disabled) { background: var(--bg); }
   .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); border-color: transparent; }
   .primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 72%, var(--text)); }
   .primary:disabled { background: var(--tint); color: var(--muted); opacity: 1; }
   .quiet, .danger, .nav-row, .back, .icon-btn { border: 0; border-radius: 8px; background: transparent; text-decoration: none; cursor: pointer; }
-  .quiet { color: var(--text); }
   :is(.quiet, .danger, .nav-row, .back, .icon-btn):hover:not(:disabled):not([aria-current="page"]) { background: var(--hover); }
   :is(.quiet, .danger, .nav-row, .back, .icon-btn):active:not(:disabled) { background: var(--tint); }
   body:has(#leave:not([hidden])) .nav-row:not([aria-current="page"]) { background: transparent; } /* the bar names where the click goes */
@@ -285,9 +275,8 @@
     .sec .intro { margin-top: 0; }
     .nav-row, .back, .update { min-height: 44px; }
     .icon-btn { width: 44px; min-height: 44px; }
-    button, .btn, input:not([type="checkbox"]), .select > select { min-height: 44px; }
+    button, input:not([type="checkbox"]), .select > select { min-height: 44px; }
     #provider-search, #model-search { height: 44px; }
-    .prov-row { min-height: 56px; }
     .model-row { min-height: 44px; }
     .sec #provider-title { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
   }
@@ -581,12 +570,13 @@ function say(node, text, kind) {
   node.textContent = text;
   node.className = "status" + (kind ? " " + kind : "");
 }
-/** A list row: its words on the left (a title and a muted meta line), its actions on the right. */
+/** A list row: its words on the left (a title and a muted meta line of nodes), its actions on the right. */
 function row(main, meta, ...actions) {
-  return el("li", {}, el("span", { className: "row-main" }, main, meta ? el("span", { className: "row-meta" }, ...[meta].flat()) : ""),
-    actions.length ? el("span", { className: "row-actions" }, ...actions) : "");
+  return el("li", {}, el("span", { className: "row-main" }, main, el("span", { className: "row-meta" }, ...meta)),
+    el("span", { className: "row-actions" }, ...actions));
 }
 const empty = (text) => el("li", { className: "empty-note", textContent: text });
+const wordsOf = (text) => text.toLowerCase().split(/\s+/).filter(Boolean);
 
 /**
  * Deleting asks twice: the first click arms the button, the second does it. It disarms after a few seconds.
@@ -712,7 +702,7 @@ window.addEventListener("hashchange", () => {
 
 /** Every word typed must appear in a section's name, its extra words, or its text. Groups with no match hide. */
 function filterNav() {
-  const words = $("nav-search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = wordsOf($("nav-search").value);
   let shown = 0;
   for (const s of SECTIONS) {
     const match = words.every((w) => s.words.includes(w));
@@ -765,8 +755,8 @@ const GUARDED = {
 };
 const dirty = new Set();
 /** What a form's fields hold, to tell an edit from an edit that was typed and then taken back. */
-const values = (id) => JSON.stringify([...$(id).querySelectorAll("input, select, textarea")]
-  .map((f) => f.type === "checkbox" ? f.checked : f.type === "file" ? f.files.length : f.value));
+const values = (id) => JSON.stringify([...$(id).querySelectorAll("input, select")]
+  .map((f) => f.type === "checkbox" ? f.checked : f.value));
 /** Each clean form's values from just before the person touched it. */
 const before = {};
 for (const [id, { status }] of Object.entries(GUARDED)) {
@@ -784,7 +774,6 @@ for (const [id, { status }] of Object.entries(GUARDED)) {
   $(id).addEventListener("input", mark);
   $(id).addEventListener("change", mark);
 }
-/** Point at the field a server error names, so the error is next to the thing that failed. */
 /**
  * Show a failed save next to the thing that failed: under the field the server's message names, or in the card's
  * status line when it names none.
@@ -830,7 +819,7 @@ function hideLeave() {
 $("leave-stay").addEventListener("click", () => {
   const first = $(dirtyHere()[0]);
   hideLeave();
-  const field = first && first.querySelector("input:not([type=checkbox]), textarea, select");
+  const field = first && first.querySelector("input:not([type=checkbox]), select");
   if (field) field.focus();
 });
 $("leave-go").addEventListener("click", () => {
@@ -901,6 +890,12 @@ function fillMark(mark, p) {
   mark.classList.add("icon");
   mark.replaceChildren(img);
 }
+function markFor(p) {
+  const mark = el("span", { className: "mark" });
+  mark.setAttribute("aria-hidden", "true");
+  fillMark(mark, p);
+  return mark;
+}
 /** "Aide", "Aide and Coach", "Aide, Coach and Buy Scout". */
 const usedByText = (p) => p.usedBy.length === 0 ? "Not used by any bot"
   : "Used by " + p.usedBy.slice(0, -1).join(", ") + (p.usedBy.length > 1 ? " and " : "") + p.usedBy[p.usedBy.length - 1];
@@ -914,7 +909,7 @@ function providerRow(p) {
   const name = el("span", { className: "prov-name" }, el("span", { textContent: p.name }));
   if (p.isDefault) name.append(el("span", { className: "badge", textContent: "Default" }));
   return el("li", {}, el("a", { className: "prov-row", href: "#/settings/providers/" + p.id },
-    (() => { const mark = el("span", { className: "mark" }); mark.setAttribute("aria-hidden", "true"); fillMark(mark, p); return mark; })(),
+    markFor(p),
     el("span", { className: "prov-main" }, name, el("span", { className: "help", textContent: kindLine(p, usedByShort(p)) }),
       ...(p.defaultModel ? [el("span", { className: "help prov-model" }, el("span", { textContent: "Default model" }), el("code", { textContent: p.defaultModel, title: p.defaultModel }))] : [])),
     icon("i-right")));
@@ -966,7 +961,7 @@ function renderProviders() {
   const box = $("providers");
   if (state.providers.length === 0) return box.replaceChildren(cardOf(empty("No providers yet.")));
   const query = $("provider-search").value.trim();
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = wordsOf(query);
   const found = state.providers.filter((p) => words.every((w) => p.name.toLowerCase().includes(w)));
   if (found.length === 0) return box.replaceChildren(cardOf(empty("No providers match “" + query + "”.")));
   const groups = [["On", found.filter((p) => p.enabled)], ["Off", found.filter((p) => !p.enabled)]].filter(([, list]) => list.length > 0);
@@ -1221,7 +1216,7 @@ function renderModels() {
   $("models-hide-all").disabled = page.busy || shown === 0;
   $("model-search").disabled = total === 0;
   if (total > 0 && shown === 0) $("models-note").textContent = "Every model is hidden, so the picker shows none from this provider. Turn some on, or Reset to default.";
-  const words = page.query.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = wordsOf(page.query);
   const found = models.filter((m) => words.every((w) => (m.name + " " + m.id).toLowerCase().includes(w)));
   const visible = found.slice(0, page.limit);
   if (total === 0) return list.replaceChildren(empty("Nothing to show."));
@@ -1290,11 +1285,7 @@ async function loadFallback() {
 function showFallback(fallback) {
   state.fallback = fallback;
   const provider = fallback && state.providers.find((p) => p.id === fallback.providerId);
-  const mark = fallback && el("span", { className: "mark" });
-  if (mark) {
-    mark.setAttribute("aria-hidden", "true");
-    fillMark(mark, provider);
-  }
+  const mark = fallback && markFor(provider);
   $("fallback-current").replaceChildren(...(fallback
     ? [mark, el("span", { className: "prov-main" }, el("span", { className: "prov-name", textContent: provider ? provider.name : "A provider" }), el("span", { className: "help" }, el("code", { textContent: fallback.model })))]
     : [el("span", { className: "help", textContent: "No fallback is set. When a bot's provider runs out of retries, the reply fails and you get an alert." })]));
