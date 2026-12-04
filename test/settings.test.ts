@@ -814,8 +814,8 @@ test("every provider kind has an official icon, a real square PNG of at least 48
 });
 
 /** The Settings page's address-to-section choice, run as the page has it: the block between its markers, with no DOM. */
-type Picked = { slug: string; id: string | null; provider: string | null; unknown?: boolean; held?: boolean };
-type Pick = (hash: string, page: { has(slug: string): boolean; offered(slug: string): boolean; holder(id: string): string | null }) => Picked;
+type Picked = { slug: string; id: string | null; provider: string | null; unknown?: boolean };
+type Pick = (hash: string, page: { has(slug: string): boolean; holder(id: string): string | null }) => Picked;
 function settingsRoute(): { html: string; pickRoute: Pick; slugs: string[]; holder: (id: string) => string | null } {
   const html = String(loadAssets()["/settings"]!.body);
   const start = html.indexOf("// settings route: start");
@@ -826,10 +826,10 @@ function settingsRoute(): { html: string; pickRoute: Pick; slugs: string[]; hold
   const owner = new Map(sections.flatMap(([, slug, body]) => [...body!.matchAll(/\bid="([^"]+)"/g)].map((m) => [m[1]!, slug!] as const)));
   return { html, pickRoute, slugs: sections.map((m) => m[1]!), holder: (id) => owner.get(id) ?? null };
 }
-/** Where an address lands, given whether this install asks for a sign-in (Account is offered only then). */
-function landing(hash: string, signIn = true): Picked {
+/** Where an address lands. */
+function landing(hash: string): Picked {
   const { pickRoute, slugs, holder } = settingsRoute();
-  return { ...pickRoute(hash, { has: (s) => slugs.includes(s), offered: (s) => signIn || s !== "account", holder }) };
+  return { ...pickRoute(hash, { has: (s) => slugs.includes(s), holder }) };
 }
 
 test("Settings has no About me page, row, form or search words, and nothing links to it", () => {
@@ -856,20 +856,20 @@ test("Settings has no Devices page, row, icon, script or search words, and nothi
 
 test("old Devices links open Providers and put the address right", () => {
   for (const old of ["#/settings/devices", "#dev-list", "#dev-pair", "#sec-form"]) {
-    assert.deepEqual(landing(old), { slug: "providers", id: null, provider: null, unknown: true, held: false }, old);
+    assert.deepEqual(landing(old), { slug: "providers", id: null, provider: null, unknown: true }, old);
   }
 });
 
 test("plain Settings, removed pages and unknown addresses open Providers, which leads the Models group", () => {
   const { html, slugs } = settingsRoute();
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["appearance", "account", "providers", "fallback", "servers"]);
+  assert.deepEqual(rows, ["appearance", "providers", "fallback", "servers"]);
   assert.deepEqual([...rows].sort(), [...slugs].sort(), "every row opens a section and every section has a row");
   assert.match(html, /const DEFAULT_SECTION = "providers";/);
-  assert.deepEqual(landing(""), { slug: "providers", id: null, provider: null, unknown: false, held: false }, "plain /settings");
-  for (const old of ["about", "devices", "schedules", "watches", "triggers", "memories", "data", "permissions", "bots", "nonsense"]) {
+  assert.deepEqual(landing(""), { slug: "providers", id: null, provider: null, unknown: false }, "plain /settings");
+  for (const old of ["about", "devices", "schedules", "watches", "triggers", "memories", "data", "permissions", "bots", "nonsense", "account"]) {
     assert.ok(!slugs.includes(old), `no section answers #/settings/${old}`);
-    assert.deepEqual(landing(`#/settings/${old}`), { slug: "providers", id: null, provider: null, unknown: true, held: false }, `#/settings/${old}`);
+    assert.deepEqual(landing(`#/settings/${old}`), { slug: "providers", id: null, provider: null, unknown: true }, `#/settings/${old}`);
   }
   for (const odd of ["#zzz", "#%E0%A4%A", "#toString", "#__proto__", "#/settings/", "#/settings/fallback/0123", "#/settings/servers/00000000-0000-0000-0000-000000000000"]) {
     assert.equal(landing(odd).slug, "providers", odd);
@@ -877,16 +877,28 @@ test("plain Settings, removed pages and unknown addresses open Providers, which 
   }
 });
 
-test("Settings links to pages that still ship open those pages, and Account waits for the sign-in answer", () => {
-  for (const slug of ["appearance", "account", "providers", "fallback", "servers"]) {
+test("Settings links to pages that still ship open those pages", () => {
+  for (const slug of ["appearance", "providers", "fallback", "servers"]) {
     assert.deepEqual(landing(`#/settings/${slug}`), { slug, id: null, provider: null }, `#/settings/${slug}`);
   }
   const id = "0123abcd-0000-4000-8000-00000000abcd";
   assert.deepEqual(landing(`#/settings/providers/${id}`), { slug: "providers", id: null, provider: id }, "one provider's page");
   assert.deepEqual(landing("#provider-form"), { slug: "providers", id: null, provider: null }, "the first-run steps' link");
   assert.deepEqual(landing("#srv-list"), { slug: "servers", id: "srv-list", provider: null }, "an element's id opens the section that holds it");
-  assert.deepEqual(landing("#/settings/account", false), { slug: "providers", id: null, provider: null, unknown: true, held: true },
-    "before the server says sign-in is on, Account is held and the page asks again once it knows");
+});
+
+test("Settings has no Account page, row, search words or Sign out of all devices, and Sign out sits in the footer", () => {
+  const { html, slugs } = settingsRoute();
+  assert.doesNotMatch(html, /data-slug="account"|settings\/account|id="account|data-sign-in|sign-out-all|logout-all|Sign out of all devices|i-lock|npm run reset-password/);
+  assert.doesNotMatch(html, /data-words="[^"]*\b(sign out|log out|session|sessions|password)\b/, "no section is found by the old Account search words");
+  assert.ok(!slugs.includes("account"));
+  assert.deepEqual(landing("#/settings/account"), { slug: "providers", id: null, provider: null, unknown: true }, "an old Account link opens Providers and the address is put right");
+  assert.deepEqual(landing("#account-status"), { slug: "providers", id: null, provider: null, unknown: true }, "so does a link to an element that was on Account");
+  const foot = /<div class="side-foot">([\s\S]*?)<\/div>/.exec(html)![1]!;
+  assert.match(foot, /<button id="sign-out" class="quiet" type="button" hidden>Sign out<\/button>/, "hidden until the server says a sign-in is asked for");
+  assert.match(html, /\$\("sign-out"\)\.hidden = !s\.signInRequired/);
+  assert.equal(html.match(/\/api\/auth\/logout/g)!.length, 1, "the page calls only the one-session sign-out");
+  assert.match(html, /api\("\/api\/auth\/logout", \{ method: "POST" \}\)/);
 });
 
 test("Settings has no Bots section, and no page links to Settings to create or edit a bot", () => {
