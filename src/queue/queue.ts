@@ -19,6 +19,18 @@ import type { OwnerId } from "../db/owner.ts";
  *   handed it over waits for that one job, and `claimNext` never starts a job while one of those is first in
  *   line. The run that waits does not survive a restart, so call `cancelDelegated` once at startup too.
  *
+ * Invariants, each checked after every step of random operation sequences against a plain model in
+ * test/queue-approvals-model.test.ts ("the queue and approvals agree with a plain model"):
+ *
+ * 1. A bot has at most one running or awaiting job (`jobs_one_active_per_bot`, and `claimNext` and `claim`
+ *    return null while the bot is busy).
+ * 2. Jobs for one bot start oldest first: no job starts while an older one for its bot is still queued.
+ * 3. A job reaches exactly one terminal status. It never leaves `succeeded`, `failed` or `cancelled`, and
+ *    `onFinish` runs once for it.
+ * 4. `error` is set exactly when the status is `failed`.
+ * 5. `recover` leaves no job `running` or `awaiting_approval`, and a second call changes nothing. The same
+ *    test runs it as part of a simulated restart. test/restart-safety.test.ts kills the real app at each step.
+ *
  * Hooks run after the new state is saved, never inside the transaction. If a hook throws, the job has
  * still moved and the error reaches the caller. The report (#14) and alert (#16) modules plug in here:
  *
