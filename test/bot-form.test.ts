@@ -62,16 +62,39 @@ test("the dialog grows to the window and scrolls only its middle, with no border
   assert.equal(phone[2], phone[1], "Provider to Model is the same space as between any other two fields");
 });
 
-test("the preview is the face the sidebar will deal the new bot: the same drawing, at the list's length, read fresh and newest read wins", () => {
+test("the preview is the face the sidebar will deal the new bot: the same drawing, at the list's length, read fresh", () => {
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
   assert.match(PAGE, /function avatar\(botId\) \{[^}]*return face\(/, "the sidebar draws with face()");
   assert.match(PAGE, /const placeNewFace = \(n\) => \{[^}]*\$\("bot-face"\)\.replaceChildren\(face\(newBotAt, /, "the preview draws with face() at newBotAt");
-  assert.match(open, /api\("\/api\/bots"\)/, "opening reads the list fresh");
+  assert.match(open, /readBots\(\)/, "opening reads the list fresh");
   assert.match(open, /\$\("bot-scroll"\)\.scrollTop = 0;/, "it opens at the top, whatever scroll Cancel left");
-  assert.match(open, /const mine = newBotAsked;[\s\S]*if \(mine === newBotAsked\) placeNewFace\(bots\.length\);/, "a late answer from an earlier opening is ignored");
-  assert.match(PAGE, /const placeNewFace = \(n\) => \{\s*newBotAsked\+\+;/, "placing the face drops reads still on their way");
-  assert.match(PAGE, /function setBots\(bots\) \{\s*state\.bots = bots;\s*if \(\$\("bot-dialog"\)\.open\) placeNewFace\(bots\.length\);/, "a new bot list moves an open preview to the place it gives");
-  assert.deepEqual(PAGE.match(/state\.bots = /g), ["state.bots = "], "the bot list is only replaced through setBots, so the first-run check and the tab return both move the preview");
+  assert.match(PAGE, /const readBots = newestWins\(async \(\) => \(await api\("\/api\/bots"\)\)\.json\(\), \(bots\) => \{\s*if \(\$\("bot-dialog"\)\.open\) placeNewFace\(bots\.length\);/, "a read of the list moves an open preview");
+  const reads = [...PAGE.matchAll(/(.{0,12})"\/api\/bots"/g)].map((m) => m[1]!).filter((before) => !/POST", $|postJson\($/.test(before));
+  assert.equal(reads.length, 1, "the list is read only in readBots, so the first-run check, the tab return, a copy and the dialog all go through it");
+  assert.match(PAGE, /Promise\.all\(\[[^\]]*readBots\(\)\]\)/, "the first-run check reads through readBots");
+  assert.match(PAGE, /async function reloadBots\(\) \{\s*state\.bots = await readBots\(\);/, "the tab return reads through readBots");
+});
+
+test("of two reads of the bot list, the one started last decides the preview, whichever comes back first", async () => {
+  const start = PAGE.indexOf("// bot list reads: start");
+  const end = PAGE.indexOf("// bot list reads: end");
+  assert.ok(start > 0 && end > start, "the page marks its bot list reads");
+  type Read = () => Promise<number>;
+  const newestWins = runInNewContext(`${PAGE.slice(start, end)}\nnewestWins`) as (read: () => Promise<number>, use: (n: number) => void) => Read;
+  for (const order of [["older", "newer"], ["newer", "older"]] as const) {
+    const pending: Record<string, (n: number) => void> = {};
+    const answers = ["older", "newer"];
+    const used: number[] = [];
+    const read = newestWins(() => new Promise((resolve) => { pending[answers.shift()!] = resolve; }), (n) => used.push(n));
+    const older = read(); // the tab return, started before the dialog opened: one bot
+    const newer = read(); // the dialog's own read: another tab has made a second
+    for (const which of order) {
+      pending[which]!(which === "older" ? 1 : 2);
+      await (which === "older" ? older : newer);
+    }
+    assert.equal(used.at(-1), 2, `${order.join(" then ")}: the preview ends on the newer list`);
+    assert.equal(await older, 1, "the older read still answers its own caller");
+  }
 });
 
 test("the dialog's field rule leaves padding alone, so Provider and Model keep the room their chevron needs", () => {

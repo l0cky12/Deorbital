@@ -1593,14 +1593,9 @@ function openBot(id) {
   if (id === state.botId) return setNav(false);
   selectBot(id).catch((err) => showProblem(err.message));
 }
-/** Keeps the bot list, and moves an open new-bot preview to the place a new bot gets in it. */
-function setBots(bots) {
-  state.bots = bots;
-  if ($("bot-dialog").open) placeNewFace(bots.length);
-}
 /** Fetches the bots again, and the rows of any new ones. A bot that is gone leaves the list. */
 async function reloadBots() {
-  setBots(await (await api("/api/bots")).json());
+  state.bots = await readBots();
   await refreshSummaries(state.bots.filter((b) => !summaries.has(b.id)).map((b) => b.id));
 }
 /** A copy keeps the bot's instructions, model, tools and skills, under a name nobody has yet. */
@@ -1610,7 +1605,7 @@ async function duplicateBot(b) {
     let made = null;
     for (let tries = 1; !made; tries++) {
       // The names are read fresh each try: another tab may have taken one since this page loaded.
-      const taken = new Set((await (await api("/api/bots")).json()).map((x) => x.name));
+      const taken = new Set((await readBots()).map((x) => x.name));
       const body = { name: copyName(name, taken, 80), instructions, providerId, model, tools, skills };
       made = await sendJson("POST", "/api/bots", body).then((res) => res.json(), (err) => {
         if (tries >= 3 || !err.message.includes("already have a bot named")) throw err;
@@ -2036,23 +2031,37 @@ const laptopIds = () => (panelLaptops ?? []).map((d) => d.id);
 const laptopsFailed = (err) => setStatus(panelForm, "Could not load your laptops: " + err.message + ". The laptop settings show again when they load.", "error");
 /** The new bot's place in the list: it gets the face dealt to that place, in the colour picked so far. */
 let newBotAt = 0;
-let newBotAsked = 0;
 const pickedColor = () => dialogForm.colors.querySelector("input:checked").value;
-/** Shows the face dealt to place `n`, and drops any read of the list still on its way. */
 const placeNewFace = (n) => {
-  newBotAsked++;
   newBotAt = n;
   $("bot-face").replaceChildren(face(newBotAt, pickedColor()));
 };
+// bot list reads: start
+/** Reads can come back in any order. Each one is passed to `use` only if no read started after it has been already. */
+function newestWins(read, use) {
+  let started = 0;
+  let used = 0;
+  return async () => {
+    const mine = ++started;
+    const value = await read();
+    if (mine > used) {
+      used = mine;
+      use(value);
+    }
+    return value;
+  };
+}
+// bot list reads: end
+/** Every read of the bot list goes through here, so an open new-bot preview shows the place a new bot gets in the newest list. */
+const readBots = newestWins(async () => (await api("/api/bots")).json(), (bots) => {
+  if ($("bot-dialog").open) placeNewFace(bots.length);
+});
 $("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.setProperty("--c", "var(" + avatarToken(pickedColor(), newBotAt) + ")"));
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
 async function openBotForm() {
   $("bot-form").reset();
   placeNewFace(state.bots.length);
-  const mine = newBotAsked;
-  api("/api/bots").then((r) => r.json()).then((bots) => { // another tab may have made a bot since this one last read the list
-    if (mine === newBotAsked) placeNewFace(bots.length);
-  }, () => {});
+  readBots().catch(() => {}); // another tab may have made a bot since this one last read the list
   setStatus(dialogForm, "Loading…");
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();
@@ -2805,10 +2814,10 @@ let polling = null;
 async function start() {
   setBusy(true);
   try {
-    const [limits, bots] = await Promise.all(["/api/attachment-limits", "/api/bots"].map(async (path) => (await api(path)).json()));
+    const [limits, bots] = await Promise.all([api("/api/attachment-limits").then((r) => r.json()), readBots()]);
     state.limits = limits;
     $("picker").accept = limits.extensions.join(",");
-    setBots(bots);
+    state.bots = bots;
     if (bots.length === 0) return await showWelcome();
     // Choices about bots deleted since (in another tab or another browser) are dropped.
     const live = new Set(bots.map((b) => b.id));
