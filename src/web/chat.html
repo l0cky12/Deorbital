@@ -504,12 +504,15 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 8px 12px 0; background: var(--bg); }
   .panel-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; margin-bottom: 4px; }
   #panel-close { margin-left: auto; }
+  #panel-back { margin-left: -8px; } /* the chevron, not its button, lines up with the labels under it */
   #bot-panel h2 { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 600; }
   /* On the list the face and name are the heading, so the title is only read out. */
   #panel-form[data-view="home"] #panel-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #panel-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #panel-fields { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
-  #panel-scroll { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; margin: 0 -12px; padding: 0 12px 16px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  /* Room for a scrollbar is kept on both sides, so the face stays centred and a page does not shift when the bar comes or goes;
+     the script takes that room back out of the side padding (--gutter), so rows stay 12px from each edge. */
+  #panel-scroll { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; margin: 0 -12px; padding: 0 calc(12px - var(--gutter, 0px)) 12px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   /* A page of the panel: the list of settings, or one setting opened from it. */
   .pv { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .pv[data-pv="home"] { gap: 0; }
@@ -523,7 +526,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pv .swatches { --chip: 32px; display: grid; grid-template-columns: repeat(auto-fill, var(--chip)); margin-top: 8px; }
   .pv .swatch.none { grid-column: 1 / -1; justify-self: start; }
   /* Who the bot is: its face, and its name, which is edited where it stands. */
-  .panel-who { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0 16px; }
+  .panel-who { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0 12px; }
   .panel-face { display: grid; width: 64px; height: 64px; }
   .panel-face .avatar { width: 72px; height: 72px; margin: -4px; }
   #panel-name { width: 100%; max-width: 100%; min-height: 36px; padding: 5px 12px; border-color: var(--line); background: transparent; text-align: center; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 600; }
@@ -532,7 +535,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @supports (field-sizing: content) { #panel-name { width: auto; min-width: 12ch; field-sizing: content; } } /* the box hugs the name, so its edge and its hit area are the name's */
   /* The settings, in groups: a row names one, shows what it is set to, and opens it. */
   .pg-label { margin: 0 0 8px; padding: 0 4px; font-size: 13px; line-height: 20px; font-weight: 400; color: var(--muted); }
-  .pg + .pg-label { margin-top: 16px; }
+  .pg + .pg-label { margin-top: 12px; }
   .pg { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
   .pg > li + li { border-top: 1px solid var(--line); }
   .prow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; }
@@ -764,8 +767,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
           </div>
         </div>
       </fieldset>
-      <div id="panel-actions" class="panel-actions">
-        <p id="panel-status" role="status">Loading…</p>
+      <div id="panel-actions" class="panel-actions idle">
+        <p id="panel-status" role="status"></p>
         <button id="panel-save" class="primary" type="submit" disabled hidden>Save</button>
       </div>
     </form>
@@ -2167,7 +2170,7 @@ const showDescriptionCount = () => {
   $("panel-description-count").textContent = descriptionCount(panelForm.description.value);
 };
 /** What the bar under the panel says: loading, saving, saved or an error. With none it says whether there are unsaved changes. */
-let panelNote = { text: "Loading…", kind: "" };
+let panelNote = { text: "", kind: "" };
 let panelNoteTimer = 0;
 function panelSay(text, kind) {
   clearTimeout(panelNoteTimer);
@@ -2206,7 +2209,7 @@ function showPanelSummary() {
   for (const [key, text] of Object.entries(values)) $("panel-" + key + "-value").textContent = text;
   $("panel-model-value").classList.toggle("id", !!model);
   $("panel-backup-value").classList.toggle("id", !!backup);
-  for (const key of Object.keys(full)) $("panel-" + key + "-value").closest(".prow").title = panelBot ? full[key].slice(0, 300) : "";
+  for (const key of Object.keys(full)) $("panel-" + key + "-value").closest(".prow").title = panelBot && full[key] !== values[key] ? full[key].slice(0, 300) : ""; // only what the row cuts
   $("panel-color-dot").hidden = !panelBot || !color.value;
   if (color.value) $("panel-color-dot").style.setProperty("--c", "var(" + avatarToken(color.value, 0) + ")");
   const at = state.bots.findIndex((b) => b.id === state.botId);
@@ -2245,6 +2248,14 @@ for (const row of $("panel-form").querySelectorAll(".prow[data-open]")) {
   });
 }
 $("panel-back").addEventListener("click", () => showPanelPage("home", true));
+/** The width the scrollbar gutter takes on each side: 0 where scrollbars overlay the page. Read once the panel is laid out. */
+function measureGutter() {
+  const box = $("panel-scroll");
+  if (!box.offsetWidth || box.style.getPropertyValue("--gutter")) return;
+  const gutter = (box.offsetWidth - box.clientWidth) / 2;
+  box.style.setProperty("--gutter", (gutter > 0 && gutter < 12 ? gutter : 0) + "px");
+}
+measureGutter();
 /** A row for something not built yet shows why under its name when it is pressed, so a tap or a key gets the reason a pointer gets from its tooltip. */
 for (const row of $("panel-form").querySelectorAll('.prow[aria-disabled="true"]')) {
   row.addEventListener("click", () => row.classList.toggle("asked"));
@@ -2283,7 +2294,8 @@ async function loadPanel() {
   panelSave = null;
   $("panel-fields").disabled = true;
   syncPanelSave();
-  panelSay("Loading…");
+  panelSay("");
+  panelNoteTimer = setTimeout(() => mine === panelLoads && !panelBot && panelSay("Loading…"), 400); // a quick load says nothing; the next note cancels this
   try {
     const [providers, stored] = await Promise.all(["/api/providers", "/api/bots/" + state.botId].map(async (path) => (await api(path)).json()));
     if (mine !== panelLoads) return;
@@ -2312,6 +2324,7 @@ $("panel-form").addEventListener("submit", async (e) => {
   const changes = stored && botChanges(stored, fieldsOf(panelForm));
   if (!changes || Object.keys(changes).length === 0) return;
   const mineSave = (panelSave = {});
+  const was = document.activeElement; // locking the fields drops focus; it goes back here after
   $("panel-save").disabled = true;
   $("panel-fields").disabled = true; // an edit made while this saves would be overwritten by its answer
   panelSay("Saving…");
@@ -2352,7 +2365,10 @@ $("panel-form").addEventListener("submit", async (e) => {
       if (panelBot?.id === stored.id) {
         $("panel-fields").disabled = false;
         syncPanelSave();
-        if (!document.activeElement || document.activeElement === document.body) focusPanel(); // Save went away with the changes, or the fields were locked while it saved
+        if (!document.activeElement || document.activeElement === document.body) { // Save went away with the changes, or the fields were locked while it saved
+          if ($("bot-panel").contains(was) && was.checkVisibility?.() && !was.matches(":disabled")) was.focus();
+          else focusPanel();
+        }
       }
     }
   }
@@ -2379,6 +2395,7 @@ function setPanel(open) {
     remember(PANEL_KEY, JSON.stringify(panel));
   }
   renderPanel();
+  measureGutter();
   if (!open) $("panel-toggle").focus();
   else {
     if (panelBot && !panelForm.hint.textContent) {

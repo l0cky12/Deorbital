@@ -145,7 +145,7 @@ test("Save cannot send a second request while one is on its way", () => {
 });
 
 test("Save shows only once a field differs from the bot, beside one status line, and a field the browser would flag on a hidden page is shown first", () => {
-  assert.match(section('<aside id="bot-panel"', "</aside>"), /<div id="panel-actions" class="panel-actions">\s*<p id="panel-status" role="status">Loading…<\/p>\s*<button id="panel-save" class="primary" type="submit" disabled hidden>Save<\/button>/);
+  assert.match(section('<aside id="bot-panel"', "</aside>"), /<div id="panel-actions" class="panel-actions idle">\s*<p id="panel-status" role="status"><\/p>\s*<button id="panel-save" class="primary" type="submit" disabled hidden>Save<\/button>/);
   assert.match(PAGE, /\$\("panel-save"\)\.hidden = !changed && !panelSave;/);
   assert.match(PAGE, /const text = panelNote\.text \|\| \(changed \? "Unsaved changes" : ""\);/, "with nothing else to say the bar says there are unsaved changes");
   assert.match(PAGE, /if \(text === "Saved\."\) panelNoteTimer = setTimeout/, "Saved. goes away by itself");
