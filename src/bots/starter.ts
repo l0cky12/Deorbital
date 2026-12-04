@@ -4,16 +4,12 @@ import type { ModelInfo } from "../providers/types.ts";
 import type { Providers } from "../providers/providers.ts";
 import type { Provider } from "../vault/vault.ts";
 import type { Bot, Bots } from "./bots.ts";
-import type { ToolName } from "./tools.ts";
 
 export const STARTER_NAME = "Milo";
 
-/** One name, one job, in plain words. A bot on Claude or Codex runs its own tools and ignores the grants below. */
+/** One name, one job, in plain words. A bot on Claude or Codex runs its own tools. */
 export const STARTER_INSTRUCTIONS =
   "You are Milo. Your one job: help the user with small everyday tasks. Answer questions, draft or tidy short pieces of writing, and keep track of things they ask you to remember. Keep answers short and in plain words. If a request is unclear, ask one question before you start. If you cannot do something, say so and say what would let you.";
-
-/** Only tools that stay on this machine. The web, HTTP, delegate, MCP and computer tools are left for the owner to switch on. */
-export const STARTER_TOOLS: readonly ToolName[] = ["ask_user", "memory", "workspace_files"];
 
 /**
  * The model Milo uses on each kind of provider, best first. OpenRouter lists its models in no useful order
@@ -81,7 +77,7 @@ export function createStarter({ db, bots, providers, onError = () => {}, lookupT
         name: STARTER_NAME,
         instructions: STARTER_INSTRUCTIONS,
         selection: { providerId: provider.id, model },
-        tools: STARTER_TOOLS,
+        tools: [],
       });
       take(owner);
       return bot;

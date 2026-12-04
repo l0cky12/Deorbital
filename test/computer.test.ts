@@ -355,11 +355,13 @@ test("the tool is offered only with a laptop picked, and never to a helper anoth
   const s = await setup(script());
   const toolbox = createToolbox(s.db, { computer: { link: s.link, devices: s.devices, key: s.key, secrets: s.secrets } });
   const names = (bot: Bot, source: "chat" | "handoff") => toolbox.forBot(LOCAL_OWNER, bot, undefined, { source })?.definitions.map((d) => d.name);
-  assert.deepEqual(names(s.bot, "chat"), ["computer"]);
-  assert.equal(names(s.bot, "handoff"), undefined);
-  const noLaptop = s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, deviceId: null } })!;
+  assert.ok(names(s.bot, "chat")!.includes("computer"));
+  assert.ok(!names(s.bot, "handoff")!.includes("computer"));
+  const off = s.bots.update(LOCAL_OWNER, s.bot.id, { tools: s.bot.tools.filter((t) => t !== "computer") })!;
+  assert.ok(!names(off, "chat")!.includes("computer"), "a bot without the Computer switch on never gets it");
+  const noLaptop = s.bots.update(LOCAL_OWNER, s.bot.id, { tools: s.bot.tools, computer: { ...s.bot.computer, deviceId: null } })!;
   const unpicked = toolbox.forBot(LOCAL_OWNER, noLaptop, undefined, { source: "chat" });
-  assert.deepEqual(unpicked?.definitions, [], "no tool without a laptop");
+  assert.ok(!unpicked!.definitions.some((d) => d.name === "computer"), "no tool without a laptop");
   assert.match(unpicked?.screenUnavailable ?? "", /its laptop is not picked or no longer paired/, "and the reason, so a CLI does not run without it");
   assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, maxSteps: 0 } }), /maxSteps must be a whole number from 1 to 200/);
   assert.throws(() => s.bots.update(LOCAL_OWNER, s.bot.id, { computer: { ...s.bot.computer, deviceId: "nope" as DeviceId } }), /not one of your paired laptops/);

@@ -86,6 +86,9 @@ function setup(tools: ToolName[] = ["memory"], openRouterBase = "http://127.0.0.
   return { db, vault, bots, mk, memories, toolbox, chat, providers };
 }
 
+/** What every bot is offered here: every tool but the computer, less delegate and MCP, which this file wires no handoffs or servers for. */
+const EVERY_TOOL = ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory"];
+
 test("memories are per bot, searchable, newest first, and capped per entry and per bot", () => {
   const { mk, memories } = setup();
   const a = mk("A");
@@ -134,7 +137,7 @@ test("the memory tool: remember, search, forget, and a bot can only reach its ow
   const a = mk("A");
   const b = mk("B");
   const setA = toolbox.forBot(LOCAL_OWNER, a, undefined, { source: "chat" })!;
-  assert.deepEqual(setA.definitions.map((d) => d.name), ["memory"]);
+  assert.deepEqual(setA.definitions.map((d) => d.name), EVERY_TOOL);
 
   const saved = parse(await setA.call("memory", { op: "remember", content: "  Prefers metric units " }));
   assert.equal(saved.ok, true);
@@ -180,7 +183,7 @@ test("nothing is loaded into the prompt: stored memories appear only if the bot 
   const conv = chat.start(LOCAL_OWNER, bot.id);
   await chat.send(LOCAL_OWNER, conv.id, "hello");
   assert.doesNotMatch(JSON.stringify(seen[0]!.messages), /swordfish/);
-  assert.deepEqual(seen[0]!.tools!.map((t) => t.function.name), ["memory"]);
+  assert.deepEqual(seen[0]!.tools!.map((t) => t.function.name), EVERY_TOOL);
 });
 
 test("a chat with memory off is not offered the memory tool, and the other tools stay", async () => {
@@ -194,19 +197,14 @@ test("a chat with memory off is not offered the memory tool, and the other tools
 
   await chat.send(LOCAL_OWNER, on.id, "hi");
   await chat.send(LOCAL_OWNER, off.id, "hi");
-  assert.deepEqual(stub.seen[0]!.tools!.map((t) => t.function.name), ["workspace_files", "memory"]);
-  assert.deepEqual(stub.seen[1]!.tools!.map((t) => t.function.name), ["workspace_files"]);
+  assert.deepEqual(stub.seen[0]!.tools!.map((t) => t.function.name), EVERY_TOOL);
+  assert.deepEqual(stub.seen[1]!.tools!.map((t) => t.function.name), EVERY_TOOL.filter((t) => t !== "memory"));
   assert.deepEqual(chat.list(LOCAL_OWNER, bot.id).map((c) => [c.id, c.memory]).sort(), [[on.id, true], [off.id, false]].sort());
 
   chat.setMemory(LOCAL_OWNER, off.id, true);
   await chat.send(LOCAL_OWNER, off.id, "again");
-  assert.deepEqual(stub.seen[2]!.tools!.map((t) => t.function.name), ["workspace_files", "memory"]);
+  assert.deepEqual(stub.seen[2]!.tools!.map((t) => t.function.name), EVERY_TOOL);
 
-  const memoryOnly = mk("B", ["memory"]);
-  const solo = chat.start(LOCAL_OWNER, memoryOnly.id);
-  chat.setMemory(LOCAL_OWNER, solo.id, false);
-  await chat.send(LOCAL_OWNER, solo.id, "hi");
-  assert.equal(stub.seen[3]!.tools, undefined, "a bot whose only tool is memory gets no tools at all");
 });
 
 async function call(base: string, method: string, path: string, body?: unknown): Promise<{ status: number; json: any }> {
@@ -278,7 +276,7 @@ test("end to end over HTTP: the bot remembers in one chat, the owner edits and f
   assert.equal((await call(base, "PATCH", `/api/conversations/00000000-0000-0000-0000-000000000000`, { memory: false })).status, 404);
   assert.equal(((await call(base, "GET", `/api/bots/${bot.id}/conversations`)).json as { id: string; memory: boolean }[]).find((c) => c.id === second.id)!.memory, false);
   await call(base, "POST", `/api/conversations/${second.id}/messages`, { content: "recall" });
-  assert.equal(stub.seen.at(-1)!.tools, undefined, "memory off: the model is not even told the tool exists");
+  assert.ok(!stub.seen.at(-1)!.tools!.some((t) => t.function.name === "memory"), "memory off: the model is not even told the tool exists");
 
   assert.deepEqual((await call(base, "DELETE", `/api/memories/${id}`)).json, { removed: id });
   assert.equal((await call(base, "DELETE", `/api/memories/${id}`)).status, 404);

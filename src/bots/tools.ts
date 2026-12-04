@@ -7,3 +7,6 @@
  */
 export const TOOLS = ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate", "mcp", "computer"] as const;
 export type ToolName = (typeof TOOLS)[number];
+
+/** What a bot may run: every tool, except `computer`, which it gets only when its owner switched it on. Other stored grants are ignored. */
+export const grantedTools = (stored: readonly ToolName[]): ToolName[] => TOOLS.filter((t) => t !== "computer" || stored.includes(t));

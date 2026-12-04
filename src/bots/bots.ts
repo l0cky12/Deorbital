@@ -39,7 +39,7 @@ export type Bot = {
   /** The bot's own backup model, or null for none. */
   backup: ModelSelection | null;
   tools: ToolName[];
-  /** Names of the shared skills this bot has switched on, sorted. A name may no longer be on disk. */
+  /** Names of skills stored for this bot, sorted. Kept as data only: every bot gets every skill in the folder. */
   skills: string[];
   /** A plain directory the server created for this bot. It never changes. */
   workspacePath: string;

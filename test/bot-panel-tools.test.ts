@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { createBots } from "../src/bots/bots.ts";
-import { TOOLS } from "../src/bots/tools.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
@@ -16,58 +15,55 @@ const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.ht
 
 type Fields = { name: string; instructions: string; providerId: string; model: string; tools: string[]; skills: string[] };
 type Lists = { tools: string[]; skills: string[] };
-type Model = { TOOL_LABEL: Record<string, string>; botChanges(stored: Fields, fields: Fields, current?: Lists): Record<string, unknown> };
+type Model = { botChanges(stored: Fields, fields: Omit<Fields, "skills"> & { skills?: string[] }, current?: Lists): Record<string, unknown> };
 /** The bot form's model, run as the page has it: the block between its markers, with no DOM. */
 function model(): Model {
   const start = PAGE.indexOf("// bot form model: start");
   const end = PAGE.indexOf("// bot form model: end");
   assert.ok(start > 0 && end > start, "the page marks its bot form model");
-  return runInNewContext(`${PAGE.slice(start, end)}\n({ TOOL_LABEL, botChanges })`) as Model;
+  return runInNewContext(`${PAGE.slice(start, end)}\n({ botChanges })`) as Model;
 }
 const local = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
+/** What the panel's fields hold: the Computer switch, and nothing for the other tools or the skills. */
+const shown = (bot: Fields, computer: boolean) => ({ ...bot, tools: computer ? ["computer"] : [], skills: undefined });
+
 const STORED: Fields = { name: "Helper", instructions: "Be brief.", providerId: "p1", model: "sonnet", tools: ["memory"], skills: ["triage"] };
 
-test("the panel lists the tools and the skills a bot may use, as switches the page fills in", () => {
+test("the panel has one tool switch, Computer, and no Tools or Skills switches", () => {
   const open = PAGE.indexOf('<aside id="bot-panel"');
   const panel = PAGE.slice(open, PAGE.indexOf("</aside>", open));
-  assert.match(panel, /Tools it may use/);
-  assert.match(panel, /Skills it may use/);
-  for (const id of ["panel-tools", "panel-skills"]) assert.match(panel, new RegExp(`id="${id}"[^>]*role="group"`), `${id} is a labelled group of switches`);
+  assert.doesNotMatch(panel, /Tools it may use|Skills it may use/);
+  assert.doesNotMatch(panel, /id="panel-skills/);
+  assert.match(panel, /<div id="panel-tools" class="bf-switches"><\/div>/);
+  const render = PAGE.slice(PAGE.indexOf("function renderPanelChoices"), PAGE.indexOf("/** Reads the selected bot and the providers fresh into the panel."));
+  assert.equal(render.match(/switchRow\(/g)?.length, 1, "it draws one switch");
+  assert.match(render, /switchRow\("computer", bot\.tools\.includes\("computer"\)/);
+  assert.doesNotMatch(PAGE, /\/api\/tools|\/api\/skills/, "the page no longer asks for the lists it offered");
 });
 
-test("every tool the server knows has a plain name in the panel, so none shows as a code word", () => {
-  assert.deepEqual(Object.keys(model().TOOL_LABEL).sort(), [...TOOLS].sort());
-});
-
-test("an edit sends the tools or the skills only when that list changed, and the two lists are the only fields it adds", () => {
+test("an edit sends the tools only when the Computer switch changed, and never sends skills", () => {
   const { botChanges } = model();
-  assert.deepEqual(local(botChanges(STORED, STORED)), {});
-  assert.deepEqual(local(botChanges(STORED, { ...STORED, tools: ["memory", "web_search"] })), { tools: ["memory", "web_search"] });
-  assert.deepEqual(local(botChanges(STORED, { ...STORED, skills: ["summarise", "triage"] })), { skills: ["triage", "summarise"] }, "the saved list keeps the grants it had and adds the new one");
-  assert.deepEqual(local(botChanges(STORED, { ...STORED, tools: [], skills: [] })), { tools: [], skills: [] }, "switching the last one off is a change too");
-  assert.deepEqual(local(botChanges(STORED, { ...STORED, name: "Scout" })), { name: "Scout" }, "a name change leaves the lists alone");
+  assert.deepEqual(local(botChanges(STORED, shown(STORED, false))), {}, "a stored grant other than computer is no change");
+  assert.deepEqual(local(botChanges(STORED, shown(STORED, true))), { tools: ["memory", "computer"] }, "turning Computer on keeps the stored list and adds it");
+  const on = { ...STORED, tools: ["memory", "computer"] };
+  assert.deepEqual(local(botChanges(on, shown(on, false))), { tools: ["memory"] }, "turning it off removes only computer");
+  assert.deepEqual(local(botChanges(STORED, { ...shown(STORED, false), name: "Scout" })), { name: "Scout" }, "a name change leaves the list alone");
 });
 
-test("a grant revoked elsewhere since the panel loaded stays revoked when another switch is saved", () => {
+test("a grant changed elsewhere since the panel loaded stays as it is when Computer is saved", () => {
   const { botChanges } = model();
-  const loaded: Fields = { ...STORED, tools: ["memory", "web_search"], skills: ["triage"] };
+  const loaded: Fields = { ...STORED, tools: ["memory", "web_search"] };
   const now: Lists = { tools: ["web_search"], skills: [] };
-  assert.deepEqual(local(botChanges(loaded, { ...loaded, tools: ["memory", "web_search", "http_request"] }, now)), { tools: ["web_search", "http_request"] }, "Memory was revoked in another tab, and only HTTP is added");
-  assert.deepEqual(local(botChanges(loaded, { ...loaded, tools: ["memory"] }, now)), { tools: [] }, "a switch turned off is off, whether or not it was still on");
-  assert.deepEqual(local(botChanges(loaded, { ...loaded, name: "Scout" }, now)), { name: "Scout" }, "a list the person did not touch is not sent at all");
-});
-
-test("the order the switches were turned on in is no change", () => {
-  const { botChanges } = model();
-  const two: Fields = { ...STORED, tools: ["memory", "web_search"], skills: ["summarise", "triage"] };
-  assert.deepEqual(local(botChanges(two, { ...two, tools: ["web_search", "memory"], skills: ["triage", "summarise"] })), {});
+  assert.deepEqual(local(botChanges(loaded, shown(loaded, true), now)), { tools: ["web_search", "computer"] });
+  const onNow: Lists = { tools: ["computer"], skills: [] };
+  assert.deepEqual(local(botChanges(loaded, shown(loaded, false), onNow)), {}, "the switch shows off and the person left it off");
 });
 
 /** The panel form carries laptop fields as typed, not the bot's stored settings that `{ ...bot }` brings along. */
 const noLaptop = <T extends object>(fields: T): T => ({ ...fields, computer: undefined });
 
-test("what the panel sends for tools and skills is what the server stores, and the rest of the bot stays as it was", async () => {
+test("what the panel sends for Computer is what the server stores, and stored tools and skills stay as they were", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-panel-tools-"));
   const db = openDb(join(tmp, "app.db"));
   try {
@@ -76,37 +72,21 @@ test("what the panel sends for tools and skills is what the server stores, and t
     const unused = (): never => {
       throw new Error("not used by this test");
     };
-    const skills = {
-      dir: join(tmp, "skills"),
-      list: () => [
-        { name: "summarise", description: "Write a short summary" },
-        { name: "triage", description: "Sort incoming mail" },
-      ],
-    };
+    const skills = { list: () => [{ name: "triage", description: "Sort incoming mail" }] };
     const settings = createSettingsApi({ vault, bots, skills, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } });
-    const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
-    const made = await settings.createBot(LOCAL_OWNER, { name: "Helper", instructions: "Be brief.", providerId: provider.id, model: "sonnet", tools: [], skills: [] });
+    const provider = vault.add(LOCAL_OWNER, { name: "or", kind: "openrouter", apiKey: "sk-test" });
+    const made = await settings.createBot(LOCAL_OWNER, { name: "Helper", instructions: "Be brief.", providerId: provider.id, model: "m", tools: ["memory"], skills: ["triage"] });
     const before = local(settings.getBot(LOCAL_OWNER, made.id));
-    assert.deepEqual([before.tools, before.skills], [[], []], "the bot starts with nothing switched on");
-
     const stored: Fields = { name: before.name, instructions: before.instructions, providerId: before.providerId, model: before.model, tools: before.tools, skills: before.skills };
-    const sent = model().botChanges(stored, { ...stored, tools: ["web_search", "memory"], skills: ["triage"] });
-    const after = local(await settings.updateBot(LOCAL_OWNER, made.id, sent));
 
-    assert.deepEqual(after.tools, ["web_search", "memory"], "the tool is on");
-    assert.deepEqual(after.skills, ["triage"], "the skill is on");
-    assert.deepEqual({ ...after, tools: before.tools, skills: before.skills }, before, "nothing else about the bot changed");
-    assert.deepEqual(local(settings.getBot(LOCAL_OWNER, made.id)), after, "and it is what is stored, as a reload reads it");
+    const after = local(await settings.updateBot(LOCAL_OWNER, made.id, model().botChanges(stored, noLaptop(shown(stored, true)))));
+    assert.deepEqual(after.tools, ["memory", "computer"], "Computer is on, and the stored memory grant is kept");
+    assert.deepEqual(after.skills, ["triage"], "the stored skills are kept");
+    assert.deepEqual({ ...after, tools: before.tools }, before, "nothing else about the bot changed");
 
-    settings.updateBot(LOCAL_OWNER, made.id, { tools: ["web_search"] }); // revoked in another tab after the panel loaded
-    const loaded: Fields = { ...stored, ...after };
-    const nowBot = local(settings.getBot(LOCAL_OWNER, made.id));
-    const kept = local(await settings.updateBot(LOCAL_OWNER, made.id, model().botChanges(loaded, noLaptop({ ...loaded, tools: ["web_search", "memory", "http_request"] }), nowBot)));
-    assert.deepEqual(kept.tools, ["web_search", "http_request"], "saving one more switch leaves the revoked grant revoked");
-
-    const was: Fields = { ...stored, ...kept };
-    const off = local(await settings.updateBot(LOCAL_OWNER, made.id, model().botChanges(was, noLaptop({ ...was, tools: ["web_search"], skills: [] }), local(settings.getBot(LOCAL_OWNER, made.id)))));
-    assert.deepEqual([off.tools, off.skills], [["web_search"], []], "switching a tool and the skill off is stored too");
+    const was: Fields = { ...stored, ...after };
+    const off = local(await settings.updateBot(LOCAL_OWNER, made.id, model().botChanges(was, noLaptop(shown(was, false)), local(settings.getBot(LOCAL_OWNER, made.id)))));
+    assert.deepEqual([off.tools, off.skills], [["memory"], ["triage"]], "turning Computer off removes only computer");
   } finally {
     db.close();
     rmSync(tmp, { recursive: true, force: true });

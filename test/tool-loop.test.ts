@@ -172,16 +172,17 @@ async function decideNext(db: Db, decision: "approved" | "denied") {
 
 const parse = (s: string) => JSON.parse(s) as { ok: boolean; reason?: string; message?: string; [k: string]: unknown };
 
-test("a bot is offered exactly the tools it was granted, and nothing else is callable", async () => {
+test("every bot is offered every tool but the computer, whatever it stored, and nothing else is callable", async () => {
   const { toolbox, bot } = toolboxFor(["workspace_files"]);
   const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
-  assert.deepEqual(set.definitions.map((d) => d.name), ["workspace_files"]);
-  assert.equal(parse(await set.call("http_request", { method: "GET", url: "http://x.test/" })).reason, "unknown_tool");
+  // No handoffs, memories or MCP servers are wired here, so delegate, memory and MCP tools are not offered.
+  assert.deepEqual(set.definitions.map((d) => d.name), ["web_search", "web_browse", "http_request", "workspace_files", "ask_user"]);
+  assert.equal(parse(await set.call("computer", { action: "screenshot" })).reason, "unknown_tool");
 });
 
-test("a bot with no tools gets none", () => {
+test("a bot with no stored tools still gets them all", () => {
   const { toolbox, bot } = toolboxFor([]);
-  assert.equal(toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" }), undefined);
+  assert.deepEqual(toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!.definitions.map((d) => d.name), ["web_search", "web_browse", "http_request", "workspace_files", "ask_user"]);
 });
 
 test("a local tool runs without asking, and the call is logged", async () => {
