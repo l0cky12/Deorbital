@@ -278,6 +278,46 @@ test("job_cancel stops a running job and the jobs it handed on, tells nobody, an
   assert.deepEqual([again.ok, again.reason], [false, "finished"]);
 });
 
+test("job_cancel does not wait forever on a run that ignores the stop, so two bots cancelling each other cannot hang", async () => {
+  const s = setup();
+  s.handlers.set("scout", () => new Promise<RunResult>(() => {}));
+  const started = await s.call(s.turn(), "delegate", { bot: "Scout", task: "stuck" });
+  await until("the helper to run", () => s.runs.length === 1);
+
+  const caller = new AbortController();
+  setTimeout(() => caller.abort(), 40);
+  const report = await s.handoffs.cancel(LOCAL_OWNER, s.boss, started.jobId as number, caller.signal);
+  assert.equal(report.state, "running", "it came back while the run was still winding down");
+});
+
+test("a job that was cancelled stays cancelled when a sibling then hits the spending cap", async () => {
+  const s = setup({ budgetUsd: 0.05 });
+  s.handlers.set("scout", untilStopped);
+  s.handlers.set("writer", async (req) => {
+    await wait(60);
+    req.onUsage!({ inputTokens: 1, outputTokens: 1, costUsd: 0.06 });
+    return untilStopped(req);
+  });
+  const lead = s.turn();
+  const a = await s.call(lead, "delegate", { bot: "Scout", task: "to cancel" });
+  const b = await s.call(lead, "delegate", { bot: "Writer", task: "spends" });
+  await s.call(lead, "job_cancel", { jobId: a.jobId });
+  assert.equal((await s.ended(a.jobId as number)).status, "cancelled");
+  assert.match((await s.ended(b.jobId as number)).error!, /spending limit/);
+  assert.equal(s.queue.get(LOCAL_OWNER, a.jobId as number)!.status, "cancelled");
+});
+
+test("a dollar cap is reached exactly even when the sums are not exact in floating point", async () => {
+  const s = setup({ budgetUsd: 0.1 });
+  s.handlers.set("scout", async (req) => {
+    req.onUsage!({ inputTokens: 1, outputTokens: 1, costUsd: 0.01 });
+    req.onUsage!({ inputTokens: 1, outputTokens: 1, costUsd: 0.09 });
+    return untilStopped(req);
+  });
+  const started = await s.call(s.turn(), "delegate", { bot: "Scout", task: "x" });
+  assert.match((await s.ended(started.jobId as number)).error!, /spending limit/);
+});
+
 test("a bot reads and cancels only the jobs it handed over", async () => {
   const s = setup();
   const release = gate();

@@ -168,7 +168,10 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
         }
         if (final) throw new Error(`the model was still calling tools after ${MAX_TOOL_ROUNDS} rounds`);
         messages.push(turn.message);
-        for (const c of turn.calls) messages.push({ role: "tool", tool_call_id: c.id, content: await runCall(tools, c) });
+        for (const c of turn.calls) {
+          signal?.throwIfAborted(); // a caller that stopped the run on this round's usage does not want its tools run
+          messages.push({ role: "tool", tool_call_id: c.id, content: await runCall(tools, c) });
+        }
       }
     } catch (err) {
       throw withSpent(err, usage); // the rounds before the failure were paid for

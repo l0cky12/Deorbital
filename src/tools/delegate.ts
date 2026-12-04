@@ -111,7 +111,7 @@ export function createDelegateTools(
       gated: gated((raw) => {
         const jobId = jobArg(raw);
         if (jobId === undefined) return invalid("jobId must be a whole number");
-        return { ok: true, summary: `Cancel job ${jobId}`, run: () => reply(() => handoffs.cancel(who.owner, who.bot, jobId)) };
+        return { ok: true, summary: `Cancel job ${jobId}`, run: () => reply(() => handoffs.cancel(who.owner, who.bot, jobId, who.signal)) };
       }, true),
     },
   ];

@@ -53,7 +53,7 @@ export function startWorker(deps: WorkerDeps, tickMs: number = DEFAULT_TICK_MS):
     const last = all.at(-1);
     if (last === undefined) return send();
     if (last.role === "user") return posted(last) ? (await deps.chat.regenerate(job.ownerId, id, run)).assistant : send();
-    return posted(all.at(-2)) || all.length === 1 ? last : send();
+    return posted(all.at(-2)) ? last : send();
   }
 
   async function run(job: Job): Promise<void> {

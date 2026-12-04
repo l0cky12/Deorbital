@@ -119,27 +119,32 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
   }
   const overBudget = (owner: OwnerId, tree: string): boolean => {
     const spent = spentBy(owner, tree);
-    return spent.costUsd >= limits.budgetUsd || spent.tokens >= limits.budgetTokens;
+    return spent.costUsd >= limits.budgetUsd - 1e-9 || spent.tokens >= limits.budgetTokens; // dollar sums are floats: 0.01 + 0.09 stores as 0.0999…
   };
 
   /** Stop every unfinished job of a chain, and say why, so each one fails with the reason. */
   function stopTree(owner: OwnerId, tree: string, reason: string): void {
     for (const entry of live.values()) {
-      if (entry.owner !== owner || entry.tree !== tree) continue;
+      if (entry.owner !== owner || entry.tree !== tree || entry.controller.signal.aborted) continue; // one already stopped keeps its first reason
       entry.stoppedFor ??= reason;
       entry.controller.abort();
     }
   }
 
-  /** Ask a job to stop. Its run ends the job as cancelled. A job no run here holds is cancelled directly. */
-  function stop(owner: OwnerId, jobId: number): Promise<void> {
+  /**
+   * Ask a job to stop. Its run ends the job as cancelled. A job no run here holds is cancelled directly. `signal` ends the wait for
+   * the run to wind down, so two jobs that cancel each other cannot wait on each other forever.
+   */
+  function stop(owner: OwnerId, jobId: number, signal?: AbortSignal): Promise<void> {
     const entry = live.get(jobId);
     if (!entry) {
       opts.queue.finish({ ownerId: owner, id: jobId, outcome: { status: "cancelled" } });
       return Promise.resolve();
     }
     entry.controller.abort();
-    return entry.finished;
+    if (!signal) return entry.finished;
+    if (signal.aborted) return Promise.resolve();
+    return Promise.race([entry.finished, new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }))]);
   }
 
   /** Tell the asker a job ended, by queueing a message in its chat. A chat that is gone, or none, means nobody to tell. */
@@ -309,12 +314,12 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
     },
 
     /** Stop one of `from`'s jobs, and the jobs it handed on. It is cancelled by the time this returns. */
-    async cancel(owner: OwnerId, from: Pick<Bot, "id">, jobId: number): Promise<JobReport> {
+    async cancel(owner: OwnerId, from: Pick<Bot, "id">, jobId: number, signal?: AbortSignal): Promise<JobReport> {
       const job = ownJob(owner, from, jobId);
       if (!["queued", "running", "awaiting_approval"].includes(job.status)) {
         throw new HandoffError("finished", `job ${job.id} already ${job.status === "succeeded" ? "succeeded" : job.status}, so there is nothing to cancel`);
       }
-      await stop(owner, job.id);
+      await stop(owner, job.id, signal);
       return reportOf(owner, ownJob(owner, from, jobId));
     },
 
