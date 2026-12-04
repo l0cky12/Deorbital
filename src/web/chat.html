@@ -439,9 +439,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bf-switches > label:hover { background: var(--hover); }
   .bf-switches > label:hover .bf-help { color: var(--text); }
   @media (prefers-reduced-motion: reduce) { :is(#memory, .bf-switches input)::before { transition: none; } }
-  #bot-form-status, #panel-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
-  #bot-form-status:empty, #panel-status:empty { display: none; }
-  #bot-form-status.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
+  #bot-form-status, #bot-form-earlier, #panel-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
+  #bot-form-status:empty, #bot-form-earlier:empty, #panel-status:empty { display: none; }
+  #bot-form-status.error, #bot-form-earlier.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
   #bot-form-status a { color: var(--text); }
   :is(#bot-form, #panel-form) .bf-help a { color: var(--text); }
   /* The new-bot dialog: the face the bot will get beside its name, then the other fields. The head and the buttons stay put, and only the middle scrolls
@@ -465,7 +465,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* The dialog is as tall as its fields and sits in the middle of the window, so a hint that grew from "Loading models…" to the two-line
      count would move the whole dialog. On a phone the dialog already fills the window and the hint takes one line. */
   #bot-model-hint { min-height: 2lh; }
-  #bot-form #bot-form-status { margin: 0 24px 16px; overflow-wrap: anywhere; }
+  #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 24px 16px; overflow-wrap: anywhere; }
   #bot-form .dialog-actions { flex: none; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
   @media (max-width: 479.98px) {
     #bot-form .dialog-head { padding-left: 16px; }
@@ -475,7 +475,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     #bot-model-hint { min-height: 0; }
     .nb-who { gap: 12px; }
     #bot-face .avatar { width: 64px; height: 64px; }
-    #bot-form #bot-form-status { margin: 0 16px 12px; }
+    #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 16px 12px; }
     #bot-form .dialog-actions { padding: 12px 16px; }
   }
   @media (prefers-reduced-motion: reduce) { #bot-face .body { transition: none; } }
@@ -841,6 +841,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         </div>
       </fieldset>
     </div>
+    <p id="bot-form-earlier" role="status"></p>
     <p id="bot-form-status" role="status"></p>
     <div class="dialog-actions">
       <button id="bot-cancel" type="button">Cancel</button>
@@ -2080,6 +2081,7 @@ async function openBotForm() {
   // "Loading…" goes in the model hint, which keeps two lines of room, not the status line, which would grow the centred dialog and
   // move it when it cleared.
   setStatus(dialogForm, "");
+  setStatus({ status: $("bot-form-earlier") }, "");
   dialogForm.asked++; // a model list read for the last opening does not land in this one
   fillForm(dialogForm, []);
   dialogForm.models.replaceChildren();
@@ -2118,8 +2120,9 @@ for (const icon of document.querySelectorAll(".combo > .i")) {
     try { input.showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
   });
 }
-/** Says how a create went: in the dialog's status line while a new draft is open, since the dialog covers the toast, else as a toast. */
-const tellCreate = (text, kind) => ($("bot-dialog").open ? setStatus(dialogForm, text, kind) : toast(text));
+/** Says how a create went. While a newer draft is open the dialog covers the toast, so it goes in the dialog, on its own line: the
+ *  draft's status line is the draft's own ("Creating…", the add-a-provider link). */
+const tellCreate = (text, kind) => ($("bot-dialog").open ? setStatus({ status: $("bot-form-earlier") }, text, kind) : toast(text));
 /** Which opening of the new-bot dialog is showing. A create answers only the opening that sent it, not a new draft opened since. */
 let botFormOpening = 0;
 async function createBot(fields, opening) {

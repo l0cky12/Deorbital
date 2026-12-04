@@ -58,7 +58,7 @@ test("the dialog grows to the window and scrolls only its middle, with no border
   assert.match(scroll[3]!, /overflow-y: auto/);
   // A fieldset does not hand a flexed height on to what it holds, so around the scroll area it let the fields run under the buttons.
   assert.match(PAGE, /<div id="bot-scroll">\s*<fieldset id="bot-fields">/, "the fields' fieldset sits inside the scroll area, not around it");
-  assert.match(PAGE, /#bot-form #bot-form-status \{[^}]*overflow-wrap: anywhere/, "a long error wraps inside the dialog");
+  assert.match(PAGE, /#bot-form :is\(#bot-form-status, #bot-form-earlier\) \{[^}]*overflow-wrap: anywhere/, "a long error wraps inside the dialog");
   const phone = PAGE.match(/@media \(max-width: 479\.98px\) \{[^@]*?#bot-fields \{ gap: (\d+px);[^@]*?\.nb-pair \{ row-gap: (\d+px); \}/);
   assert.ok(phone, "on a phone the stacked Provider and Model have their own row gap");
   assert.equal(phone[2], phone[1], "Provider to Model is the same space as between any other two fields");
@@ -107,7 +107,7 @@ test("of two reads of the bot list, the one started last decides the preview, wh
 });
 
 test("while a bot is being created its fields are locked, as the panel's are while it saves, so the preview cannot show a color the bot will not get", () => {
-  assert.match(PAGE, /<form id="bot-form"[^>]*>[\s\S]*?<div id="bot-scroll">\s*<fieldset id="bot-fields">[\s\S]*?id="bot-color"[\s\S]*?id="bot-model"[\s\S]*?<\/fieldset>\s*<\/div>\s*<p id="bot-form-status"/, "every field sits in one fieldset, inside the scroll area; the status and the buttons do not");
+  assert.match(PAGE, /<form id="bot-form"[^>]*>[\s\S]*?<div id="bot-scroll">\s*<fieldset id="bot-fields">[\s\S]*?id="bot-color"[\s\S]*?id="bot-model"[\s\S]*?<\/fieldset>\s*<\/div>\s*<p id="bot-form-earlier"/, "every field sits in one fieldset, inside the scroll area; the status lines and the buttons do not");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
   assert.match(submit, /const fields = fieldsOf\(dialogForm\);[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*await createBot\(fields, opening\);/, "the fields are read, then locked, then sent");
   assert.match(submit, /catch \(err\) \{[\s\S]*\$\("bot-fields"\)\.disabled = false;/, "a failed create gives them back");
@@ -129,7 +129,10 @@ test("a create answers only the opening of the dialog that sent it, so a late an
   assert.match(submit, /const opening = botFormOpening;[\s\S]*await createBot\(fields, opening\);/);
   assert.match(submit, /catch \(err\) \{\s*if \(opening !== botFormOpening \|\| !\$\("bot-dialog"\)\.open\) return tellCreate\("Could not create " \+ fields\.name/, "a failure for a draft that is gone names the bot it was for");
   assert.match(create, /tellCreate\("Created " \+ bot\.name/, "so does a success");
-  assert.match(PAGE, /const tellCreate = \(text, kind\) => \(\$\("bot-dialog"\)\.open \? setStatus\(dialogForm, text, kind\) : toast\(text\)\);/, "while a draft is open the dialog covers the toast, so the message goes in its status line");
+  assert.match(PAGE, /const tellCreate = \(text, kind\) => \(\$\("bot-dialog"\)\.open \? setStatus\(\{ status: \$\("bot-form-earlier"\) \}, text, kind\) : toast\(text\)\);/, "while a draft is open the dialog covers the toast, so the message goes in the dialog, on a line of its own");
+  assert.match(PAGE, /<p id="bot-form-earlier" role="status"><\/p>\s*<p id="bot-form-status" role="status"><\/p>/, "that line is a live region beside the draft's own status, so it never overwrites Creating or the add-a-provider link");
+  assert.match(PAGE, /#bot-form-earlier:empty/, "and takes no room when empty");
+  assert.match(open, /setStatus\(\{ status: \$\("bot-form-earlier"\) \}, ""\);/, "each opening starts it empty");
 });
 
 test("opening says Loading in the model hint, not the status line, so the centred dialog does not grow and shrink on every opening", () => {
