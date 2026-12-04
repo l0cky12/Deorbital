@@ -449,6 +449,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
   #bot-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #bot-form .dialog-head { flex: none; margin: 0; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); }
+  #bot-fields { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; }
   #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 24px; padding: 24px; }
   .nb-who { display: flex; align-items: start; gap: 16px; }
   .nb-who > .nb-field { flex: 1 1 auto; }
@@ -792,45 +793,47 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
       <h2 id="bot-form-title">New bot</h2>
       <button id="bot-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
-    <div id="bot-scroll">
-      <div class="nb-who">
-        <div id="bot-face" aria-hidden="true"></div>
-        <div class="nb-field">
-          <div class="bf-name"><label for="bot-name">Name</label><p id="bot-name-help" class="bf-help">A workspace folder is created for the bot automatically.</p></div>
-          <input id="bot-name" required maxlength="80" aria-describedby="bot-name-help">
-        </div>
-      </div>
-      <div class="nb-field">
-        <div class="bf-name"><span id="bot-color-label">Chat color</span><p id="bot-color-help" class="bf-help">Shows on the bot's mark in the sidebar and in its chat header. None picks one for you.</p></div>
-        <fieldset id="bot-color" class="swatches" role="radiogroup" aria-labelledby="bot-color-label" aria-describedby="bot-color-help">
-          <label class="swatch none"><input type="radio" name="bot-color" value="" checked><span class="chip">None</span></label>
-          <label class="swatch" title="Red"><input type="radio" name="bot-color" value="red" aria-label="Red"><span class="chip"></span></label>
-          <label class="swatch" title="Orange"><input type="radio" name="bot-color" value="orange" aria-label="Orange"><span class="chip"></span></label>
-          <label class="swatch" title="Yellow"><input type="radio" name="bot-color" value="yellow" aria-label="Yellow"><span class="chip"></span></label>
-          <label class="swatch" title="Green"><input type="radio" name="bot-color" value="green" aria-label="Green"><span class="chip"></span></label>
-          <label class="swatch" title="Teal"><input type="radio" name="bot-color" value="teal" aria-label="Teal"><span class="chip"></span></label>
-          <label class="swatch" title="Blue"><input type="radio" name="bot-color" value="blue" aria-label="Blue"><span class="chip"></span></label>
-          <label class="swatch" title="Violet"><input type="radio" name="bot-color" value="violet" aria-label="Violet"><span class="chip"></span></label>
-          <label class="swatch" title="Pink"><input type="radio" name="bot-color" value="pink" aria-label="Pink"><span class="chip"></span></label>
-        </fieldset>
-      </div>
-      <div class="nb-field">
-        <div class="bf-name"><label for="bot-instructions">Instructions</label><p id="bot-instructions-help" class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
-        <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer." aria-describedby="bot-instructions-help"></textarea>
-      </div>
-      <div class="nb-pair">
-        <div class="nb-field">
-          <label for="bot-provider">Provider</label>
-          <span class="bf-select"><select id="bot-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+    <fieldset id="bot-fields">
+      <div id="bot-scroll">
+        <div class="nb-who">
+          <div id="bot-face" aria-hidden="true"></div>
+          <div class="nb-field">
+            <div class="bf-name"><label for="bot-name">Name</label><p id="bot-name-help" class="bf-help">A workspace folder is created for the bot automatically.</p></div>
+            <input id="bot-name" required maxlength="80" aria-describedby="bot-name-help">
+          </div>
         </div>
         <div class="nb-field">
-          <label for="bot-model">Model</label>
-          <span class="bf-select combo"><input id="bot-model" required list="bot-models" maxlength="200" placeholder="Pick or type a model" aria-describedby="bot-model-hint"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-          <datalist id="bot-models"></datalist>
-          <p id="bot-model-hint" class="bf-help"></p>
+          <div class="bf-name"><span id="bot-color-label">Chat color</span><p id="bot-color-help" class="bf-help">Shows on the bot's mark in the sidebar and in its chat header. None picks one for you.</p></div>
+          <fieldset id="bot-color" class="swatches" role="radiogroup" aria-labelledby="bot-color-label" aria-describedby="bot-color-help">
+            <label class="swatch none"><input type="radio" name="bot-color" value="" checked><span class="chip">None</span></label>
+            <label class="swatch" title="Red"><input type="radio" name="bot-color" value="red" aria-label="Red"><span class="chip"></span></label>
+            <label class="swatch" title="Orange"><input type="radio" name="bot-color" value="orange" aria-label="Orange"><span class="chip"></span></label>
+            <label class="swatch" title="Yellow"><input type="radio" name="bot-color" value="yellow" aria-label="Yellow"><span class="chip"></span></label>
+            <label class="swatch" title="Green"><input type="radio" name="bot-color" value="green" aria-label="Green"><span class="chip"></span></label>
+            <label class="swatch" title="Teal"><input type="radio" name="bot-color" value="teal" aria-label="Teal"><span class="chip"></span></label>
+            <label class="swatch" title="Blue"><input type="radio" name="bot-color" value="blue" aria-label="Blue"><span class="chip"></span></label>
+            <label class="swatch" title="Violet"><input type="radio" name="bot-color" value="violet" aria-label="Violet"><span class="chip"></span></label>
+            <label class="swatch" title="Pink"><input type="radio" name="bot-color" value="pink" aria-label="Pink"><span class="chip"></span></label>
+          </fieldset>
+        </div>
+        <div class="nb-field">
+          <div class="bf-name"><label for="bot-instructions">Instructions</label><p id="bot-instructions-help" class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
+          <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer." aria-describedby="bot-instructions-help"></textarea>
+        </div>
+        <div class="nb-pair">
+          <div class="nb-field">
+            <label for="bot-provider">Provider</label>
+            <span class="bf-select"><select id="bot-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          </div>
+          <div class="nb-field">
+            <label for="bot-model">Model</label>
+            <span class="bf-select combo"><input id="bot-model" required list="bot-models" maxlength="200" placeholder="Pick or type a model" aria-describedby="bot-model-hint"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+            <datalist id="bot-models"></datalist>
+            <p id="bot-model-hint" class="bf-help"></p>
+          </div>
         </div>
       </div>
-    </div>
+    </fieldset>
     <p id="bot-form-status" role="status"></p>
     <div class="dialog-actions">
       <button id="bot-cancel" type="button">Cancel</button>
@@ -2063,6 +2066,7 @@ $("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.s
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
 async function openBotForm() {
   $("bot-form").reset();
+  $("bot-fields").disabled = false;
   placeNewFace(newestBots.length);
   readBots().catch(() => {}); // another tab may have made a bot since this one last read the list
   setStatus(dialogForm, "Loading…");
@@ -2107,10 +2111,13 @@ async function createBot(fields) {
 }
 $("bot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const fields = fieldsOf(dialogForm);
   $("bot-submit").disabled = true;
+  $("bot-fields").disabled = true; // an edit made while this creates would not be in the bot, though the preview would show it
   try {
-    await createBot(fieldsOf(dialogForm));
+    await createBot(fields);
   } catch (err) {
+    $("bot-fields").disabled = false;
     setStatus(dialogForm, err.message, "error");
     $("bot-submit").disabled = false;
   }

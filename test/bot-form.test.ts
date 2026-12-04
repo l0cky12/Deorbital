@@ -104,6 +104,16 @@ test("of two reads of the bot list, the one started last decides the preview, wh
   assert.deepEqual(used, [2], "a failed read leaves the newest list that did come back");
 });
 
+test("while a bot is being created its fields are locked, as the panel's are while it saves, so the preview cannot show a color the bot will not get", () => {
+  assert.match(PAGE, /<form id="bot-form"[^>]*>[\s\S]*?<fieldset id="bot-fields">\s*<div id="bot-scroll">[\s\S]*?id="bot-color"[\s\S]*?id="bot-model"[\s\S]*?<\/fieldset>\s*<p id="bot-form-status"/, "every field sits in one fieldset; the status and the buttons do not");
+  const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
+  assert.match(submit, /const fields = fieldsOf\(dialogForm\);[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*await createBot\(fields\);/, "the fields are read, then locked, then sent");
+  assert.match(submit, /catch \(err\) \{[\s\S]*\$\("bot-fields"\)\.disabled = false;/, "a failed create gives them back");
+  const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
+  assert.match(open, /\$\("bot-fields"\)\.disabled = false;/, "the next opening starts unlocked, after a create that worked");
+  assert.match(PAGE, /#bot-fields \{[^}]*margin: 0; padding: 0; border: 0;/, "the fieldset adds no box of its own");
+});
+
 test("the dialog's field rule leaves padding alone, so Provider and Model keep the room their chevron needs", () => {
   const rule = PAGE.match(/\.nb-field :is\(input, select, textarea\) \{([^}]*)\}/)?.[1];
   assert.ok(rule, "the dialog sizes its fields");
