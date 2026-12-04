@@ -461,7 +461,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
-  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #field { border-block-color: Canvas; } #field.scrolled { border-top-color: CanvasText; } #field.more { border-bottom-color: CanvasText; } }
+  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #send:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; } #field { border-block-color: Canvas; } #field.scrolled { border-top-color: CanvasText; } #field.more { border-bottom-color: CanvasText; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
@@ -2472,6 +2472,7 @@ $("activity-close").addEventListener("click", () => $("activity").close());
 async function run(path, body, prepare) {
   const viaKey = sentByKey;
   sentByKey = false;
+  keyboardStop = false;
   const keyboardInComposer = $("composer").contains(document.activeElement); // the box goes disabled and the button hidden below, so focus would fall to the page
   setBusy(true);
   state.turn = true;
@@ -2520,6 +2521,7 @@ async function run(path, body, prepare) {
     state.cancel = null;
     state.turn = false;
     renderBots();
+    if (document.activeElement === $("stop")) holdFocus(true); // tabbed to Stop: it is about to go, so the form takes the focus
     $("send").hidden = false;
     $("stop").hidden = true;
     const partial = reply.body.textContent;
@@ -2531,7 +2533,7 @@ async function run(path, body, prepare) {
       addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
     }
     setBusy(false);
-    if (viaKey && document.activeElement === $("composer")) $("input").focus();
+    if ((viaKey || keyboardStop) && document.activeElement === $("composer")) $("input").focus();
     else focusInput();
   }
 }
@@ -2556,7 +2558,8 @@ const resend = (row, m, text) =>
     addMessage("user", text);
   });
 
-$("stop").addEventListener("click", async () => {
+$("stop").addEventListener("click", async (e) => {
+  if (e.detail === 0) holdFocus(true); // pressed with Space or Enter: a tap or click has a count of 1
   $("stop").disabled = true;
   const cancel = state.cancel;
   try {
@@ -2608,6 +2611,12 @@ $("input").addEventListener("input", () => {
   autosize();
   syncSend();
 });
+let keyboardStop = false; // Stop was reached or pressed from the keyboard, so the box gets the focus back at the end
+/** The form can hold focus while the box is disabled and Stop is hidden, so it does not fall to the page. */
+function holdFocus(fromStop) {
+  if (fromStop) keyboardStop = true;
+  $("composer").focus({ preventScroll: true });
+}
 let sentByKey = false; // a send by Enter hands focus back to the box when the reply ends, even where a tap would not raise the keyboard
 $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
