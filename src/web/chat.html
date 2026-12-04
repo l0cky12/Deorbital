@@ -32,7 +32,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   [hidden] { display: none !important; }
   .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
   .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sr, #bot-form-earlier:empty { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   #app { display: flex; height: 100%; }
   #welcome { display: none; height: 100%; overflow-y: auto; flex-direction: column; }
@@ -468,8 +468,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* The status lines head the scroll area, over the fields they are about, so a long error scrolls with them instead of pushing the
      dialog past the window. */
   #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 0 24px; overflow-wrap: anywhere; }
-  /* Nothing focuses a late result, so its live region stays in the accessibility tree while empty, or its first words can go unsaid. */
-  #bot-form-earlier:empty { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
   /* A late create result's line can be scrolled away, so a short copy sits by the buttons, which stay put. Screen readers have the line. */
   #bot-form-note { flex: 1 1 0; min-width: 0; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--muted); }
   #bot-form-note.error { color: var(--error-text); }
@@ -2150,7 +2148,7 @@ async function createBot(fields, opening) {
     $("bot-dialog").close();
     state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
     await start();
-  } else await (listReady ? reloadBots() : start()); // after Cancel you may be mid-reply or mid-edit somewhere else: only the list changes
+  } else await (document.body.dataset.view === "welcome" ? start() : reloadBots()); // after Cancel you may be mid-reply or mid-edit somewhere else: only the list changes
   tellCreate("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".", "Created " + bot.name + ".");
 }
 $("bot-form").addEventListener("submit", async (e) => {

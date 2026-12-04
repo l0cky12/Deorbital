@@ -131,7 +131,7 @@ test("a create answers only the opening of the dialog that sent it, so a late an
   assert.match(open, /catch \(err\) \{\s*if \(opening !== botFormOpening\) return;/, "nor put its error in it");
   assert.match(open, /dialogForm\.asked\+\+;[^\n]*\n\s*fillForm\(dialogForm, \[\]\);\s*dialogForm\.models\.replaceChildren\(\);/, "nor does a model list read, and the last opening's providers and models are cleared");
   const create = PAGE.slice(PAGE.indexOf("async function createBot"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function createBot")));
-  assert.match(create, /if \(opening === botFormOpening && \$\("bot-dialog"\)\.open\) \{[^\n]*\n\s*\$\("bot-dialog"\)\.close\(\);\s*state\.botId = bot\.id;[^\n]*\n\s*await start\(\);\s*\} else await \(listReady \? reloadBots\(\) : start\(\)\);/, "only the same opening, still open, closes and moves to the new bot; after Cancel you may be mid-reply or mid-edit somewhere else, so only the list is read again");
+  assert.match(create, /if \(opening === botFormOpening && \$\("bot-dialog"\)\.open\) \{[^\n]*\n\s*\$\("bot-dialog"\)\.close\(\);\s*state\.botId = bot\.id;[^\n]*\n\s*await start\(\);\s*\} else await \(document\.body\.dataset\.view === "welcome" \? start\(\) : reloadBots\(\)\);/, "only the same opening, still open, closes and moves to the new bot; after Cancel you may be mid-reply or mid-edit somewhere else, so only the list is read again, unless there was no bot to be in");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
   assert.match(submit, /const opening = botFormOpening;[\s\S]*await createBot\(fields, opening\);/);
   assert.match(submit, /catch \(err\) \{\s*if \(opening !== botFormOpening \|\| !\$\("bot-dialog"\)\.open\) return tellCreate\("Could not create " \+ fields\.name/, "a failure for a draft that is gone names the bot it was for");
@@ -140,7 +140,7 @@ test("a create answers only the opening of the dialog that sent it, so a late an
   assert.match(PAGE, /<div class="dialog-actions">\s*<span id="bot-form-note" aria-hidden="true"><\/span>\s*<button id="bot-cancel"/, "the short copy sits by the buttons, which never scroll; screen readers have the full line");
   assert.match(open, /setStatus\(\{ status: \$\("bot-form-note"\) \}, ""\);/, "and each opening starts without it");
   assert.match(PAGE, /<p id="bot-form-earlier" role="status"><\/p>\s*<p id="bot-form-status" role="status" tabindex="-1"><\/p>/, "that line is a live region beside the draft's own status, so it never overwrites Creating or the add-a-provider link");
-  assert.match(PAGE, /#bot-form-earlier:empty \{ position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset\(50%\); \}/, "and takes no room when empty, but stays in the accessibility tree, so its first words are said");
+  assert.match(PAGE, /\.sr, #bot-form-earlier:empty \{ position: absolute;/, "and takes no room when empty, but stays in the accessibility tree (nothing focuses it), so its first words are said");
   assert.doesNotMatch(PAGE, /#bot-form-earlier:empty[^{]*\{ display: none/, "display: none would take it out");
   assert.match(PAGE, /@media \(max-width: 479\.98px\) \{[^@]*#bot-form-note \{ flex-basis: 100%; \}/, "on a phone the short copy has its own row over the buttons, so it can be read");
   assert.match(open, /setStatus\(\{ status: \$\("bot-form-earlier"\) \}, ""\);/, "each opening starts it empty");
