@@ -183,3 +183,11 @@ test("pages never say 'agent' or 'conversation' in their markup", () => {
   }
   assert.deepEqual(found, []);
 });
+
+test("the model picker's rail, rows, search, buttons and Effort select reach 44px under 720px and on touch", () => {
+  const block = /@media \(pointer: coarse\), \(max-width: 719\.98px\) \{([\s\S]*?)\n  \}/.exec(read("chat.html"))?.[1] ?? "";
+  assert.notEqual(block, "", "chat.html has no touch block for the picker");
+  const missing = [".mp-tab", ".mp-row", ".mp-search", ".mp-action", ".mp-effort"].filter((sel) => !new RegExp(`\\${sel} \\{[^}]*(?<![\\w-])(min-)?height: 44px`).test(block));
+  assert.deepEqual(missing, []);
+  assert.match(block, /\.mp-rail \{[^}]*width: 56px/, "the rail widens to hold 44px icons");
+});

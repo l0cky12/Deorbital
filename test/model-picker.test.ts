@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,7 +11,7 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
-import { countText, matchModels, railMarks, railProviders, stepIndex, typedId, type PickerModel } from "../src/web/model-picker.ts";
+import { countText, effortOptions, matchModels, railMarks, railProviders, stepIndex, typedId, type PickerModel } from "../src/web/model-picker.ts";
 import { browserMissing, launchChromium } from "./browser.ts";
 
 // The model picker in a chat's header (#333). The rules first, as functions; then the popover in a real Chromium against a
@@ -83,9 +83,22 @@ test("the rail lists the providers that are on, and the bot's own even when it i
   assert.deepEqual(railProviders(list, null).map((p) => p.id), ["a", "c"]);
 });
 
+test("the effort levels offered are the model's own, plus a saved level the model no longer lists", () => {
+  assert.deepEqual(effortOptions(["low", "high"], null), ["low", "high"]);
+  assert.deepEqual(effortOptions(["low", "high"], "high"), ["low", "high"]);
+  assert.deepEqual(effortOptions(["low", "high"], "ultra"), ["low", "high", "ultra"]);
+});
+
 const FIXTURE = readFileSync(join(import.meta.dirname, "fixtures", "openrouter-models.json"), "utf8");
 const BIG = 600;
 const LONG_NAME = "Vendor: A model whose name runs on and on and on and on and on and on and on and on and on until it needs more than two lines";
+const CODEX_MODELS = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "codex-models.json"), "utf8")) as { models: object[] };
+const codexList = JSON.stringify({
+  models: [
+    ...CODEX_MODELS.models,
+    ...Array.from({ length: BIG - 1 }, (_, i) => ({ slug: `vendor-model-${i}`, display_name: `Vendor Model ${i}`, visibility: "list", context_window: 8000, default_reasoning_level: "low", supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }] })),
+  ],
+});
 const bigList = JSON.stringify({
   data: [
     { id: "vendor/long-one", name: LONG_NAME, context_length: 8000 },
@@ -102,6 +115,9 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
   let botId = "";
   const providerIds: Record<string, string> = {};
   const asked: { key: string; model: string }[] = [];
+  let codexLog = "";
+  let coderId = "";
+  let idleId = "";
 
   const json = async (path: string, init?: RequestInit) => {
     const res = await fetch(base + path, { ...init, headers: { "Content-Type": "application/json" } });
@@ -112,6 +128,7 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
 
   before(async () => {
     tmp = mkdtempSync(join(tmpdir(), "deorbital-model-picker-"));
+    codexLog = join(tmp, "codex.log");
     stub = createServer((req, res) => {
       const key = String(req.headers.authorization ?? "").replace("Bearer ", "");
       const reply = (status: number, body: string, after = 0) => setTimeout(() => res.writeHead(status, { "Content-Type": "application/json" }).end(body), after);
@@ -136,9 +153,14 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     }
     providerIds.gamma = vault.add(LOCAL_OWNER, { name: "gamma", kind: "claude_cli" }).id;
     for (const name of ["hid", "allhid", "offp"]) providerIds[name] = vault.add(LOCAL_OWNER, { name, kind: "openrouter", apiKey: name }).id;
+    providerIds.codex = vault.add(LOCAL_OWNER, { name: "codex", kind: "codex_cli" }).id;
+    providerIds.codexoff = vault.add(LOCAL_OWNER, { name: "codexoff", kind: "codex_cli" }).id;
     db.close();
+    const codexPath = join(tmp, "codex");
+    writeFileSync(codexPath, `#!/usr/bin/env node\nconst fs = require("node:fs");\nconst argv = process.argv.slice(2);\nif (argv[0] === "--version") { console.log("codex-cli 0.173.0"); process.exit(0); }\nif (argv[0] === "debug") { process.stdout.write(${JSON.stringify(codexList)}); process.exit(0); }\nfs.appendFileSync(${JSON.stringify(codexLog)}, JSON.stringify(argv) + "\\n");\nfs.writeFileSync(argv[argv.indexOf("-o") + 1], "codex answered");\n`);
+    chmodSync(codexPath, 0o755);
     app = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
-      env: { ...process.env, DEORBITAL_DATA_DIR: tmp, HOST: "127.0.0.1", DEORBITAL_NO_SIGN_IN: "1", DEORBITAL_OPENROUTER_URL: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`, DEORBITAL_CLAUDE_COMMAND: join(tmp, "no-such-claude"), PORT: "0", DEORBITAL_BACKUP_HOURS: "0" },
+      env: { ...process.env, DEORBITAL_DATA_DIR: tmp, HOST: "127.0.0.1", DEORBITAL_NO_SIGN_IN: "1", DEORBITAL_OPENROUTER_URL: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`, DEORBITAL_CLAUDE_COMMAND: join(tmp, "no-such-claude"), DEORBITAL_CODEX_COMMAND: codexPath, PORT: "0", DEORBITAL_BACKUP_HOURS: "0" },
       stdio: ["ignore", "pipe", "inherit"],
     });
     base = await new Promise<string>((resolve, reject) => {
@@ -153,6 +175,14 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     const made = await json("/api/bots", { method: "POST", body: JSON.stringify({ name: "Helper", instructions: "Help.", providerId: providerIds.alpha, model: "stepfun/step-5", tools: [], skills: [] }) });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     botId = made.body.id;
+    const makeBot = async (name: string, provider: string) => {
+      const res = await json("/api/bots", { method: "POST", body: JSON.stringify({ name, instructions: "Help.", providerId: providerIds[provider], model: "gpt-6.2-sol", tools: [], skills: [] }) });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      return res.body.id as string;
+    };
+    coderId = await makeBot("Coder", "codex");
+    idleId = await makeBot("Idle", "codexoff");
+    await json(`/api/providers/${providerIds.codexoff}`, { method: "PUT", body: JSON.stringify({ enabled: false }) });
     const hide = (provider: string, body: object) => json(`/api/providers/${providerIds[provider]}/visibility`, { method: "PUT", body: JSON.stringify(body) });
     await hide("hid", { model: "~google/gemini-hydrogen-latest", shown: false });
     await hide("hid", { model: "xiaomi/mimo-v2.6-flash-mopd", shown: false });
@@ -172,7 +202,7 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
   async function visit(context: object = { viewport: { width: 1280, height: 800 } }): Promise<Page> {
     await reset();
     const page = await (await browser.newContext(context)).newPage();
-    await page.goto(base);
+    await page.goto(`${base}/?bot=${botId}`);
     return page;
   }
   async function openPicker(page: Page): Promise<void> {
@@ -196,7 +226,7 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     assert.equal(await page.locator(".mp-rail").getAttribute("role"), "tablist");
     assert.equal(await page.locator(".mp-rail").getAttribute("aria-orientation"), "vertical");
     assert.equal(await page.locator("select").evaluateAll((s) => s.filter((e) => e.closest("#model-picker")).length), 0, "the rail is never a select");
-    assert.equal(await page.locator(".mp-tab").count(), 8, "one icon per provider that is on");
+    assert.equal(await page.locator(".mp-tab").count(), 9, "one icon per provider that is on");
     assert.equal(await tab(page, "offp").count(), 0, "a provider that is off is not on the rail while the bot is elsewhere");
     assert.equal(await page.locator(".mp-dot").count(), 1, "a dot on the bot's own provider only");
     assert.equal(await tab(page, "alpha").locator(".mp-dot").count(), 1);
@@ -336,7 +366,8 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     await tab(page, "beta").click();
     await page.locator(".mp-row").nth(5).waitFor();
     assert.equal(await tab(page, "beta").locator(".mp-num").count(), 1, "a second OpenRouter provider carries a number");
-    assert.equal(await tab(page, "beta").locator(".mp-num").textContent(), "2");
+    const titles = await tabNames(page);
+    assert.equal(await tab(page, "beta").locator(".mp-num").textContent(), String(titles.slice(0, titles.indexOf("beta") + 1).filter((t) => ["alpha", "allhid", "beta", "delta", "eps", "hid", "slow"].includes(t)).length), "numbered by its place among the OpenRouter providers on the rail");
     const saves: object[] = [];
     page.on("request", (r) => r.method() === "PATCH" && saves.push(JSON.parse(r.postData() ?? "{}")));
     await page.locator('.mp-row[title="vendor/model-7"]').click();
@@ -570,6 +601,215 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     assert.equal(typed.rows, 11, "model-42 and model-420 to model-429");
   });
 
+  type Stored = { providerId: string; model: string; effort: string | null; effortSeq: number };
+  const coder = async () => (await json(`/api/bots/${coderId}`)).body as Stored;
+  async function visitBot(id: string, context: object = { viewport: { width: 1280, height: 800 } }): Promise<Page> {
+    const page = await (await browser.newContext(context)).newPage();
+    await page.goto(`${base}/?bot=${id}`);
+    await page.locator("#model-trigger").waitFor();
+    return page;
+  }
+  async function visitCoder(context?: object): Promise<Page> {
+    await json(`/api/bots/${coderId}`, { method: "PATCH", body: JSON.stringify({ providerId: providerIds.codex, model: "gpt-6.2-sol" }) });
+    await json(`/api/bots/${coderId}/effort`, { method: "PUT", body: JSON.stringify({ effort: null, seq: (await coder()).effortSeq }) });
+    return visitBot(coderId, context);
+  }
+  const effortSelect = (page: Page) => page.getByLabel("Effort");
+  const footShown = (page: Page) => page.locator(".mp-foot").isVisible();
+  const effortSaved = (page: Page) => page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith(`/api/bots/${coderId}/effort`));
+  const putBodies = (page: Page) => {
+    const bodies: object[] = [];
+    page.on("request", (r) => r.method() === "PUT" && r.url().endsWith("/effort") && bodies.push(JSON.parse(r.postData() ?? "{}")));
+    return bodies;
+  };
+  const optionValues = (page: Page) => effortSelect(page).locator("option").evaluateAll((o) => o.map((e) => (e as HTMLOptionElement).value));
+
+  test("the Effort select sits at the foot of the pane on the bot's own provider, with the model's levels and a default choice", async () => {
+    const page = await visitCoder();
+    await openPicker(page);
+    await effortSelect(page).waitFor();
+    assert.equal(await page.locator(".mp-pane").getAttribute("data-own"), "true");
+    assert.equal(await effortSelect(page).evaluate((e) => e.tagName), "SELECT");
+    assert.equal(await page.locator(".mp-effort-label").textContent(), "Effort");
+    assert.deepEqual(await optionValues(page), ["", "low", "medium", "high", "xhigh", "max", "ultra"]);
+    assert.equal(await effortSelect(page).locator("option").first().textContent(), "Model default (low)");
+    assert.equal(await effortSelect(page).inputValue(), "", "no saved effort selects the default choice");
+    const list = (await page.locator(".mp-list").boundingBox())!;
+    const foot = (await page.locator(".mp-foot").boundingBox())!;
+    assert.ok(foot.y >= list.y + list.height, "the control is below the list");
+
+    await tab(page, "alpha").click();
+    await page.locator(".mp-row").first().waitFor();
+    assert.equal(await footShown(page), false, "another provider has no Effort control");
+    assert.equal(await page.locator(".mp-pane").getAttribute("data-own"), "false");
+    await tab(page, "codex").click();
+    await effortSelect(page).waitFor();
+    assert.equal(await page.locator(".mp-pane").getAttribute("data-own"), "true");
+  });
+
+  test("a model with no levels has no Effort control, and the control stays when the bot's provider is off", async () => {
+    const helper = await visit();
+    await openPicker(helper);
+    assert.equal(await footShown(helper), false, "OpenRouter lists no efforts");
+    assert.equal(await helper.locator(".mp-pane").getAttribute("data-own"), "true");
+
+    const idle = await visitBot(idleId);
+    await openPicker(idle);
+    assert.equal(await idle.locator(".mp-tab.mp-off").count(), 1, "the bot's own provider is on the rail, dimmed");
+    await effortSelect(idle).waitFor();
+    assert.equal(await footShown(idle), true, "the bot still runs there, so it can still set its effort");
+    assert.equal(await idle.locator(".mp-pane").getAttribute("data-own"), "true");
+  });
+
+  test("Tab goes from the rail to the search field to Effort, and Escape still closes", async () => {
+    const page = await visitCoder();
+    await openPicker(page);
+    await effortSelect(page).waitFor();
+    await tab(page, "codex").focus();
+    await page.keyboard.press("Tab");
+    assert.match(await focused(page), /^mp-search/);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "mp-effort", "the list rows are not tab stops, so Effort is next");
+    await page.keyboard.press("Shift+Tab");
+    assert.match(await focused(page), /^mp-search/);
+    await page.locator(".mp-search").press("ArrowDown");
+    await page.keyboard.press("End");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Hidden models3", "the arrow keys still end on the Hidden models row");
+    await effortSelect(page).focus();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#model-picker").isHidden(), true);
+  });
+
+  test("a change saves through PUT with the seq last read, shows on the next open, and Model default saves null", async () => {
+    const page = await visitCoder();
+    const bodies = putBodies(page);
+    const before = await coder();
+    await openPicker(page);
+    await effortSelect(page).waitFor();
+    const first = effortSaved(page);
+    await effortSelect(page).selectOption("high");
+    assert.equal((await first).status(), 200);
+    assert.deepEqual(bodies, [{ effort: "high", seq: before.effortSeq }]);
+    assert.deepEqual(await coder(), { ...before, effort: "high", effortSeq: before.effortSeq + 1 });
+    assert.equal(await effortSelect(page).inputValue(), "high");
+    assert.equal(await page.locator("#model-picker").isVisible(), true, "saving an effort does not close the picker");
+
+    const second = effortSaved(page);
+    await effortSelect(page).selectOption("");
+    await second;
+    assert.deepEqual(bodies.at(-1), { effort: null, seq: before.effortSeq + 1 }, "the seq came back from the last save");
+    assert.equal((await coder()).effort, null);
+
+    await effortSelect(page).selectOption("max");
+    await page.waitForFunction(() => !(document.querySelector("#mp-effort") as HTMLSelectElement).disabled);
+    await page.keyboard.press("Escape");
+    await page.locator("#model-trigger").click();
+    await effortSelect(page).waitFor();
+    assert.equal(await effortSelect(page).inputValue(), "max", "it opens on the saved level");
+  });
+
+  test("a stale seq gets a 409: the control shows the stored level and the next change uses the new seq", async () => {
+    const page = await visitCoder();
+    const bodies = putBodies(page);
+    await openPicker(page);
+    await effortSelect(page).waitFor();
+    const read = await coder();
+    assert.equal((await json(`/api/bots/${coderId}/effort`, { method: "PUT", body: JSON.stringify({ effort: "low", seq: read.effortSeq }) })).status, 200, "another tab saves first");
+
+    const stale = effortSaved(page);
+    await effortSelect(page).selectOption("max");
+    const res = await stale;
+    assert.equal(res.status(), 409);
+    assert.deepEqual(await res.json(), { error: "this bot's effort changed since the page loaded it", expect: read.effortSeq + 1 });
+    await page.waitForFunction(() => (document.querySelector("#mp-effort") as HTMLSelectElement).value === "low");
+    assert.match((await page.locator(".mp-error").textContent()) ?? "", /changed somewhere else/);
+    assert.equal((await coder()).effort, "low", "the stale value was not retried");
+    assert.equal(bodies.length, 1);
+
+    const again = effortSaved(page);
+    await effortSelect(page).selectOption("max");
+    assert.equal((await again).status(), 200);
+    assert.deepEqual(bodies.at(-1), { effort: "max", seq: read.effortSeq + 1 });
+    assert.equal((await coder()).effort, "max");
+  });
+
+  test("picking a model clears the saved effort and the footer follows the new model: its own levels, or no control", async () => {
+    const page = await visitCoder();
+    await openPicker(page);
+    await effortSelect(page).selectOption("ultra");
+    await page.waitForFunction(() => (document.querySelector("#mp-effort") as HTMLSelectElement).value === "ultra" && !(document.querySelector("#mp-effort") as HTMLSelectElement).disabled);
+    const saved = await coder();
+    await page.locator('.mp-row[title="gpt-5.5"]').click();
+    await page.waitForFunction(() => document.querySelector("#model-trigger code")?.textContent === "gpt-5.5");
+    assert.deepEqual(await coder(), { ...saved, model: "gpt-5.5", effort: null, effortSeq: saved.effortSeq + 1 });
+
+    await page.locator("#model-trigger").click();
+    await effortSelect(page).waitFor();
+    assert.deepEqual(await optionValues(page), ["", "low", "medium", "high", "xhigh"], "the new model's levels, with no ultra");
+    assert.equal(await effortSelect(page).locator("option").first().textContent(), "Model default (medium)");
+    assert.equal(await effortSelect(page).inputValue(), "");
+
+    await page.locator(".mp-search").fill("acme/new-model");
+    await page.locator(".mp-search").press("Enter");
+    await page.waitForFunction(() => document.querySelector("#model-trigger code")?.textContent === "acme/new-model");
+    await page.locator("#model-trigger").click();
+    await page.locator(".mp-row").first().waitFor();
+    assert.equal(await footShown(page), false, "a model with no levels hides the control");
+  });
+
+  test("the next reply uses the saved effort, and Model default sends none", async () => {
+    const page = await visitCoder();
+    await openPicker(page);
+    await effortSelect(page).waitFor();
+    const saved = effortSaved(page);
+    await effortSelect(page).selectOption("high");
+    await saved;
+    const conversation = (await json(`/api/bots/${coderId}/conversations`, { method: "POST", body: "{}" })).body.id as string;
+    const send = async () => {
+      await (await fetch(`${base}/api/conversations/${conversation}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "hi" }) })).text();
+      const lines = existsSync(codexLog) ? readFileSync(codexLog, "utf8").trim().split("\n") : [];
+      return JSON.parse(lines.at(-1)!) as string[];
+    };
+    assert.deepEqual((await send()).slice(0, 5), ["exec", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="high"']);
+    const cleared = effortSaved(page);
+    await effortSelect(page).selectOption("");
+    await cleared;
+    assert.equal((await send()).includes("model_reasoning_effort"), false);
+    assert.deepEqual((await send()).slice(0, 3), ["exec", "-m", "gpt-6.2-sol"]);
+  });
+
+  test("opening on a long list with the Effort control, and typing in the search, stay fast", async () => {
+    const page = await visitCoder();
+    const began = Date.now();
+    await page.locator("#model-trigger").click();
+    await page.waitForFunction((n) => document.querySelectorAll(".mp-row").length >= n && document.querySelector(".mp-foot") !== null, BIG);
+    const opened = Date.now() - began;
+    const typed = await page.evaluate(async () => {
+      const input = document.querySelector<HTMLInputElement>(".mp-search")!;
+      const started = performance.now();
+      for (const q of ["v", "ve", "ven", "vend", "vendor", "vendor-", "vendor-model-4", "vendor-model-42"]) {
+        input.value = q;
+        input.dispatchEvent(new Event("input"));
+      }
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      return { ms: performance.now() - started, rows: document.querySelectorAll('.mp-row[role="radio"]').length };
+    });
+    assert.ok(opened < 2000, `opening on ${BIG} models took ${opened}ms`);
+    assert.ok(typed.ms < 500, `typing in the search over ${BIG} models took ${Math.round(typed.ms)}ms`);
+    console.log(`model picker with Effort, ${BIG} models: open to ${BIG} rows ${opened}ms; 8 keystrokes of search ${Math.round(typed.ms)}ms`);
+    assert.equal(typed.rows, 11, "vendor-model-42 and vendor-model-420 to vendor-model-429");
+    assert.equal(await footShown(page), true);
+  });
+
+  test("on a phone the Effort select is 44px tall and the picker stays within the screen", async () => {
+    const page = await visitCoder(phone);
+    await page.locator("#model-trigger").tap();
+    await effortSelect(page).waitFor();
+    assert.equal(Math.round((await effortSelect(page).boundingBox())!.height), 44);
+    const foot = (await page.locator(".mp-foot").boundingBox())!;
+    assert.ok(foot.x >= 0 && foot.x + foot.width <= 390, "no sideways overflow");
+  });
+
   test("on a phone the popover is a full-width sheet with a 56px rail and 44px rows, and every control in it is 44px", async () => {
     const page = await visit(phone);
     await page.locator("#model-trigger").tap();
@@ -579,7 +819,7 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     assert.equal(Math.round((await page.locator(".mp-rail").boundingBox())!.width), 56);
     assert.equal(Math.round((await page.locator(".mp-row").first().boundingBox())!.height), 44);
     const small = await page.evaluate(() =>
-      [...document.querySelectorAll("#model-picker .mp-tab, #model-picker input, #model-picker button, #model-picker a")]
+      [...document.querySelectorAll("#model-picker .mp-tab, #model-picker input, #model-picker button, #model-picker a, #model-picker select")]
         .filter((e) => e.getBoundingClientRect().width > 1)
         .map((e) => [e.className, Math.round(e.getBoundingClientRect().height)] as const)
         .filter(([, h]) => h < 44),
