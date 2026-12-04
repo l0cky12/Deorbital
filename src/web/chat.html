@@ -614,6 +614,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .mp-tab.mp-off .mp-mark { opacity: .5; }
   .mp-pane.mp-off .mp-name-head { color: var(--muted); }
   .mp-tag { flex: none; color: var(--muted); font-size: 13px; line-height: 16px; }
+  .mp-foot { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; line-height: 20px; }
+  .mp-effort-label { flex: none; color: var(--muted); }
+  .mp-effort { flex: 1; min-width: 0; min-height: 36px; }
   .mp-state { padding: 8px 0; font-size: 13px; line-height: 20px; }
   .mp-state p { margin: 0 0 8px; }
   .mp-action { display: inline-flex; align-items: center; min-height: 36px; color: inherit; }
@@ -634,12 +637,15 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .swatch .chip { min-width: 44px; height: 44px; }
     .pv .swatches { --chip: 44px; }
     .model-trigger::after { content: ""; position: absolute; inset: -12px -8px; }
+  }
+  @media (pointer: coarse), (max-width: 719.98px) {
     .mp-rail { width: 56px; padding: 6px; }
     .mp-tab { width: 44px; height: 44px; }
     .mp-row { height: 44px; }
     .mp-list { max-height: 352px; }
     .mp-search { min-height: 44px; }
     .mp-action { min-height: 44px; }
+    .mp-effort { min-height: 44px; }
   }
 </style>
 </head>
@@ -1961,6 +1967,14 @@ const modelPicker = mountModelPicker({
     renderBots(true);
     renderHead();
     if (panelBot?.id === bot.id && $("panel-save").disabled && !$("panel-fields").disabled) loadPanel(); // an open panel with no edits shows the new model
+  },
+  /** The next message uses the level; a stale seq comes back as a 409 the picker answers by reading the bot again. */
+  async saveEffort(effort, seq) {
+    const res = await fetch("/api/bots/" + state.botId + "/effort", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ effort, seq }) });
+    if (res.status === 401) location.assign("/login");
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(body.error || res.statusText), { status: res.status });
+    return body;
   },
   kindLabel: (kind) => PROVIDER_LABEL[kind] || kind,
   iconFor: (kind) => (PROVIDER_LABEL[kind] ? "/icons/" + kind + ".png" : null),

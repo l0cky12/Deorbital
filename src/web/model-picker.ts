@@ -5,12 +5,15 @@
 
 export type PickerProvider = { id: string; name: string; kind: string; /** Off hides the provider from the rail, except for the bot that is still on it. A missing flag counts as on. */ enabled?: boolean };
 /** `hidden` is a model the owner turned off in Settings: it is listed under "Hidden models", not among the rows. */
-export type PickerModel = { id: string; name: string; isDefault?: boolean; hidden?: boolean };
+export type PickerModel = { id: string; name: string; isDefault?: boolean; hidden?: boolean; /** The effort levels the model accepts, none for a model without any. */ efforts?: string[]; defaultEffort?: string | null };
 export type PickerRuntime = { installed: boolean; version: string | null };
 export type PickerCatalog = { models: PickerModel[]; runtime: PickerRuntime | null };
 /** What a catalog call throws when the models cannot be listed: `code` says why. */
 export type PickerFailure = Error & { code?: string; runtime?: PickerRuntime | null };
-export type PickerBot = { id: string; providerId: string; model: string };
+/** `effortSeq` counts every change to `effort`; a save names the count it saw. */
+export type PickerBot = { id: string; providerId: string; model: string; effort?: string | null; effortSeq?: number };
+/** What a failed effort save throws: `status` 409 means the bot's effort moved since it was read. */
+export type EffortFailure = Error & { status?: number };
 
 export type PickerDeps = {
   /** The element that holds the trigger, `#model-trigger`. The page rewrites it, so clicks are caught here. */
@@ -23,6 +26,8 @@ export type PickerDeps = {
   loadProviders: () => Promise<PickerProvider[]>;
   loadCatalog: (providerId: string, fresh: boolean) => Promise<PickerCatalog>;
   save: (providerId: string, model: string) => Promise<void>;
+  /** Saves the bot's effort (null for the model's default) against the `seq` last read, and returns the bot as stored. A stale `seq` throws with status 409. */
+  saveEffort: (effort: string | null, seq: number) => Promise<PickerBot>;
   kindLabel: (kind: string) => string;
   /** The kind's icon, or null for a kind the page has none for. */
   iconFor: (kind: string) => string | null;
@@ -72,6 +77,11 @@ export function railProviders(providers: PickerProvider[], ownId: string | null)
   return providers.filter((p) => p.enabled !== false || p.id === ownId);
 }
 
+/** The effort levels to offer: the model's own, plus the saved one when the model no longer lists it, so the control never shows a level the bot is not on. */
+export function effortOptions(levels: string[], saved: string | null): string[] {
+  return saved === null || levels.includes(saved) ? levels : [...levels, saved];
+}
+
 /** The count line: every model, or how many the search keeps. */
 export function countText(shown: number, total: number, searching: boolean): string {
   const noun = total === 1 ? "model" : "models";
@@ -106,6 +116,7 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
   let query = "";
   let hiddenOpen = false;
   let saving = false;
+  let savingEffort = false;
   let asked = 0;
   const cache = new Map<string, { at: number; catalog: PickerCatalog }>();
 
@@ -119,7 +130,10 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
   const count = el("p", { className: "mp-count", role: "status" });
   const body = el("div", { className: "mp-body" });
   const status = el("p", { className: "mp-error", role: "alert", hidden: true });
+  const effortSelect = el("select", { className: "mp-effort", id: "mp-effort" });
+  const foot = el("div", { className: "mp-foot" }, el("label", { className: "mp-effort-label", htmlFor: "mp-effort", textContent: "Effort" }), effortSelect);
   const main = el("div", { className: "mp-pane", role: "tabpanel" }, name, runtime, search, count, body, status);
+  main.dataset.own = "false";
   popover.setAttribute("role", "dialog");
   popover.setAttribute("aria-label", "Choose a model");
   popover.append(rail, main);
@@ -166,6 +180,22 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     const off = p?.enabled === false;
     runtime.textContent = p ? [deps.kindLabel(p.kind), off ? "Off" : rt?.installed === false ? "not installed" : rt?.version].filter(Boolean).join(" · ") : "";
     main.classList.toggle("mp-off", off);
+    renderFoot();
+  }
+
+  /** The Effort control shows on the bot's own provider when its model lists levels, off or not, and nowhere else. */
+  function renderFoot(): void {
+    const onOwn = own !== null && current()?.id === own.providerId;
+    main.dataset.own = String(onOwn);
+    const model = onOwn && pane.state === "ready" ? pane.catalog.models.find((m) => m.id === own!.model) : undefined;
+    const levels = model?.efforts ?? [];
+    if (levels.length === 0) return foot.remove();
+    main.append(foot);
+    const saved = own!.effort ?? null;
+    const byDefault = model!.defaultEffort ? "Model default (" + model!.defaultEffort + ")" : "Model default";
+    effortSelect.replaceChildren(el("option", { value: "", textContent: byDefault }), ...effortOptions(levels, saved).map((l) => el("option", { value: l, textContent: l })));
+    effortSelect.value = saved ?? "";
+    effortSelect.disabled = savingEffort;
   }
 
   function row(model: PickerModel, typed: boolean): HTMLElement {
@@ -212,7 +242,7 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     else if (all.length === 0) parts.push(stateBlock("This provider shows no models. Type a model id above, or turn some on in Settings.", { label: "Open Providers", href: deps.settingsHref }));
     else if (visible.length === 0) parts.push(stateBlock("Every model of this provider is hidden. Open Hidden models below to pick one, or turn some on in Settings.", { label: "Open Providers", href: deps.settingsHref }));
     else if (nothingKept && !typed) parts.push(stateBlock("No model matches “" + query.trim() + "”."));
-    const list = el("div", { className: "mp-list" });
+    const list = el("div", { className: "mp-list", tabIndex: -1 }); // Chromium makes a scrolling list a tab stop; the arrow keys already move through its rows
     const group = (label: string, models: PickerModel[]): HTMLElement => {
       const node = el("div", { className: "mp-group", role: "radiogroup" });
       node.setAttribute("aria-label", label);
@@ -305,6 +335,29 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
       showError("Could not save: " + (err as Error).message);
     }
   }
+
+  /** Saves a changed level. A 409 means another tab or a model switch moved it: the saved level comes back into the control and nothing is retried. */
+  async function setEffort(value: string): Promise<void> {
+    const before = own;
+    if (!before || savingEffort) return;
+    savingEffort = true;
+    effortSelect.disabled = true;
+    showError(null);
+    try {
+      const saved = await deps.saveEffort(value === "" ? null : value, before.effortSeq ?? 0);
+      if (own === before) own = saved;
+    } catch (err) {
+      const e = err as EffortFailure;
+      const fresh = e.status === 409 ? await deps.loadBot().catch(() => null) : null;
+      if (fresh) {
+        if (own === before) own = fresh;
+        showError("This bot's effort was changed somewhere else. It shows the saved level now.");
+      } else showError("Could not save the effort: " + e.message);
+    }
+    savingEffort = false;
+    renderFoot();
+  }
+  effortSelect.addEventListener("change", () => void setEffort(effortSelect.value));
 
   rail.addEventListener("click", (e) => {
     const tab = (e.target as HTMLElement).closest<HTMLElement>(".mp-tab");
