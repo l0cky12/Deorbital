@@ -375,8 +375,13 @@ test("end to end over HTTP: the bot remembers in one chat, the owner edits and f
   assert.deepEqual(shown.memories.map((m: { content: string }) => m.content), ["Owner has a dog named Biscuit"]);
   assert.equal(shown.usedChars, "Owner has a dog named Biscuit".length);
   assert.equal(shown.limitChars, MAX_BOT_CHARS);
+  assert.equal(shown.maxEntryChars, MAX_ENTRY_CHARS, "the page learns the cap from the server");
+  assert.deepEqual((await call(base, "GET", `/api/bots/${bot.id}/memories?q=biscuit`)).json.memories.map((m: { content: string }) => m.content), ["Owner has a dog named Biscuit"]);
+  assert.deepEqual((await call(base, "GET", `/api/bots/${bot.id}/memories?q=${encodeURIComponent('" OR NEAR(')}`)).json.memories, [], "search syntax is only words");
+  assert.equal((await call(base, "GET", `/api/bots/${bot.id}/memories?q=`)).json.memories.length, 1, "an empty search lists everything");
 
   const id = shown.memories[0].id;
+  assert.equal((await call(base, "PATCH", `/api/memories/${id}`, { content: "x".repeat(MAX_ENTRY_CHARS + 1) })).status, 400, "the cap holds over HTTP too");
   const edited = await call(base, "PATCH", `/api/memories/${id}`, { content: "Owner has a dog named Biscuit and a cat named Pip" });
   assert.equal(edited.status, 200);
   assert.equal((await call(base, "PATCH", `/api/memories/${id}`, { content: "" })).status, 400);
