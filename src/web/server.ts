@@ -238,6 +238,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.getBot(owner, m[1] as BotId));
     } else if ((m = at("PATCH", `/api/bots/${ID}`))) {
       json(res, 200, await settings.updateBot(owner, m[1] as BotId, await readJson(req), abortOnClose(res)));
+    } else if ((m = at("PUT", `/api/bots/${ID}/effort`))) {
+      json(res, 200, await settings.setBotEffort(owner, m[1] as BotId, await readJson(req), abortOnClose(res)));
     } else if ((m = at("DELETE", `/api/bots/${ID}`))) {
       json(res, 200, settings.removeBot(owner, m[1] as BotId));
     } else if (at("GET", "/api/search")) {

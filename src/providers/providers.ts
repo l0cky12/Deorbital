@@ -75,8 +75,8 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
     return probe.get(providerId, commands[kind], (signal) => withDriver(owner, providerId, (d) => d.listModels(signal)), req);
   }
 
-  const runOn = (owner: OwnerId, { providerId, model }: ModelSelection, req: Omit<RunRequest, "model">): Promise<RunResult> =>
-    withDriver(owner, providerId, (d) => d.run({ ...req, model }));
+  const runOn = (owner: OwnerId, { providerId, model, effort }: RunSelection, req: Omit<RunRequest, "model" | "effort">): Promise<RunResult> =>
+    withDriver(owner, providerId, (d) => d.run({ ...req, model, ...(effort ? { effort } : {}) }));
 
   /** One alert per failed call. A call the caller cancelled did not fail. */
   function alert(owner: OwnerId, at: RunFor, on: ModelSelection, err: unknown, req: Pick<RunRequest, "signal">, detail: object = {}): void {
@@ -105,12 +105,13 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
     setFallback: fallbacks.set,
 
     /**
+     * The selection's effort belongs to its model, so a fallback answers with its own default, never this one.
      * `at` names the bot the call runs for, and its job if one is running, so a failure's alert can say which.
      * `openRouterOnly` is for a run whose tool limits only OpenRouter obeys: an OpenRouter call does not fall back
      * to a CLI provider, because those drivers ignore the tool set. A CLI call already ignores it, so it keeps its
      * fallback.
      */
-    async run(owner: OwnerId, selection: ModelSelection, req: Omit<RunRequest, "model">, at: RunFor & { openRouterOnly?: boolean }): Promise<RunResult> {
+    async run(owner: OwnerId, selection: RunSelection, req: Omit<RunRequest, "model" | "effort">, at: RunFor & { openRouterOnly?: boolean }): Promise<RunResult> {
       if (selection.model.trim() === "") throw new Error("a model is required");
       try {
         return await runOn(owner, selection, req);
@@ -136,6 +137,9 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
   };
 }
 export type Providers = ReturnType<typeof createProviders>;
+
+/** A model to run, and the effort chosen for it. */
+export type RunSelection = ModelSelection & { effort?: string | null };
 
 /** Who a provider call runs for: the bot, and the queued job when one is running. */
 export type RunFor = { botId: string; jobId?: number };

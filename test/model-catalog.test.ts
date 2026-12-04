@@ -92,7 +92,11 @@ if (failing) { process.stderr.write("boom"); process.exit(1); }
 setTimeout(() => process.stdout.write(${JSON.stringify(fixture("codex-models.json"))}), ${delayMs});`,
   );
 const fakeClaude = () =>
-  fakeCli("claude", `if (argv[0] === "--version") { console.log("2.1.334 (Claude Code)"); process.exit(0); }`);
+  fakeCli(
+    "claude",
+    `if (argv[0] === "--version") { console.log("2.1.334 (Claude Code)"); process.exit(0); }
+if (argv[0] === "--help") { console.log("  --effort <level>   Effort level for the current session\\n                     (low, medium, high, xhigh, max)"); process.exit(0); }`,
+  );
 
 function build(cli: { codex?: string; claude?: string; timeoutMs?: number; db?: string } = {}) {
   const db = openDb(join(tmp, cli.db ?? "app.db"));

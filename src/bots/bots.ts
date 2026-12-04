@@ -30,6 +30,10 @@ export type Bot = {
   skills: string[];
   /** A plain directory the server created for this bot. It never changes. */
   workspacePath: string;
+  /** The reasoning effort the person chose for `selection`, or null for the model's own default. */
+  effort: string | null;
+  /** Counts every change to `effort`, including the reset a model switch makes. A save names the count it saw. */
+  effortSeq: number;
   /** The person's pick for the bot's mark and chat header. None (null) leaves the color the page deals from the bot's place in the list. */
   color: BotColor | null;
   createdAt: string;
@@ -62,6 +66,8 @@ type BotRow = {
   model: string;
   workspace_path: string;
   color: string | null;
+  effort: string | null;
+  effort_seq: number;
   created_at: string;
 };
 
@@ -135,12 +141,14 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         skills: skillRows.filter((k) => k.bot_id === r.id).map((k) => k.skill),
         workspacePath: r.workspace_path,
         color: r.color as BotColor | null,
+        effort: r.effort,
+        effortSeq: r.effort_seq,
         createdAt: r.created_at,
       };
     });
   }
 
-  const COLUMNS = "id, name, description, instructions, provider_id, model, workspace_path, color, created_at";
+  const COLUMNS = "id, name, description, instructions, provider_id, model, workspace_path, color, effort, effort_seq, created_at";
 
   function get(owner: OwnerId, id: BotId): Bot | undefined {
     const row = db.prepare(`SELECT ${COLUMNS} FROM bots WHERE owner_id = ? AND id = ?`).get(owner, id) as BotRow | undefined;
@@ -181,20 +189,31 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         if (!current) return undefined;
         const next: NewBot = { ...current, ...patch };
         const { name, tools, skills } = validate(owner, next, current);
-        db.prepare("UPDATE bots SET name = ?, description = ?, instructions = ?, provider_id = ?, model = ?, color = ? WHERE owner_id = ? AND id = ?").run(
-          name,
-          next.description ?? "",
-          next.instructions,
-          next.selection.providerId,
-          next.selection.model.trim(),
-          next.color ?? null,
-          owner,
-          id,
-        );
+        const model = next.selection.model.trim();
+        const switched = next.selection.providerId !== current.selection.providerId || model !== current.selection.model;
+        db.prepare(
+          `UPDATE bots SET name = ?, description = ?, instructions = ?, provider_id = ?, model = ?, color = ?,
+             effort = CASE WHEN ? THEN NULL ELSE effort END, effort_seq = effort_seq + ?
+           WHERE owner_id = ? AND id = ?`,
+        ).run(name, next.description ?? "", next.instructions, next.selection.providerId, model, next.color ?? null, switched ? 1 : 0, switched ? 1 : 0, owner, id);
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
         if (patch.backup !== undefined) setBackup(owner, id, patch.backup);
         return get(owner, id);
+      });
+    },
+
+    /**
+     * Save the bot's effort, or null to go back to the model's default. `expect` is the `effortSeq` the caller last saw: if the bot has moved on
+     * (another save, or a model switch that reset the effort) nothing is written and the current count comes back. Returns undefined if `owner` has no such bot.
+     */
+    setEffort(owner: OwnerId, id: BotId, effort: string | null, expect: number): { bot: Bot } | { conflict: number } | undefined {
+      return inTransaction(db, () => {
+        const current = get(owner, id);
+        if (!current) return undefined;
+        if (current.effortSeq !== expect) return { conflict: current.effortSeq };
+        db.prepare("UPDATE bots SET effort = ?, effort_seq = effort_seq + 1 WHERE owner_id = ? AND id = ?").run(effort, owner, id);
+        return { bot: get(owner, id)! };
       });
     },
 

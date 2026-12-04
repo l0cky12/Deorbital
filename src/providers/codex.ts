@@ -26,7 +26,7 @@ export function parseModels(body: unknown): ModelInfo[] {
 }
 
 /**
- * Runs `codex exec`. Only the model and the output file are set. Sandbox, approvals and the git-repo check
+ * Runs `codex exec`. Only the model, its effort and the output file are set. Sandbox, approvals and the git-repo check
  * stay entirely with the CLI and the user's own Codex config.
  */
 export function codexDriver(command = "codex"): Driver {
@@ -35,12 +35,13 @@ export function codexDriver(command = "codex"): Driver {
       const { stdout } = await runProcess(command, ["debug", "models"], { signal });
       return parseModels(JSON.parse(stdout));
     },
-    async run({ model, prompt, cwd, signal, onText }) {
+    async run({ model, effort, prompt, cwd, signal, onText }) {
       const dir = await mkdtemp(join(tmpdir(), "deorbital-codex-"));
       let text: string;
       try {
         const answerFile = join(dir, "answer.txt");
-        await runProcess(command, ["exec", "-m", model, "-o", answerFile], { stdin: prompt, cwd, signal });
+        const args = ["exec", "-m", model, ...(effort ? ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`] : []), "-o", answerFile];
+        await runProcess(command, args, { stdin: prompt, cwd, signal });
         text = await readFile(answerFile, "utf8").catch(() => "");
       } finally {
         await rm(dir, { recursive: true, force: true });
