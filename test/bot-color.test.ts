@@ -193,6 +193,18 @@ for (const [where, open, close, id] of [
   });
 }
 
+test("on the light theme picked in Appearance or by the device, each color chip has an edge that reaches 3:1; dark needs none", () => {
+  assert.match(PAGE, /:root:not\(\[data-theme="dark"\]\) \.swatch:not\(\.none\) \.chip \{[^}]*--edge: color-mix\(in srgb, var\(--c\) 60%, var\(--text\)\);[^}]*box-shadow: inset 0 0 0 1px var\(--edge\)/);
+  assert.doesNotMatch(PAGE, /prefers-color-scheme[^\n]*\.swatch/, "the edge follows data-theme, which Settings > Appearance sets, not the device alone");
+});
+
+test("no swatch rule outside forced colors sets an outline on a chip, so the forced-colors outline always marks the pick", () => {
+  const css = PAGE.slice(PAGE.indexOf("<style>"), PAGE.indexOf("</style>")).replace(/@media \(forced-colors: active\) \{[^\n]*\}\s*\}/g, "");
+  const chipRules = [...css.matchAll(/([^{}\n]*\.swatch[^{}\n]*\.chip[^{}\n]*)\{([^}]*)\}/g)];
+  assert.ok(chipRules.length > 0, "there are chip rules to check");
+  for (const [, selector, body] of chipRules) assert.doesNotMatch(body!, /outline/, `${selector!.trim()} sets an outline`);
+});
+
 test("the chat header keeps the bot's mark on a phone too, so its color shows there", () => {
   assert.doesNotMatch(PAGE, /\.head-avatar\s*\{\s*display:\s*none/);
 });
