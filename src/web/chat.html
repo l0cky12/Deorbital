@@ -6,12 +6,27 @@
 <title>Deorbital</title>
 <link rel="stylesheet" href="/app.css">
 <script>
+// Before the first paint: the theme picked in Settings > Appearance, or the device's. It follows a change made in another tab.
+(() => {
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => {
+    let picked = null;
+    try { picked = localStorage.getItem("deorbital.theme"); } catch {}
+    document.documentElement.dataset.theme = picked === "light" || picked === "dark" ? picked : dark.matches ? "dark" : "light";
+  };
+  apply();
+  dark.addEventListener("change", apply);
+  addEventListener("storage", (e) => { if (e.key === "deorbital.theme") apply(); });
+  window.applyTheme = apply;
+})();
+</script>
+<script>
 // Before the first paint: a browser that last saw the first-run screen gets that screen's loading state, not the chat one.
 try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentElement.setAttribute("data-first-run", ""); } catch {}
 </script>
 <style>
   /* 1. Structure: where things sit and how far apart. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
-  :root { color-scheme: light dark; --col: 44rem; --side: 320px; }
+  :root { --col: 44rem; --side: 320px; }
   html, body { height: 100%; }
   body { overflow: hidden; }
   [hidden] { display: none !important; }
@@ -197,10 +212,12 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .sample h2 { font-weight: 400; }
   .sample time { line-height: 24px; }
 
-  /* 3. Colour: the sidebar is the bench (bg) and the thread is the log sheet (surface). The accent is kept for the
-     primary action, a request waiting on the person, and focus. Muted text never sits on a fill. */
-  #sidebar, #welcome { background: var(--bg); }
-  #thread { background: var(--surface); }
+  /* 3. Colour: the sidebar and the thread share one background (bg), split by a line; the composer, cards and menus
+     are surface. The accent is kept for the primary action, a request waiting on the person, and focus. Muted text
+     never sits on a fill. */
+  #sidebar, #welcome, #thread { background: var(--bg); }
+  @media (min-width: 720px) { #sidebar { border-right: 1px solid var(--line); } }
+  @media (min-width: 1000px) { #bot-panel { border-left: 1px solid var(--line); } }
   small, time, .group-label, #bots .none, #chat-meta, .msg .note, #memory-toggle, #palette-hint, #results .none,
   .start p, #setup-progress, .fine, .sample h2, .step-status, .quiet-link, .palette-field > .i, .tool,
   .marks, .round { color: var(--muted); }
