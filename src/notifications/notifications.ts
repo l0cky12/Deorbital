@@ -44,12 +44,12 @@ type JobRow = {
 
 type AlertRow = { id: number; kind: "provider_error" | "watch_off"; bot_id: string; message: string; detail: string | null; created_at: string };
 
-/** The reason as the owner reads it. A provider error names the model, and says when the fallback answered instead. */
+/** The reason as the owner reads it. A provider error names the model, and says when the backup or fallback answered instead. */
 function alertText(a: AlertRow): string {
   if (a.kind !== "provider_error") return a.message;
-  const detail = a.detail === null ? {} : (JSON.parse(a.detail) as { model?: string; answeredBy?: { model: string } });
+  const detail = a.detail === null ? {} : (JSON.parse(a.detail) as { model?: string; answeredBy?: { model: string }; via?: "backup" });
   const model = detail.model ? `${detail.model}: ` : "";
-  const saved = detail.answeredBy ? ` The fallback model (${detail.answeredBy.model}) answered instead.` : "";
+  const saved = detail.answeredBy ? ` The ${detail.via ?? "fallback"} model (${detail.answeredBy.model}) answered instead.` : "";
   return `${model}${a.message}${saved}`;
 }
 
