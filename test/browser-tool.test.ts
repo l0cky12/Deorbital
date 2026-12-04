@@ -41,6 +41,7 @@ function fakeEngine(body = "Hello from a page", closeMs = 0) {
         click: async () => {},
         getByText: () => ({ first: () => ({ click: async () => {} }) }),
         fill: async () => {},
+        getAttribute: async (selector) => (selector === "#pw" ? "password" : selector === "#gone" ? Promise.reject(new Error("no element")) : null),
         innerText: async () => body,
         title: async () => "A page",
         url: () => url,
@@ -89,7 +90,7 @@ function setup(browser?: Awaited<ReturnType<typeof openBrowser>>) {
 type Runtime = NonNullable<Awaited<ReturnType<typeof openBrowser>>>;
 /** One call as the tool layer makes it after approval: check the input, then run it. */
 const exec = async (browser: Runtime, bot: string, args: unknown) => {
-  const prepared = browser.tool(bot).prepare(args);
+  const prepared = await browser.tool(bot).prepare(args);
   assert.ok(prepared.ok, JSON.stringify(prepared));
   return (await prepared.run()) as Record<string, any>;
 };
@@ -258,6 +259,21 @@ describe("the tool", () => {
     await browser.close();
   });
 
+  test("keeps typed text out of the summary for a password field, and when it cannot tell what the field is", async () => {
+    const browser = (await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => fakeEngine().engine }))!;
+    const summary = async (selector: string, text = "hunter2") => {
+      const prepared = await browser.tool("bot-1").prepare({ action: "type", selector, text });
+      assert.ok(prepared.ok);
+      return prepared.summary;
+    };
+    assert.ok(!(await summary("#name")).includes("hunter2"), "no page is open yet, so it cannot tell");
+    await exec(browser, "bot-1", { action: "open", url: "https://example.com/" });
+    assert.equal(await summary("#name"), 'Type "hunter2" into "#name" in the browser');
+    assert.equal(await summary("#pw"), 'Type 7 hidden characters into "#pw" in the browser');
+    assert.equal(await summary("#gone"), 'Type 7 hidden characters into "#gone" in the browser');
+    await browser.close();
+  });
+
   test("shows a failure as a short refusal, not a stack trace", async () => {
     const fake = fakeEngine();
     const engine: Engine = {
@@ -288,7 +304,7 @@ describe("a real headless Chromium", { skip: browserMissing(), timeout: 120_000 
         req.url === "/other"
           ? "<title>Other</title><p>second page</p>"
           : `<title>Static page</title><h1>Hello browser</h1><p id="cookie"></p>
-             <input id="name"><button onclick="document.getElementById('out').textContent = 'Hi ' + document.getElementById('name').value">Greet</button>
+             <input id="name"><input id="pw" type="password"><button onclick="document.getElementById('out').textContent = 'Hi ' + document.getElementById('name').value">Greet</button>
              <p id="out"></p><a href="/other">Go on</a>
              <script>document.getElementById('cookie').textContent = document.cookie || 'no cookie'; if (!document.cookie) document.cookie = 'seen=1; max-age=3600';</script>`,
       );
@@ -309,6 +325,10 @@ describe("a real headless Chromium", { skip: browserMissing(), timeout: 120_000 
       assert.match(first.text, /Hello browser/);
       assert.match(first.text, /no cookie/);
 
+      const typing = await browser.tool("bot-a").prepare({ action: "type", selector: "#pw", text: "hunter2" });
+      assert.ok(typing.ok);
+      assert.ok(!typing.summary.includes("hunter2"), "the real page says #pw is a password field");
+      assert.equal((await act("bot-a", { action: "type", selector: "#pw", text: "hunter2" })).ok, true);
       assert.equal((await act("bot-a", { action: "type", selector: "#name", text: "Ada" })).ok, true);
       assert.equal((await act("bot-a", { action: "click", text: "Greet" })).ok, true);
       assert.match((await act("bot-a", { action: "read" })).text, /Hi Ada/);

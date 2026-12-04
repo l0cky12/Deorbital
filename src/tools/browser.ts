@@ -22,6 +22,7 @@ export type PageLike = {
   click(selector: string, options: { timeout: number }): Promise<void>;
   getByText(text: string): { first(): { click(options: { timeout: number }): Promise<void> } };
   fill(selector: string, text: string, options: { timeout: number }): Promise<void>;
+  getAttribute(selector: string, name: string, options: { timeout: number }): Promise<string | null>;
   innerText(selector: string, options: { timeout: number }): Promise<string>;
   title(): Promise<string>;
   url(): string;
@@ -213,6 +214,20 @@ export class BrowserRuntime {
     session.idle.unref();
   }
 
+  /**
+   * Whether text typed into `selector` should stay out of the approval card and the activity log. True for a password field,
+   * and when it cannot be told (no page is open, or the selector matches nothing or several), since the person still sees where it goes.
+   */
+  async #hidesText(botId: string, selector: string): Promise<boolean> {
+    const page = this.#sessions.get(botId)?.page;
+    if (!page) return true;
+    try {
+      return (await page.getAttribute(selector, "type", { timeout: 2000 }))?.toLowerCase() === "password";
+    } catch {
+      return true;
+    }
+  }
+
   /** Runs `work` on the bot's tab, one call at a time per bot, starting the browser when it is not open. */
   #use(botId: string, work: (page: PageLike) => Promise<Done>): Promise<Done | Failure> {
     const run = async (): Promise<Done | Failure> => {
@@ -260,7 +275,7 @@ export class BrowserRuntime {
     return {
       risk: "shell" as const,
       untrusted: true,
-      prepare: (raw: unknown): Invalid | { ok: true; summary: string; run(): Promise<Done | Failure> } => {
+      prepare: async (raw: unknown): Promise<Invalid | { ok: true; summary: string; run(): Promise<Done | Failure> }> => {
         const args = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
         switch (args.action) {
           case "open": {
@@ -298,9 +313,10 @@ export class BrowserRuntime {
             if (typeof selector !== "string") return selector;
             if (typeof args.text !== "string" || args.text.length > MAX_FIELD_CHARS) return invalid(`text must be text of at most ${MAX_FIELD_CHARS} characters`);
             const text = args.text;
+            const shown = (await this.#hidesText(botId, selector)) ? `${text.length} hidden characters` : JSON.stringify(shorten(text, 60));
             return {
               ok: true,
-              summary: `Type ${JSON.stringify(shorten(text, 60))} into ${JSON.stringify(shorten(selector, 80))} in the browser`,
+              summary: `Type ${shown} into ${JSON.stringify(shorten(selector, 80))} in the browser`,
               run: () =>
                 this.#use(botId, async (page) => {
                   await page.fill(selector, text, { timeout: ACTION_TIMEOUT_MS });
