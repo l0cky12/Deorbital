@@ -518,6 +518,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pv.grow > textarea { flex: 1 1 auto; min-height: 10lh; resize: none; }
   .pv-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .pv-field + .pv-field { margin-top: 16px; }
+  #panel-form [aria-invalid="true"] { border-color: var(--error-text); }
   /* On its page the colors get a line of their own under None, so eight fit in one row at the panel's starting width. */
   .pv .swatches { --chip: 32px; display: grid; grid-template-columns: repeat(auto-fill, var(--chip)); margin-top: 8px; }
   .pv .swatch.none { grid-column: 1 / -1; justify-self: start; }
@@ -525,11 +526,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .panel-who { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0 16px; }
   .panel-face { display: grid; width: 64px; height: 64px; }
   .panel-face .avatar { width: 72px; height: 72px; margin: -4px; }
-  #panel-name { width: 100%; max-width: 100%; min-height: 36px; padding: 5px 12px; border-color: transparent; background: transparent; text-align: center; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 600; }
-  #panel-name:hover:not(:disabled) { border-color: var(--line); }
+  #panel-name { width: 100%; max-width: 100%; min-height: 36px; padding: 5px 12px; border-color: var(--line); background: transparent; text-align: center; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 600; }
+  #panel-name:hover:not(:disabled) { border-color: var(--muted); }
   #panel-name:focus-visible { border-color: var(--line); background: var(--surface); outline-offset: 0; }
   @supports (field-sizing: content) { #panel-name { width: auto; min-width: 12ch; field-sizing: content; } } /* the box hugs the name, so its edge and its hit area are the name's */
-  @media (hover: none) { #panel-name { border-color: var(--line); } }
   /* The settings, in groups: a row names one, shows what it is set to, and opens it. */
   .pg-label { margin: 0 0 8px; padding: 0 4px; font-size: 13px; line-height: 20px; font-weight: 400; color: var(--muted); }
   .pg + .pg-label { margin-top: 16px; }
@@ -544,7 +544,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pg > li:only-child > .prow { border-radius: 12px; }
   .prow > .i { color: var(--muted); }
   .prow-name { flex: none; }
-  .prow-value { flex: 0 1 auto; max-width: 60%; margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .prow-value { flex: 0 1 auto; max-width: min(9.5rem, 45%); margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; line-height: 20px; }
   #panel-model-value, #panel-backup-value { display: block; text-align: right; }
   .prow-value.id { font-family: var(--mono); } /* a model id is machine text; None is not */
   #panel-instructions-value, #panel-description-value { display: block; text-align: right; }
@@ -2250,10 +2250,19 @@ for (const row of $("panel-form").querySelectorAll('.prow[aria-disabled="true"]'
   row.addEventListener("click", () => row.classList.toggle("asked"));
 }
 /** Save checks the fields before the browser does, so a field it would flag on a page not shown is shown first. */
-$("panel-save").addEventListener("click", () => {
-  const bad = $("panel-fields").querySelector("input:invalid, select:invalid, textarea:invalid")?.closest(".pv");
-  if (bad?.hidden) showPanelPage(bad.dataset.pv, false);
+/** Save checks the fields first. One left empty is shown on its page and named in the bar, in place of the browser's bubble. */
+$("panel-save").addEventListener("click", (e) => {
+  for (const field of [panelForm.name, panelForm.model, backupForm.model]) if (field.required && !field.value.trim()) field.value = ""; // only spaces is empty, as the server sees it
+  const bad = $("panel-fields").querySelector("input:invalid, select:invalid, textarea:invalid");
+  if (!bad) return;
+  e.preventDefault();
+  const page = bad.closest(".pv");
+  if (page.hidden) showPanelPage(page.dataset.pv, false);
+  bad.setAttribute("aria-invalid", "true");
+  bad.focus();
+  panelSay("Fill in " + bad.labels[0].textContent + " to save.", "error");
 });
+$("panel-form").addEventListener("input", (e) => e.target.removeAttribute?.("aria-invalid"));
 /** Reads the selected bot and the providers fresh into the panel. A newer load, from picking another bot, wins. */
 async function loadPanel() {
   const mine = ++panelLoads;
@@ -2428,7 +2437,7 @@ async function openBotPanel(b) {
   setNav(false); // the sidebar drawer, when Edit was picked in it
   setPanel(true);
   await panelReady;
-  showPanelPage("home", true);
+  if (state.botId === b.id && panelIsOpen()) showPanelPage("home", true); // another bot picked meanwhile keeps its own page
 }
 
 function fillConversations(list, selectedId) {

@@ -149,7 +149,8 @@ test("Save shows only once a field differs from the bot, beside one status line,
   assert.match(PAGE, /\$\("panel-save"\)\.hidden = !changed && !panelSave;/);
   assert.match(PAGE, /const text = panelNote\.text \|\| \(changed \? "Unsaved changes" : ""\);/, "with nothing else to say the bar says there are unsaved changes");
   assert.match(PAGE, /if \(text === "Saved\."\) panelNoteTimer = setTimeout/, "Saved. goes away by itself");
-  assert.match(PAGE, /querySelector\("input:invalid, select:invalid, textarea:invalid"\)\?\.closest\("\.pv"\)/);
+  assert.match(PAGE, /const bad = \$\("panel-fields"\)\.querySelector\("input:invalid, select:invalid, textarea:invalid"\);/);
+  assert.match(PAGE, /panelSay\("Fill in " \+ bad\.labels\[0\]\.textContent \+ " to save\.", "error"\);/, "the bar names the empty field, not the browser's bubble");
 });
 
 type Fields = { name: string; description: string; instructions: string; providerId: string; model: string; color: string | null; backupProviderId?: string | null; backupModel?: string | null };
