@@ -441,7 +441,7 @@ The search button at the top of the sidebar, or Ctrl+K (Cmd+K on a Mac), opens a
 
 ## Usage records (v3)
 
-Every answered message records the tokens and cost its provider reported, in the `usage` table of `app.db`. OpenRouter and the Claude CLI report both. The Codex CLI reports neither, so its runs are recorded with no cost. No page shows these records yet, and there is no daily spend cap. A bot with the computer tool still stops at its per-run spend limit.
+Every answered message records the tokens and cost its provider reported, in the `usage` table of `app.db`. OpenRouter and the Claude CLI report both. The Codex CLI reports neither, so its runs are recorded with no cost. No page shows these records yet, and there is no daily spend cap.
 
 ## Chat attachments (v3)
 
