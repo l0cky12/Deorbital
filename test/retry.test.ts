@@ -190,6 +190,120 @@ test("fallback swap: a run limited to OpenRouter skips a CLI fallback, and an or
   assert.equal((await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot", openRouterOnly: true })).text, "reply from backup/m", "an OpenRouter fallback is still used");
 });
 
+const EXHAUSTED = { status: 429, headers: { "retry-after": "3600" } };
+/** Everything runs out of retries, except the models named. */
+const exhaustedExcept = (...ok: string[]) => (model: string): Reply => (ok.includes(model) ? { status: 200 } : EXHAUSTED);
+
+test("backup: an exhausted model is answered by the bot's backup before the global fallback, with one alert naming it", async () => {
+  const p = setup(exhaustedExcept("bot-backup/m", "global/m"));
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
+  const backup = { providerId: p.backup.id, model: "bot-backup/m" };
+
+  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup });
+
+  assert.equal(out.text, "reply from bot-backup/m");
+  assert.deepEqual(p.seen.map((s) => s.model), ["primary/m", "bot-backup/m"]);
+  const [alert, ...rest] = p.alerts();
+  assert.equal(rest.length, 0);
+  assert.equal(alert!.subjectId, p.primary.id);
+  assert.deepEqual(alert!.detail, { model: "primary/m", answeredBy: backup, via: "backup" });
+});
+
+test("backup: a bot with no backup uses the global fallback exactly as before", async () => {
+  for (const at of [{ botId: "test-bot" }, { botId: "test-bot", backup: null }]) {
+    const p = setup(exhaustedExcept("global/m"));
+    p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
+
+    const out = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, at);
+
+    assert.equal(out.text, "reply from global/m");
+    assert.deepEqual(p.alerts().map((a) => a.detail), [{ model: "primary/m", answeredBy: { providerId: p.backup.id, model: "global/m" } }]);
+  }
+});
+
+test("backup: a backup that also runs out of retries moves on to the global fallback", async () => {
+  const p = setup(exhaustedExcept("global/m"));
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
+  const backup = { providerId: p.backup.id, model: "bot-backup/m" };
+
+  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup });
+
+  assert.equal(out.text, "reply from global/m");
+  assert.deepEqual(p.seen.map((s) => s.model), ["primary/m", "bot-backup/m", "global/m"]);
+  assert.deepEqual(p.alerts().map((a) => [a.subjectId, (a.detail as { model: string }).model]), [[p.primary.id, "primary/m"], [p.backup.id, "bot-backup/m"]]);
+  assert.deepEqual(p.alerts()[0]!.detail, { model: "primary/m", answeredBy: { providerId: p.backup.id, model: "global/m" } }, "no 'via': the global fallback answered");
+});
+
+test("backup: with every model out of retries, the caller gets the last error and each model has an alert", async () => {
+  const p = setup(exhaustedExcept());
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
+  const backup = { providerId: p.backup.id, model: "bot-backup/m" };
+
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup }), Exhausted);
+
+  assert.deepEqual(p.alerts().map((a) => (a.detail as { model: string }).model), ["primary/m", "bot-backup/m", "global/m"]);
+  assert.equal((p.alerts()[0]!.detail as { fallbackFailed: boolean }).fallbackFailed, true);
+});
+
+test("backup: a bad key or a bad request on the model does not move on to the backup or the fallback", async () => {
+  for (const status of [401, 400]) {
+    const p = setup((model) => (model === "primary/m" ? { status } : { status: 200 }));
+    p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
+    const backup = { providerId: p.backup.id, model: "bot-backup/m" };
+
+    await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup }), new RegExp(`${status}`));
+
+    assert.deepEqual(p.seen.map((s) => s.model), ["primary/m"]);
+    assert.equal(p.alerts().length, 1);
+  }
+});
+
+test("backup: a backup that fails with a bad key stops the chain, and the global fallback is not tried", async () => {
+  const p = setup((model) => (model === "primary/m" ? EXHAUSTED : model === "bot-backup/m" ? { status: 401 } : { status: 200 }));
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
+  const backup = { providerId: p.backup.id, model: "bot-backup/m" };
+
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup }), /401/);
+
+  assert.deepEqual(p.seen.map((s) => s.model), ["primary/m", "bot-backup/m"]);
+});
+
+test("backup: a run limited to OpenRouter skips a CLI backup, and an ordinary run uses it", async () => {
+  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ result: "reply from the CLI" }), code: 0 });
+  const p = setup(exhaustedExcept("global/m"), { claudeCommand });
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
+  const on = { providerId: p.primary.id, model: "primary/m" };
+  const backup = { providerId: p.claude.id, model: "sonnet" };
+
+  assert.equal((await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot", backup })).text, "reply from the CLI");
+  const limited = await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot", backup, openRouterOnly: true });
+  assert.equal(limited.text, "reply from global/m", "the CLI backup was skipped and the OpenRouter fallback answered");
+
+  p.providers.setFallback(LOCAL_OWNER, null);
+  const none = await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot", backup, openRouterOnly: true }).catch((e: unknown) => e);
+  assert.ok(none instanceof Exhausted, "with only a CLI backup, the primary's own failure comes back");
+});
+
+test("backup: an OpenRouter backup is used by a run limited to OpenRouter", async () => {
+  const p = setup(exhaustedExcept("bot-backup/m"));
+  const backup = { providerId: p.backup.id, model: "bot-backup/m" };
+
+  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup, openRouterOnly: true });
+  assert.equal(out.text, "reply from bot-backup/m");
+});
+
+test("backup: a backup that names the failed model, or the global fallback, is not tried twice", async () => {
+  const p = setup(exhaustedExcept());
+  const on = { providerId: p.primary.id, model: "m" };
+
+  await assert.rejects(p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot", backup: on }), Exhausted);
+  assert.equal(p.seen.length, 1);
+
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "other" });
+  await assert.rejects(p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot", backup: { providerId: p.backup.id, model: "other" } }), Exhausted);
+  assert.deepEqual(p.seen.slice(1).map((s) => s.model), ["m", "other"]);
+});
+
 test("fallback swap: a CLI that reports its usage limit hands over to the fallback", async () => {
   const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ is_error: true, result: "Claude AI usage limit reached" }), code: 0 });
   const p = setup(() => ({ status: 200 }), { claudeCommand });

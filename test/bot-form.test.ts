@@ -289,7 +289,7 @@ test("while a bot is being created its fields are locked, as the panel's are whi
 test("a create answers only the opening of the dialog that sent it, so a late answer cannot close or mark a new draft", () => {
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
   assert.match(open, /^async function openBotForm\(\) \{\s*const opening = \+\+botFormOpening;/, "each opening is counted");
-  assert.match(open, /const providers = await [^\n]*\n\s*if \(opening !== botFormOpening\) return;/, "a providers read from an opening since closed does not fill the new one");
+  assert.match(open, /const all = await [^\n]*\n\s*if \(opening !== botFormOpening\) return;/, "a providers read from an opening since closed does not fill the new one");
   assert.match(open, /catch \(err\) \{\s*if \(opening !== botFormOpening\) return;/, "nor put its error in it");
   assert.match(open, /dialogForm\.asked\+\+;[^\n]*\n\s*fillForm\(dialogForm, \[\]\);\s*dialogForm\.models\.replaceChildren\(\);/, "nor does a model list read, and the last opening's providers and models are cleared");
   const create = PAGE.slice(PAGE.indexOf("async function createBot"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function createBot")));
@@ -313,7 +313,7 @@ test("opening says Loading in the model hint, not the status line, so the centre
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
   assert.match(open, /setStatus\(dialogForm, ""\);[\s\S]*?dialogForm\.hint\.textContent = "Loading…";[\s\S]*showModal\(\)/);
   assert.doesNotMatch(open, /setStatus\(dialogForm, "Loading…"\)/);
-  assert.match(open, /if \(providers\.length === 0\) setStatus\(dialogForm, \["Add a provider first/, "the status line is only written when there is something to act on, so a late create result that landed meanwhile stays");
+  assert.match(open, /if \(all\.length === 0\) setStatus\(dialogForm, \["Add a provider first/, "the status line is only written when there is something to act on, so a late create result that landed meanwhile stays");
 });
 
 test("Creating shows on the button, not the status line, so clicking Create does not move the centred dialog under the pointer", () => {
@@ -435,4 +435,110 @@ test("a description stored with Windows line breaks is no edit when the panel sh
   assert.deepEqual(local(m.botChanges(stored, { ...stored, description: "one\ntwo\nthree" })), {});
   assert.deepEqual(local(m.botChanges(stored, { ...stored, description: "one\ntwo\nthree", name: "Scout" })), { name: "Scout" });
   assert.deepEqual(local(m.botChanges(stored, { ...stored, description: "one\ntwo" })), { description: "one\ntwo" });
+});
+
+type Provider = { id: string; name: string; kind: string; enabled: boolean; isDefault: boolean };
+type ModelRow = { id: string; name: string };
+/** The dialog's own opening and model loading, run as the page has them against a fake page: selects that keep their options, and a catalog the test answers by hand. */
+function dialog(providers: Provider[], catalogs: Record<string, Promise<ModelRow[]>>) {
+  const slice = (head: string) => PAGE.slice(PAGE.indexOf(head), PAGE.indexOf("\n}\n", PAGE.indexOf(head)) + 3);
+  const els: Record<string, any> = {};
+  const fake = (id: string) => (els[id] ??= { textContent: "", children: [] as unknown[], disabled: false, className: "", scrollTop: 0, reset() {}, showModal() {}, focus() {}, replaceChildren(...c: unknown[]) { this.children = c; } });
+  const select = {
+    options: [] as { text: string; value: string }[], _value: "", disabled: false,
+    replaceChildren(...o: { text: string; value: string }[]) { this.options = o; this._value = o[0]?.value ?? ""; },
+    get value() { return this._value; },
+    set value(v: string) { this._value = this.options.some((o) => o.value === v) ? v : ""; },
+  };
+  const models = { children: [] as { value: string }[], replaceChildren(...c: { value: string }[]) { this.children = c; } };
+  const form = { name: fake("bot-name"), provider: select, model: fake("bot-model"), models, hint: fake("bot-model-hint"), status: fake("bot-form-status"), asked: 0 };
+  const asked: string[] = [];
+  const ctx = {
+    botFormOpening: 0, newestBots: [], PROVIDER_LABEL: { openrouter: "OpenRouter" }, dialogForm: form,
+    $: fake, Option: class { text: string; value: string; constructor(text: string, value: string) { this.text = text; this.value = value; } },
+    el: (tag: string, props: Record<string, string>) => ({ tag, ...props }),
+    api: async (path: string) => {
+      if (path === "/api/providers") return { json: async () => providers };
+      const id = path.split("/")[3]!;
+      asked.push(id);
+      return { json: () => catalogs[id]! };
+    },
+    readBots: () => Promise.resolve([]), placeNewFace() {},
+  };
+  const api = runInNewContext(`${PAGE.match(/^const providerOption = .*$/m)![0]}\n${slice("function setStatus")}\n${slice("async function loadBotModels")}\n${slice("function fillForm")}\n${slice("async function openBotForm")}\n({ openBotForm, loadBotModels })`, ctx) as { openBotForm(): Promise<void>; loadBotModels(f: typeof form): Promise<void> };
+  return { ...api, form, els, asked, shownModels: () => models.children.map((o) => o.value) };
+}
+const P = (id: string, over: Partial<Provider> = {}): Provider => ({ id, name: id.toUpperCase(), kind: "openrouter", enabled: true, isDefault: false, ...over });
+const flush = () => new Promise((r) => setImmediate(r));
+
+test("the dialog offers only providers that are turned on and starts on the default", async () => {
+  const d = dialog([P("a"), P("b", { enabled: false }), P("c", { isDefault: true })], { a: Promise.resolve([]), c: Promise.resolve([]) });
+  await d.openBotForm();
+  assert.deepEqual(d.form.provider.options.map((o) => o.value), ["a", "c"], "b is off");
+  assert.equal(d.form.provider.value, "c", "the default is selected, not the first");
+  assert.deepEqual(d.asked, ["c"], "and its models are the ones read");
+  assert.equal(d.els["bot-submit"].disabled, false);
+});
+
+test("a default provider that is turned off is not offered, and the first one that is on is selected", async () => {
+  const d = dialog([P("a", { isDefault: true, enabled: false }), P("b")], { b: Promise.resolve([]) });
+  await d.openBotForm();
+  assert.deepEqual(d.form.provider.options.map((o) => o.value), ["b"]);
+  assert.equal(d.form.provider.value, "b");
+});
+
+test("with every provider turned off the dialog says so and cannot create, and with none it says to add one", async () => {
+  const off = dialog([P("a", { enabled: false })], {});
+  await off.openBotForm();
+  assert.match(off.form.status.children.join(""), /Every provider is turned off/);
+  assert.equal(off.els["bot-submit"].disabled, true);
+  assert.equal(off.form.provider.disabled, true);
+  const none = dialog([], {});
+  await none.openBotForm();
+  assert.match(String((none.form.status.children[0])), /Add a provider first/);
+  assert.equal(none.els["bot-submit"].disabled, true);
+});
+
+test("the model list is what the server returns, which leaves out hidden models, and the hint counts those", async () => {
+  const d = dialog([P("a", { isDefault: true })], { a: Promise.resolve([{ id: "m/one", name: "One" }, { id: "m/two", name: "Two" }]) });
+  await d.openBotForm();
+  await flush();
+  assert.deepEqual(d.shownModels(), ["m/one", "m/two"]);
+  assert.equal(d.form.hint.textContent, "2 models show. Pick one or type a name.");
+  const one = dialog([P("a")], { a: Promise.resolve([{ id: "m/one", name: "One" }]) });
+  await one.openBotForm();
+  await flush();
+  assert.equal(one.form.hint.textContent, "1 model shows. Pick one or type a name.");
+});
+
+test("a provider that shows no models, and a list that fails to load, both still say a name can be typed", async () => {
+  const empty = dialog([P("a")], { a: Promise.resolve([]) });
+  await empty.openBotForm();
+  await flush();
+  assert.equal(empty.form.hint.textContent, "This provider shows no models. Type a model name, or turn some on in Settings.");
+  const failed = dialog([P("a")], { a: Promise.reject(new Error("offline")) });
+  await failed.openBotForm();
+  await flush();
+  assert.equal(failed.form.hint.textContent, "Could not load the model list (offline). You can still type a model name.");
+  assert.deepEqual(failed.shownModels(), []);
+});
+
+test("a late model list for the previous provider does not replace the one for the provider now chosen", async () => {
+  const later = <T,>() => { let settle!: (v: T) => void; const p = new Promise<T>((s) => { settle = s; }); return { p, settle }; };
+  const slow = later<ModelRow[]>();
+  const fast = later<ModelRow[]>();
+  const d = dialog([P("a", { isDefault: true }), P("b")], { a: slow.p, b: fast.p });
+  await d.openBotForm(); // starts on a, whose list is slow
+  d.form.provider.value = "b";
+  const second = d.loadBotModels(d.form); // the person changes the provider
+  fast.settle([{ id: "b/only", name: "B" }]);
+  await second;
+  slow.settle([{ id: "a/old", name: "A" }, { id: "a/older", name: "A2" }]);
+  await flush();
+  assert.deepEqual(d.shownModels(), ["b/only"], "a's answer arrived last and was dropped");
+  assert.equal(d.form.hint.textContent, "1 model shows. Pick one or type a name.");
+});
+
+test("what the field holds goes with the bot as typed, whether it is listed, hidden or in no list", () => {
+  for (const typed of ["m/listed", "m/hidden-in-settings", "not/in-any-list"]) assert.equal(m.botBody({ ...FIELDS, model: typed }).model, typed);
 });

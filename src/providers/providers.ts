@@ -25,7 +25,7 @@ export type ProviderOptions = {
  * with every call, so switching a bot's model or provider needs no state here.
  *
  * A rate-limited OpenRouter request is retried inside the driver's `fetch`, waiting as the response headers
- * ask. When a provider is exhausted, `run` answers from the owner's fallback instead. Every failed call
+ * ask. When a provider is exhausted, `run` answers from the bot's backup, then the owner's fallback, instead. Every failed call
  * leaves one provider alert, whether or not the fallback saved the turn. What the failed call spent before it gave
  * up is added to the fallback's usage, or to its error's when the fallback fails too.
  */
@@ -105,33 +105,58 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
     setFallback: fallbacks.set,
 
     /**
-     * The selection's effort belongs to its model, so a fallback answers with its own default, never this one.
+     * The selection's effort belongs to its model, so a backup or fallback answers with its own default, never this one.
      * `at` names the bot the call runs for, and its job if one is running, so a failure's alert can say which.
-     * `openRouterOnly` is for a run whose tool limits only OpenRouter obeys: an OpenRouter call does not fall back
-     * to a CLI provider, because those drivers ignore the tool set. A CLI call already ignores it, so it keeps its
-     * fallback.
+     * `at.backup` is the bot's own backup model. When the model runs out of retries, the backup is tried first and
+     * the owner's fallback after it; a backup that also runs out of retries moves on to the fallback. Any other
+     * error stops the chain.
+     * `openRouterOnly` is for a run whose tool limits only OpenRouter obeys: an OpenRouter call does not try a CLI
+     * provider, backup or fallback, because those drivers ignore the tool set. A CLI call already ignores it, so it
+     * keeps both.
      */
-    async run(owner: OwnerId, selection: RunSelection, req: Omit<RunRequest, "model" | "effort">, at: RunFor & { openRouterOnly?: boolean }): Promise<RunResult> {
+    async run(
+      owner: OwnerId,
+      selection: RunSelection,
+      req: Omit<RunRequest, "model" | "effort">,
+      at: RunFor & { openRouterOnly?: boolean; backup?: ModelSelection | null },
+    ): Promise<RunResult> {
       if (selection.model.trim() === "") throw new Error("a model is required");
       try {
         return await runOn(owner, selection, req);
       } catch (err) {
-        let fallback = err instanceof Exhausted ? fallbacks.get(owner) : undefined;
         const kind = (id: ModelSelection["providerId"]) => vault.get(owner, id)?.kind;
-        if (fallback && at.openRouterOnly && kind(selection.providerId) === "openrouter" && kind(fallback.providerId) !== "openrouter") fallback = undefined;
-        if (!fallback || (fallback.providerId === selection.providerId && fallback.model === selection.model)) {
+        const hops: { on: ModelSelection; backup: boolean }[] = [];
+        if (err instanceof Exhausted) {
+          const fallback = fallbacks.get(owner);
+          for (const hop of [at.backup ? { on: at.backup, backup: true } : undefined, fallback ? { on: fallback, backup: false } : undefined]) {
+            if (!hop) continue;
+            if (at.openRouterOnly && kind(selection.providerId) === "openrouter" && kind(hop.on.providerId) !== "openrouter") continue;
+            if ([selection, ...hops.map((h) => h.on)].some((o) => o.providerId === hop.on.providerId && o.model === hop.on.model)) continue;
+            hops.push(hop);
+          }
+        }
+        if (hops.length === 0) {
           alert(owner, at, selection, err, req);
           throw err;
         }
-        try {
-          const result = await runOn(owner, fallback, req);
-          alert(owner, at, selection, err, req, { answeredBy: fallback });
-          return { ...result, usage: addUsage(spentBefore(err), result.usage) };
-        } catch (fallbackErr) {
-          alert(owner, at, selection, err, req, { fallback, fallbackFailed: true });
-          alert(owner, at, fallback, fallbackErr, req);
-          throw withSpent(fallbackErr, addUsage(spentBefore(err), spentBefore(fallbackErr)));
+        let spent = spentBefore(err);
+        const failed: { on: ModelSelection; err: unknown }[] = [];
+        for (const { on, backup } of hops) {
+          try {
+            const result = await runOn(owner, on, req);
+            alert(owner, at, selection, err, req, backup ? { answeredBy: on, via: "backup" } : { answeredBy: on });
+            for (const f of failed) alert(owner, at, f.on, f.err, req);
+            return { ...result, usage: addUsage(spent, result.usage) };
+          } catch (hopErr) {
+            failed.push({ on, err: hopErr });
+            spent = addUsage(spent, spentBefore(hopErr));
+            if (!(hopErr instanceof Exhausted)) break;
+          }
         }
+        const last = failed[failed.length - 1]!;
+        alert(owner, at, selection, err, req, { fallback: last.on, fallbackFailed: true });
+        for (const f of failed) alert(owner, at, f.on, f.err, req);
+        throw withSpent(last.err, spent);
       }
     },
   };

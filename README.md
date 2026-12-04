@@ -135,8 +135,8 @@ In `./data`, or the folder in `DEORBITAL_DATA_DIR`:
 
 | Path | What it is |
 | --- | --- |
-| `app.db` | Bots, chats, settings, memories, schedules, usage, the hash of your password, the sign-in sessions, and any [laptop records](#what-is-stored-for-how-long-and-what-leaves-the-machine) left from earlier versions. |
-| `vault.key` | The key that encrypts provider API keys, and any laptop screenshots and typeable secrets left from earlier versions. Not part of any backup or export. |
+| `app.db` | Bots, chats, settings, memories, schedules, usage, the hash of your password, and the sign-in sessions. |
+| `vault.key` | The key that encrypts provider API keys. Not part of any backup or export. |
 | `backups/` | Snapshots of `app.db`. |
 | `workspaces/` | One folder per bot, for its files. |
 | `skills/` | Your [skills](#skills-v3). |
@@ -177,7 +177,7 @@ Deorbital is for one person, and only that person can use the page and its API. 
 - **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It can also set the first password in place of the setup code, once Deorbital has started at least once so that `app.db` exists. It works while the server runs, and the setup code then stops working. Nothing is sent anywhere.
 - **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1` or `::1`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
 - **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count. For anything beyond your own machine, serve it over HTTPS and have the proxy set `X-Forwarded-Proto` to the real scheme (overwriting any value the client sent): over plain HTTP the setup code, your password and the session cookie cross the network in clear text. Browsers send a cookie to every port on the same host name, so run nothing you do not trust on another port of the host name you use for Deorbital.
-- **Backups and exports.** A backup of `app.db` holds the password hash and the sessions, and any laptop and pairing code hash from before laptops were removed. Restoring one brings back the password you had then, signs every browser out, deletes those pairing codes and marks every such laptop revoked. An export holds none of these, and no provider keys.
+- **Backups and exports.** A backup of `app.db` holds the password hash and the sessions. Restoring one brings back the password you had then and signs every browser out. An export holds neither, and no provider keys.
 - The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures.
 
 ## How a bot works
@@ -296,14 +296,11 @@ Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorb
 
 | What | Where | For how long |
 |---|---|---|
-| Screenshots a laptop sent after each action, before bots stopped using laptops | `app.db`, encrypted with the vault key (`vault.key`, kept out of backups) | No longer deleted after 7 days. They stay until a later version removes the laptop tables. |
-| Each action, the window it reached (id, title, class, program) and the approval card's details | `app.db`, in the activity log and the approvals table, not encrypted | As long as the rest of the activity log |
-| Secrets for `type_secret` | `app.db`, encrypted with the vault key | Settings no longer lists them, so they stay until a later version removes the laptop tables. |
-| Allowed apps | `app.db`, with the bot's settings | Until you delete the bot, or a later version removes the laptop tables. |
+| Each action a bot took on a laptop in earlier versions, the window it reached (id, title, class, program) and the approval card's details | `app.db`, in the activity log and the approvals table, not encrypted | As long as the rest of the activity log |
 
-Database backups (`DEORBITAL_BACKUP_HOURS`) copy `app.db`, so a screenshot stays in a backup until that backup is rotated out. It stays encrypted there. In versions before screenshots were encrypted, they were stored unencrypted. The upgrade that started encrypting them deleted those from `app.db`, but backups taken before that upgrade still hold them, so delete those backups. Removing pairing and the link deletes no screenshots.
+Laptops are gone. **Upgrading from a version that still had them permanently deletes the paired laptops, the typeable secrets and the stored screenshots from `app.db`, and this cannot be undone. Take a database backup first**: stop the server, then copy `app.db`, with any `app.db-wal` and `app.db-shm` beside it, to a safe place. The automatic snapshots may be taken after the upgrade has already run, so do not count on them. A backup taken before the upgrade still holds that data until it is rotated out, and restoring it brings the data back until the next start, which deletes it again. In versions before screenshots were encrypted they were stored unencrypted, so delete the backups taken before that.
 
-What leaves the server: laptop traffic has ended. Bots no longer act on a laptop's screen, and Deorbital no longer talks to laptops, so no screenshot, window title or secret goes to a model provider or a laptop. Old laptop actions stay in a bot's activity, so your signed-in browser still shows their summaries, which can name a typeable secret but never its value.
+What leaves the server: nothing about laptops. Bots no longer act on a laptop's screen and Deorbital no longer talks to laptops. Old laptop actions stay in a bot's activity, so your signed-in browser still shows their summaries, which can name a typeable secret but never its value.
 
 ## Wake on webhook (v3)
 

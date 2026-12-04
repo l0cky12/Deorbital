@@ -667,6 +667,24 @@ test("a provider turned off is still listed, and a bot already on it keeps its m
   assert.deepEqual([...(await res.text()).matchAll(/"type":"text","text":"([^"]*)"/g)].map((m) => m[1]), ["po", "ng"]);
 });
 
+test("a model hidden from the picker is not listed, but its id can still be typed as a bot's model", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const provider = (await addOpenRouter(base)).json;
+  const listed = async () => (await api(base, "GET", `/api/providers/${provider.id}/models`)).json.map((m: any) => m.id);
+  const all = await listed();
+  const hidden = all[0];
+  assert.ok(all.length > 1, "the stub lists several models");
+
+  assert.equal((await api(base, "PUT", `/api/providers/${provider.id}/visibility`, { model: hidden, shown: false })).status, 200);
+  assert.ok(!(await listed()).includes(hidden), "the picker and the new-bot dialog read this list, so the hidden model is gone from it");
+
+  const made = await api(base, "POST", "/api/bots", { name: "Typed", instructions: "x", providerId: provider.id, model: hidden });
+  assert.equal(made.status, 201, "typing the id still works");
+  assert.equal(made.json.model, hidden);
+  const odd = await api(base, "POST", "/api/bots", { name: "Odd", instructions: "x", providerId: provider.id, model: "not/in-any-list" });
+  assert.equal(odd.status, 201, "an id that is in no list is saved as typed");
+});
+
 test("an unexpected failure is a plain 500 that keeps its detail out of the response", async () => {
   const settings = createSettingsApi(stack);
   settings.listProviders = () => {
@@ -728,8 +746,9 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   // The Tool permissions screen is gone, so no row, section or link points at it.
   assert.doesNotMatch(got["/settings"]!.body, /Tool permissions|data-slug="permissions"|settings\/permissions|perm-rules/);
 
-  // The Add form is gone (#179), so the page holds no key field; #176 brings an Add button back.
-  assert.doesNotMatch(got["/settings"]!.body, /id="provider-(form|key|kind|add)"/);
+  // The Add provider dialog (#176) holds a masked key field, and the page never holds a key.
+  assert.match(got["/settings"]!.body, /<dialog id="add-provider"/);
+  assert.match(got["/settings"]!.body, /<input id="provider-key" type="password"/);
   assert.ok(!got["/settings"]!.body.includes(GOOD_KEY));
 
   // Each provider kind's icon is served as a PNG, byte for byte the file in src/web/icons.
@@ -757,10 +776,12 @@ test("Settings' Providers section is a grouped list that opens one page per prov
   assert.match(html, /\["On", found\.filter/);
   assert.match(html, /"\/api\/settings\/default-provider"/);
   assert.match(html, /"\/api\/providers\/" \+ p\.id, \{ enabled: on \}/);
-  // The per-provider Remove control and the Add form are gone from the page (#179); #176 brings an Add button back.
+  // The per-provider Remove control is gone (#179). Add provider (#176) is a button beside the search that opens a dialog and posts to the route.
   assert.doesNotMatch(html, /Click again to remove|send\("DELETE", "\/api\/providers\/" \+ p\.id\)/);
-  assert.doesNotMatch(html, /id="provider-form"|send\("POST", "\/api\/providers"|>Add a provider<|>Add provider</);
-  // The first-run steps still link to #provider-form, which now opens Providers.
+  assert.match(html, /<button id="provider-add-open" class="primary" type="button" aria-haspopup="dialog">Add provider<\/button>/);
+  assert.match(html, /send\("POST", "\/api\/providers", body\)/);
+  // The first-run steps still link to #provider-form, which no element has now, so it opens Providers.
+  assert.doesNotMatch(html, /id="provider-form"/);
   assert.match(html, /const MOVED = \{ "provider-form": "providers" \}/);
   // A row and a provider's page show the kind's icon, or the first letter.
   assert.match(html, /src: "\/icons\/" \+ p\.kind \+ "\.png"/);

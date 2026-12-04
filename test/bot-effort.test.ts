@@ -281,7 +281,7 @@ test("Codex gets the effort as a config override", async () => {
   assert.deepEqual(run.slice(0, 5), ["exec", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="ultra"']);
 });
 
-test("a fallback model answers with its own default, never the effort chosen for the bot's model", async () => {
+test("a backup or fallback model answers with its own default, never the effort chosen for the bot's model", async () => {
   const limited = createServer((_req, res) => res.writeHead(429, { "Retry-After": "3600" }).end("{}"));
   servers.push(limited);
   await new Promise<void>((r) => limited.listen(0, "127.0.0.1", r));
@@ -297,4 +297,9 @@ test("a fallback model answers with its own default, never the effort chosen for
   assert.equal(out.text, "claude answered");
   const run = cli.calls().find((a) => a[0] === "-p")!;
   assert.deepEqual(run.slice(run.indexOf("--model")), ["--model", "sonnet"]);
+
+  providers.setFallback(LOCAL_OWNER, null);
+  await providers.run(LOCAL_OWNER, { providerId: or.id, model: "a/b", effort: "high" }, { prompt: "hi" }, { botId: "b", backup: { providerId: backup.id, model: "opus" } });
+  const viaBackup = cli.calls().filter((a) => a[0] === "-p").at(-1)!;
+  assert.deepEqual(viaBackup.slice(viaBackup.indexOf("--model")), ["--model", "opus"], "a bot's own backup model gets no effort either");
 });

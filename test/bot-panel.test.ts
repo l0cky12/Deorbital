@@ -28,9 +28,9 @@ function section(open: string, close: string): string {
   return PAGE.slice(start, PAGE.indexOf(close, start));
 }
 
-test("the bot panel on the chat page asks for a name, a description under it, instructions, provider, model and a chat color group (radios, see bot-color.test.ts)", () => {
+test("the bot panel on the chat page asks for a name, a description under it, instructions, provider, model, a backup provider and model, and a chat color group (radios, see bot-color.test.ts)", () => {
   const ids = [...section('<aside id="bot-panel"', "</aside>").matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]);
-  assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model"]);
+  assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model", "panel-backup-provider", "panel-backup-model"]);
 });
 
 test("the panel has no tool or skill switches, and the page never asks for the tool or skill lists", () => {
@@ -151,4 +151,55 @@ test("the panel has a greyed Notify me row that says why it cannot be used yet, 
   const scripts = [...PAGE.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((x) => x[1]).join("\n");
   assert.ok(scripts.length > 10_000, "the page's script was found");
   assert.doesNotMatch(scripts, /panel-notify|panelNotify/, "no script reads, stores or sends anything for it");
+});
+
+type Fields = { name: string; description: string; instructions: string; providerId: string; model: string; color: string | null; backupProviderId?: string | null; backupModel?: string | null };
+/** The form block as the page has it, so the panel's change logic runs with no DOM. */
+function changes(): (stored: Fields, now: Fields) => Record<string, unknown> {
+  const start = PAGE.indexOf("// bot form model: start");
+  const end = PAGE.indexOf("// bot form model: end");
+  assert.ok(start > 0 && end > start, "the page marks its bot form model");
+  return runInNewContext(`${PAGE.slice(start, end)}\nbotChanges`) as (stored: Fields, now: Fields) => Record<string, unknown>;
+}
+
+const BOT: Fields = { name: "Scout", description: "", instructions: "", providerId: "p1", model: "sonnet", color: null, backupProviderId: null, backupModel: null };
+
+test("the panel offers a backup provider with None, then a backup model that waits until a provider is picked", () => {
+  const panel = section('<aside id="bot-panel"', "</aside>");
+  const provider = panel.match(/<select\b[^>]*\bid="panel-backup-provider"[^>]*>/)?.[0];
+  assert.ok(provider, "the panel has a backup provider select");
+  assert.doesNotMatch(provider, /\brequired\b/, "None is a valid choice");
+  const model = panel.match(/<input\b[^>]*\bid="panel-backup-model"[^>]*>/)?.[0];
+  assert.ok(model, "and a backup model field");
+  assert.match(model, /\bdisabled\b/, "off until a provider is picked");
+  assert.ok(panel.indexOf('id="panel-backup-provider"') > panel.indexOf('id="panel-model"'), "both sit under Model");
+  assert.ok(panel.indexOf('id="panel-backup-model"') < panel.indexOf('id="panel-files"'), "and above the Files row");
+  assert.match(PAGE, /new Option\("None", ""\)/, "the select starts with None, whose value is empty");
+});
+
+test("changing only the backup sends both backup fields, and leaves every other field out", () => {
+  const botChanges = changes();
+  assert.deepEqual(plain(botChanges(BOT, BOT)), {}, "a backup that is not touched is no edit");
+  assert.deepEqual(plain(botChanges(BOT, { ...BOT, backupProviderId: "p2", backupModel: " opus " })), { backupProviderId: "p2", backupModel: "opus" });
+  const stored = { ...BOT, backupProviderId: "p2", backupModel: "opus" };
+  assert.deepEqual(plain(botChanges(stored, { ...stored, backupModel: "haiku" })), { backupProviderId: "p2", backupModel: "haiku" }, "a new model alone still sends the pair");
+  assert.deepEqual(plain(botChanges(stored, { ...stored, backupProviderId: "p3" })), { backupProviderId: "p3", backupModel: "opus" });
+});
+
+test("choosing None and saving sends both backup fields as null, and None on a bot with no backup is no edit", () => {
+  const botChanges = changes();
+  const stored = { ...BOT, backupProviderId: "p2", backupModel: "opus" };
+  assert.deepEqual(plain(botChanges(stored, { ...stored, backupProviderId: null, backupModel: null })), { backupProviderId: null, backupModel: null });
+  assert.deepEqual(plain(botChanges(BOT, { ...BOT, backupProviderId: null, backupModel: null })), {});
+  const { backupProviderId: _p, backupModel: _m, ...noBackup } = BOT;
+  assert.deepEqual(plain(botChanges(BOT, noBackup)), {}, "the New bot dialog has no backup fields, so they never reach a request");
+});
+
+test("the panel reads the backup from the bot, shows it after Save, and a changed backup counts for Save like any field", () => {
+  const script = PAGE.slice(PAGE.lastIndexOf("<script"));
+  assert.match(script, /fillBackup\(backupForm, providers, stored\)/, "opening the panel fills the backup from the bot");
+  assert.match(script, /backupForm\.provider\.value = backupId;\s*\n\s*backupForm\.model\.value = bot\.backupModel \?\? ""/, "Save shows the backup the server answered with");
+  assert.match(script, /backupForm\.provider\.addEventListener\("change"[\s\S]*?syncPanelSave\(\)/, "picking a backup provider wakes Save");
+  assert.match(script, /\$\("panel-form"\)\.addEventListener\("input", syncPanelSave\)/, "typing a backup model does too");
+  assert.match(script, /backupProviderId: f\.backup\.provider\.value \|\| null/, "None reads as null");
 });
