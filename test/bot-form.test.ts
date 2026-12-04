@@ -142,6 +142,17 @@ test("opening says Loading in the model hint, not the status line, so the centre
   assert.match(open, /if \(providers\.length === 0\) setStatus\(dialogForm, \["Add a provider first/, "the status line is only written when there is something to act on, so a late create result that landed meanwhile stays");
 });
 
+test("Creating shows on the button, not the status line, so clicking Create does not move the centred dialog under the pointer", () => {
+  const create = PAGE.slice(PAGE.indexOf("async function createBot"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function createBot")));
+  assert.doesNotMatch(create, /Creating/);
+  const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
+  assert.match(submit, /setStatus\(dialogForm, ""\);\s*\$\("bot-submit"\)\.textContent = "Creating…";/, "a retry also clears the last error");
+  assert.match(submit, /catch \(err\) \{[\s\S]*\$\("bot-submit"\)\.textContent = "Create bot";/, "a failure puts the label back");
+  const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
+  assert.match(open, /\$\("bot-submit"\)\.textContent = "Create bot";/, "so does the next opening, after a create that worked");
+  assert.match(PAGE, /<button id="bot-submit" class="primary" type="submit">Create bot<\/button>/);
+});
+
 test("the model hint keeps two lines of room, so the dialog does not move when the model list arrives", () => {
   assert.match(PAGE, /\n  #bot-model-hint \{ min-height: 2lh; \}/);
   assert.match(PAGE, /@media \(max-width: 479\.98px\) \{[^@]*?#bot-model-hint \{ min-height: 0; \}/, "on a phone, where the dialog fills the window, it takes only the line it needs");

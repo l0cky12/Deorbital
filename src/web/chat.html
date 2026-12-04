@@ -2086,6 +2086,7 @@ async function openBotForm() {
   fillForm(dialogForm, []);
   dialogForm.models.replaceChildren();
   dialogForm.hint.textContent = "Loading…";
+  $("bot-submit").textContent = "Create bot";
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();
   $("bot-scroll").scrollTop = 0;
@@ -2121,12 +2122,11 @@ for (const icon of document.querySelectorAll(".combo > .i")) {
   });
 }
 /** Says how a create went. While a newer draft is open the dialog covers the toast, so it goes in the dialog, on its own line: the
- *  draft's status line is the draft's own ("Creating…", the add-a-provider link). */
+ *  draft's status line is the draft's own (its error, the add-a-provider link). */
 const tellCreate = (text, kind) => ($("bot-dialog").open ? setStatus({ status: $("bot-form-earlier") }, text, kind) : toast(text));
 /** Which opening of the new-bot dialog is showing. A create answers only the opening that sent it, not a new draft opened since. */
 let botFormOpening = 0;
 async function createBot(fields, opening) {
-  setStatus(dialogForm, "Creating…");
   const bot = await (await postJson("/api/bots", botBody(fields))).json();
   if (opening === botFormOpening) {
     $("bot-dialog").close();
@@ -2140,6 +2140,9 @@ $("bot-form").addEventListener("submit", async (e) => {
   const opening = botFormOpening;
   const fields = fieldsOf(dialogForm);
   const had = document.activeElement; // locking the fields drops focus; a failed create gives it back, to fix the name for one
+  // The wait shows on the button: a line in the status would grow the centred dialog and move it under the pointer.
+  setStatus(dialogForm, "");
+  $("bot-submit").textContent = "Creating…";
   $("bot-submit").disabled = true;
   $("bot-fields").disabled = true; // an edit made while this creates would not be in the bot, though the preview would show it
   try {
@@ -2148,6 +2151,7 @@ $("bot-form").addEventListener("submit", async (e) => {
     if (opening !== botFormOpening || !$("bot-dialog").open) return tellCreate("Could not create " + fields.name + ": " + err.message, "error");
     $("bot-fields").disabled = false;
     setStatus(dialogForm, err.message, "error");
+    $("bot-submit").textContent = "Create bot";
     $("bot-submit").disabled = false;
     had.focus();
   }
