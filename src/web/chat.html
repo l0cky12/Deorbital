@@ -2037,7 +2037,7 @@ const placeNewFace = (n) => {
   $("bot-face").replaceChildren(face(newBotAt, pickedColor()));
 };
 // bot list reads: start
-/** Reads can come back in any order. Each one is passed to `use` only if no read started after it has been already. */
+/** Reads can come back in any order. Each answer goes to `use` unless a read started after it has already been used. */
 function newestWins(read, use) {
   let started = 0;
   let used = 0;
