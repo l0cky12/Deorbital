@@ -13,6 +13,8 @@ import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { listActivity } from "../src/activity/log.ts";
 import { createMemories, MAX_BOT_CHARS, MAX_ENTRY_CHARS, MemoryError, RECALL_BUDGET_CHARS, RECALL_LIMIT } from "../src/memory/memory.ts";
 import { migrate } from "../src/db/migrate.ts";
+import { setRule } from "../src/approvals/approvals.ts";
+import { renderRecall } from "../src/memory/memory.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -224,7 +226,10 @@ test("search syntax typed by a person is searched for, never run, and never thro
     assert.doesNotThrow(() => memories.recall(LOCAL_OWNER, bot.id, text), text);
   }
   assert.equal(memories.list(LOCAL_OWNER, bot.id, { query: "near and" }).length, 1, "the words AND and NEAR are words");
-  assert.equal(memories.list(LOCAL_OWNER, bot.id).length, 1, "and nothing was dropped");
+  memories.add(LOCAL_OWNER, bot.id, "Dessert: cr\u00e8me br\u00fbl\u00e9e");
+  assert.equal(memories.list(LOCAL_OWNER, bot.id, { query: "cre\u0300me" }).length, 1, "accents typed as base letter plus mark find the same note");
+  assert.equal(memories.recall(LOCAL_OWNER, bot.id, "I love Cre\u0300me brul\u00e9e").length, 1);
+  assert.equal(memories.list(LOCAL_OWNER, bot.id).length, 2, "and nothing was dropped");
 });
 
 test("recall keeps at most five notes and about 1500 characters, and cuts a lone long note to fit", () => {
@@ -235,6 +240,12 @@ test("recall keeps at most five notes and about 1500 characters, and cuts a lone
   assert.ok(kept.length <= RECALL_LIMIT);
   assert.ok(kept.reduce((n, m) => n + m.content.length, 0) <= RECALL_BUDGET_CHARS);
   assert.equal(kept.length, 3, "three whole notes fit, a fourth would not");
+  const body = (notes: typeof kept) => renderRecall(notes).split("\n").slice(2).join("\n");
+  assert.ok(body(kept).length <= RECALL_BUDGET_CHARS, "the budget counts what the block holds, bullets included");
+
+  const lines = mk("Lines");
+  memories.add(LOCAL_OWNER, lines.id, `delta ${"a\nb\n".repeat(450)}`);
+  assert.ok(body(memories.recall(LOCAL_OWNER, lines.id, "delta")).length <= RECALL_BUDGET_CHARS, "a note with many line breaks still fits");
 
   const few = mk("B");
   for (let i = 0; i < 8; i++) memories.add(LOCAL_OWNER, few.id, `beta ${i}`);
@@ -243,7 +254,7 @@ test("recall keeps at most five notes and about 1500 characters, and cuts a lone
   const long = mk("C");
   memories.add(LOCAL_OWNER, long.id, "gamma ".repeat(330));
   const [only] = memories.recall(LOCAL_OWNER, long.id, "gamma");
-  assert.ok(only!.content.length <= RECALL_BUDGET_CHARS && only!.content.endsWith("…"));
+  assert.ok(body([only!]).length <= RECALL_BUDGET_CHARS && only!.content.endsWith("…"));
   assert.equal(memories.list(LOCAL_OWNER, long.id)[0]!.content.length, 1979, "the stored note is whole");
 });
 
@@ -265,6 +276,46 @@ test("a new chat gets the notes that match its first message, under Relevant mem
 
   await chat.send(LOCAL_OWNER, conv.id, "Thanks, and what about treats?");
   assert.match(seenPrompt(seen[1]!), /dog is called Biscuit/, "a later turn keeps what the chat started with");
+});
+
+test("an edit shows in the chat's next turn, but the search still uses the chat's first message", async () => {
+  const { base, seen } = await stubOpenRouter(() => ({ role: "assistant", content: "ok" }));
+  const { mk, memories, chat } = setup(["memory"], base);
+  const bot = mk("A");
+  const note = memories.add(LOCAL_OWNER, bot.id, "Biscuit eats salmon");
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  await chat.send(LOCAL_OWNER, conv.id, "Feed Biscuit?");
+  memories.update(LOCAL_OWNER, note.id, "Biscuit eats chicken");
+  await chat.send(LOCAL_OWNER, conv.id, "Anything about water bowls?");
+  assert.match(seenPrompt(seen[1]!), /Biscuit eats chicken/);
+  assert.doesNotMatch(seenPrompt(seen[1]!), /salmon/);
+});
+
+test("recall waits for what the memory tool would wait for: no notes for a run someone else's message started, or under an approval or block rule", async () => {
+  const { base, seen } = await stubOpenRouter(() => ({ role: "assistant", content: "ok" }));
+  const { db, mk, memories, chat } = setup(["memory"], base);
+  const bot = mk("A");
+  memories.add(LOCAL_OWNER, bot.id, "The vault code is swordfish");
+  const ask = (source?: "chat" | "schedule" | "wake" | "watch" | "trigger" | "handoff") => chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "vault code?", { source });
+  await ask("wake");
+  await ask("watch");
+  await ask("trigger");
+  await ask("handoff");
+  for (const w of seen) assert.doesNotMatch(seenPrompt(w), /swordfish/, "an outside message cannot pull the notes out unapproved");
+  await ask("chat");
+  await ask("schedule");
+  assert.match(seenPrompt(seen.at(-2)!), /swordfish/);
+  assert.match(seenPrompt(seen.at(-1)!), /swordfish/);
+
+  const before = seen.length;
+  setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "memory", rule: "approval" });
+  await ask();
+  setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "memory", rule: "block" });
+  await ask();
+  for (const w of seen.slice(before)) assert.doesNotMatch(seenPrompt(w), /swordfish/);
+  setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "memory", rule: "allow" });
+  await ask();
+  assert.match(seenPrompt(seen.at(-1)!), /swordfish/, "an explicit allow recalls");
 });
 
 test("nothing is added to the prompt when no note matches, when the chat has memory off, or when the bot cannot use memory", async () => {

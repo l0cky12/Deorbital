@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { asksForEveryTool, type RunSource } from "../approvals/approvals.ts";
+import { asksForEveryTool, listRules, type RunSource } from "../approvals/approvals.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
@@ -112,11 +112,15 @@ export function createChat(
 
   /**
    * The notes this bot saved that best match the chat's first message, as a prompt block. A turn later in the chat
-   * searches with that same first message, so the chat keeps the notes it started with. "" when the chat has memory
-   * off, the bot has no memory tool, or nothing matches.
+   * searches with that same first message, so an edit or a delete shows in the chat's next turn. Reading the notes here
+   * skips the memory tool's approval, so it is left out wherever a call to that tool would need an answer: a run whose message
+   * someone else wrote, or a bot whose memory rule is not allow. "" as well when the chat has memory off, the bot has no
+   * memory tool, or nothing matches.
    */
-  function recalled(owner: OwnerId, bot: { id: BotId; tools: readonly string[] }, memory: boolean, history: Message[], user: Message): string {
-    if (!memories || !memory || !bot.tools.includes("memory")) return "";
+  function recalled(owner: OwnerId, bot: { id: BotId; tools: readonly string[] }, turn: { memory: boolean; source: RunSource }, history: Message[], user: Message): string {
+    if (!memories || !turn.memory || !bot.tools.includes("memory") || asksForEveryTool(turn.source)) return "";
+    const rule = listRules(db, { ownerId: owner, botId: bot.id }).get("memory");
+    if (rule === "approval" || rule === "block") return "";
     const first = history.find((m) => m.role === "user") ?? user;
     return renderRecall(memories.recall(owner, bot.id, first.content));
   }
@@ -195,7 +199,7 @@ export function createChat(
       let text: string;
       try {
         const reply = await providers.run(owner, { ...bot.selection, effort: bot.effort }, {
-          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), recalled(owner, bot, memory, history, user)),
+          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), recalled(owner, bot, { memory, source: opts.source ?? "chat" }, history, user)),
           cwd: bot.workspacePath,
           signal,
           onText: (chunk) => {

@@ -118,6 +118,7 @@
   .mem-edit-foot .count { flex: 1 1 8rem; margin: 0; }
   .mem-edit .status { margin: 0; }
   #mem-count { margin: 8px 0 0; }
+  .intro + .card { margin-top: 16px; }
 
   /* Providers: a grouped list that opens one page per provider. A provider shows its official icon, or its first letter when there is none. */
   #provider-search, #model-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: 12px; background: var(--surface); }
@@ -1782,6 +1783,8 @@ document.addEventListener("visibilitychange", () => {
 $("mem-bot").addEventListener("change", () => {
   memState.botId = $("mem-bot").value;
   say($("mem-status"), "");
+  $("mem-count").textContent = "";
+  $("mem-list").replaceChildren(empty("Loading…")); // the last bot's notes must not stay on screen, with Delete, while this bot's load
   loadMemories();
 });
 $("mem-search").addEventListener("input", () => {
