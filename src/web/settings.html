@@ -41,6 +41,8 @@
   .nav-row { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 8px; }
   #nav-none { margin: 0; padding: 0 8px; }
   .side-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; }
+  #side > .status { margin: 0; }
+  #side > .status:empty { display: none; }
   .update { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-top: auto; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 20px; text-decoration: none; }
   .update[hidden] { display: none; }
   .update .i { color: var(--accent); }
@@ -285,7 +287,6 @@
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
-  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
@@ -302,7 +303,6 @@
   <div id="nav-groups">
     <div class="group"><p class="group-label" id="g-you">You</p><ul class="nav-list" aria-labelledby="g-you">
       <li><a class="nav-row" href="#/settings/appearance" data-slug="appearance"><svg class="i" aria-hidden="true"><use href="#i-contrast"/></svg>Appearance</a></li>
-      <li hidden><a class="nav-row" href="#/settings/account" data-slug="account"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Account</a></li>
     </ul></div>
     <div class="group"><p class="group-label" id="g-models">Models</p><ul class="nav-list" aria-labelledby="g-models">
       <li><a class="nav-row" href="#/settings/providers" data-slug="providers"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg>Providers</a></li>
@@ -314,8 +314,10 @@
   </div>
   <p id="nav-none" role="status" hidden></p>
   <a id="update" class="update" href="#" target="_blank" rel="noopener noreferrer" hidden><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><span id="update-text">New version available</span></a>
+  <p id="sign-out-status" class="status" role="status"></p>
   <div class="side-foot">
     <span class="brand"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>Deorbital</span>
+    <button id="sign-out" class="quiet" type="button" hidden>Sign out</button>
   </div>
 </nav>
 <div id="scrim" hidden></div>
@@ -360,24 +362,6 @@
     <template id="mini"><span class="mini" aria-hidden="true"><span class="mini-side"><span class="mini-row on"><span class="mini-dot b1"></span><span class="mini-bar"></span></span><span class="mini-row"><span class="mini-dot b7"></span><span class="mini-bar"></span></span><span class="mini-row"><span class="mini-dot b4"></span><span class="mini-bar"></span></span></span><span class="mini-main"><span class="mini-line"></span><span class="mini-line short"></span><span class="mini-bubble"></span><span class="mini-line late"></span><span class="mini-line short late"></span><span class="mini-box"></span></span></span></template>
     <p id="look-status" class="status" role="status"></p>
     <p id="theme-help" class="card-note">System follows your device's light or dark setting and switches when it does. The choice is saved in this browser, so another browser or the desktop app keeps its own.</p>
-  </section>
-
-  <section class="sec" id="account" data-slug="account" data-sign-in data-words="sign out log out session sessions devices password login" aria-labelledby="account-title" hidden>
-    <h1 id="account-title" tabindex="-1">Account</h1>
-    <p class="intro">This browser stays signed in for 30 days.</p>
-    <h2 class="card-label">Sessions</h2>
-    <div class="card">
-      <div class="set">
-        <div class="set-name"><span>This browser</span><p class="help">Signs out here only.</p></div>
-        <button id="sign-out" type="button">Sign out</button>
-      </div>
-      <div class="set">
-        <div class="set-name"><span>All devices</span><p class="help">Ends every session, this one too.</p></div>
-        <button id="sign-out-all" class="danger" type="button">Sign out of all devices</button>
-      </div>
-    </div>
-    <p id="account-status" class="status" role="status"></p>
-    <p class="card-note">To change your password, run <code>npm run reset-password</code> in the Deorbital folder.</p>
   </section>
 
   <section class="sec" data-slug="providers" data-words="openrouter claude codex cli api key login models model default on off turn enable disable show hide" aria-labelledby="providers-title" hidden>
@@ -580,14 +564,8 @@ const SECTIONS = [...document.querySelectorAll("section[data-slug]")].map((secti
 });
 const bySlug = new Map(SECTIONS.map((s) => [s.slug, s]));
 let current = null;
-/** Account is offered only when this install asks for a sign-in, which the server says after the page loads. */
-let signInRequired = false;
-const offered = (s) => signInRequired || !s.section.hasAttribute("data-sign-in");
-const authStatus = api("/api/auth/status").then((res) => res.json()).then((s) => {
-  signInRequired = Boolean(s.signInRequired);
-  bySlug.get("account").link.parentElement.hidden = !signInRequired;
-  filterNav();
-}).catch(() => {});
+/** Sign out is in the footer only when this install asks for a sign-in, which the server says after the page loads. */
+api("/api/auth/status").then((res) => res.json()).then((s) => { $("sign-out").hidden = !s.signInRequired; }).catch(() => {});
 
 // settings route: start
 /** The section plain Settings and every address it does not know open. */
@@ -597,10 +575,9 @@ const MOVED = { "provider-form": "providers" };
 /**
  * `#/settings/<slug>` names a section, and `#/settings/providers/<id>` one provider's page. An older `#<element-id>`
  * link opens the section that holds that element, or the one in `MOVED`. Anything else opens `DEFAULT_SECTION`.
- * `has(slug)`: the page has that section. `offered(slug)`: this install shows it. `holder(id)`: the slug of the section
- * holding that element, or null.
+ * `has(slug)`: the page has that section. `holder(id)`: the slug of the section holding that element, or null.
  */
-function pickRoute(hash, { has, offered, holder }) {
+function pickRoute(hash, { has, holder }) {
   const m = /^#\/settings\/([a-z]+)(?:\/([0-9a-f-]{36}))?$/.exec(hash);
   let asked = m && (!m[2] || m[1] === "providers") ? m[1] : null; // only Providers has a page below it
   let id = null;
@@ -611,15 +588,13 @@ function pickRoute(hash, { has, offered, holder }) {
     asked = held || (Object.hasOwn(MOVED, wanted) ? MOVED[wanted] : null);
     if (held) id = wanted;
   }
-  if (asked && has(asked) && offered(asked)) return { slug: asked, id, provider: (m && m[2]) || null };
-  // `held`: a section this install may not offer, such as Account before the server says a sign-in is asked for
-  return { slug: DEFAULT_SECTION, id: null, provider: null, unknown: hash.length > 1, held: Boolean(asked && has(asked)) };
+  if (asked && has(asked)) return { slug: asked, id, provider: (m && m[2]) || null };
+  return { slug: DEFAULT_SECTION, id: null, provider: null, unknown: hash.length > 1 };
 }
 // settings route: end
 function route(hash) {
   const picked = pickRoute(hash, {
     has: (slug) => bySlug.has(slug),
-    offered: (slug) => offered(bySlug.get(slug)),
     holder: (id) => document.getElementById(id)?.closest("section[data-slug]")?.dataset.slug ?? null,
   });
   return { ...picked, target: picked.id && document.getElementById(picked.id) };
@@ -688,7 +663,7 @@ function filterNav() {
   const words = $("nav-search").value.toLowerCase().split(/\s+/).filter(Boolean);
   let shown = 0;
   for (const s of SECTIONS) {
-    const match = offered(s) && words.every((w) => s.words.includes(w));
+    const match = words.every((w) => s.words.includes(w));
     s.link.parentElement.hidden = !match;
     if (match) shown++;
   }
@@ -1471,23 +1446,20 @@ function openFromAddress() {
   if (target || unknown) history.replaceState(null, "", "#/settings/" + slug + (provider ? "/" + provider : ""));
   if (target) target.scrollIntoView({ block: "start" });
 }
-if (route(location.hash).held) authStatus.then(openFromAddress);
-else openFromAddress();
+openFromAddress();
 
-// ---------- account
+// ---------- sign out
 
-async function signOut(button, path) {
-  button.disabled = true;
+$("sign-out").addEventListener("click", async () => {
+  $("sign-out").disabled = true;
   try {
-    await api(path, { method: "POST" });
+    await api("/api/auth/logout", { method: "POST" });
     location.replace("/login");
   } catch (err) {
-    say($("account-status"), "Could not sign out: " + err.message, "error");
-    button.disabled = false;
+    say($("sign-out-status"), "Could not sign out: " + err.message, "error");
+    $("sign-out").disabled = false;
   }
-}
-$("sign-out").addEventListener("click", () => signOut($("sign-out"), "/api/auth/logout"));
-confirmClick($("sign-out-all"), "Click again to sign out everywhere", () => signOut($("sign-out-all"), "/api/auth/logout-all"));
+});
 
 syncFallbackSave();
 
