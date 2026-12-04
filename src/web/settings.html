@@ -63,12 +63,10 @@
 
   /* A setting is its name (and any help) on the left and its control on the right, until the card is too narrow. */
   .set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 18rem); align-items: center; gap: 8px 24px; padding: 12px 16px; }
-  .set.wide { grid-template-columns: minmax(0, 1fr); }
   .set-name { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
   .set > :is(input:not([type="checkbox"]), select, textarea, .select) { width: 100%; }
   .set > :is(button, .btn, [role="switch"]) { justify-self: end; }
   .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .set.wide .help { max-width: none; }
   .select { position: relative; display: block; min-width: 0; }
   .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; }
   .select > .i { position: absolute; top: 50%; right: 12px; translate: 0 -50%; pointer-events: none; }
@@ -103,16 +101,10 @@
   .rows > li.editing textarea { width: 100%; min-height: 4lh; resize: vertical; }
   .rows > li.editing .row-actions { justify-content: flex-end; }
   .rows .select { flex: none; width: 18rem; max-width: 100%; margin-left: auto; }
-  #dev-list .row-main { flex-basis: 16rem; }
   .rows > li > .client-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
   .client-id > input { flex: 1 1 14rem; }
   .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
   .badge.error { background: var(--error-bg); color: var(--error-text); }
-  /* The one-time secret waits on the person, so it takes the waiting look, like the unsaved-edit bar. */
-  .card.reveal { margin-top: 24px; background: var(--accent-soft); border-color: var(--accent); }
-  .reveal .help { color: var(--text); }
-  .reveal code { overflow-wrap: anywhere; }
-  .pair-code { margin: 0; font-family: var(--mono); font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: .12em; }
   .row-actions .danger { margin-left: 12px; }
 
   /* Providers: a grouped list that opens one page per provider. A provider shows its official icon, or its first letter when there is none. */
@@ -275,7 +267,6 @@
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/></symbol>
   <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
@@ -292,7 +283,6 @@
     <div class="group"><p class="group-label" id="g-you">You</p><ul class="nav-list" aria-labelledby="g-you">
       <li><a class="nav-row" href="#/settings/appearance" data-slug="appearance"><svg class="i" aria-hidden="true"><use href="#i-contrast"/></svg>Appearance</a></li>
       <li hidden><a class="nav-row" href="#/settings/account" data-slug="account"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Account</a></li>
-      <li><a class="nav-row" href="#/settings/devices" data-slug="devices"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg>Devices</a></li>
     </ul></div>
     <div class="group"><p class="group-label" id="g-models">Models</p><ul class="nav-list" aria-labelledby="g-models">
       <li><a class="nav-row" href="#/settings/providers" data-slug="providers"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg>Providers</a></li>
@@ -466,48 +456,6 @@
     <p class="card-note">Servers in <code>mcp.json</code> are not listed here. A sign-in is stored encrypted, and this page never shows it.</p>
   </section>
 
-  <section class="sec" data-slug="devices" data-words="laptop laptops pair pairing code client revoke rename computer check connected stop kill switch secret secrets password screenshots" aria-labelledby="dev-title" hidden>
-    <h1 id="dev-title" tabindex="-1">Devices</h1>
-    <p class="intro">Laptops paired with Deorbital. To pair one, press Pair a laptop and enter the code in the Deorbital client on that laptop. The code works once, for 10 minutes.</p>
-    <h2 class="card-label" id="dev-label">Paired laptops</h2>
-    <div class="card"><ul id="dev-list" class="rows" aria-labelledby="dev-label"><li class="empty-note">Loading…</li></ul></div>
-    <div id="dev-code" class="card reveal" hidden role="status">
-      <div class="set wide">
-        <div class="set-name"><span>Enter this code on the laptop</span><p id="dev-code-expiry" class="help"></p></div>
-        <p id="dev-code-text" class="pair-code"></p>
-      </div>
-      <div class="card-foot"><button id="dev-code-done" class="primary" type="button">Done</button></div>
-    </div>
-    <p id="dev-status" class="status" role="status"></p>
-    <div class="card">
-      <div class="set status-row">
-        <div class="set-name"><span>Pair a laptop</span><p class="help">Pairing a new laptop ends any earlier code.</p></div>
-        <button id="dev-pair" class="primary" type="button">Pair a laptop</button>
-      </div>
-      <div class="set status-row">
-        <div class="set-name"><span>Stop everything</span><p class="help">Works on the first click. Drops the actions in flight and waiting, denies requests to use a laptop that wait for your approval, and tells each connected laptop to stop.</p></div>
-        <button id="dev-stop" class="danger" type="button">Stop everything</button>
-      </div>
-    </div>
-    <p class="card-note">Check asks a connected laptop to answer. Revoke cuts a laptop off at once. It stays in the list as revoked.</p>
-    <h2 class="card-label" id="sec-label">Secrets a bot can type</h2>
-    <div class="card"><ul id="sec-list" class="rows" aria-labelledby="sec-label"><li class="empty-note">Loading…</li></ul></div>
-    <form id="sec-form" class="card">
-      <div class="set">
-        <div class="set-name"><label for="sec-name">Name</label><p class="help">What the bot calls it, such as <code>bank login</code>. The bot sees only names.</p></div>
-        <input id="sec-name" required maxlength="60" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="set">
-        <div class="set-name"><label for="sec-value">Value</label><p class="help">Stored encrypted and never shown again. A secret with the same name is replaced.</p></div>
-        <input id="sec-value" type="password" required maxlength="2000" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="card-foot">
-        <p id="sec-status" class="status" role="status"></p>
-        <button class="primary" type="submit">Save secret</button>
-      </div>
-    </form>
-    <p class="card-note">When a bot asks to type a secret, the card names it and the window it goes to. Once you approve, Deorbital sends the value straight to the laptop. It never reaches the model, the activity log or the approval card.</p>
-  </section>
 </main>
 </div>
 <script>
@@ -1215,175 +1163,6 @@ $("fallback-form").addEventListener("submit", (e) => {
 $("fallback-off").addEventListener("click", () =>
   changeFallback(() => send("DELETE", "/api/fallback"), "Turning off…", "Turned off. Bots no longer try another model."));
 
-// ---------- devices
-
-const listDevices = async () => (await (await api("/api/devices")).json()).devices;
-/** Counts presses of Stop everything, so a check it cancelled leaves the stop's report on screen. */
-let stops = 0;
-
-async function loadDevices() {
-  const devices = await listDevices();
-  if (devices.length === 0) return $("dev-list").replaceChildren(empty("No laptop is paired yet. Press Pair a laptop to pair one."));
-  $("dev-list").replaceChildren(...devices.map((d) => {
-    const active = d.status === "active";
-    const seen = d.lastSeenAt ? "last seen " + when(d.lastSeenAt) : "not seen yet";
-    const rename = el("button", { type: "button", className: "quiet", textContent: "Rename" });
-    const li = row(el("strong", { textContent: d.name }),
-      [el("span", { textContent: d.platform }), el("span", { className: "badge" + (active ? " ok" : ""), textContent: active ? "Active" : "Revoked" }),
-        ...(active ? [el("span", { className: "badge" + (d.connection ? " ok" : ""), textContent: d.connection ? "Connected" : "Not connected" })] : []),
-        ...(active && d.connection ? [el("span", { textContent: "Screen " + d.connection.screen.width + " × " + d.connection.screen.height + (d.connection.scale ? " at " + Math.round(d.connection.scale * 100) + "%" : "") })] : [])],
-      rename);
-    li.querySelector(".row-main").append(el("span", { className: "row-meta", textContent: "Paired " + when(d.createdAt) + ", " + seen + (active ? "." : ". Revoked " + when(d.revokedAt) + ".") }));
-    rename.addEventListener("click", () => renameDevice(li, d));
-    if (active) {
-      const check = el("button", { type: "button", className: "quiet", textContent: "Check" });
-      check.addEventListener("click", async () => {
-        const stopsBefore = stops;
-        check.disabled = true;
-        say($("dev-status"), "Asking " + d.name + " to answer…");
-        try {
-          const { ms } = await (await send("POST", "/api/devices/" + d.id + "/ping")).json();
-          say($("dev-status"), d.name + " answered in " + ms + " ms.", "ok");
-        } catch (err) {
-          if (stops === stopsBefore) say($("dev-status"), d.name + ": " + err.message, "error");
-        }
-        await loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
-      });
-      li.querySelector(".row-actions").prepend(check);
-      const revoke = el("button", { type: "button", className: "danger", textContent: "Revoke" });
-      confirmClick(revoke, "Click again to revoke", async () => {
-        try {
-          await send("POST", "/api/devices/" + d.id + "/revoke");
-          say($("dev-status"), "Revoked " + d.name + ". It can no longer connect.", "ok");
-        } catch (err) {
-          say($("dev-status"), err.message, "error");
-        }
-        await loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
-      });
-      li.querySelector(".row-actions").append(revoke);
-    }
-    return li;
-  }));
-}
-
-function renameDevice(row, d) {
-  const box = el("input", { value: d.name, maxLength: 80, ariaLabel: "Name for " + d.name });
-  const save = el("button", { type: "button", className: "primary", textContent: "Save" });
-  const cancel = el("button", { type: "button", className: "quiet", textContent: "Cancel" });
-  const reload = () => loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
-  save.addEventListener("click", async () => {
-    save.disabled = true;
-    try {
-      await send("PATCH", "/api/devices/" + d.id, { name: box.value });
-      say($("dev-status"), "Renamed.", "ok");
-      await reload();
-    } catch (err) {
-      say($("dev-status"), err.message, "error");
-      save.disabled = false;
-    }
-  });
-  cancel.addEventListener("click", reload);
-  box.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") save.click();
-    if (e.key === "Escape") cancel.click();
-  });
-  row.className = "editing";
-  row.replaceChildren(box, el("span", { className: "row-actions" }, save, cancel));
-  box.focus();
-}
-
-/** Which pairing attempt is on screen. A poll that answers after its attempt ended is ignored. */
-let codeExpiry, codeWatch, attempt = 0;
-function hideCode() {
-  attempt += 1;
-  clearTimeout(codeExpiry);
-  clearInterval(codeWatch);
-  $("dev-code-text").textContent = "";
-  $("dev-code-expiry").textContent = "";
-  $("dev-code").hidden = true;
-}
-$("dev-pair").addEventListener("click", async () => {
-  $("dev-pair").disabled = true;
-  try {
-    const { code, expiresInSeconds } = await (await send("POST", "/api/devices/pairing-code")).json();
-    const expiresAt = Date.now() + expiresInSeconds * 1000; // from this browser's clock, which may differ from the server's
-    // Read after the new code exists: making it ended the old one, so any laptop the old one paired is already listed.
-    const known = new Set((await listDevices()).map((d) => d.id));
-    hideCode();
-    const mine = attempt;
-    $("dev-code-text").textContent = code;
-    $("dev-code-expiry").textContent = "It works once, until " + new Date(expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" }) + ". Any earlier code no longer works.";
-    $("dev-code").hidden = false;
-    say($("dev-status"), "");
-    codeExpiry = setTimeout(() => {
-      hideCode();
-      say($("dev-status"), "The pairing code expired. Press Pair a laptop for a new one.");
-    }, expiresInSeconds * 1000);
-    // The list is read, not redrawn, while the code waits, so a rename in progress is not wiped.
-    codeWatch = setInterval(async () => {
-      try {
-        const added = (await listDevices()).find((d) => !known.has(d.id));
-        if (!added || mine !== attempt) return;
-        hideCode();
-        say($("dev-status"), "Paired " + added.name + ".", "ok");
-        await loadDevices();
-      } catch (err) {
-        if (mine === attempt) say($("dev-status"), err.message, "error");
-      }
-    }, 3000);
-  } catch (err) {
-    say($("dev-status"), err.message, "error");
-  } finally {
-    $("dev-pair").disabled = false;
-  }
-});
-// No second click to confirm: a kill switch has to work the first time.
-$("dev-stop").addEventListener("click", async () => {
-  stops++;
-  $("dev-stop").disabled = true;
-  const count = (n, one, many) => n + " " + (n === 1 ? one : many);
-  try {
-    const r = await (await send("POST", "/api/devices/stop")).json();
-    say($("dev-status"), "Stopped. " + count(r.stoppedActions, "action was", "actions were") + " dropped, " + count(r.deniedApprovals, "approval request was", "approval requests were") + " denied, and " + count(r.laptopsTold, "connected laptop was", "connected laptops were") + " told to stop.", "ok");
-  } catch (err) {
-    say($("dev-status"), "Could not stop: " + err.message, "error");
-  } finally {
-    $("dev-stop").disabled = false;
-  }
-});
-$("dev-code-done").addEventListener("click", () => {
-  hideCode();
-  loadDevices().catch((err) => say($("dev-status"), err.message, "error"));
-});
-
-function showSecrets(names) {
-  if (names.length === 0) return $("sec-list").replaceChildren(empty("No secrets yet. A bot can still type text you approve."));
-  $("sec-list").replaceChildren(...names.map((name) => {
-    const remove = el("button", { type: "button", className: "danger", textContent: "Delete" });
-    confirmClick(remove, "Click again to delete", async () => {
-      try {
-        showSecrets((await (await send("DELETE", "/api/computer-secrets/" + encodeURIComponent(name))).json()).names);
-        say($("sec-status"), "Deleted " + name + ".", "ok");
-      } catch (err) {
-        say($("sec-status"), err.message, "error");
-      }
-    });
-    return row(el("strong", { textContent: name }), null, remove);
-  }));
-}
-const loadSecrets = async () => showSecrets((await (await api("/api/computer-secrets")).json()).names);
-$("sec-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const name = $("sec-name").value.trim();
-  try {
-    showSecrets((await (await send("POST", "/api/computer-secrets", { name, value: $("sec-value").value })).json()).names);
-    $("sec-form").reset();
-    say($("sec-status"), "Saved " + name + ".", "ok");
-  } catch (err) {
-    say($("sec-status"), err.message, "error");
-  }
-});
-
 // ---------- MCP servers
 
 // servers model: start
@@ -1593,8 +1372,6 @@ async function loadUpdate() {
 }
 
 (async function start() {
-  loadDevices().catch((err) => say($("dev-status"), "Could not load: " + err.message, "error"));
-  loadSecrets().catch((err) => say($("sec-status"), "Could not load: " + err.message, "error"));
   loadUpdate().catch(() => {}); // no answer means no notice; the server logs why
   loadServers().then(showSignInResult).catch((err) => {
     say($("srv-status"), "Could not load: " + err.message, "error");
@@ -1606,7 +1383,6 @@ async function loadUpdate() {
     say($("providers-list-status"), "Could not load settings: " + err.message, "error");
     const failed = () => el("li", { className: "empty-note error", textContent: "Could not load this: " + err.message + ". Reload the page to try again." });
     if ($("providers").textContent === "Loading…") $("providers").replaceChildren(cardOf(failed()));
-    if ($("dev-list").textContent === "Loading…") $("dev-list").replaceChildren(failed());
     if (currentProvider) { state.loaded = true; renderProviderPage(); }
   }
 })();

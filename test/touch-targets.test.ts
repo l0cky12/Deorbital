@@ -18,7 +18,7 @@ const SHELLS = join(homedir(), ".cache", "ms-playwright");
 const shell = existsSync(SHELLS)
   ? readdirSync(SHELLS).filter((d) => d.startsWith("chromium_headless_shell-")).sort().map((d) => join(SHELLS, d, "chrome-headless-shell-linux64", "chrome-headless-shell")).filter(existsSync).at(-1)
   : undefined;
-const SECTIONS = ["appearance", "devices", "providers", "fallback", "servers"];
+const SECTIONS = ["appearance", "providers", "fallback", "servers"];
 const MIN = 44;
 
 test("on a phone every control in Settings is at least 44px tall", { skip: !existsSync(TOOLS) || !shell, timeout: 120_000 }, async () => {

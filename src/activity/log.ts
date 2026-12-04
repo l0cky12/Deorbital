@@ -32,17 +32,11 @@ type Row = {
   created_at: string;
 };
 
-type OwnerTarget = { ownerId: OwnerId; action: string; detail?: unknown };
-type Target = OwnerTarget & { botId: string };
+type Target = { ownerId: OwnerId; botId: string; action: string; detail?: unknown };
 
 /** Record that a bot took an action. Returns the new entry's id. */
 export function recordAction(db: DatabaseSync, e: Target): number {
   return insert(db, e, "action", null);
-}
-
-/** Record something the owner did outside any bot, such as pairing a laptop. It never shows in a bot's activity. */
-export function recordOwnerAction(db: DatabaseSync, e: OwnerTarget): number {
-  return insert(db, { ...e, botId: null }, "action", null);
 }
 
 /** Record the decision on an approval request for `action`. Returns the new entry's id. */
@@ -78,7 +72,7 @@ export function listActivity(
   return rows.map(toEntry);
 }
 
-function insert(db: DatabaseSync, e: OwnerTarget & { botId: string | null }, kind: Row["kind"], decision: Decision | null): number {
+function insert(db: DatabaseSync, e: Target, kind: Row["kind"], decision: Decision | null): number {
   const detail = e.detail === undefined ? null : JSON.stringify(e.detail);
   const result = db
     .prepare(

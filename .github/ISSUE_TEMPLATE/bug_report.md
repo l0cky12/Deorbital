@@ -17,7 +17,7 @@ labels: bug
 
 ## Area
 
-<!-- Keep one: Chat and bots / Providers and models / Schedules, watches, and webhooks / Approvals / Skills and MCP tools / Memory / Handoff between bots / Computer use and the laptop client / Settings and sign-in / Other -->
+<!-- Keep one: Chat and bots / Providers and models / Schedules, watches, and webhooks / Approvals / Skills and MCP tools / Memory / Handoff between bots / Settings and sign-in / Other -->
 
 ## Provider
 
@@ -48,7 +48,7 @@ labels: bug
 
 ## Anything else
 
-<!-- Optional. Anything else that can change the result, for example a paired laptop, a proxy, a custom port, or a copied data folder. -->
+<!-- Optional. Anything else that can change the result, for example a proxy, a custom port, or a copied data folder. -->
 
 ## Checklist
 

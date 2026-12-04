@@ -822,14 +822,31 @@ test("Settings has no About me page, row, form or search words, and nothing link
   }
 });
 
+test("Settings has no Devices page, row, icon, script or search words, and nothing calls the laptop API", () => {
+  const assets = loadAssets();
+  const html = String(assets["/settings"]!.body);
+  assert.doesNotMatch(html, /data-slug="devices"|settings\/devices|i-laptop|id="(dev|sec)-|Pair a laptop|Stop everything|Secrets a bot can type/);
+  assert.doesNotMatch(html, /data-words="[^"]*\b(laptop|pairing|screenshots)\b/, "no section is found by the old Devices search words");
+  for (const [path, { body }] of Object.entries(assets)) {
+    if (typeof body !== "string") continue; // the icons are PNGs
+    assert.doesNotMatch(body, /settings\/devices|\/api\/devices|\/api\/computer-secrets/, `${path} has no Devices link or laptop call`);
+  }
+});
+
+test("old Devices links open Providers and put the address right", () => {
+  for (const old of ["#/settings/devices", "#dev-list", "#dev-pair", "#sec-form"]) {
+    assert.deepEqual(landing(old), { slug: "providers", id: null, provider: null, unknown: true, held: false }, old);
+  }
+});
+
 test("plain Settings, removed pages and unknown addresses open Providers, which leads the Models group", () => {
   const { html, slugs } = settingsRoute();
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["appearance", "account", "devices", "providers", "fallback", "servers"]);
+  assert.deepEqual(rows, ["appearance", "account", "providers", "fallback", "servers"]);
   assert.deepEqual([...rows].sort(), [...slugs].sort(), "every row opens a section and every section has a row");
   assert.match(html, /const DEFAULT_SECTION = "providers";/);
   assert.deepEqual(landing(""), { slug: "providers", id: null, provider: null, unknown: false, held: false }, "plain /settings");
-  for (const old of ["about", "schedules", "watches", "triggers", "memories", "data", "permissions", "bots", "nonsense"]) {
+  for (const old of ["about", "devices", "schedules", "watches", "triggers", "memories", "data", "permissions", "bots", "nonsense"]) {
     assert.ok(!slugs.includes(old), `no section answers #/settings/${old}`);
     assert.deepEqual(landing(`#/settings/${old}`), { slug: "providers", id: null, provider: null, unknown: true, held: false }, `#/settings/${old}`);
   }
@@ -840,14 +857,13 @@ test("plain Settings, removed pages and unknown addresses open Providers, which 
 });
 
 test("Settings links to pages that still ship open those pages, and Account waits for the sign-in answer", () => {
-  for (const slug of ["appearance", "account", "devices", "providers", "fallback", "servers"]) {
+  for (const slug of ["appearance", "account", "providers", "fallback", "servers"]) {
     assert.deepEqual(landing(`#/settings/${slug}`), { slug, id: null, provider: null }, `#/settings/${slug}`);
   }
   const id = "0123abcd-0000-4000-8000-00000000abcd";
   assert.deepEqual(landing(`#/settings/providers/${id}`), { slug: "providers", id: null, provider: id }, "one provider's page");
   assert.deepEqual(landing("#provider-form"), { slug: "providers", id: null, provider: null }, "the first-run steps' link");
   assert.deepEqual(landing("#srv-list"), { slug: "servers", id: "srv-list", provider: null }, "an element's id opens the section that holds it");
-  assert.deepEqual(landing("#dev-list"), { slug: "devices", id: "dev-list", provider: null });
   assert.deepEqual(landing("#/settings/account", false), { slug: "providers", id: null, provider: null, unknown: true, held: true },
     "before the server says sign-in is on, Account is held and the page asks again once it knows");
 });
