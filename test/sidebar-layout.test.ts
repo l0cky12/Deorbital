@@ -55,3 +55,9 @@ test("nothing saved, or a damaged or out-of-range value, gives a usable layout a
   assert.deepEqual(plain(m.readSideLayout('{"width":0}')), { collapsed: false, width: 240 });
   assert.deepEqual(plain(m.readSideLayout('{"width":99999,"collapsed":true}')), { collapsed: true, width: 480 });
 });
+
+test("the head script draws the saved layout before the first paint, from the same key the page saves to", () => {
+  const head = PAGE.slice(0, PAGE.indexOf("</head>"));
+  assert.ok(head.includes("localStorage.getItem(SIDE_KEY)"), "the head script reads the saved layout");
+  assert.ok(PAGE.includes("remember(SIDE_KEY, JSON.stringify(side))"), "the page saves it under the same key");
+});
