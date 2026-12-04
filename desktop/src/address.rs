@@ -8,14 +8,21 @@ pub const DEFAULT_ADDRESS: &str = "http://127.0.0.1:3000/";
 /// The environment variable that names the address. It wins over the config file.
 pub const ADDRESS_ENV: &str = "DEORBITAL_URL";
 
+/// The config file's path (for messages) and its text, or `None` when there is no file.
+pub type ConfigFile = Option<(String, String)>;
+
 /// Picks the address: `DEORBITAL_URL` first, then the config file's first line that is not blank
-/// or a `#` comment, then the default. `config_file` is the file's path, for messages, and its text. A value that is set but is not an http or https address is
-/// an error, so a typo never quietly opens the default instead.
-pub fn resolve(env_value: Option<&str>, config_file: Option<(&str, &str)>) -> Result<Url, String> {
+/// or a `#` comment, then the default. `load_config` runs only when `DEORBITAL_URL` is blank, so
+/// the variable always wins, even over a config file that cannot be read. A value that is set but
+/// is not an http or https address is an error, so a typo never quietly opens the default instead.
+pub fn resolve(
+    env_value: Option<&str>,
+    load_config: impl FnOnce() -> Result<ConfigFile, String>,
+) -> Result<Url, String> {
     if let Some(value) = env_value.map(str::trim).filter(|v| !v.is_empty()) {
         return parse(value).map_err(|e| format!("{ADDRESS_ENV} {e}"));
     }
-    if let Some((path, text)) = config_file {
+    if let Some((path, text)) = load_config()? {
         let first = text
             .lines()
             .map(str::trim)
@@ -59,21 +66,26 @@ mod tests {
 
     const CONF: &str = "/home/me/.config/deorbital/desktop-url";
 
+    fn file(text: &str) -> impl FnOnce() -> Result<ConfigFile, String> {
+        let text = text.to_string();
+        move || Ok(Some((CONF.to_string(), text)))
+    }
+
+    fn no_file() -> Result<ConfigFile, String> {
+        Ok(None)
+    }
+
     #[test]
     fn default_is_what_the_server_binds_without_host_or_port() {
         assert_eq!(
-            resolve(None, None).unwrap().as_str(),
+            resolve(None, no_file).unwrap().as_str(),
             "http://127.0.0.1:3000/"
         );
     }
 
     #[test]
     fn env_wins_over_the_config_file() {
-        let url = resolve(
-            Some("http://localhost:4000"),
-            Some((CONF, "http://127.0.0.1:5000")),
-        )
-        .unwrap();
+        let url = resolve(Some("http://localhost:4000"), file("http://127.0.0.1:5000")).unwrap();
         assert_eq!(url.as_str(), "http://localhost:4000/");
     }
 
@@ -81,7 +93,7 @@ mod tests {
     fn blank_env_falls_through_to_the_config_file() {
         let url = resolve(
             Some("  "),
-            Some((CONF, "# my box\n\n  https://bots.example.net  \n")),
+            file("# my box\n\n  https://bots.example.net  \n"),
         )
         .unwrap();
         assert_eq!(url.as_str(), "https://bots.example.net/");
@@ -90,19 +102,17 @@ mod tests {
     #[test]
     fn config_file_with_only_comments_gives_the_default() {
         assert_eq!(
-            resolve(None, Some((CONF, "# nothing yet\n\n")))
-                .unwrap()
-                .as_str(),
+            resolve(None, file("# nothing yet\n\n")).unwrap().as_str(),
             DEFAULT_ADDRESS
         );
     }
 
     #[test]
     fn a_bad_value_is_an_error_not_the_default() {
-        assert!(resolve(Some("127.0.0.1:3000"), None).is_err());
-        assert!(resolve(Some("file:///etc/passwd"), None).is_err());
-        assert!(resolve(None, Some((CONF, "ftp://example.net"))).is_err());
-        assert!(resolve(Some("not a url"), None).is_err());
+        assert!(resolve(Some("127.0.0.1:3000"), no_file).is_err());
+        assert!(resolve(Some("file:///etc/passwd"), no_file).is_err());
+        assert!(resolve(None, file("ftp://example.net")).is_err());
+        assert!(resolve(Some("not a url"), no_file).is_err());
     }
 
     #[test]
@@ -112,12 +122,12 @@ mod tests {
             "ftp://me:secret@example.net",
             "http://me:secret@[::1",
         ] {
-            let err = resolve(Some(value), None).unwrap_err();
+            let err = resolve(Some(value), no_file).unwrap_err();
             assert!(
                 !err.contains("secret"),
                 "the error must not repeat the password: {err}"
             );
-            let err = resolve(None, Some((CONF, value))).unwrap_err();
+            let err = resolve(None, file(value)).unwrap_err();
             assert!(
                 !err.contains("secret"),
                 "the error must not repeat the password: {err}"
@@ -127,7 +137,30 @@ mod tests {
 
     #[test]
     fn a_bad_config_line_names_the_file() {
-        let err = resolve(None, Some((CONF, "ftp://example.net"))).unwrap_err();
+        let err = resolve(None, file("ftp://example.net")).unwrap_err();
+        assert!(err.contains(CONF), "the error must name the file: {err}");
+    }
+
+    #[test]
+    fn env_wins_over_a_config_file_that_cannot_be_read() {
+        let broken = || -> Result<ConfigFile, String> {
+            panic!("the config file must not be read when {ADDRESS_ENV} is set")
+        };
+        let url = resolve(Some("http://localhost:4000"), broken).unwrap();
+        assert_eq!(url.as_str(), "http://localhost:4000/");
+        let bad_value = file("ftp://example.net");
+        let url = resolve(Some("http://localhost:4000"), bad_value).unwrap();
+        assert_eq!(url.as_str(), "http://localhost:4000/");
+    }
+
+    #[test]
+    fn without_env_an_unreadable_config_file_is_an_error() {
+        let unreadable = || {
+            Err(format!(
+                "cannot read {CONF}: Permission denied (os error 13)"
+            ))
+        };
+        let err = resolve(None, unreadable).unwrap_err();
         assert!(err.contains(CONF), "the error must name the file: {err}");
     }
 
