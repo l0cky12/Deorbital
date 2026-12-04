@@ -167,6 +167,38 @@ test("of two start() runs, the one begun last decides what shows, whichever read
   assert.match(PAGE, /async function showWelcome\(current\) \{[\s\S]*?catch \(err\) \{\s*problem = err\.message;\s*\}\s*if \(!current\(\)\) return;/, "the welcome screen checks it is still current after its own read");
 });
 
+test("of two bots opened in turn, the one opened last owns the chat list, the composer and focus, whichever chats answer first", async () => {
+  const start = PAGE.indexOf("// bot selection: start");
+  const end = PAGE.indexOf("// bot selection: end");
+  assert.ok(start > 0 && end > start, "the page marks its bot selection");
+  const chats: Record<string, { settle: (list: { id: string }[]) => void; p: Promise<{ id: string }[]> }> = {};
+  for (const bot of ["milo", "scout"]) { let settle!: (list: { id: string }[]) => void; chats[bot] = { p: new Promise((s) => { settle = s; }), settle: (l) => settle(l) }; }
+  const seen = { filled: [] as string[], busy: [] as boolean[], focused: 0 };
+  const state = { botId: null as string | null };
+  const ctx = {
+    state, document: { visibilityState: "visible" }, shownWaiting: null, waitingNote: null, answerSeq: 0, panelReady: null,
+    setNav() {}, remember() {}, flagged: () => false, changePrefs() {}, withFlag() {}, renderHead() {}, loadPanel: () => null, renderBots() {}, markBotSeen: () => false,
+    $: () => ({ checked: false, hidden: false }),
+    setBusy: (b: boolean) => seen.busy.push(b),
+    api: async (path: string) => ({ json: () => chats[path.split("/")[3]!]!.p }),
+    fillConversations: (list: { id: string }[]) => seen.filled.push(list[0]!.id),
+    loadMessages: async () => {}, refreshWaiting: async () => {},
+    focusInput: () => seen.focused++,
+  };
+  const selectBot = runInNewContext(`${PAGE.slice(start, end)}\nselectBot`, ctx) as (id: string) => Promise<void>;
+  const older = selectBot("milo"); // the page's first opening, its chats slow
+  const newer = selectBot("scout"); // a bot created meanwhile opens
+  chats.scout!.settle([{ id: "scout-chat" }]);
+  await newer;
+  assert.deepEqual(seen.busy, [true, true, false], "the new bot's chats unlock the composer");
+  chats.milo!.settle([{ id: "milo-chat" }]);
+  await older;
+  assert.deepEqual(seen.filled, ["scout-chat"], "the older bot's chats, answering last, are not put under the new bot's header");
+  assert.deepEqual(seen.busy, [true, true, false], "nor does the older opening unlock or lock anything");
+  assert.equal(seen.focused, 1, "nor move focus");
+  assert.equal(state.botId, "scout");
+});
+
 test("while a bot is being created its fields are locked, as the panel's are while it saves, so the preview cannot show a color the bot will not get", () => {
   assert.match(PAGE, /if \(\$\("bot-dialog"\)\.open && !\$\("bot-fields"\)\.disabled\) placeNewFace/, "a list read that lands while it creates, with the new bot in it, does not move the preview to the next face");
   assert.match(PAGE, /\$\("bot-fields"\)\.disabled = false;\s*placeNewFace\(newestBots\.length\);/, "a failed create redraws the preview from the newest list");

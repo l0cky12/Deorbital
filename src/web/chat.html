@@ -2428,7 +2428,12 @@ async function loadMessages(focusMessageId) {
 }
 
 /** Controls stay disabled while a bot's chats load, so a message can never go to the previous bot. */
+// bot selection: start
+/** A bot opened since takes over: an older selectBot() whose chats answer late stops before it fills them, unlocks the composer
+ *  or moves focus, so the composer cannot point at one bot's chat under another's header. */
+let selectSeq = 0;
 async function selectBot(botId, conversationId, focusMessageId) {
+  const mine = ++selectSeq;
   setNav(false);
   setBusy(true);
   try {
@@ -2443,14 +2448,17 @@ async function selectBot(botId, conversationId, focusMessageId) {
     renderHead();
     panelReady = loadPanel();
     const list = await (await api("/api/bots/" + botId + "/conversations")).json();
+    if (mine !== selectSeq) return;
     fillConversations(list, conversationId === undefined ? list[0]?.id ?? null : conversationId);
     await Promise.all([loadMessages(focusMessageId), refreshWaiting()]);
   } finally {
-    setBusy(false);
+    if (mine === selectSeq) setBusy(false);
   }
+  if (mine !== selectSeq) return;
   if (document.visibilityState === "visible" && markBotSeen(botId)) renderBots(); // its finished jobs stop counting now, not at the next poll
   if (!focusMessageId) focusInput();
 }
+// bot selection: end
 
 async function refreshConversations(selectedId) {
   fillConversations(await (await api("/api/bots/" + state.botId + "/conversations")).json(), selectedId);
