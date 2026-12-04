@@ -102,7 +102,7 @@ afterEach(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-// ---- A tiny laptop client, built from the helpers the real client will use. ----
+// ---- A tiny stand-in laptop, built from the link's signing helpers. ----
 
 type Laptop = { id: DeviceId; secret: string; seq: number };
 type Signed = Record<string, string>;

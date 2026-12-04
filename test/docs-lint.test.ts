@@ -50,7 +50,8 @@ test("CI runs the checks package.json defines, on the Node version engines asks 
   const ci = read(".github/workflows/ci.yml");
   for (const script of ["typecheck", "test"]) {
     assert.ok(pkg.scripts[script], `package.json has no "${script}" script`);
-    assert.match(ci, new RegExp(`npm (?:run )?${script}\\b`), `ci.yml does not run npm run ${script}`);
+    const command = script === "test" ? "npm (?:run )?test" : `npm run ${script}`;
+    assert.match(ci, new RegExp(`${command}\\b`), `ci.yml does not run the ${script} script`);
   }
   const major = /(\d+)/.exec(pkg.engines.node)![1];
   assert.match(ci, new RegExp(`node-version: ${major}\\b`));
