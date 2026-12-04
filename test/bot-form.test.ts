@@ -68,7 +68,8 @@ test("the preview is the face the sidebar will deal the new bot: the same drawin
   assert.match(PAGE, /const placeNewFace = \(n\) => \{[^}]*\$\("bot-face"\)\.replaceChildren\(face\(newBotAt, /, "the preview draws with face() at newBotAt");
   assert.match(open, /readBots\(\)/, "opening reads the list fresh");
   assert.match(open, /\$\("bot-scroll"\)\.scrollTop = 0;/, "it opens at the top, whatever scroll Cancel left");
-  assert.match(PAGE, /const readBots = newestWins\(async \(\) => \(await api\("\/api\/bots"\)\)\.json\(\), \(bots\) => \{\s*if \(\$\("bot-dialog"\)\.open\) placeNewFace\(bots\.length\);/, "a read of the list moves an open preview");
+  assert.match(PAGE, /const readBots = newestWins\(async \(\) => \(await api\("\/api\/bots"\)\)\.json\(\), \(bots\) => \{\s*newestBots = bots;\s*if \(\$\("bot-dialog"\)\.open\) placeNewFace\(newestBots\.length\);/, "a read of the list is kept, and moves an open preview");
+  assert.deepEqual([...PAGE.matchAll(/placeNewFace\(([^)]*)\)/g)].map((m) => m[1]), ["newestBots.length", "newestBots.length"], "the preview is only ever placed from the newest list read, so reopening after Cancel cannot go back to an older one");
   const reads = [...PAGE.matchAll(/(.{0,12})"\/api\/bots"/g)].map((m) => m[1]!).filter((before) => !/POST", $|postJson\($/.test(before));
   assert.equal(reads.length, 1, "the list is read only in readBots, so the first-run check, the tab return, a copy and the dialog all go through it");
   assert.match(PAGE, /Promise\.all\(\[[^\]]*readBots\(\)\]\)/, "the first-run check reads through readBots");
@@ -95,6 +96,12 @@ test("of two reads of the bot list, the one started last decides the preview, wh
     assert.equal(used.at(-1), 2, `${order.join(" then ")}: the preview ends on the newer list`);
     assert.equal(await older, 1, "the older read still answers its own caller");
   }
+  const used: number[] = [];
+  const answers = [Promise.resolve(2), Promise.reject(new Error("offline"))];
+  const read = newestWins(() => answers.shift()!, (n) => used.push(n));
+  assert.equal(await read(), 2); // the dialog's read, then Cancel
+  await assert.rejects(read()); // reopening reads again, and that read fails
+  assert.deepEqual(used, [2], "a failed read leaves the newest list that did come back");
 });
 
 test("the dialog's field rule leaves padding alone, so Provider and Model keep the room their chevron needs", () => {

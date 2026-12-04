@@ -2052,15 +2052,18 @@ function newestWins(read, use) {
   };
 }
 // bot list reads: end
-/** Every read of the bot list goes through here, so an open new-bot preview shows the place a new bot gets in the newest list. */
+/** The newest bot list read so far. The new-bot preview only ever shows the place a new bot gets in it. */
+let newestBots = [];
+/** Every read of the bot list goes through here. */
 const readBots = newestWins(async () => (await api("/api/bots")).json(), (bots) => {
-  if ($("bot-dialog").open) placeNewFace(bots.length);
+  newestBots = bots;
+  if ($("bot-dialog").open) placeNewFace(newestBots.length);
 });
 $("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.setProperty("--c", "var(" + avatarToken(pickedColor(), newBotAt) + ")"));
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
 async function openBotForm() {
   $("bot-form").reset();
-  placeNewFace(state.bots.length);
+  placeNewFace(newestBots.length);
   readBots().catch(() => {}); // another tab may have made a bot since this one last read the list
   setStatus(dialogForm, "Loading…");
   $("bot-submit").disabled = true;
