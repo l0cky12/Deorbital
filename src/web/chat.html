@@ -1248,13 +1248,15 @@ function setPlaceholder(bot) {
 function renderFiles() {
   keepBottom(() => {
     $("files").hidden = state.files.length === 0;
-    $("files").replaceChildren(...state.files.map((f) => fileChip(f.name, f.size, () => {
+    $("files").replaceChildren(...state.files.map((f) => fileChip(f.name, f.size, (e) => {
       const at = state.files.indexOf(f);
       state.files = state.files.filter((x) => x !== f);
       renderFiles();
-      const left = $("files").querySelectorAll("button"); // the button just pressed is gone: the next chip's takes the focus, or the box
-      if (left.length > 0) left[Math.min(at, left.length - 1)].focus();
-      else focusInput();
+      // The button just pressed is gone. With a key the next chip's button takes the focus, or the box when none is left; a click or tap goes back to the box.
+      const left = $("files").querySelectorAll("button");
+      if (e.detail !== 0) focusInput();
+      else if (left.length > 0) left[Math.min(at, left.length - 1)].focus();
+      else $("input").focus();
     })));
   });
   setPlaceholder(botOf(state.botId));
