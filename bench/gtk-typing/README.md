@@ -1,1 +1,0 @@
-`run.ts` types text through the client's `type` action into Mousepad (a GTK text view) on a throwaway Xvfb display, saves the file and checks its bytes, to prove line breaks and tabs arrive (#140). It is not in CI, because CI does not install Mousepad: `node bench/gtk-typing/run.ts [repo-root]`.

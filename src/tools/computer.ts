@@ -39,7 +39,7 @@ import { getCap, spentToday } from "../usage/usage.ts";
 export type CoordinateSystem = "pixels" | "grid_1000";
 
 /**
- * What #103 measured (docs/click-accuracy.md). A model not listed is taken to answer in pixels. The approval card
+ * What issue #103 measured (bench/click-accuracy). A model not listed is taken to answer in pixels. The approval card
  * marks the point after conversion, so a wrong guess shows on the card before anything runs.
  */
 const COORDINATES: Record<string, CoordinateSystem> = {

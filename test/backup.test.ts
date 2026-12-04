@@ -125,6 +125,28 @@ test("stop during a backup waits for it, and no backup is written after stop res
   live.close();
 });
 
+// Four of nine agent fixes in the doc-ablation eval let a tick that was skipped because a backup was running replace the
+// promise stop() waits for, so stop() resolved while that backup was still being written. A large database makes the first
+// backup outlast several interval ticks, so the bug shows every time instead of only on a loaded machine.
+test("ticks that fire during a slow backup do not make stop() resolve before that backup is done", async () => {
+  const live = openDb(join(tmp, "app.db"));
+  live.exec("CREATE TABLE bulk (id INTEGER PRIMARY KEY, blob TEXT)");
+  const chunk = "x".repeat(200_000);
+  live.exec("BEGIN");
+  const insert = live.prepare("INSERT INTO bulk (blob) VALUES (?)");
+  for (let i = 0; i < 400; i++) insert.run(chunk);
+  live.exec("COMMIT");
+  const dir = join(tmp, "backups");
+  const schedule = startBackups(live, { dir, everyMs: 8, keep: 100, onError: () => {} });
+  await new Promise((r) => setTimeout(r, 30)); // several ticks have fired and been skipped while the first backup runs
+  await schedule.stop();
+  const after = listBackups(dir);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(listBackups(dir), after, "no backup lands after stop resolves");
+  assert.equal(after.length, 1, "the backup that was running when stop was called is complete");
+  live.close();
+});
+
 test("a recent backup means no extra one at start, and an old one means a backup now", async () => {
   const live = openDb(join(tmp, "app.db"));
   const dir = join(tmp, "backups");

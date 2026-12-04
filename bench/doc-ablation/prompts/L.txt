@@ -1,0 +1,16 @@
+There is a bug report in this repo. Please fix it, and add a regression test.
+
+Title: Scheduled backups: a backup already running when stop() is called still finishes, and the test flakes
+
+## Problem
+`startBackups(...).stop()` only clears the interval (`src/backup/backup.ts`, around `return { stop: () => clearInterval(timer) }`). A tick that already started keeps running: `await backupNow(...)` can write one more backup file after `stop()` returns.
+
+This makes `test/backup.test.ts` ("scheduled backups take one at start when none exists, then one each interval, and stop when asked") flaky. On CI it failed at `no backups after stop`, with expected 3 and actual 4. A rerun is the workaround.
+
+## Expected
+After `stop()` returns, or after a promise it returns resolves, no further backup is written. For example, `stop()` could wait for the tick in flight, or the tick could check a stopped flag before writing.
+
+## Steps
+The failure depends on timing: the 40 ms interval and a slow runner. It happens when `stop()` lands while a tick's `backupNow` is in progress.
+
+Leave unrelated code alone. Do not commit. When you are done, say in a few lines what you changed.

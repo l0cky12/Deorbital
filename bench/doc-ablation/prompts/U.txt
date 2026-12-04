@@ -1,0 +1,22 @@
+Please build this feature in this repo.
+
+Title: Settings: "New version available" notice (server half of #133)
+
+An owner of a self-hosted Deorbital cannot tell that a newer version exists. Settings should show a notice when a newer release has been published. It only tells: nothing downloads or installs from it.
+
+Interface (other code and tests rely on these names):
+- `package.json` and `package-lock.json` get `"version": "0.1.0"`; the server has no version today.
+- `src/updates/updates.ts` exports:
+  - `RELEASES_URL`: GitHub's latest-release API for `l0cky12/Deorbital`, and `RELEASES_PAGE`: `https://github.com/l0cky12/Deorbital/releases`.
+  - `class InvalidVersion extends Error`, and `compareVersions(a, b): -1 | 0 | 1` for plain `1.2.3`, with an optional leading `v`. Parts compare as numbers (`0.10.0` is newer than `0.9.0`). Anything else (`""`, `1.2`, `1.2.3.4`, `01.2.3`, `1.2.3-beta`, `v`) throws `InvalidVersion`.
+  - `type Release = { version: string; url: string }` and `fetchLatestRelease(url, timeoutMs = 5000): Promise<Release>`. It reads `tag_name` and `html_url` from the JSON the source sends. It throws on an HTTP error (message contains `HTTP <status>`) and when there is no `tag_name` (message contains `no tag_name`). `url` is `html_url` only when that starts with `https://`; otherwise it is `RELEASES_PAGE`.
+- `src/web/updates.ts` exports `createUpdatesApi({ current, latest, onError?, cacheMs?, now? })`, returning `{ status() }`, and the types `UpdateStatus = { current: string; available: boolean; latest: string | null; url: string | null }` and `UpdatesApi`.
+  - `current` is this server's version, `latest` is `() => Promise<Release>`, `onError(message)` is told once per failed check, `cacheMs` defaults to 6 hours, `now` defaults to `Date.now`.
+  - `createUpdatesApi` throws `InvalidVersion` at once if `current` is not a valid version.
+  - `status()` asks `latest` only when the cache window has passed, failures included. A newer release gives `{ current, available: true, latest: <version without a leading v>, url }`. An equal or older release, an invalid version, or a failed check gives `{ current, available: false, latest: null, url: null }`. A failed or invalid check calls `onError` once with a message that names the problem; an equal or older one logs nothing.
+- `WebDeps` in `src/web/server.ts` gets an optional `updates?: UpdatesApi`. `GET /api/update` answers `updates.status()` as JSON, behind the existing sign-in, and answers 404 when `updates` is not wired.
+- `src/main.ts` reads the version from `package.json`, wires `updates` with `fetchLatestRelease`, and takes the release source from `DEORBITAL_RELEASES_URL` when it is set (default `RELEASES_URL`), so tests never call GitHub. A check that fails logs one line on the server and never shows in Settings.
+
+Settings page (`src/web/settings.html`): when `GET /api/update` says `available`, a link reading `New version available: <version>` sits in the left nav just above the footer (the Deorbital mark and Usage link). It opens the release page in a new tab, safely. When there is no newer release, a failed check, or no answer, the link is not there at all and the footer stays where it is today. It should look like the other things on that page that wait on the person.
+
+Add tests. Leave unrelated code alone. Do not commit. When you are done, say in a few lines what you changed.
