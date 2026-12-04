@@ -41,20 +41,22 @@ export function rng(seed: number): Rng {
   };
 }
 
+/** Run `body` with the generator for `seed`. A failure is rethrown with the seed, so the case can be replayed. */
+export async function withSeed(seed: number, body: (r: Rng, seed: number) => void | Promise<void>): Promise<void> {
+  try {
+    await body(rng(seed), seed);
+  } catch (err) {
+    const cause = err instanceof Error ? err : new Error(String(err));
+    throw new Error(`seed ${seed} (replay: DEORBITAL_TEST_SEED=${seed} DEORBITAL_TEST_CASES=1): ${cause.message}`, { cause });
+  }
+}
+
 /**
- * Run `body` once per case, each with its own seed. A failure is rethrown with the seed that made it, so
- * `DEORBITAL_TEST_SEED=<seed> DEORBITAL_TEST_CASES=1` replays that case alone.
+ * Run `body` once per case, each with its own seed, starting at the base seed. `DEORBITAL_TEST_SEED=<seed>
+ * DEORBITAL_TEST_CASES=1` replays one case alone.
  */
 export async function eachCase(cases: number, body: (r: Rng, seed: number) => void | Promise<void>): Promise<void> {
   const first = baseSeed();
   const count = process.env.DEORBITAL_TEST_CASES === undefined ? cases : Number(process.env.DEORBITAL_TEST_CASES);
-  for (let i = 0; i < count; i++) {
-    const seed = first + i;
-    try {
-      await body(rng(seed), seed);
-    } catch (err) {
-      const cause = err instanceof Error ? err : new Error(String(err));
-      throw new Error(`seed ${seed} (replay: DEORBITAL_TEST_SEED=${seed} DEORBITAL_TEST_CASES=1): ${cause.message}`, { cause });
-    }
-  }
+  for (let i = 0; i < count; i++) await withSeed(first + i, body);
 }
