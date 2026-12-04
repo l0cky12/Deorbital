@@ -812,8 +812,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         </fieldset>
       </div>
       <div class="nb-field">
-        <div class="bf-name"><label for="bot-instructions">Instructions</label><p class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
-        <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea>
+        <div class="bf-name"><label for="bot-instructions">Instructions</label><p id="bot-instructions-help" class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
+        <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer." aria-describedby="bot-instructions-help"></textarea>
       </div>
       <div class="nb-pair">
         <div class="nb-field">

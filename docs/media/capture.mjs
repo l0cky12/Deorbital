@@ -121,7 +121,6 @@ const phases = {
     const dialog = page.getByRole("dialog", { name: "New bot" });
     await dialog.waitFor();
     await type(dialog.getByRole("textbox", { name: "Name" }), "Scout");
-    await dialog.getByRole("radio", { name: "Teal" }).check();
     await type(dialog.getByRole("textbox", { name: "Instructions" }), "You are Scout, a helpful assistant. Keep answers short.", 14);
     await dialog.getByRole("combobox", { name: "Model" }).fill("");
     await type(dialog.getByRole("combobox", { name: "Model" }), "fake/alpha");
