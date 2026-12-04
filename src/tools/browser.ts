@@ -120,6 +120,8 @@ export class BrowserRuntime {
   readonly #sessions = new Map<string, Session>();
   /** One call at a time per bot: they share one tab. */
   readonly #queues = new Map<string, Promise<unknown>>();
+  /** A browser that is shutting down still holds its profile folder, so the next one for that bot waits for it. */
+  readonly #closing = new Map<string, Promise<void>>();
   #closed = false;
 
   constructor(engine: Engine, opts: BrowserOptions) {
@@ -160,6 +162,7 @@ export class BrowserRuntime {
 
   async #start(botId: string): Promise<Session> {
     const dir = this.profileDir(botId);
+    await this.#closing.get(botId);
     await mkdir(dir, { recursive: true });
     const context = await this.#engine.launchPersistentContext(dir, { headless: true, acceptDownloads: false, timeout: NAVIGATION_TIMEOUT_MS });
     try {
@@ -201,7 +204,11 @@ export class BrowserRuntime {
     this.#stopIdleTimer(session);
     session.idle = setTimeout(() => {
       if (this.#sessions.get(botId) === session) this.#sessions.delete(botId);
-      void session.context.close().catch(() => {});
+      const closing = session.context.close().catch(() => {});
+      this.#closing.set(botId, closing);
+      void closing.then(() => {
+        if (this.#closing.get(botId) === closing) this.#closing.delete(botId);
+      });
     }, this.#idleMs);
     session.idle.unref();
   }

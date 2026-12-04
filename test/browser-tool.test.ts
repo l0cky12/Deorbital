@@ -22,14 +22,16 @@ beforeEach(() => {
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 /** A browser that records what it was asked and shows a page with `body` as its text. */
-function fakeEngine(body = "Hello from a page") {
+function fakeEngine(body = "Hello from a page", closeMs = 0) {
   const launched: { dir: string; closed: boolean }[] = [];
   const goto: string[] = [];
+  const events: string[] = [];
   const engine: Engine = {
     executablePath: () => "/nowhere",
     async launchPersistentContext(dir) {
       const entry = { dir, closed: false };
       launched.push(entry);
+      events.push("launch");
       let url = "about:blank";
       const page: PageLike = {
         async goto(to) {
@@ -52,13 +54,15 @@ function fakeEngine(body = "Hello from a page") {
         route: async () => {},
         on: () => undefined,
         close: async () => {
+          await new Promise((r) => setTimeout(r, closeMs));
           entry.closed = true;
+          events.push("closed");
         },
       };
       return context;
     },
   };
-  return { engine, launched, goto };
+  return { engine, launched, goto, events };
 }
 
 function setup(browser?: Awaited<ReturnType<typeof openBrowser>>) {
@@ -242,6 +246,16 @@ describe("the tool", () => {
     assert.equal(fake.launched[0]!.closed, true);
     await exec(browser, "bot-1", { action: "read" });
     assert.equal(fake.launched.length, 2);
+    await browser.close();
+  });
+
+  test("starts a bot's next browser only after the idle one has let go of the profile folder", async () => {
+    const fake = fakeEngine("page", 60);
+    const browser = (await openBrowser({ profilesRoot: join(tmp, "profiles"), idleMs: 10, load: async () => fake.engine }))!;
+    await exec(browser, "bot-1", { action: "open", url: "https://example.com/" });
+    await new Promise((r) => setTimeout(r, 30));
+    await exec(browser, "bot-1", { action: "read" });
+    assert.deepEqual(fake.events.slice(0, 3), ["launch", "closed", "launch"]);
     await browser.close();
   });
 
