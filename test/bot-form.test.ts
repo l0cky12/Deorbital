@@ -462,7 +462,7 @@ function dialog(providers: Provider[], catalogs: Record<string, Promise<ModelRow
   const form = { name: fake("bot-name"), provider: select, model: fake("bot-model"), models, hint: fake("bot-model-hint"), status: fake("bot-form-status"), asked: 0 };
   const asked: string[] = [];
   const ctx = {
-    botFormOpening: 0, newestBots: [], newPick: null, newPicker: { say() {} }, PROVIDER_LABEL: { openrouter: "OpenRouter" }, dialogForm: form,
+    botFormOpening: 0, newestBots: [], newPick: null, newPicker: { say() {}, reset() {} }, PROVIDER_LABEL: { openrouter: "OpenRouter" }, dialogForm: form,
     $: fake, Option: class { text: string; value: string; constructor(text: string, value: string) { this.text = text; this.value = value; } },
     el: (tag: string, props: Record<string, string>) => ({ tag, ...props }),
     api: async (path: string) => {

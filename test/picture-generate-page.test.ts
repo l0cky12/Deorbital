@@ -154,9 +154,8 @@ test("with no OpenRouter key, neither the New bot dialog nor the panel offers Ge
       await page.locator("#bots .bot-open").first().click();
 
       const asked = () => page.waitForResponse((r) => r.url().endsWith("/api/picture-generator"));
-      await page.locator("#panel-face").click();
+      await Promise.all([asked(), page.locator("#panel-face").click()]);
       assert.equal(await page.locator("#panel-title").textContent(), "Picture");
-      await asked();
       assert.equal(await page.locator("#panel-picture button", { hasText: "Generate with AI" }).count(), 1);
       assert.equal(await page.locator("#panel-picture button", { hasText: "Generate with AI" }).isVisible(), false, "hidden in the panel, not a dead button");
       assert.equal(await page.locator("#panel-picture .pick-gen").isVisible(), false);

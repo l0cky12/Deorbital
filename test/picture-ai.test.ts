@@ -39,7 +39,7 @@ const PRICE_ROW = { id: PICTURE_IMAGE_MODEL, endpoints: [{ provider_slug: "recra
 function setup(handler: Handler = (call) => (call.url.endsWith("/images") ? image() : json(PRICE_ROW))) {
   const dir = mkdtempSync(join(tmp, "case-"));
   const db = openDb(join(dir, "app.db"));
-  for (const id of [BOB]) db.prepare("INSERT OR IGNORE INTO users (id, name) VALUES (?, ?)").run(id, id);
+  db.prepare("INSERT OR IGNORE INTO users (id, name) VALUES (?, ?)").run(BOB, BOB);
   const vault = createVault(db, loadMasterKey(join(dir, "vault.key")));
   const calls: Call[] = [];
   const fetchStub: typeof fetch = async (input, init) => {
