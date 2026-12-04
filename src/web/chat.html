@@ -458,6 +458,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
   #panel-edge:is(:hover, .dragging)::after { background: var(--muted); }
   #panel-toggle[aria-expanded="true"] { background: var(--tint); }
+  /* The right pane of the icon fills while the panel is open, so the icon shows the state as well as the tint. */
+  #panel-toggle[aria-expanded="true"] .pane { fill: currentColor; }
   @media (min-width: 1000px) { body.panel-collapsed #bot-panel { display: none; } }
   @media (max-width: 999.98px) {
     #bot-panel { position: fixed; z-index: 20; inset: 0 0 0 auto; width: min(var(--panel-w, 360px), 88vw); max-width: none; visibility: hidden; transform: translateX(100%); box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
@@ -487,7 +489,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 8 2 8H4s2-2 2-8M10 21h4"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
-  <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.3-8.3a3.7 3.7 0 0 1 5.2 5.2l-8.3 8.3a1.8 1.8 0 0 1-2.6-2.6L15 6.6"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16v4M14 6l4 4"/></symbol>
@@ -528,7 +529,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         <h1 id="chat-title"><span id="chat-name"><span class="sk"></span></span></h1>
         <p id="chat-meta"><span class="sk"></span></p>
       </div>
-      <button id="panel-toggle" class="icon-btn" type="button" aria-label="Bot panel" title="Bot panel" aria-controls="bot-panel" aria-expanded="true"><svg class="i" aria-hidden="true"><use href="#i-panel-right"/></svg></button>
+      <button id="panel-toggle" class="icon-btn" type="button" aria-label="Bot panel" title="Bot panel" aria-controls="bot-panel" aria-expanded="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path class="pane" d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4Z"/></svg></button>
     </div>
     <div id="log" role="log" aria-live="polite" aria-label="Messages">
       <div class="sk-msg me" aria-hidden="true"><span class="sk"></span></div>
