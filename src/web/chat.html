@@ -413,9 +413,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .sk, .msg.pending .body::after { animation: none; }
     #sidebar, #memory::before, .brand-link .go { transition: none; }
   }
-  /* The bot form: one dialog for a new bot. Rows stack, name over control, so the 520px dialog never needs a second layout. */
-  #bot-form { flex: 1 1 auto; }
-  #bot-scroll, #panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  #panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .bf-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
   .bf-row + .bf-row { border-top: 1px solid var(--line); }
   .bf-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
@@ -444,11 +442,37 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-form-status.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
   #bot-form-status a { color: var(--text); }
   :is(#bot-form, #panel-form) .bf-help a { color: var(--text); }
+  /* The new-bot dialog: the face the bot will get beside its name, then the other fields. The head and the buttons stay put, and only the middle scrolls
+     when the window is short. Provider and Model sit side by side when both fit at 200px. */
+  #bot-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+  #bot-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #bot-form .dialog-head { flex: none; margin: 0; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); }
+  #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 24px; padding: 24px; }
+  .nb-who { display: flex; align-items: center; gap: 20px; }
+  .nb-who > .nb-field { flex: 1 1 auto; }
+  #bot-face { flex: none; display: grid; }
+  #bot-face .avatar { width: 96px; height: 96px; margin: -4px; }
+  #bot-face .body { transition: fill .2s ease-out, stroke .2s ease-out; }
+  .nb-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .nb-field :is(input, select, textarea) { width: 100%; min-height: 40px; padding: 7px 12px; }
+  .nb-field textarea { min-height: calc(4lh + 16px); resize: vertical; overflow-x: hidden; }
+  .nb-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px 16px; align-items: start; }
+  #bot-form #bot-form-status { margin: 0 24px 16px; }
+  #bot-form .dialog-actions { flex: none; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
+  @media (max-width: 479.98px) {
+    #bot-form .dialog-head { padding-left: 16px; }
+    #bot-scroll { gap: 20px; padding: 16px; }
+    .nb-who { gap: 12px; }
+    #bot-face .avatar { width: 64px; height: 64px; }
+    #bot-form #bot-form-status { margin: 0 16px 12px; }
+    #bot-form .dialog-actions { padding: 12px 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #bot-face .body { transition: none; } }
   /* The chat color picker in the bot panel: None, then the eight bot identity colors. The checked one has a ring in the text color, so it
      does not depend on telling colors apart. */
   .swatches { display: flex; flex-wrap: wrap; gap: 12px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .swatch { position: relative; display: block; border-radius: 8px; cursor: pointer; }
-  .bf-row .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+  :is(.bf-row, .nb-field) .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
   .swatch .chip { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 8px; background: var(--c); }
   .swatch.none .chip { padding: 0 12px; border: 1px solid var(--line); background: var(--surface); }
   .swatch input[value="red"] + .chip { --c: var(--bot-1); }
@@ -757,28 +781,48 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 </dialog>
 
 <dialog id="bot-dialog" aria-labelledby="bot-form-title">
-  <form id="bot-form" class="dialog-body" autocomplete="off">
+  <form id="bot-form" autocomplete="off">
     <div class="dialog-head">
       <h2 id="bot-form-title">New bot</h2>
       <button id="bot-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div id="bot-scroll">
-      <div class="bf-row">
-        <div class="bf-name"><label for="bot-name">Name</label><p class="bf-help">A workspace folder is created for the bot automatically.</p></div>
-        <input id="bot-name" required maxlength="80">
+      <div class="nb-who">
+        <div id="bot-face" aria-hidden="true"></div>
+        <div class="nb-field">
+          <div class="bf-name"><label for="bot-name">Name</label><p class="bf-help">A workspace folder is created for the bot automatically.</p></div>
+          <input id="bot-name" required maxlength="80">
+        </div>
       </div>
-      <div class="bf-row">
+      <div class="nb-field">
+        <div class="bf-name"><span id="bot-color-label">Chat color</span><p class="bf-help">Shows on the bot's mark in the sidebar and in its chat header. None picks one for you.</p></div>
+        <fieldset id="bot-color" class="swatches" role="radiogroup" aria-labelledby="bot-color-label">
+          <label class="swatch none"><input type="radio" name="bot-color" value="" checked><span class="chip">None</span></label>
+          <label class="swatch" title="Red"><input type="radio" name="bot-color" value="red" aria-label="Red"><span class="chip"></span></label>
+          <label class="swatch" title="Orange"><input type="radio" name="bot-color" value="orange" aria-label="Orange"><span class="chip"></span></label>
+          <label class="swatch" title="Yellow"><input type="radio" name="bot-color" value="yellow" aria-label="Yellow"><span class="chip"></span></label>
+          <label class="swatch" title="Green"><input type="radio" name="bot-color" value="green" aria-label="Green"><span class="chip"></span></label>
+          <label class="swatch" title="Teal"><input type="radio" name="bot-color" value="teal" aria-label="Teal"><span class="chip"></span></label>
+          <label class="swatch" title="Blue"><input type="radio" name="bot-color" value="blue" aria-label="Blue"><span class="chip"></span></label>
+          <label class="swatch" title="Violet"><input type="radio" name="bot-color" value="violet" aria-label="Violet"><span class="chip"></span></label>
+          <label class="swatch" title="Pink"><input type="radio" name="bot-color" value="pink" aria-label="Pink"><span class="chip"></span></label>
+        </fieldset>
+      </div>
+      <div class="nb-field">
         <div class="bf-name"><label for="bot-instructions">Instructions</label><p class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
         <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea>
       </div>
-      <div class="bf-row">
-        <div class="bf-name"><label for="bot-provider">Provider</label></div>
-        <span class="bf-select"><select id="bot-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-      </div>
-      <div class="bf-row">
-        <div class="bf-name"><label for="bot-model">Model</label><p id="bot-model-hint" class="bf-help"></p></div>
-        <span class="bf-select combo"><input id="bot-model" required list="bot-models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-        <datalist id="bot-models"></datalist>
+      <div class="nb-pair">
+        <div class="nb-field">
+          <label for="bot-provider">Provider</label>
+          <span class="bf-select"><select id="bot-provider" required></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+        </div>
+        <div class="nb-field">
+          <label for="bot-model">Model</label>
+          <span class="bf-select combo"><input id="bot-model" required list="bot-models" maxlength="200" placeholder="Pick or type a model" aria-describedby="bot-model-hint"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          <datalist id="bot-models"></datalist>
+          <p id="bot-model-hint" class="bf-help"></p>
+        </div>
       </div>
     </div>
     <p id="bot-form-status" role="status"></p>
@@ -1313,17 +1357,20 @@ const BOT_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "violet"
 const avatarToken = (color, n) => "--bot-" + (BOT_COLORS.includes(color) ? 1 + BOT_COLORS.indexOf(color) : 1 + ((n * 3) % 8));
 // bot color model: end
 function avatar(botId) {
+  const i = state.bots.findIndex((b) => b.id === botId);
+  return face(i >= 0 ? i : hashOf(botId), botOf(botId)?.color);
+}
+/** The face dealt to place `n` in the list, in `color`, or for None in the colour dealt with it. */
+function face(n, color) {
   const ns = "http://www.w3.org/2000/svg";
   const make = (tag, attrs) => {
     const node = document.createElementNS(ns, tag);
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
     return node;
   };
-  const i = state.bots.findIndex((b) => b.id === botId);
-  const n = i >= 0 ? i : hashOf(botId);
   const shape = SHAPES[(n * 2) % SHAPES.length];
   const svg = make("svg", { class: "avatar", viewBox: "0 0 48 48", "aria-hidden": "true" });
-  svg.style.setProperty("--c", "var(" + avatarToken(botOf(botId)?.color, n) + ")");
+  svg.style.setProperty("--c", "var(" + avatarToken(color, n) + ")");
   for (const [tag, attrs] of shape.draw) svg.append(make(tag, { class: "body", "stroke-width": 0, ...attrs }));
   const [x, y] = shape.eyes;
   for (const dx of [-1, 8]) svg.append(make("ellipse", { class: "eye", cx: x + dx, cy: y, rx: 2.6, ry: 4.4, transform: "rotate(-12 " + (x + dx) + " " + y + ")" }));
@@ -1797,7 +1844,7 @@ const applySwitches = (current, stored, wanted) => [
   ...wanted.filter((x) => !stored.includes(x) && !current.includes(x)),
 ];
 /** What the server takes for a new bot. Every bot has every tool and skill; a new one starts with the computer tool off, and the default laptop limits. */
-const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, tools: [], skills: [] });
+const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), tools: [], skills: [] });
 /** The laptop limits as the server stores them, and as the panel's fields show them (all text, as typed). */
 const appLines = (rules) => rules.map((r) => (r.title === undefined ? r.app : r.app + ": " + r.title)).join("\n");
 const appRules = (text) =>
@@ -1864,7 +1911,7 @@ const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", cod
 const formOf = (prefix, status) => ({
   name: $(prefix + "-name"), instructions: $(prefix + "-instructions"), provider: $(prefix + "-provider"), model: $(prefix + "-model"),
   models: $(prefix + "-models"), hint: $(prefix + "-model-hint"), status: $(status), asked: 0,
-  colors: document.getElementById(prefix + "-color"), // only the panel has one: the dialog makes a bot with None
+  colors: $(prefix + "-color"),
 });
 const dialogForm = formOf("bot", "bot-form-status");
 const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description") };
@@ -1976,9 +2023,13 @@ function showLaptopsWhenRead() {
 const laptopIds = () => (panelLaptops ?? []).map((d) => d.id);
 /** The laptop list could not be read: the other fields work, and the laptop rows wait for the next load. */
 const laptopsFailed = (err) => setStatus(panelForm, "Could not load your laptops: " + err.message + ". The laptop settings show again when they load.", "error");
+/** The new bot takes the next face in the list, in the colour picked so far. */
+const newFaceColor = () => avatarToken(dialogForm.colors.querySelector("input:checked").value, state.bots.length);
+$("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.setProperty("--c", "var(" + newFaceColor() + ")"));
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
 async function openBotForm() {
   $("bot-form").reset();
+  $("bot-face").replaceChildren(face(state.bots.length, null));
   setStatus(dialogForm, "Loading…");
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();

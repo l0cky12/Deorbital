@@ -13,7 +13,7 @@ import { createSettingsApi } from "../src/web/settings.ts";
 
 const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
 
-type Fields = { name: string; description?: string; instructions: string; providerId: string; model: string };
+type Fields = { name: string; description?: string; instructions: string; providerId: string; model: string; color?: string | null };
 type Model = { botBody(fields: Fields): Record<string, unknown>; botChanges(stored: Fields & { tools?: string[]; skills?: string[] }, fields: Fields & { tools?: string[]; skills?: string[] }): Record<string, unknown> };
 /** The bot form's model, run as the page has it: the block between its markers, with no DOM. */
 function model(): Model {
@@ -43,14 +43,19 @@ test("no two elements on the page share an id, so the form's status line is the 
 const FIELDS = { name: "Helper", instructions: "Be brief.", providerId: "p1", model: "sonnet" };
 const WITH_LISTS = { ...FIELDS, tools: [], skills: [] };
 
-test("the form asks for a name, instructions, provider and model, and nothing else", () => {
-  const ids = [...PAGE.slice(PAGE.indexOf('<dialog id="bot-dialog"'), PAGE.indexOf("</dialog>", PAGE.indexOf('<dialog id="bot-dialog"')))
-    .matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]);
-  assert.deepEqual(ids, ["bot-name", "bot-instructions", "bot-provider", "bot-model"]);
+test("the form asks for a name, a chat color, instructions, provider and model, and nothing else", () => {
+  const dialog = PAGE.slice(PAGE.indexOf('<dialog id="bot-dialog"'), PAGE.indexOf("</dialog>", PAGE.indexOf('<dialog id="bot-dialog"')));
+  const fields = [...dialog.matchAll(/<(?:input|textarea|select)\b[^>]*\b(?:id|name)="([^"]+)"/g)].map((x) => x[1]);
+  assert.deepEqual([...new Set(fields)], ["bot-name", "bot-color", "bot-instructions", "bot-provider", "bot-model"]);
 });
 
-test("a new bot is sent with those four fields and starts with no tools and no skills", () => {
+test("a new bot is sent with those fields and starts with no tools and no skills", () => {
   assert.deepEqual(local(m.botBody(FIELDS)), { ...FIELDS, tools: [], skills: [] });
+});
+
+test("a picked color goes with a new bot, and None sends no color, so the bot keeps the one dealt by its place", () => {
+  assert.deepEqual(local(m.botBody({ ...FIELDS, color: "teal" })), { ...FIELDS, color: "teal", tools: [], skills: [] });
+  assert.equal("color" in m.botBody({ ...FIELDS, color: null }), false);
 });
 
 test("what the form sends is what the server stores: the bot is created with no tools and the default laptop limits", async () => {
@@ -73,6 +78,9 @@ test("what the form sends is what the server stores: the bot is created with no 
     assert.deepEqual([...stored.tools], []);
     assert.deepEqual([...stored.skills], []);
     assert.deepEqual(local(stored.computer), { deviceId: null, maxSteps: 30, maxMinutes: 15, maxSpendUsd: 0.25, allowedApps: [] });
+    assert.equal(stored.color, null);
+    const teal = await settings.createBot(LOCAL_OWNER, m.botBody({ ...FIELDS, name: "Teal", providerId: provider.id, color: "teal" }));
+    assert.equal(settings.getBot(LOCAL_OWNER, teal.id).color, "teal");
   } finally {
     db.close();
     rmSync(tmp, { recursive: true, force: true });

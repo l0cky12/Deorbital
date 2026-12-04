@@ -177,15 +177,21 @@ test("picking a color or None is an edit the panel sends, and an untouched color
   assert.deepEqual(plain(m.botChanges({ ...FIELDS, color: "blue" }, { ...FIELDS, color: "blue", name: "New" })), { name: "New" });
 });
 
-test("the bot panel has one color group: None first, then the eight colors, as radio buttons the keyboard can use", () => {
-  const panel = PAGE.slice(PAGE.indexOf('<aside id="bot-panel"'), PAGE.indexOf("</aside>", PAGE.indexOf('<aside id="bot-panel"')));
-  const group = panel.match(/<fieldset\b[^>]*\bid="panel-color"[^>]*>/)?.[0];
-  assert.ok(group, "the panel has a color group");
-  assert.match(group, /role="radiogroup"/);
-  const radios = [...panel.matchAll(/<input\b[^>]*\bname="panel-color"[^>]*>/g)].map((x) => x[0]);
-  assert.deepEqual(radios.map((r) => r.match(/\bvalue="([^"]*)"/)?.[1]), ["", ...BOT_COLORS]);
-  assert.ok(radios.every((r) => /type="radio"/.test(r)));
-});
+for (const [where, open, close, id] of [
+  ["bot panel", '<aside id="bot-panel"', "</aside>", "panel-color"],
+  ["new-bot dialog", '<dialog id="bot-dialog"', "</dialog>", "bot-color"],
+] as const) {
+  test(`the ${where} has one color group: None first and checked, then the eight colors, as radio buttons the keyboard can use`, () => {
+    const part = PAGE.slice(PAGE.indexOf(open), PAGE.indexOf(close, PAGE.indexOf(open)));
+    const group = part.match(new RegExp(`<fieldset\\b[^>]*\\bid="${id}"[^>]*>`))?.[0];
+    assert.ok(group, `the ${where} has a color group`);
+    assert.match(group, /role="radiogroup"/);
+    const radios = [...part.matchAll(new RegExp(`<input\\b[^>]*\\bname="${id}"[^>]*>`, "g"))].map((x) => x[0]);
+    assert.deepEqual(radios.map((r) => r.match(/\bvalue="([^"]*)"/)?.[1]), ["", ...BOT_COLORS]);
+    assert.ok(radios.every((r) => /type="radio"/.test(r)));
+    assert.match(radios[0]!, /\schecked\b/, "None is the starting pick");
+  });
+}
 
 test("the chat header keeps the bot's mark on a phone too, so its color shows there", () => {
   assert.doesNotMatch(PAGE, /\.head-avatar\s*\{\s*display:\s*none/);
