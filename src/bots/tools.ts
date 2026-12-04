@@ -3,6 +3,7 @@
  * these and own this list. `ask_user` lets a bot stop and ask its owner a question. `memory` lets it keep notes
  * across chats. `delegate` lets it hand a small task to another of the owner's bots and read back a short summary.
  * `mcp` offers the tools of the MCP servers the operator configured; it is one grant and one approval rule for all of them.
+ * `run_command` runs one shell command in the bot's workspace under bubblewrap. It is offered only where bwrap works.
  */
-export const TOOLS = ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate", "mcp"] as const;
+export const TOOLS = ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate", "run_command", "mcp"] as const;
 export type ToolName = (typeof TOOLS)[number];

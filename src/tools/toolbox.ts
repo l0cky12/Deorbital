@@ -13,6 +13,7 @@ import { createDelegateTool, DELEGATE } from "./delegate.ts";
 import { createHttpTool, type HttpOptions } from "./http.ts";
 import type { Memories } from "../memory/memory.ts";
 import { createMemoryTool, MEMORY_SPEC } from "./memory.ts";
+import { createRunCommand, MAX_COMMAND_CHARS, MAX_TIMEOUT_SECONDS, RUN_COMMAND, type Shell } from "./run-command.ts";
 import { sleep } from "./sleep.ts";
 import { fromOutside } from "./untrusted.ts";
 import { createWebTools, type WebOptions } from "./web.ts";
@@ -29,6 +30,11 @@ export type ToolboxOptions = {
   mcp?: Pick<Mcp, "tools"> & { toolsFor?(owner: OwnerId): readonly McpTool[] };
   /** Where the `delegate` tool hands tasks. Without it no bot is offered that tool. */
   handoffs?: Pick<Handoffs, "helpers" | "delegate">;
+  /**
+   * The sandbox `startShell` proved works here. Without it no bot is offered `run_command`, and a call to it is refused:
+   * nothing ever runs without bubblewrap.
+   */
+  shell?: Shell;
   /** How often a call waiting for a person's answer rechecks it. */
   approvalPollMs?: number;
   /** How long an `ask_user` question waits for an answer. Default: the same as an approval request. */
@@ -103,6 +109,20 @@ const SPECS: Record<BuiltinTool, Omit<ToolDefinition, "name">> = {
       required: ["op"],
     },
   },
+  run_command: {
+    description:
+      `Run one shell command (sh -c) in your workspace folder, which is its working directory and home. It runs in a sandbox with no network, ` +
+      `and it can see only your workspace and read-only system programs, so nothing outside the workspace can be read or changed. ` +
+      `Your owner approves every command first. Returns the exit code, whether it timed out, and its output, cut at 64 KB per stream.`,
+    parameters: {
+      type: "object",
+      properties: {
+        command: { type: "string", maxLength: MAX_COMMAND_CHARS, description: "The command, as you would type it in a shell." },
+        timeout_seconds: { type: "integer", minimum: 1, maximum: MAX_TIMEOUT_SECONDS, description: "How long it may run before it is killed. Default 60." },
+      },
+      required: ["command"],
+    },
+  },
   ask_user: {
     description:
       "Ask your owner a question when you would otherwise have to guess, and wait for their answer. Give 2 to 6 short options. Returns the option they picked.",
@@ -137,6 +157,7 @@ const HELPER_ALLOWED: Record<ToolName, boolean> = {
   ask_user: true,
   memory: true,
   delegate: false,
+  run_command: false, // a helper acts on a task another bot wrote
   mcp: false,
 };
 
@@ -144,7 +165,7 @@ export const USE_SKILL = "use_skill";
 const MAX_MCP_CHARS = 30_000;
 
 /** The tools that hand the model text somebody else wrote. */
-const UNTRUSTED_TOOLS: readonly BuiltinTool[] = ["web_search", "web_browse", "http_request"];
+const UNTRUSTED_TOOLS: readonly BuiltinTool[] = ["web_search", "web_browse", "http_request", RUN_COMMAND];
 
 const refused = (reason: string, message: string): string => JSON.stringify({ ok: false, reason, message });
 
@@ -204,6 +225,10 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         return createWorkspaceFiles({ workspace: bot.workspacePath });
       case "ask_user":
         return createAskUser(db, { ownerId: owner, botId: bot.id, ttlMs: opts.questionTtlMs, pollMs: approvalPollMs, signal });
+      case "run_command": {
+        if (!opts.shell) throw new Error("the run_command tool needs ToolboxOptions.shell");
+        return createRunCommand({ shell: opts.shell, workspace: bot.workspacePath, signal });
+      }
       case "memory": {
         if (!opts.memories) throw new Error("the memory tool needs ToolboxOptions.memories");
         return createMemoryTool(opts.memories, owner, bot.id);
@@ -263,7 +288,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
       const tools = TOOLS.filter(
         (name): name is BuiltinTool =>
-          name !== "mcp" && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined),
+          name !== "mcp" && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined) && (name !== RUN_COMMAND || opts.shell !== undefined),
       );
       const mcpTools = !helper || HELPER_ALLOWED.mcp ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
       const enabled = skills ? skills.list() : [];
