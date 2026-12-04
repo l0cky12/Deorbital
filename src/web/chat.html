@@ -516,6 +516,12 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pick-shape:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
   .pick-shape:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   .pick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pick-gen { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pick-gen[hidden] { display: none; }
+  .pick-note { margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+  .pick-preview { display: flex; }
+  .pick-preview:empty { display: none; }
+  .pick-preview .avatar { width: 96px; height: 96px; }
   .pick-status { min-height: 20px; margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
   .pick-status.error { color: var(--error-text); }
   #bot-picture:not([hidden]) { padding-top: 4px; }
@@ -1648,6 +1654,23 @@ const startMarkColor = (color, n) => (BOT_COLORS.includes(color) ? color : BOT_C
 const PICTURE_PICK_BYTES = 5 * 1024 * 1024;
 const PICTURE_SIDE = 256;
 const PICTURE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+/** What a generated picture may arrive as, and the longest description the server takes (src/web/picture-ai.ts). */
+const GENERATED_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const PICTURE_PROMPT_MAX = 500;
+/** The description the generate box starts with: the bot's name, and its description when the page has one. The person may change it. */
+const pictureIdea = (name, description) => {
+  const who = name.trim() === "" ? "a bot" : "a bot called \"" + name.trim() + "\"";
+  const idea = "A simple, friendly picture for " + who + ".";
+  return (description.trim() === "" ? idea : idea + " " + description.trim()).slice(0, PICTURE_PROMPT_MAX);
+};
+const dollars = (usd) => {
+  const [whole, part = ""] = String(Number(usd.toFixed(4))).split(".");
+  return "$" + whole + "." + part.padEnd(2, "0");
+};
+/** What the generate box says about where the description goes. */
+const generateNote = (cap) => "Sends this description to OpenRouter, which makes the picture with " + cap.model + ".";
+/** The price line: only when OpenRouter lists a price per picture. Otherwise there is no number to show. */
+const generateCost = (cap) => (typeof cap.costUsd === "number" && cap.costUsd > 0 ? "About " + dollars(cap.costUsd) + " per picture, billed to your OpenRouter account." : "");
 // bot picture model: end
 const svgNode = (tag, attrs) => {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -2308,6 +2331,10 @@ function fillForm(f, providers, stored) {
 async function squareOf(file) {
   if (!PICTURE_TYPES.includes(file.type)) throw new Error("Pick a PNG, JPEG, WebP or GIF picture.");
   if (file.size > PICTURE_PICK_BYTES) throw new Error("That picture is over 5 MB. Pick a smaller one.");
+  return cropSquare(file);
+}
+/** The same crop for any picture blob: the middle square, 256 px, WebP. */
+async function cropSquare(file) {
   let bitmap;
   try {
     bitmap = await createImageBitmap(file);
@@ -2338,15 +2365,21 @@ const putPicture = async (id, blob) => (await api("/api/bots/" + id + "/picture"
 const titleCase = (word) => word[0].toUpperCase() + word.slice(1);
 /**
  * Builds the picture picker into `host`: the shapes, the mark colors, Upload and Remove. `on` says what each does:
- * `preset({ shape, color })`, `file({ canvas, blob })` and `remove()`, each of which may be async and throw, and `revert()`, which puts the
- * picker back to what is kept when one fails. Returns `sync(picture, startColor, has)`, which shows `picture` (a preset checks its shape and
- * color), draws the shapes in the preset's color or in `startColor`, and enables Remove when `has`; and `say(text, kind)`.
+ * `preset({ shape, color })`, `file({ canvas, blob })` and `remove()`, each of which may be async and throw, `revert()`, which puts the
+ * picker back to what is kept when one fails, and `idea()`, the description the generate box starts with. Returns `sync(picture, startColor, has)`, which shows `picture` (a preset checks its shape and
+ * color), draws the shapes in the preset's color or in `startColor`, and enables Remove when `has`; `say(text, kind)`; `offer(cap)`, which
+ * shows Generate with AI when the server says it can (`{ available: true, model, costUsd }`) and hides it otherwise; and `reset()`, which
+ * closes the generate box and drops its preview. A generate is one click and one request: a failure is said, never retried, and changes nothing kept.
  */
 function buildPicker(host, key, on) {
   let busy = false;
   let again = false; // a shape or color picked while a save was running: it is saved next, and the radios keep showing it meanwhile
   let has = false;
   let startColor = PICTURE_COLORS[0];
+  let offered = null;
+  let shown = null; // the generated picture waiting for Keep: { canvas, blob }
+  let typed = false; // the person changed the description, so opening the box again does not overwrite it
+  let epoch = 0; // a reset or a withdrawn offer while a picture is being made drops that picture when it arrives
   const status = el("p", { className: "pick-status", role: "status" });
   const say = (text, kind) => {
     status.className = "pick-status" + (kind ? " " + kind : "");
@@ -2373,16 +2406,43 @@ function buildPicker(host, key, on) {
   const file = el("input", { type: "file", accept: PICTURE_TYPES.join(","), hidden: true });
   const upload = el("button", { type: "button", textContent: "Upload a picture" });
   const remove = el("button", { type: "button", textContent: "Remove picture" });
+  const generate = el("button", { type: "button", textContent: "Generate with AI", hidden: true });
+  generate.setAttribute("aria-expanded", "false");
+  generate.setAttribute("aria-controls", key + "-gen");
+  const prompt = el("input", { id: key + "-prompt", type: "text", maxLength: PICTURE_PROMPT_MAX, autocomplete: "off" });
+  const note = el("p", { className: "pick-note" });
+  const cost = el("p", { className: "pick-note", hidden: true });
+  const preview = el("div", { className: "pick-preview" });
+  const make = el("button", { type: "button", textContent: "Generate" });
+  const keep = el("button", { type: "button", textContent: "Keep", hidden: true });
+  const gen = el("div", { id: key + "-gen", className: "pick-gen", hidden: true },
+    el("label", { className: "pick-label", htmlFor: key + "-prompt", textContent: "Describe the picture" }), prompt, note, cost, preview,
+    el("div", { className: "pick-actions" }, make, keep));
   host.replaceChildren(
     el("div", { className: "pick" },
       el("p", { className: "pick-label", textContent: "Shape" }), shapes,
       el("p", { className: "pick-label", textContent: "Color" }), colors,
-      el("div", { className: "pick-actions" }, upload, remove, file),
+      el("div", { className: "pick-actions" }, upload, generate, remove, file),
+      gen,
       status),
   );
   const lock = () => {
     upload.disabled = busy;
+    generate.disabled = busy;
+    make.disabled = busy;
+    keep.disabled = busy;
     remove.disabled = busy || !has;
+  };
+  const showGen = (open) => {
+    gen.hidden = !open;
+    generate.setAttribute("aria-expanded", String(open));
+    if (open && !typed) prompt.value = on.idea();
+  };
+  const clearPreview = () => {
+    shown = null;
+    preview.replaceChildren();
+    keep.hidden = true;
+    make.textContent = "Generate";
   };
   async function run(task) {
     say("");
@@ -2417,8 +2477,54 @@ function buildPicker(host, key, on) {
     if (picked) run(async () => on.file(await squareOf(picked)));
   });
   remove.addEventListener("click", () => run(() => on.remove()));
+  prompt.addEventListener("input", () => (typed = true));
+  generate.addEventListener("click", () => showGen(gen.hidden));
+  make.addEventListener("click", () => {
+    const mine = epoch;
+    run(async () => {
+      say("Making a picture. This can take a few seconds.");
+      const made = await (await postJson("/api/picture-generator", { prompt: prompt.value })).json();
+      if (!GENERATED_TYPES.includes(made.mediaType)) throw new Error("OpenRouter sent a picture this page cannot show.");
+      const square = await cropSquare(new Blob([Uint8Array.from(atob(made.data), (c) => c.charCodeAt(0))], { type: made.mediaType }));
+      if (mine !== epoch) return;
+      shown = square;
+      preview.replaceChildren(localFace(square.canvas));
+      keep.hidden = false;
+      make.textContent = "Try again";
+      say("");
+    });
+  });
+  keep.addEventListener("click", () => {
+    const picked = shown;
+    if (!picked) return;
+    run(async () => {
+      await on.file(picked);
+      clearPreview();
+      showGen(false);
+    });
+  });
   return {
     say,
+    offer(cap) {
+      offered = cap?.available === true ? cap : null;
+      generate.hidden = !offered;
+      if (!offered) {
+        epoch++;
+        clearPreview();
+        showGen(false);
+        return;
+      }
+      note.textContent = generateNote(offered);
+      cost.textContent = generateCost(offered);
+      cost.hidden = cost.textContent === "";
+    },
+    reset() {
+      epoch++;
+      typed = false;
+      prompt.value = "";
+      clearPreview();
+      showGen(false);
+    },
     sync(picture, color, keeps) {
       const preset = picture?.kind === "preset" ? picture : null;
       startColor = color;
@@ -2457,6 +2563,7 @@ const newPicker = buildPicker($("bot-picture"), "bot-pic", {
     showNewFace();
   },
   revert() {},
+  idea: () => pictureIdea(dialogForm.name.value, ""), // the dialog has no description
 });
 function showNewFace() {
   $("bot-face").replaceChildren(newPick?.kind === "local" ? localFace(newPick.canvas) : face(newBotAt, pickedColor() || null, newPick));
@@ -2468,6 +2575,7 @@ const placeNewFace = (n) => {
 };
 $("bot-face").addEventListener("click", () => {
   const open = $("bot-picture").hidden;
+  if (open) refreshPictureAi();
   $("bot-picture").hidden = !open;
   $("bot-face").setAttribute("aria-expanded", String(open));
 });
@@ -2506,6 +2614,7 @@ async function openBotForm() {
   $("bot-fields").disabled = false;
   newPick = null;
   newPicker.say("");
+  newPicker.reset();
   $("bot-picture").hidden = true;
   $("bot-face").setAttribute("aria-expanded", "false");
   placeNewFace(newestBots.length);
@@ -2703,7 +2812,14 @@ const panelPicker = buildPicker($("panel-picture"), "panel-pic", {
   file: ({ blob }) => savePicture((id) => api("/api/bots/" + id + "/picture", { method: "PUT", headers: { "Content-Type": blob.type }, body: blob })),
   remove: () => savePicture((id) => api("/api/bots/" + id + "/picture", { method: "DELETE" })),
   revert: () => showPanelPicker(),
+  idea: () => pictureIdea(panelForm.name.value, panelForm.description.value),
 });
+/** Asks whether a picture can be made with AI, and shows or hides the option in both pickers. Not being able to ask is the same as no. */
+async function refreshPictureAi() {
+  const cap = await api("/api/picture-generator").then((res) => res.json(), () => null);
+  newPicker.offer(cap);
+  panelPicker.offer(cap);
+}
 /** Shows the open bot's picture on the Picture page. A new pick starts in the chat color, so choosing a shape alone does not recolor the bot. */
 function showPanelPicker() {
   const at = state.bots.findIndex((b) => b.id === state.botId);
@@ -2729,6 +2845,8 @@ function showPanelPage(page, focus) {
   $("panel-back").hidden = home;
   if (page === "picture") {
     panelPicker.say("");
+    panelPicker.reset();
+    refreshPictureAi();
     showPanelPicker();
   }
   $("panel-scroll").scrollTop = home ? listScroll : 0;
