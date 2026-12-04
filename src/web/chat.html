@@ -570,6 +570,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pg > li:last-child > .prow { border-radius: 0 0 12px 12px; }
   .pg > li:only-child > .prow { border-radius: 12px; }
   .prow > .i { color: var(--muted); }
+  .trow { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; cursor: pointer; }
+  .trow:hover { background: var(--hover); }
+  .trow input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
   .prow-name { flex: none; }
   .prow-value { flex: 0 1 auto; max-width: min(9.5rem, 45%); margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; line-height: 20px; }
   #panel-model-value, #panel-backup-value { display: block; text-align: right; }
@@ -699,6 +702,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A4.7 4.7 0 0 0 22 9.7C22 5.9 17.5 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7 7.3 20l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.4-.6-.6-2.4Z"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
@@ -791,6 +795,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             </ul>
             <h3 class="pg-label" id="pg-does">Does</h3>
             <ul class="pg" aria-labelledby="pg-does">
+              <li><button class="prow" type="button" data-open="tools"><svg class="i" aria-hidden="true"><use href="#i-wrench"/></svg><span class="prow-name">Tools</span><span id="panel-tools-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
               <li title="Not available yet. What Apps does has not been decided."><button class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span class="prow-name">Apps</span><span class="why">Not available yet. What Apps does has not been decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
               <li title="Not yet. It needs a privacy review first."><button id="panel-publish" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span class="prow-name">Publish agent</span><span class="why">Not yet. It needs a privacy review first.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
               <li title="Not available yet: it is not defined."><button id="panel-notify" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="prow-name">Notify me</span><span class="why">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
@@ -831,6 +836,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
               <datalist id="panel-backup-models"></datalist>
               <p id="panel-backup-model-hint" class="bf-help"></p>
             </div>
+          </div>
+          <div class="pv" data-pv="tools" hidden>
+            <p id="panel-tools-help" class="bf-help">The tools this bot is offered. One you switch off is left out from its next turn, and a call to it is refused. This limits OpenRouter bots only: Claude and Codex bots run their own tools.</p>
+            <ul id="panel-tools" class="pg" role="group" aria-label="Tools" aria-describedby="panel-tools-help"></ul>
           </div>
           <div class="pv" data-pv="picture" hidden>
             <div id="panel-picture"></div>
@@ -1909,15 +1918,15 @@ async function reloadBots() {
   state.bots = await readBots();
   await refreshSummaries(state.bots.filter((b) => !summaries.has(b.id)).map((b) => b.id));
 }
-/** A copy keeps the bot's instructions, model, tools and skills, under a name nobody has yet. */
+/** A copy keeps the bot's instructions, model, tools, tool scope and skills, under a name nobody has yet. */
 async function duplicateBot(b) {
   try {
-    const { name, instructions, providerId, model, tools, skills } = await (await api("/api/bots/" + b.id)).json();
+    const { name, instructions, providerId, model, tools, toolScope, skills } = await (await api("/api/bots/" + b.id)).json();
     let made = null;
     for (let tries = 1; !made; tries++) {
       // The names are read fresh each try: another tab may have taken one since this page loaded.
       const taken = new Set((await readBots()).map((x) => x.name));
-      const body = { name: copyName(name, taken, 80), instructions, providerId, model, tools, skills };
+      const body = { name: copyName(name, taken, 80), instructions, providerId, model, tools, toolScope, skills };
       made = await sendJson("POST", "/api/bots", body).then((res) => res.json(), (err) => {
         if (tries >= 3 || !err.message.includes("already have a bot named")) throw err;
         return null;
@@ -2201,6 +2210,13 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 // bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** What the server takes for a new bot. Every bot has every tool and skill. */
 const botBody = (f, picture) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), ...(picture?.kind === "preset" && { picture: { shape: picture.shape, color: picture.color } }), tools: [], skills: [] });
+/** Plain names for the tools the server offers, in the server's order. A test keeps this list in step with the server's, so no tool shows under its code word. */
+const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP servers" };
+/** A bot's tool scope as the panel compares it: no scope (null) and a list that names every tool are the same setting, so switching them all back on is no edit. */
+const normScope = (scope) => (scope === null || Object.keys(TOOL_LABEL).every((t) => scope.includes(t)) ? null : Object.keys(TOOL_LABEL).filter((t) => scope.includes(t)));
+const sameScope = (a, b) => JSON.stringify(normScope(a)) === JSON.stringify(normScope(b));
+/** What the Tools row says: every switch on, none on, or how many are. */
+const scopeSummary = (scope) => { const all = Object.keys(TOOL_LABEL).length; const n = normScope(scope)?.length ?? all; return n === all ? "All" : n === 0 ? "None" : n + " of " + all; };
 /**
  * What an edit sends: only the fields that differ from the bot as it was when the form opened. A field you did not touch
  * is never in the request, so a change made elsewhere meanwhile is kept.
@@ -2210,6 +2226,7 @@ const botChanges = (stored, f) => {
   const now = { name: f.name.trim(), description: f.description, instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color };
   if (f.backupProviderId !== undefined) Object.assign(now, { backupProviderId: f.backupProviderId, backupModel: f.backupModel === null ? null : f.backupModel.trim() });
   const changes = Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== was[key]));
+  if (f.toolScope !== undefined && !sameScope(f.toolScope, stored.toolScope ?? null)) changes.toolScope = normScope(f.toolScope); // the whole list goes, null when every switch is on
   if ("backupProviderId" in changes || "backupModel" in changes) Object.assign(changes, { backupProviderId: now.backupProviderId, backupModel: now.backupModel }); // the server takes a backup as a pair
   return changes;
 };
@@ -2239,12 +2256,18 @@ const formOf = (prefix, status) => ({
 });
 const dialogForm = formOf("bot", "bot-form-status");
 const backupForm = { provider: $("panel-backup-provider"), model: $("panel-backup-model"), models: $("panel-backup-models"), hint: $("panel-backup-model-hint"), asked: 0 };
-const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description"), backup: backupForm };
+const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description"), toolList: $("panel-tools"), backup: backupForm };
 const fieldsOf = (f) => ({
   name: f.name.value, ...(f.description && { description: f.description.value }), instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value,
   color: f.colors?.querySelector("input:checked")?.value || null,
+  ...(f.toolList && { toolScope: normScope([...f.toolList.querySelectorAll("input:checked")].map((i) => i.value)) }),
   ...(f.backup && { backupProviderId: f.backup.provider.value || null, backupModel: f.backup.provider.value ? f.backup.model.value : null }),
 });
+/** Shows one switch for each tool, on for the ones `scope` offers (all of them for null). */
+function showToolSwitches(f, scope) {
+  f.toolList.replaceChildren(...Object.entries(TOOL_LABEL).map(([tool, name]) =>
+    el("li", {}, el("label", { className: "trow" }, el("input", { type: "checkbox", value: tool, checked: scope === null || scope.includes(tool) }), el("span", { textContent: name })))));
+}
 /** Checks the radio for `color`; a value this page does not offer shows as None. */
 function showColor(f, color) {
   const pick = f.colors.querySelector('input[value="' + (BOT_COLORS.includes(color) ? color : "") + '"]');
@@ -2660,15 +2683,17 @@ function showPanelSummary() {
   const backup = backupForm.provider.value && backupForm.model.value.trim();
   const line = (text) => text.trim().replace(/\s+/g, " ");
   const full = { model: model || "None", backup: backup || "None", instructions: line(panelForm.instructions.value) || "Empty", description: line(panelForm.description.value) || "Empty" };
+  const tools = scopeSummary([...panelForm.toolList.querySelectorAll("input:checked")].map((i) => i.value));
   const clip = (text) => (text.length > 24 ? text.slice(0, 24).trimEnd() + "…" : text); // a row is read out by its text, so a long text is cut, not only hidden
   const values = !panelBot
-    ? { model: "", backup: "", instructions: "", description: "", color: "" }
+    ? { model: "", backup: "", instructions: "", description: "", color: "", tools: "" }
     : {
         model: full.model.split("/").at(-1), // the part after the vendor tells models apart; the whole id is the row's tooltip
         backup: full.backup.split("/").at(-1),
         instructions: clip(full.instructions),
         description: clip(full.description),
         color: color.value ? color.closest(".swatch").title : "None",
+        tools,
       };
   for (const [key, text] of Object.entries(values)) $("panel-" + key + "-value").textContent = text;
   $("panel-model-value").classList.toggle("id", !!model);
@@ -2716,7 +2741,7 @@ $("panel-face").addEventListener("click", () => {
 });
 panelForm.colors.addEventListener("change", showPanelPicker);
 /** The panel shows its list of settings, or one setting opened from a row of it. Back, or Escape, returns to the row. */
-const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture" };
+const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools" };
 let panelOpener = null;
 let listScroll = 0; // where the list was scrolled when a row opened its page, so Back lands there
 const panelPage = () => $("panel-form").dataset.view;
@@ -2785,6 +2810,7 @@ $("panel-form").addEventListener("input", (e) => e.target.removeAttribute?.("ari
 async function loadPanel() {
   const mine = ++panelLoads;
   panelBot = null;
+  panelForm.toolList.replaceChildren(); // before the reset, so no switch of the last bot stays
   $("panel-form").reset(); // the last bot's values do not stay up while this one loads
   panelForm.name.value = botOf(state.botId)?.name ?? ""; // the list already knows the name, so the head does not blink empty
   listScroll = 0;
@@ -2809,6 +2835,7 @@ async function loadPanel() {
     if (mine !== panelLoads) return;
     fillForm(panelForm, providers, stored);
     fillBackup(backupForm, providers, stored);
+    showToolSwitches(panelForm, stored.toolScope);
     panelBot = stored;
     showPanelPicker();
     showDescriptionCount();
@@ -2853,6 +2880,7 @@ $("panel-form").addEventListener("submit", async (e) => {
     panelForm.provider.value = bot.providerId;
     panelForm.model.value = bot.model;
     showColor(panelForm, bot.color);
+    showToolSwitches(panelForm, bot.toolScope);
     showPanelPicker();
     const shownBackup = backupForm.provider.value;
     const backupId = bot.backupProviderId ?? "";
