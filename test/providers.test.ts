@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
+import { claudeDriver, effortLevels } from "../src/providers/claude.ts";
 import { parseModels as parseCodexModels } from "../src/providers/codex.ts";
 import { KeyRejected, openRouterDriver } from "../src/providers/openrouter.ts";
 import { createProviders } from "../src/providers/providers.ts";
@@ -67,7 +68,11 @@ ${body}
 }
 
 const fakeClaude = () =>
-  fakeCli("claude", `console.log(JSON.stringify({ type: "result", is_error: false, result: "claude says: " + argv[argv.indexOf("--model") + 1] }));`);
+  fakeCli(
+    "claude",
+    `if (argv[0] === "--help") { console.log("  --effort <level>   Effort level\\n                     (low, medium, high, xhigh, max)"); process.exit(0); }
+console.log(JSON.stringify({ type: "result", is_error: false, result: "claude says: " + argv[argv.indexOf("--model") + 1] }));`,
+  );
 const fakeCodex = () =>
   fakeCli(
     "codex",
@@ -151,7 +156,7 @@ test("OpenRouter: failures name the status and the server's message but never th
   await assert.rejects(providers.run(LOCAL_OWNER, sel, { prompt: "hi" }, { botId: "test-bot" }), /no text/);
 });
 
-test("Claude CLI: the list comes from the code with one version check, and run passes the model, prompt and workspace", async () => {
+test("Claude CLI: the list comes from the code, only the effort levels come from the CLI, and run passes the model, prompt and workspace", async () => {
   const claude = fakeClaude();
   const p = setup({ claude: claude.path });
   const workspace = join(tmp, "workspace");
@@ -159,7 +164,8 @@ test("Claude CLI: the list comes from the code with one version check, and run p
 
   const models = await p.providers.listModels(LOCAL_OWNER, p.claude.id);
   assert.deepEqual(models.map((m) => m.id), ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2", "opus", "sonnet", "haiku"]);
-  assert.deepEqual(claude.calls().map((c) => c.argv), [["--version"]], "nothing but the version check starts the CLI");
+  assert.deepEqual(models[0]!.efforts, ["low", "medium", "high", "xhigh", "max"]);
+  assert.deepEqual(claude.calls().map((c) => c.argv), [["--version"], ["--help"]], "the version check and the help are all the list starts");
 
   const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "write a haiku", cwd: workspace }, { botId: "test-bot" });
   assert.equal(out.text, "claude says: sonnet");
@@ -167,6 +173,73 @@ test("Claude CLI: the list comes from the code with one version check, and run p
   assert.deepEqual(call!.argv, ["-p", "--output-format", "json", "--model", "sonnet"]);
   assert.equal(call!.stdin, "write a haiku");
   assert.equal(call!.cwd, realpathSync(workspace));
+});
+
+test("Claude CLI: a help that will not run costs the effort levels, not the model list", async () => {
+  const p = setup({ claude: fakeCli("claude-nohelp", `if (argv[0] === "--help") { process.stderr.write("boom"); process.exit(2); }\nconsole.log("2.1.334 (Claude Code)");`).path });
+  const models = await p.providers.listModels(LOCAL_OWNER, p.claude.id);
+  assert.equal(models.length, 7);
+  assert.ok(models.every((m) => m.efforts.length === 0));
+});
+
+test("Claude CLI: the effort levels are read from the --effort entry alone", () => {
+  const help = (middle: string) => `Options:\n  --debug [filter]     Debug mode (api, hooks)\n${middle}  --other <mode>       Something else\n                       (auto, manual)\n`;
+  assert.deepEqual(effortLevels(help("  --effort <level>     Effort level for the current session\n                       (low, medium, high)\n")), ["low", "medium", "high"]);
+  assert.deepEqual(effortLevels(help("  --effort <level>     Effort level for the current session\n")), [], "no levels of its own, and none borrowed from the next option");
+  assert.deepEqual(effortLevels(help("")), []);
+  assert.deepEqual(effortLevels(""), []);
+});
+
+test("Claude CLI: a help that hangs costs the effort levels after its own deadline, and the caller's stop still stops it", async () => {
+  const hang = fakeCli("claude-hang", `if (argv[0] === "--help") setInterval(() => {}, 1000); else console.log("2.1.334 (Claude Code)");`);
+  const models = await claudeDriver(hang.path, 100).listModels();
+  assert.equal(models.length, 7);
+  assert.ok(models.every((m) => m.efforts.length === 0));
+
+  const stop = new AbortController();
+  const pending = claudeDriver(hang.path, 60_000).listModels(stop.signal);
+  setTimeout(() => stop.abort(), 100);
+  await assert.rejects(pending, { name: "AbortError" });
+});
+
+/** A help that installs a SIGTERM handler, says so in a `.ready` file, notes the signal in a `.sigterm` file, and lives until 2.5 s. */
+const stubbornHelp = () =>
+  fakeCli(
+    "claude-stubborn",
+    `if (argv[0] === "--help") {
+  process.on("SIGTERM", () => fs.writeFileSync(__filename + ".sigterm", "1"));
+  fs.writeFileSync(__filename + ".ready", "1");
+  setTimeout(() => process.exit(0), 2500);
+  setInterval(() => {}, 1000);
+} else console.log("2.1.334 (Claude Code)");`,
+  );
+const until = async (done: () => boolean): Promise<void> => {
+  for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 20));
+};
+
+test("Claude CLI: a help that is slow to die does not hold the catalog past its deadline", async () => {
+  const cli = stubbornHelp();
+  const started = Date.now();
+  const models = await claudeDriver(cli.path, 700).listModels();
+  const took = Date.now() - started;
+
+  assert.ok(existsSync(cli.path + ".ready"), "the help was up and ignoring the signal when the deadline passed");
+  assert.ok(took < 1500, `took ${took} ms, and the help lives for 2500`);
+  assert.ok(models.every((m) => m.efforts.length === 0));
+  await until(() => existsSync(cli.path + ".sigterm"));
+  assert.ok(existsSync(cli.path + ".sigterm"), "the deadline asked the process to stop");
+});
+
+test("Claude CLI: a caller that stops the list gets a rejection at once, even from a help that ignores the stop", async () => {
+  const cli = stubbornHelp();
+  const stop = new AbortController();
+  const pending = claudeDriver(cli.path, 60_000).listModels(stop.signal);
+  await until(() => existsSync(cli.path + ".ready"));
+  const started = Date.now();
+  stop.abort();
+
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.ok(Date.now() - started < 1000, "it did not wait for the process to die");
 });
 
 test("Claude CLI: switching the model changes only --model, and no safety flag is ever passed", async () => {

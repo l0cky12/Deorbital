@@ -26,6 +26,9 @@ export type BotView = {
   workspacePath: string;
   /** The bot's chat color, or null for None. */
   color: BotColor | null;
+  /** The reasoning effort chosen for the model, or null for its default. A save names `effortSeq` as the count it saw. */
+  effort: string | null;
+  effortSeq: number;
   createdAt: string;
 };
 /** A provider just added, and the name of the starter bot made with it, if one was. */
@@ -35,7 +38,7 @@ export type FallbackView = { fallback: ModelSelection | null };
 
 export type SettingsDeps = {
   vault: Pick<Vault, "add" | "get" | "list" | "remove" | "states" | "setEnabled" | "setDefault" | "setDefaultModel">;
-  bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove">;
+  bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove" | "setEffort">;
   providers: Pick<Providers, "listModels" | "verifyKey" | "getFallback" | "setFallback">;
   /** The shared skills folder, to check the skill names a bot is saved with. Left out, no name is known. */
   skills?: Pick<Skills, "list">;
@@ -122,8 +125,19 @@ const toBotView = (b: Bot): BotView => ({
   skills: b.skills,
   workspacePath: b.workspacePath,
   color: b.color,
+  effort: b.effort,
+  effortSeq: b.effortSeq,
   createdAt: b.createdAt,
 });
+
+/** The body of an effort save: the level (null for the model's default) and the count the page last saw. */
+function parseEffortSave(body: unknown): { effort: string | null; expect: number } {
+  if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
+  const { effort, seq } = body;
+  if (effort !== null && typeof effort !== "string") throw new HttpError(400, "effort must be a level, or null for the model's default");
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) throw new HttpError(400, "seq must be the effortSeq you last read");
+  return { effort, expect: seq };
+}
 
 /** Run a bots-module call, turning "you sent something wrong" into a 400 and leaving real bugs alone. */
 function asRequest<T>(fn: () => T): T {
@@ -140,6 +154,19 @@ function asRequest<T>(fn: () => T): T {
  * No call returns a secret: the vault has no way to hand one out except to a driver.
  */
 export function createSettingsApi({ vault, bots, providers, skills, starter }: SettingsDeps) {
+  /** The effort saves in flight, by bot. A save waits for the one before it, so its check of the count sees that save's result. */
+  const effortSaves = new Map<BotId, Promise<unknown>>();
+  async function oneAtATime<T>(id: BotId, save: () => Promise<T>): Promise<T> {
+    const result = (effortSaves.get(id) ?? Promise.resolve()).then(save);
+    const tail = result.catch(() => {});
+    effortSaves.set(id, tail);
+    try {
+      return await result;
+    } finally {
+      if (effortSaves.get(id) === tail) effortSaves.delete(id);
+    }
+  }
+
   const knownSkills = (): SkillSummary[] => skills?.list() ?? [];
 
   const usedBy = (owner: OwnerId, id: ProviderId): string[] =>
@@ -288,6 +315,45 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       const updated = asRequest(() => bots.update(owner, id, patch));
       if (!updated) throw new HttpError(404, "no such bot");
       return toBotView(updated);
+    },
+
+    /**
+     * Save the effort for the bot's model. The body names the `effortSeq` the page last read. If the bot has changed since, nothing is saved and
+     * the answer is 409 with `expect`, the count to read the bot again for. The level must be one the model lists.
+     */
+    setBotEffort(owner: OwnerId, id: BotId, body: unknown, signal?: AbortSignal): Promise<BotView> {
+      const { effort, expect } = parseEffortSave(body);
+      return oneAtATime(id, async () => {
+        const current = (): Bot => {
+          const bot = bots.get(owner, id);
+          if (!bot) throw new HttpError(404, "no such bot");
+          return bot;
+        };
+        const stale = (seq: number) => new HttpError(409, "this bot's effort changed since the page loaded it", { expect: seq });
+        const refuseIfStale = (bot: Bot): void => {
+          if (bot.effortSeq !== expect) throw stale(bot.effortSeq);
+        };
+        const bot = current();
+        refuseIfStale(bot);
+        if (effort !== null) {
+          let models: ModelInfo[] | Error;
+          try {
+            models = await providers.listModels(owner, bot.selection.providerId, signal);
+          } catch (err) {
+            models = err instanceof Error ? err : new Error(String(err));
+          }
+          refuseIfStale(current()); // a model switch can land while the list loads, and it moves the count: the page has to hear that, not a verdict on the old model
+          if (models instanceof Error) throw new HttpError(502, `Could not load the model list, so the effort was not changed. ${models.message}`.trim());
+          const efforts = models.find((m) => m.id === bot.selection.model)?.efforts ?? [];
+          if (!efforts.includes(effort)) {
+            throw new HttpError(400, efforts.length === 0 ? `${bot.selection.model} has no effort levels to choose from` : `effort must be one of ${efforts.join(", ")}`);
+          }
+        }
+        const saved = bots.setEffort(owner, id, effort, expect);
+        if (!saved) throw new HttpError(404, "no such bot");
+        if ("conflict" in saved) throw stale(saved.conflict);
+        return toBotView(saved.bot);
+      });
     },
 
     /** Deletes the bot and its chats. Its workspace folder stays on disk, and its path is returned so the page can say so. */

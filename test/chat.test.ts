@@ -70,7 +70,7 @@ test("a message is stored with the bot's reply, and the bot is run with its own 
 
   const [owner, selection, req] = calls[0]!;
   assert.equal(owner, LOCAL_OWNER);
-  assert.deepEqual(selection, bot.selection);
+  assert.deepEqual(selection, { ...bot.selection, effort: null }, "a bot with no effort chosen runs on its model's default");
   assert.equal(req.cwd, bot.workspacePath);
   assert.equal(req.prompt, "You are a helpful bot.\n\nhi bot");
 });
@@ -150,7 +150,7 @@ test("switching the bot's provider and model mid-conversation keeps the history 
   reply(["from codex"]);
   await chat.send(LOCAL_OWNER, conv.id, "second question");
 
-  assert.deepEqual(calls.map((c) => c[1]), [bot.selection, { providerId: codex.id, model: "gpt-6.2-sol" }]);
+  assert.deepEqual(calls.map((c) => c[1]), [{ ...bot.selection, effort: null }, { providerId: codex.id, model: "gpt-6.2-sol", effort: null }]);
   assert.match(calls[1]![2].prompt, /User: first question\n\nAssistant: from claude/);
   assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id).map((m) => m.content), ["first question", "from claude", "second question", "from codex"]);
 });
