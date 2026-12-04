@@ -158,7 +158,7 @@ All are optional.
 | `DEORBITAL_WAKE_SECRET` | off | Turns on [wake on webhook](#wake-on-webhook-v3). At least 32 characters. |
 | `DEORBITAL_BACKUP_HOURS` | `24` | Hours between database snapshots, up to 576. `0` turns them off. |
 | `DEORBITAL_BACKUP_KEEP` | `7` | How many snapshots to keep. |
-| `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB`, `DEORBITAL_ATTACHMENT_TYPES` | `5`, `5`, a built-in list | Limits on [chat attachments](#chat-attachments-v3). The size is at most 100 MB, and `0` files turns attachments off. Types are comma-separated file extensions, such as `pdf,png`. |
+| `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB` | `5`, `100` | Limits on [chat attachments](#chat-attachments-v3). The size is per file and at most 100 MB, and `0` files turns attachments off. |
 | `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools, watches, and remote MCP servers reach loopback and private addresses. Woken runs and helpers still reach only public addresses with the HTTP tool. |
 | `DEORBITAL_PUBLIC_URL` | the address of the request | The address your browser reaches Deorbital at, such as `https://deorbital.example.com`. Signing in to a remote MCP server sends your browser back to `<this address>/api/mcp/sign-in/callback`. Set it behind a proxy or on HTTPS. Only the scheme, host and port are used. |
 | `DEORBITAL_SEARCH_URL` | built in | A SearXNG-compatible search address, such as `https://searx.example/search`, used in place of the built-in DuckDuckGo search. |
@@ -435,7 +435,7 @@ Every answered message records the tokens and cost its provider reported, in the
 
 ## Chat attachments (v3)
 
-Use the paperclip button (**Attach files**) next to the message box to attach files to a message. Each file is saved in the bot's workspace under `attachments/<id>/`, without the execute bit, and is never run. The message tells the bot the path, so its file tools can read it, and the transcript lists the files. Defaults: up to 5 files of 5 MB each, limited to common document, data, image and source-code extensions. Shell scripts and executables are not on the list. Set `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB` and `DEORBITAL_ATTACHMENT_TYPES` (comma-separated extensions, replacing the default list) to change them. Files stay on disk when a message or chat is deleted.
+Use the paperclip button (**Attach files**) next to the message box to attach files to a message. Each file is saved in the bot's workspace under `attachments/<id>/`, without the execute bit, and is never run. The message tells the bot the path, so its file tools can read it, and the transcript lists the files. Any type of file works. Each file uploads on its own as it is picked, with progress on its chip, and is written to disk as it arrives, so a large file is never held in memory. Defaults: up to 5 files of 100 MB each. A file over the size limit is refused before it uploads. Set `DEORBITAL_ATTACHMENT_MAX_FILES` and `DEORBITAL_ATTACHMENT_MAX_MB` to change them. Files stay on disk when a message or chat is deleted.
 
 ## What Deorbital does not do
 

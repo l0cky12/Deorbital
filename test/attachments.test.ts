@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { Readable } from "node:stream";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { createBots } from "../src/bots/bots.ts";
 import { safeName } from "../src/chat/attachments.ts";
-import { ChatError, createChat } from "../src/chat/chat.ts";
+import { ChatError, createChat, type ConversationId } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import type { Providers } from "../src/providers/providers.ts";
@@ -40,12 +41,17 @@ function setup(limits = {}) {
   return { chat, bot, prompts, conv: chat.start(LOCAL_OWNER, bot.id) };
 }
 
-const file = (name: string, text = "a,b\n1,2\n") => ({ name, data: Buffer.from(text) });
+/** What a browser upload does, without HTTP: stage the bytes, then send the message with the saved path. */
+const stage = async (chat: ReturnType<typeof setup>["chat"], id: ConversationId, name: string, text = "a,b\n1,2\n") =>
+  (await chat.stage(LOCAL_OWNER, id, name, Readable.from([Buffer.from(text)]))).path;
 const invalid = (e: unknown) => e instanceof ChatError && e.code === "invalid";
+const tooLarge = (e: unknown) => e instanceof ChatError && e.code === "too_large";
+const attachmentsOnDisk = (workspace: string) => (existsSync(join(workspace, "attachments")) ? readdirSync(join(workspace, "attachments")) : []);
 
 test("an attached file is saved in the bot's workspace, listed on the message, and named in the prompt", async () => {
   const { chat, bot, prompts, conv } = setup();
-  const { user } = await chat.send(LOCAL_OWNER, conv.id, "sum column b", { attachments: [file("data.csv", "a,b\n1,2\n")] });
+  const path = await stage(chat, conv.id, "data.csv", "a,b\n1,2\n");
+  const { user } = await chat.send(LOCAL_OWNER, conv.id, "sum column b", { attachments: [path] });
 
   assert.equal(user.content, "sum column b", "the message text is stored as typed");
   assert.equal(user.attachments.length, 1);
@@ -57,7 +63,6 @@ test("an attached file is saved in the bot's workspace, listed on the message, a
   assert.equal(statSync(join(bot.workspacePath, a!.path)).mode & 0o111, 0, "saved without any execute bit");
   assert.ok(prompts[0]!.includes(a!.path), "the bot is told where the file is");
   assert.ok(prompts[0]!.endsWith("]"));
-
   assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id)[0]!.attachments, [a], "the transcript lists it after a reload");
   await chat.send(LOCAL_OWNER, conv.id, "and again?");
   assert.ok(prompts[1]!.includes(a!.path), "later turns still name the file");
@@ -65,10 +70,15 @@ test("an attached file is saved in the bot's workspace, listed on the message, a
 
 test("files with the same name, and names that try to be paths, stay inside their own folder", async () => {
   const { chat, bot, conv } = setup();
-  const { user } = await chat.send(LOCAL_OWNER, conv.id, "hi", {
-    attachments: [file("notes.txt", "one"), file("notes.txt", "two"), file("../../escape.txt", "three"), file("..\\win.txt", "four")],
-  });
-  assert.deepEqual(user.attachments.map((a) => a.name), ["notes.txt", "notes-2.txt", "escape.txt", "win.txt"]);
+  const paths = [
+    await stage(chat, conv.id, "notes.txt", "one"),
+    await stage(chat, conv.id, "notes.txt", "two"),
+    await stage(chat, conv.id, "../../escape.txt", "three"),
+    await stage(chat, conv.id, "..\\win.txt", "four"),
+  ];
+  const { user } = await chat.send(LOCAL_OWNER, conv.id, "hi", { attachments: paths });
+  assert.deepEqual(user.attachments.map((a) => a.name), ["notes.txt", "notes.txt", "escape.txt", "win.txt"]);
+  assert.equal(new Set(user.attachments.map((a) => a.path)).size, 4, "each file has its own path");
   for (const a of user.attachments) assert.ok(existsSync(join(bot.workspacePath, a.path)));
   assert.equal(readFileSync(join(bot.workspacePath, user.attachments[1]!.path), "utf8"), "two");
   assert.equal(safeName(".hidden"), "hidden");
@@ -76,39 +86,111 @@ test("files with the same name, and names that try to be paths, stay inside thei
   assert.equal(safeName(""), "file");
 });
 
-test("a file that is too big, the wrong type, empty, or one too many is refused before anything is stored or run", async () => {
-  const { chat, bot, prompts, conv } = setup({ maxFiles: 2, maxBytes: 10 });
-  const send = (attachments: ReturnType<typeof file>[]) => chat.send(LOCAL_OWNER, conv.id, "hi", { attachments });
-
-  await assert.rejects(send([file("big.txt", "x".repeat(11))]), invalid);
-  await assert.rejects(send([file("run.sh", "echo hi")]), invalid);
-  await assert.rejects(send([file("tool.exe", "MZ")]), invalid);
-  await assert.rejects(send([file("noext", "hi")]), invalid);
-  await assert.rejects(send([file("empty.txt", "")]), invalid);
-  await assert.rejects(send([file("a.txt", "x"), file("b.txt", "x"), file("c.txt", "x")]), invalid);
-  await assert.rejects(send([file("ok.txt", "x"), file("big.txt", "x".repeat(11))]), invalid, "one bad file refuses the lot");
-
-  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id), []);
-  assert.equal(prompts.length, 0);
-  assert.ok(!existsSync(join(bot.workspacePath, "attachments")), "nothing was written");
+test("any type is accepted, still saved without the execute bit, and never run", async () => {
+  const { chat, bot, prompts, conv } = setup();
+  const names = ["run.sh", "tool.exe", "noext", "clip.mp4", "a.tar.gz"];
+  const paths = [];
+  for (const name of names.slice(0, 4)) paths.push(await stage(chat, conv.id, name, "#!/bin/sh\necho hi\n"));
+  const { user } = await chat.send(LOCAL_OWNER, conv.id, "look at these", { attachments: paths });
+  assert.deepEqual(user.attachments.map((a) => a.name), names.slice(0, 4));
+  for (const a of user.attachments) assert.equal(statSync(join(bot.workspacePath, a.path)).mode & 0o111, 0, a.name);
+  assert.equal(prompts.length, 1, "only the bot ran, once");
 });
 
-test("the allowed types are configurable", async () => {
-  const { chat, conv } = setup({ extensions: [".sh"] });
-  const { user } = await chat.send(LOCAL_OWNER, conv.id, "look at this", { attachments: [file("run.sh", "echo hi")] });
-  assert.equal(user.attachments[0]!.name, "run.sh");
-  await assert.rejects(chat.send(LOCAL_OWNER, conv.id, "x", { attachments: [file("a.txt")] }), invalid);
+test("a file over the limit, an empty one and one too many are refused, and nothing is left behind", async () => {
+  const { chat, bot, prompts, conv } = setup({ maxFiles: 2, maxBytes: 10 });
+
+  assert.equal(await stage(chat, conv.id, "edge.txt", "x".repeat(10)).then(() => "saved"), "saved", "a file at the limit is saved");
+  await assert.rejects(stage(chat, conv.id, "big.txt", "x".repeat(11)), tooLarge);
+  await assert.rejects(stage(chat, conv.id, "empty.txt", ""), invalid);
+  await stage(chat, conv.id, "b.txt", "x");
+  await assert.rejects(stage(chat, conv.id, "c.txt", "x"), invalid, "two are waiting already");
+  assert.equal(attachmentsOnDisk(bot.workspacePath).length, 2, "only the two kept files have a folder");
+  assert.equal(prompts.length, 0);
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id), []);
+});
+
+test("files uploaded at the same time are all kept, and can be listed and sent", async () => {
+  const { chat, conv } = setup();
+  const paths = await Promise.all(["a.txt", "b.txt", "c.txt"].map((name) => stage(chat, conv.id, name)));
+  assert.deepEqual(chat.staged(LOCAL_OWNER, conv.id).map((a) => a.path).sort(), [...paths].sort());
+  const { user } = await chat.send(LOCAL_OWNER, conv.id, "hi", { attachments: paths });
+  assert.equal(user.attachments.length, 3);
+  assert.deepEqual(chat.staged(LOCAL_OWNER, conv.id), []);
+});
+
+test("two uploads at once cannot both take the last place", async () => {
+  const { chat, conv } = setup({ maxFiles: 1 });
+  const results = await Promise.allSettled([stage(chat, conv.id, "a.txt"), stage(chat, conv.id, "b.txt")]);
+  assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+});
+
+test("a chat deleted while its file is still arriving leaves no file behind", async () => {
+  const { chat, bot, conv } = setup();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  async function* body() {
+    yield Buffer.from("half");
+    await held;
+    yield Buffer.from("rest");
+  }
+  const upload = chat.stage(LOCAL_OWNER, conv.id, "late.txt", body());
+  chat.remove(LOCAL_OWNER, conv.id);
+  release();
+  await assert.rejects(upload, (e: unknown) => e instanceof ChatError && e.code === "not_found");
+  assert.deepEqual(attachmentsOnDisk(bot.workspacePath), []);
+});
+
+test("zero files per message turns attachments off", async () => {
+  const { chat, bot, conv } = setup({ maxFiles: 0 });
+  await assert.rejects(stage(chat, conv.id, "a.txt"), invalid);
+  assert.deepEqual(attachmentsOnDisk(bot.workspacePath), []);
+});
+
+test("a message can only name files waiting in its own conversation, once each", async () => {
+  const { chat, conv, prompts } = setup();
+  const other = chat.start(LOCAL_OWNER, conv.botId);
+  const mine = await stage(chat, conv.id, "mine.txt");
+  const theirs = await stage(chat, other.id, "theirs.txt");
+
+  await assert.rejects(chat.send(LOCAL_OWNER, conv.id, "hi", { attachments: [theirs] }), invalid);
+  await assert.rejects(chat.send(LOCAL_OWNER, conv.id, "hi", { attachments: ["attachments/deadbeef/other.txt"] }), invalid);
+  await assert.rejects(chat.send(LOCAL_OWNER, conv.id, "hi", { attachments: ["../../etc/passwd"] }), invalid);
+  assert.equal(prompts.length, 0);
+
+  const { user } = await chat.send(LOCAL_OWNER, conv.id, "hi", { attachments: [mine, mine] });
+  assert.equal(user.attachments.length, 1, "a repeated path is one file");
+  await assert.rejects(chat.send(LOCAL_OWNER, conv.id, "again", { attachments: [mine] }), invalid, "a sent file is not waiting any more");
+});
+
+test("a removed file is deleted and frees its place; a deleted chat takes its waiting files with it", async () => {
+  const { chat, bot, conv } = setup({ maxFiles: 1 });
+  const path = await stage(chat, conv.id, "a.txt");
+  assert.equal(chat.unstage(LOCAL_OWNER, conv.id, path), true);
+  assert.equal(chat.unstage(LOCAL_OWNER, conv.id, path), false);
+  assert.ok(!existsSync(join(bot.workspacePath, path)));
+  assert.deepEqual(attachmentsOnDisk(bot.workspacePath), []);
+  await stage(chat, conv.id, "b.txt");
+  chat.remove(LOCAL_OWNER, conv.id);
+  assert.deepEqual(attachmentsOnDisk(bot.workspacePath), []);
 });
 
 test("an attachments folder that is a link out of the workspace is refused", async () => {
-  const { chat, bot, prompts, conv } = setup();
+  const { chat, bot, conv } = setup();
   const outside = join(tmp, "outside");
   mkdirSync(outside);
   symlinkSync(outside, join(bot.workspacePath, "attachments"));
-  await assert.rejects(chat.send(LOCAL_OWNER, conv.id, "hi", { attachments: [file("a.txt")] }));
-  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id), []);
-  assert.equal(prompts.length, 0);
+  await assert.rejects(stage(chat, conv.id, "a.txt"));
   assert.ok(!existsSync(join(outside, "a.txt")));
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test("by default a file may be 100 MB and a message may carry 5", () => {
+  assert.deepEqual(setup().chat.limits, { maxFiles: 5, maxBytes: 100 * 1024 * 1024 });
+});
+
+test("both limits can be lowered", () => {
+  assert.deepEqual(setup({ maxFiles: 2, maxBytes: 10 }).chat.limits, { maxFiles: 2, maxBytes: 10 });
 });
 
 test("a message without attachments is unchanged", async () => {

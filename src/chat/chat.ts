@@ -9,12 +9,11 @@ import { spentBefore } from "../providers/types.ts";
 import type { Toolbox } from "../tools/toolbox.ts";
 import {
   DEFAULT_LIMITS,
-  refusal,
+  RefusedFile,
   removeAttachments,
-  saveAttachments,
+  saveStream,
   withAttachments,
   type Attachment,
-  type AttachmentInput,
   type AttachmentLimits,
 } from "./attachments.ts";
 import { recordUsage } from "../usage/usage.ts";
@@ -35,7 +34,7 @@ export type Conversation = {
   memory: boolean;
 };
 
-export type ChatErrorCode = "not_found" | "busy" | "invalid" | "empty_reply" | "stopped";
+export type ChatErrorCode = "not_found" | "busy" | "invalid" | "too_large" | "empty_reply" | "stopped";
 /** An expected failure. Callers can show the message. */
 export class ChatError extends Error {
   code: ChatErrorCode;
@@ -94,6 +93,10 @@ export function createChat(
   const limits: AttachmentLimits = { ...DEFAULT_LIMITS, ...attachmentLimits };
   /** The conversations a bot is answering now, each with the way to stop it. */
   const running = new Map<ConversationId, AbortController>();
+  /** Files uploaded for a conversation's next message and not sent yet, by path. A restart forgets them; the files stay on disk. */
+  const staged = new Map<ConversationId, Map<string, Attachment>>();
+  /** Uploads in flight, so two at once cannot both take the last free place. */
+  const uploading = new Map<ConversationId, number>();
 
   function conversation(owner: OwnerId, id: ConversationId): { botId: BotId; memory: boolean } {
     const row = db.prepare("SELECT bot_id, memory_off FROM conversations WHERE owner_id = ? AND id = ?").get(owner, id) as
@@ -285,41 +288,83 @@ export function createChat(
 
     /** Delete the conversation and, by cascade, its messages. A chat the bot is answering in cannot be deleted. */
     remove(owner: OwnerId, id: ConversationId): void {
-      conversation(owner, id);
+      const { botId } = conversation(owner, id);
       if (running.has(id)) throw new ChatError("busy", "the bot is still answering in this chat");
       db.prepare("DELETE FROM conversations WHERE owner_id = ? AND id = ?").run(owner, id);
+      const left = staged.get(id);
+      const bot = bots.get(owner, botId);
+      if (left && bot) removeAttachments(bot.workspacePath, [...left.values()]);
+      staged.delete(id);
     },
 
     /**
-     * Attached files are checked first, saved in the bot's workspace, and named in the prompt.
+     * Save one uploaded file for this conversation's next message. The bytes are written as they arrive and
+     * counted against the size limit; nothing is left behind if the upload fails or is cut off.
+     */
+    async stage(owner: OwnerId, id: ConversationId, name: string, body: AsyncIterable<Uint8Array>): Promise<Attachment> {
+      const { botId } = conversation(owner, id);
+      const bot = bots.get(owner, botId);
+      if (!bot) throw new ChatError("not_found", "no such bot");
+      const inFlight = uploading.get(id) ?? 0;
+      if ((staged.get(id)?.size ?? 0) + inFlight >= limits.maxFiles) throw new ChatError("invalid", `attach at most ${limits.maxFiles} files to a message`);
+      uploading.set(id, inFlight + 1);
+      try {
+        const saved = await saveStream(bot.workspacePath, name, body, limits.maxBytes);
+        try {
+          conversation(owner, id); // the chat can be deleted while its file is still arriving
+        } catch (err) {
+          removeAttachments(bot.workspacePath, [saved]);
+          throw err;
+        }
+        staged.set(id, (staged.get(id) ?? new Map<string, Attachment>()).set(saved.path, saved));
+        return saved;
+      } catch (err) {
+        if (err instanceof RefusedFile) throw new ChatError(err.reason === "too_large" ? "too_large" : "invalid", err.message);
+        throw err;
+      } finally {
+        uploading.set(id, (uploading.get(id) ?? 1) - 1);
+      }
+    },
+
+    /** What is waiting for this conversation's next message, so a page opened again can show it. */
+    staged(owner: OwnerId, id: ConversationId): Attachment[] {
+      conversation(owner, id);
+      return [...(staged.get(id)?.values() ?? [])];
+    },
+
+    unstage(owner: OwnerId, id: ConversationId, path: string): boolean {
+      const { botId } = conversation(owner, id);
+      const file = staged.get(id)?.get(path);
+      const bot = bots.get(owner, botId);
+      if (!file || !bot) return false;
+      removeAttachments(bot.workspacePath, [file]);
+      staged.get(id)!.delete(path);
+      return true;
+    },
+
+    /**
      * Store the user's message, run the bot, store its reply. `onText` gets the reply as it arrives. If the bot
      * fails the user's message stays and no reply is stored. One conversation answers one message at a time.
+     * `attachments` are paths from `stage`; they are named in the prompt and are no longer waiting once the message is stored.
      */
     async send(
       owner: OwnerId,
       id: ConversationId,
       content: string,
-      opts: RunOpts & { attachments?: AttachmentInput[] } = {},
+      opts: RunOpts & { attachments?: string[] } = {},
     ): Promise<Reply> {
       const text = validText(content);
-      const files = opts.attachments ?? [];
-      if (files.length > limits.maxFiles) throw new ChatError("invalid", `attach at most ${limits.maxFiles} files to a message`);
-      for (const file of files) {
-        const reason = refusal(file, limits);
-        if (reason) throw new ChatError("invalid", reason);
-      }
-      const { botId } = conversation(owner, id);
-      const bot = bots.get(owner, botId);
-      if (!bot) throw new ChatError("not_found", "no such bot");
+      conversation(owner, id);
+      const files = [...new Set(opts.attachments ?? [])].map((path) => {
+        const file = staged.get(id)?.get(path);
+        if (!file) throw new ChatError("invalid", "an attached file is no longer there; attach it again");
+        return file;
+      });
       return turn(owner, id, opts, () => {
         const history = messages(owner, id);
-        const saved = saveAttachments(bot.workspacePath, files);
-        try {
-          return { history, user: inTransaction(db, () => append(owner, id, "user", text, { attachments: saved })) };
-        } catch (err) {
-          removeAttachments(bot.workspacePath, saved);
-          throw err;
-        }
+        const user = inTransaction(db, () => append(owner, id, "user", text, { attachments: files }));
+        for (const file of files) staged.get(id)?.delete(file.path);
+        return { history, user };
       });
     },
 

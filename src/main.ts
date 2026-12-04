@@ -6,7 +6,6 @@ import { expireAllPending } from "./approvals/approvals.ts";
 import { cancelAllPending } from "./approvals/questions.ts";
 import { createBots } from "./bots/bots.ts";
 import { createStarter } from "./bots/starter.ts";
-import { DEFAULT_EXTENSIONS } from "./chat/attachments.ts";
 import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
@@ -85,14 +84,11 @@ const wakeSecret = env.DEORBITAL_WAKE_SECRET || undefined;
 if (wakeSecret !== undefined && wakeSecret.length < WAKE_SECRET_MIN_CHARS) throw new Error(`DEORBITAL_WAKE_SECRET must be at least ${WAKE_SECRET_MIN_CHARS} characters`);
 
 // Chat attachments: at most DEORBITAL_ATTACHMENT_MAX_FILES files per message (default 5), each at most
-// DEORBITAL_ATTACHMENT_MAX_MB megabytes (default 5), of the types in DEORBITAL_ATTACHMENT_TYPES (extensions, comma separated).
+// DEORBITAL_ATTACHMENT_MAX_MB megabytes (default 100), of any type.
 const attachmentMaxFiles = Number(env.DEORBITAL_ATTACHMENT_MAX_FILES ?? 5);
-const attachmentMaxMb = Number(env.DEORBITAL_ATTACHMENT_MAX_MB ?? 5);
+const attachmentMaxMb = Number(env.DEORBITAL_ATTACHMENT_MAX_MB ?? 100);
 if (!Number.isInteger(attachmentMaxFiles) || attachmentMaxFiles < 0) throw new Error(`DEORBITAL_ATTACHMENT_MAX_FILES must be a whole number, 0 or more, got "${env.DEORBITAL_ATTACHMENT_MAX_FILES}"`);
 if (!(attachmentMaxMb > 0 && attachmentMaxMb <= 100)) throw new Error(`DEORBITAL_ATTACHMENT_MAX_MB must be above 0 and at most 100, got "${env.DEORBITAL_ATTACHMENT_MAX_MB}"`);
-const attachmentTypes = env.DEORBITAL_ATTACHMENT_TYPES
-  ? env.DEORBITAL_ATTACHMENT_TYPES.split(",").map((t) => `.${t.trim().replace(/^\./, "").toLowerCase()}`).filter((t) => t !== ".")
-  : DEFAULT_EXTENSIONS;
 
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, "app.db"));
@@ -179,7 +175,6 @@ const watches = createWatches(db, { queue, bots, check: createCheck({ allowPriva
 const chat = createChat(db, bots, providers, toolbox, {
   maxFiles: attachmentMaxFiles,
   maxBytes: Math.floor(attachmentMaxMb * 1024 * 1024),
-  extensions: attachmentTypes,
 });
 
 // With no password yet, a code printed here is needed to set one, so whoever reaches the port first cannot claim the app.
