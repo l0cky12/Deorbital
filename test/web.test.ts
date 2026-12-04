@@ -355,6 +355,10 @@ const upload = (id: string, name: string, body: BodyInit, headers: Record<string
   fetch(`${base}/api/conversations/${id}/attachments`, { method: "POST", headers: { "X-File-Name": encodeURIComponent(name), ...headers }, body });
 const stagedFolders = () => (existsSync(join(bot.workspacePath, "attachments")) ? readdirSync(join(bot.workspacePath, "attachments")) : []);
 
+test("the attachment limits name a count and a size, and no list of allowed types", async () => {
+  assert.deepEqual(await getJson("/api/attachment-limits"), { maxFiles: 5, maxBytes: ATTACHMENT_LIMIT });
+});
+
 test("a message sends the paths of uploaded files; the bot is told where they are and the transcript lists them", async () => {
   const id = await newConversation();
   const path = `/api/conversations/${id}/messages`;

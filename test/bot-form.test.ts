@@ -144,17 +144,17 @@ test("of two start() runs, the one begun last decides what shows, whichever read
   };
   { // the welcome screen's start() is slow; a create since starts again and finds the new bot
     const older = later<unknown>();
-    const page = run([{ limits: older.p, bots: Promise.resolve([]) }, { limits: Promise.resolve({ extensions: [] }), bots: Promise.resolve([{ id: "scout" }]) }]);
+    const page = run([{ limits: older.p, bots: Promise.resolve([]) }, { limits: Promise.resolve({}), bots: Promise.resolve([{ id: "scout" }]) }]);
     const first = page.start();
     await page.start();
     assert.deepEqual(page.seen.selected, ["scout"]);
-    older.settle({ extensions: [] });
+    older.settle({});
     await first;
     assert.deepEqual(page.seen.views, ["chat"], "the older run does not put the welcome screen back");
     assert.deepEqual(page.state.bots, [{ id: "scout" }], "nor its empty list");
   }
   { // the older run reached the welcome screen's own read before the newer one began
-    const page = run([{ limits: Promise.resolve({ extensions: [] }), bots: Promise.resolve([]) }, { limits: Promise.resolve({ extensions: [] }), bots: Promise.resolve([{ id: "scout" }]) }]);
+    const page = run([{ limits: Promise.resolve({}), bots: Promise.resolve([]) }, { limits: Promise.resolve({}), bots: Promise.resolve([{ id: "scout" }]) }]);
     await page.start();
     assert.equal(page.seen.welcome.length, 1);
     await page.start();
@@ -176,7 +176,7 @@ test("of two start() runs, the one begun last decides what shows, whichever read
     const starting = page.start();
     await new Promise((s) => setImmediate(s));
     page.ctx.newestBots = [{ id: "milo" }, { id: "scout" }]; // the create's own read of the list
-    limits.settle({ extensions: [] });
+    limits.settle({});
     await starting;
     assert.deepEqual(page.state.bots, [{ id: "milo" }, { id: "scout" }], "start() does not put back the list it read before the bot was made");
   }
@@ -261,7 +261,7 @@ test("a start() begun while a bot is still opening drops that opening, so its la
   await opening;
   assert.deepEqual(seen.filled, [], "Milo's chats are not filled");
   assert.deepEqual(seen.busy, [true, true], "and the composer stays locked while Scout opens");
-  limits.settle({ extensions: [] });
+  limits.settle({});
   await starting;
   assert.deepEqual(seen.filled, ["scout-chat"]);
   assert.equal(seen.busy.at(-1), false, "Scout's chats unlock it");

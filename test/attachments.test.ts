@@ -110,6 +110,12 @@ test("a file over the limit, an empty one and one too many are refused, and noth
   assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id), []);
 });
 
+test("zero files per message turns attachments off", async () => {
+  const { chat, bot, conv } = setup({ maxFiles: 0 });
+  await assert.rejects(stage(chat, conv.id, "a.txt"), invalid);
+  assert.deepEqual(attachmentsOnDisk(bot.workspacePath), []);
+});
+
 test("a message can only name files waiting in its own conversation, once each", async () => {
   const { chat, conv, prompts } = setup();
   const other = chat.start(LOCAL_OWNER, conv.botId);
@@ -146,6 +152,14 @@ test("an attachments folder that is a link out of the workspace is refused", asy
   await assert.rejects(stage(chat, conv.id, "a.txt"));
   assert.ok(!existsSync(join(outside, "a.txt")));
   assert.deepEqual(readdirSync(outside), []);
+});
+
+test("by default a file may be 100 MB and a message may carry 5", () => {
+  assert.deepEqual(setup().chat.limits, { maxFiles: 5, maxBytes: 100 * 1024 * 1024 });
+});
+
+test("both limits can be lowered", () => {
+  assert.deepEqual(setup({ maxFiles: 2, maxBytes: 10 }).chat.limits, { maxFiles: 2, maxBytes: 10 });
 });
 
 test("a message without attachments is unchanged", async () => {

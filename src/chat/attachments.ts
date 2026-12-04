@@ -9,18 +9,9 @@ export type Attachment = { name: string; path: string; size: number };
 export type AttachmentLimits = {
   maxFiles: number;
   maxBytes: number;
-  /** Lower-case, with the dot. A file with any other extension is refused. */
-  extensions: readonly string[];
 };
 
-/** Documents, data and source. Nothing here is run: files are saved without the execute bit and never opened by the server. */
-export const DEFAULT_EXTENSIONS: readonly string[] = [
-  ".txt", ".md", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".toml", ".xml", ".html", ".css", ".log", ".ini",
-  ".sql", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".docx", ".xlsx", ".pptx",
-  ".js", ".mjs", ".ts", ".tsx", ".jsx", ".py", ".rb", ".go", ".rs", ".java", ".c", ".h", ".cpp", ".hpp", ".cs", ".php",
-];
-
-export const DEFAULT_LIMITS: AttachmentLimits = { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: DEFAULT_EXTENSIONS };
+export const DEFAULT_LIMITS: AttachmentLimits = { maxFiles: 5, maxBytes: 100 * 1024 * 1024 };
 
 export const ATTACHMENTS_DIR = "attachments";
 
