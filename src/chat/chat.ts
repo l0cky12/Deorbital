@@ -4,6 +4,7 @@ import { asksForEveryTool, type RunSource } from "../approvals/approvals.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
+import { renderRecall, type Memories } from "../memory/memory.ts";
 import type { Providers } from "../providers/providers.ts";
 import { spentBefore } from "../providers/types.ts";
 import type { Toolbox } from "../tools/toolbox.ts";
@@ -50,13 +51,14 @@ const MAX_TITLE_CHARS = 200;
 const MAX_HISTORY_CHARS = 60_000;
 
 /**
- * The single prompt a driver receives: the bot's instructions, as much recent conversation as fits, then the new
- * message. Providers keep no session, so every reply is built from what is stored.
+ * The single prompt a driver receives: the bot's instructions, the memories recalled for this chat (if any), as much
+ * recent conversation as fits, then the new message. Providers keep no session, so every reply is built from what is stored.
  */
 export function buildPrompt(
   instructions: string,
   history: (Pick<Message, "role" | "content"> & { attachments?: Attachment[] })[],
   message: string,
+  recalled = "",
 ): string {
   const turns = history.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${withAttachments(m.content, m.attachments ?? [])}`);
   const kept: string[] = [];
@@ -68,6 +70,7 @@ export function buildPrompt(
   }
   return [
     instructions.trim(),
+    recalled,
     kept.length > 0 ? `Conversation so far:\n${kept.join("\n\n")}\n\nThe user's new message:` : "",
     message,
   ]
@@ -89,6 +92,7 @@ export function createChat(
   providers: Pick<Providers, "run">,
   toolbox?: Pick<Toolbox, "forBot">,
   attachmentLimits: Partial<AttachmentLimits> = {},
+  memories?: Pick<Memories, "recall">,
 ) {
   const limits: AttachmentLimits = { ...DEFAULT_LIMITS, ...attachmentLimits };
   /** The conversations a bot is answering now, each with the way to stop it. */
@@ -104,6 +108,17 @@ export function createChat(
       | undefined;
     if (!row) throw new ChatError("not_found", "no such conversation");
     return { botId: row.bot_id as BotId, memory: row.memory_off === 0 };
+  }
+
+  /**
+   * The notes this bot saved that best match the chat's first message, as a prompt block. A turn later in the chat
+   * searches with that same first message, so the chat keeps the notes it started with. "" when the chat has memory
+   * off, the bot has no memory tool, or nothing matches.
+   */
+  function recalled(owner: OwnerId, bot: { id: BotId; tools: readonly string[] }, memory: boolean, history: Message[], user: Message): string {
+    if (!memories || !memory || !bot.tools.includes("memory")) return "";
+    const first = history.find((m) => m.role === "user") ?? user;
+    return renderRecall(memories.recall(owner, bot.id, first.content));
   }
 
   const toMessage = (r: MessageRow, attachments: Attachment[] = []): Message => ({
@@ -180,7 +195,7 @@ export function createChat(
       let text: string;
       try {
         const reply = await providers.run(owner, { ...bot.selection, effort: bot.effort }, {
-          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments)),
+          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), recalled(owner, bot, memory, history, user)),
           cwd: bot.workspacePath,
           signal,
           onText: (chunk) => {

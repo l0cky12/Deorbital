@@ -174,10 +174,14 @@ const scheduler = createScheduler(db, queue, bots);
 const triggers = createTriggers(db, { key: vaultKey, queue, bots });
 const watches = createWatches(db, { queue, bots, check: createCheck({ allowPrivateNetworks: privateNetworks }) });
 
-const chat = createChat(db, bots, providers, toolbox, {
-  maxFiles: attachmentMaxFiles,
-  maxBytes: Math.floor(attachmentMaxMb * 1024 * 1024),
-});
+const chat = createChat(
+  db,
+  bots,
+  providers,
+  toolbox,
+  { maxFiles: attachmentMaxFiles, maxBytes: Math.floor(attachmentMaxMb * 1024 * 1024) },
+  memories,
+);
 
 // With no password yet, a code printed here is needed to set one, so whoever reaches the port first cannot claim the app.
 const auth = createAuth(db, mode);

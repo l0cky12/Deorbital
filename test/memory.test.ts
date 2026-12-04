@@ -11,7 +11,8 @@ import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { listActivity } from "../src/activity/log.ts";
-import { createMemories, MAX_BOT_CHARS, MAX_ENTRY_CHARS, MemoryError } from "../src/memory/memory.ts";
+import { createMemories, MAX_BOT_CHARS, MAX_ENTRY_CHARS, MemoryError, RECALL_BUDGET_CHARS, RECALL_LIMIT } from "../src/memory/memory.ts";
+import { migrate } from "../src/db/migrate.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -80,7 +81,7 @@ function setup(tools: ToolName[] = ["memory"], openRouterBase = "http://127.0.0.
   const memories = createMemories(db);
   const toolbox = createToolbox(db, { memories, approvalPollMs: 5 });
   const providers = createProviders(db, vault, { openRouter: { baseUrl: openRouterBase } });
-  const chat = createChat(db, bots, providers, toolbox);
+  const chat = createChat(db, bots, providers, toolbox, {}, memories);
   return { db, vault, bots, mk, memories, toolbox, chat, providers };
 }
 
@@ -100,7 +101,8 @@ test("memories are per bot, searchable, newest first, and capped per entry and p
   assert.deepEqual(memories.list(LOCAL_OWNER, a.id, { query: "tea maya" }), [], "every word must match");
   memories.add(LOCAL_OWNER, a.id, "100% sure");
   assert.deepEqual(memories.list(LOCAL_OWNER, a.id, { query: "100%" }).map((m) => m.content), ["100% sure"]);
-  assert.deepEqual(memories.list(LOCAL_OWNER, a.id, { query: "%" }).map((m) => m.content), ["100% sure"], "a wildcard is not a wildcard");
+  assert.deepEqual(memories.list(LOCAL_OWNER, a.id, { query: "%" }), [], "a query with no word in it finds nothing, not everything");
+  assert.deepEqual(memories.list(LOCAL_OWNER, a.id, { query: "  " }).length, 3, "a blank query lists everything");
 
   assert.throws(() => memories.add(LOCAL_OWNER, a.id, "x".repeat(MAX_ENTRY_CHARS + 1)), (e) => e instanceof MemoryError && e.code === "invalid");
   assert.throws(() => memories.add(LOCAL_OWNER, a.id, "   "), (e) => e instanceof MemoryError && e.code === "invalid");
@@ -173,15 +175,135 @@ test("the activity log shows a short memory whole, and says when a long one was 
   ]);
 });
 
-test("nothing is loaded into the prompt: stored memories appear only if the bot asks", async () => {
+const seenPrompt = (w: Wire) => JSON.stringify(w.messages);
+
+test("the cap is 2000 characters, enforced when a note is added and when it is edited", () => {
+  const { mk, memories } = setup();
+  const bot = mk("A");
+  assert.equal(MAX_ENTRY_CHARS, 2000);
+  const note = memories.add(LOCAL_OWNER, bot.id, "x".repeat(2000));
+  assert.equal(note.content.length, 2000);
+  assert.throws(() => memories.add(LOCAL_OWNER, bot.id, "x".repeat(2001)), (e) => e instanceof MemoryError && e.code === "invalid");
+  assert.throws(() => memories.update(LOCAL_OWNER, note.id, "y".repeat(2001)), (e) => e instanceof MemoryError && e.code === "invalid");
+});
+
+test("search ranks the better match first, and the index follows edits, deletes and the bot", () => {
+  const { db, mk, memories, bots } = setup();
+  const bot = mk("A");
+  const other = mk("B");
+  memories.add(LOCAL_OWNER, bot.id, "Maya likes green tea");
+  const best = memories.add(LOCAL_OWNER, bot.id, "Maya's birthday is in March");
+  memories.add(LOCAL_OWNER, bot.id, "Her sister Maya lives in Oslo and Maya works at a bakery");
+  memories.add(LOCAL_OWNER, other.id, "Maya birthday March: only bot B has this one");
+
+  assert.equal(memories.list(LOCAL_OWNER, bot.id, { query: "maya birthday march" })[0]!.id, best.id);
+  assert.deepEqual(memories.list(LOCAL_OWNER, bot.id, { query: "maya birthday march" }).map((m) => m.content), [best.content]);
+  assert.equal(memories.recall(LOCAL_OWNER, bot.id, "When is Maya's birthday? Is it in March?")[0]!.id, best.id, "recall ranks the same way");
+  assert.deepEqual(memories.list(LOCAL_OWNER, bot.id, { query: "mar" }).map((m) => m.id), [best.id], "the last word may be a start of one");
+  assert.equal(memories.list(LOCAL_OWNER, bot.id, { query: "teas" }).length, 1, "stems match: teas finds tea");
+
+  memories.update(LOCAL_OWNER, best.id, "Maya's birthday moved to June");
+  assert.deepEqual(memories.list(LOCAL_OWNER, bot.id, { query: "march" }), []);
+  assert.deepEqual(memories.list(LOCAL_OWNER, bot.id, { query: "june" }).map((m) => m.id), [best.id]);
+  assert.equal(memories.remove(LOCAL_OWNER, best.id), true);
+  assert.deepEqual(memories.list(LOCAL_OWNER, bot.id, { query: "june" }), []);
+  db.exec("INSERT INTO memories_fts (memories_fts, rank) VALUES ('integrity-check', 1)");
+
+  bots.remove(LOCAL_OWNER, bot.id);
+  db.exec("INSERT INTO memories_fts (memories_fts, rank) VALUES ('integrity-check', 1)");
+  assert.equal(memories.list(LOCAL_OWNER, other.id, { query: "maya" }).length, 1, "another bot's notes stay");
+});
+
+test("search syntax typed by a person is searched for, never run, and never throws", () => {
+  const { mk, memories } = setup();
+  const bot = mk("A");
+  memories.add(LOCAL_OWNER, bot.id, "Keep the NEAR rule and the AND rule");
+  const hostile = ['"', '""', "tea\" OR \"x", "AND", "OR OR", "NOT tea", "NEAR(a b)", "(", ")", "*", "tea*", "content:tea", "^tea", "-tea", "a b -", "{x}", "'; DROP TABLE memories; --", "\u0000", "%", "_", "ünïcode ☕"];
+  for (const text of hostile) {
+    assert.doesNotThrow(() => memories.list(LOCAL_OWNER, bot.id, { query: text }), text);
+    assert.doesNotThrow(() => memories.recall(LOCAL_OWNER, bot.id, text), text);
+  }
+  assert.equal(memories.list(LOCAL_OWNER, bot.id, { query: "near and" }).length, 1, "the words AND and NEAR are words");
+  assert.equal(memories.list(LOCAL_OWNER, bot.id).length, 1, "and nothing was dropped");
+});
+
+test("recall keeps at most five notes and about 1500 characters, and cuts a lone long note to fit", () => {
+  const { mk, memories } = setup();
+  const bot = mk("A");
+  for (let i = 0; i < 8; i++) memories.add(LOCAL_OWNER, bot.id, `alpha note ${i} ${"z".repeat(380)}`);
+  const kept = memories.recall(LOCAL_OWNER, bot.id, "tell me about alpha");
+  assert.ok(kept.length <= RECALL_LIMIT);
+  assert.ok(kept.reduce((n, m) => n + m.content.length, 0) <= RECALL_BUDGET_CHARS);
+  assert.equal(kept.length, 3, "three whole notes fit, a fourth would not");
+
+  const few = mk("B");
+  for (let i = 0; i < 8; i++) memories.add(LOCAL_OWNER, few.id, `beta ${i}`);
+  assert.equal(memories.recall(LOCAL_OWNER, few.id, "beta").length, RECALL_LIMIT, "short notes stop at five");
+
+  const long = mk("C");
+  memories.add(LOCAL_OWNER, long.id, "gamma ".repeat(330));
+  const [only] = memories.recall(LOCAL_OWNER, long.id, "gamma");
+  assert.ok(only!.content.length <= RECALL_BUDGET_CHARS && only!.content.endsWith("…"));
+  assert.equal(memories.list(LOCAL_OWNER, long.id)[0]!.content.length, 1979, "the stored note is whole");
+});
+
+test("a new chat gets the notes that match its first message, under Relevant memories, and keeps them", async () => {
   const { base, seen } = await stubOpenRouter(() => ({ role: "assistant", content: "ok" }));
   const { mk, memories, chat } = setup(["memory"], base);
   const bot = mk("A");
-  memories.add(LOCAL_OWNER, bot.id, "The password is swordfish");
+  const other = mk("B");
+  memories.add(LOCAL_OWNER, bot.id, "The owner's dog is called Biscuit");
+  memories.add(LOCAL_OWNER, bot.id, "The owner dislikes broccoli");
+  memories.add(LOCAL_OWNER, other.id, "Biscuit belongs to bot B's owner alone");
+
   const conv = chat.start(LOCAL_OWNER, bot.id);
-  await chat.send(LOCAL_OWNER, conv.id, "hello");
-  assert.doesNotMatch(JSON.stringify(seen[0]!.messages), /swordfish/);
-  assert.deepEqual(seen[0]!.tools!.map((t) => t.function.name), EVERY_TOOL);
+  await chat.send(LOCAL_OWNER, conv.id, "What should I feed Biscuit?");
+  const first = seenPrompt(seen[0]!);
+  assert.match(first, /Relevant memories/);
+  assert.match(first, /dog is called Biscuit/);
+  assert.doesNotMatch(first, /broccoli|bot B/, "only matching notes, and only this bot's");
+
+  await chat.send(LOCAL_OWNER, conv.id, "Thanks, and what about treats?");
+  assert.match(seenPrompt(seen[1]!), /dog is called Biscuit/, "a later turn keeps what the chat started with");
+});
+
+test("nothing is added to the prompt when no note matches, when the chat has memory off, or when the bot cannot use memory", async () => {
+  const { base, seen } = await stubOpenRouter(() => ({ role: "assistant", content: "ok" }));
+  const { mk, memories, chat } = setup(["memory"], base);
+  const bot = mk("A");
+  const bare = mk("No tool", ["web_search"]);
+  memories.add(LOCAL_OWNER, bot.id, "The password is swordfish");
+  memories.add(LOCAL_OWNER, bare.id, "The password is swordfish");
+
+  await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "hello");
+  const off = chat.start(LOCAL_OWNER, bot.id);
+  chat.setMemory(LOCAL_OWNER, off.id, false);
+  await chat.send(LOCAL_OWNER, off.id, "what is the password?");
+  await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bare.id).id, "what is the password?");
+  await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, mk("Empty").id).id, "what is the password?");
+  for (const w of seen) assert.doesNotMatch(seenPrompt(w), /swordfish|Relevant memories/);
+  await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "what is the password?");
+  assert.match(seenPrompt(seen.at(-1)!), /Relevant memories[\s\S]*swordfish/, "the same message does recall it once memory is on");
+});
+
+test("notes stored before the full-text index existed are indexed by the migration, whole and unchanged", () => {
+  const { db, mk, memories } = setup();
+  const bot = mk("A");
+  db.exec("DROP TRIGGER memories_fts_insert; DROP TRIGGER memories_fts_update; DROP TRIGGER memories_fts_delete; DROP TABLE memories_fts");
+  db.prepare("DELETE FROM schema_migrations WHERE name = '0031_memory_fts.sql'").run();
+  const insert = db.prepare("INSERT INTO memories (owner_id, bot_id, content, created_at, updated_at) VALUES (?, ?, ?, '2025-01-02T03:04:05.000Z', '2025-01-03T03:04:05.000Z')");
+  const long = `quokka ${"q".repeat(2993)}`;
+  for (const text of ["Cafe owner likes crème brûlée", "Sister is called Maya", long]) insert.run(LOCAL_OWNER, bot.id, text);
+  const before = memories.list(LOCAL_OWNER, bot.id);
+
+  assert.deepEqual(migrate(db), ["0031_memory_fts.sql"]);
+  assert.deepEqual(memories.list(LOCAL_OWNER, bot.id), before, "nothing was lost, moved or cut");
+  assert.equal(before.find((m) => m.content.startsWith("quokka"))!.content.length, 3000, "an over-length note is kept, not truncated");
+  assert.deepEqual(memories.list(LOCAL_OWNER, bot.id, { query: "maya" }).map((m) => m.content), ["Sister is called Maya"]);
+  assert.equal(memories.list(LOCAL_OWNER, bot.id, { query: "quokka" }).length, 1);
+  assert.equal(memories.list(LOCAL_OWNER, bot.id, { query: "creme brulee" }).length, 1, "accents do not get in the way");
+  db.exec("INSERT INTO memories_fts (memories_fts, rank) VALUES ('integrity-check', 1)");
+  assert.throws(() => memories.update(LOCAL_OWNER, before.find((m) => m.content.startsWith("quokka"))!.id, `${long}!`), MemoryError, "it can only be edited down to the cap");
 });
 
 test("a chat with memory off is not offered the memory tool, and the other tools stay", async () => {

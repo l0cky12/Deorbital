@@ -9,9 +9,9 @@ const invalid = (message: string): Invalid => ({ ok: false, reason: "invalid_inp
 const shorten = (text: string): string => (text.length > 80 ? `${text.slice(0, 80)}… (${text.length} characters)` : text);
 
 /**
- * The bot's own durable memory. Nothing is loaded into the prompt: the bot calls `list` (optionally with a
- * search) when it wants to recall, `remember` to save one short fact, and `forget` to drop an entry by id.
- * It only ever reaches the memories of the bot it is built for.
+ * The bot's own durable memory. A new chat already carries the notes that best match its first message (see
+ * `recall`), so the bot calls `list` (optionally with a search) for anything else, `remember` to save one short
+ * fact, and `forget` to drop an entry by id. It only ever reaches the memories of the bot it is built for.
  */
 export function createMemoryTool(memories: Memories, owner: OwnerId, botId: string) {
   return {
@@ -73,13 +73,13 @@ export function createMemoryTool(memories: Memories, owner: OwnerId, botId: stri
 }
 
 export const MEMORY_SPEC = {
-  description: `Your durable memory across chats. Nothing is loaded for you, so call list (with an optional search query) when earlier context could matter. remember saves one short fact (at most ${MAX_ENTRY_CHARS} characters). forget deletes an entry by its id. Save only what will help later, in plain words. Your owner can see, edit and delete every entry.`,
+  description: `Your durable memory across chats. A new chat starts with the few notes that best match its first message, under "Relevant memories". For anything else call list, with an optional search query. remember saves one short fact (at most ${MAX_ENTRY_CHARS} characters). forget deletes an entry by its id. Save only what will help later, in plain words. Your owner can see, edit and delete every entry.`,
   parameters: {
     type: "object",
     properties: {
       op: { type: "string", enum: ["remember", "list", "forget"] },
       content: { type: "string", description: "The fact to save. Only for remember." },
-      query: { type: "string", description: "Words an entry must contain. Only for list. Without it, the newest entries are listed." },
+      query: { type: "string", description: "Words an entry must contain. Only for list. Best match first. Without it, the newest entries are listed." },
       id: { type: "integer", description: "The id of the entry to delete. Only for forget." },
     },
     required: ["op"],
