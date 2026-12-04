@@ -54,7 +54,6 @@ import { createModelsApi } from "./web/models.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUpdatesApi } from "./web/updates.ts";
 import { fetchLatestRelease, RELEASES_URL } from "./updates/updates.ts";
-import { createUsageApi } from "./web/usage.ts";
 import { createTriggersApi } from "./web/triggers.ts";
 import { createWatchesApi } from "./web/watches.ts";
 
@@ -220,7 +219,6 @@ const server = createWebServer({
   devices: createDevicesApi({ devices, link, secrets: computerSecrets }),
   link: createLinkApi({ db, devices, link }),
   approvals: createApprovalsApi({ db, bots, key: vaultKey }),
-  usage: createUsageApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),
   aboutMe: createAboutMe(db),
   transfer: createTransfer({ db, vault, bots, providers }),

@@ -29,7 +29,6 @@ import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 import { createTriggersApi, githubSignature, GITHUB_SIGNATURE_HEADER } from "../src/web/triggers.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 import { signWake, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 
@@ -80,7 +79,6 @@ beforeEach(async () => {
     schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
     approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
-    usage: createUsageApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
     aboutMe: createAboutMe(db),
     triggers: createTriggersApi({ triggers, now: () => clock }),

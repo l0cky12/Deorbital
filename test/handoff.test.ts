@@ -13,9 +13,9 @@ import { createProviders, type Providers } from "../src/providers/providers.ts";
 import { withSpent, type RunRequest, type RunResult } from "../src/providers/types.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
-import { setCap, usageByBot } from "../src/usage/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
+import { recorded } from "./fixtures/recorded.ts";
 
 let tmp: string;
 beforeEach(() => {
@@ -261,32 +261,24 @@ test("a bot with no peers is not offered delegate, and neither is a toolbox with
   assert.ok(!offered(s.toolbox).includes("delegate"), "no other bots");
 });
 
-test("the helper's usage counts against its own cap, and a capped helper is not run", async () => {
+test("the helper's usage is recorded against the helper, not the bot that handed the task over", async () => {
   const s = setup();
   s.replies.push({ text: "ok", usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.5 } });
   await s.delegate({ bot: "Scout", task: "first" });
 
-  const usage = usageByBot(s.db, LOCAL_OWNER);
-  assert.equal(usage.find((u) => u.botId === s.helper.id)!.today.costUsd, 0.5);
-  assert.equal(usage.find((u) => u.botId === s.owner.id)!.today.runs, 0);
-
-  setCap(s.db, LOCAL_OWNER, s.helper.id, 0.25);
-  const capped = await s.delegate({ bot: "Scout", task: "second" });
-  assert.equal(capped.reason, "capped");
-  assert.equal(s.runs.length, 1);
-  assert.equal(s.jobs().length, 1, "no job was queued for a capped helper");
+  assert.equal(recorded(s.db, LOCAL_OWNER, s.helper.id).costUsd, 0.5);
+  assert.equal(recorded(s.db, LOCAL_OWNER, s.owner.id).runs, 0);
 });
 
-test("a helper run that fails part way counts what it spent before the failure against its own cap", async () => {
+test("a helper run that fails part way records what it spent before the failure against the helper", async () => {
   const s = setup();
   s.replies.push(() => {
     throw withSpent(new Error("OpenRouter 500: boom"), { inputTokens: 20, outputTokens: 10, costUsd: 0.02 });
   });
   const failed = await s.delegate({ bot: "Scout", task: "first" });
   assert.equal(failed.reason, "failed");
-  const usage = usageByBot(s.db, LOCAL_OWNER);
-  assert.deepEqual(usage.find((u) => u.botId === s.helper.id)!.today, { runs: 1, inputTokens: 20, outputTokens: 10, costUsd: 0.02 });
-  assert.equal(usage.find((u) => u.botId === s.owner.id)!.today.runs, 0);
+  assert.deepEqual(recorded(s.db, LOCAL_OWNER, s.helper.id), { runs: 1, inputTokens: 20, outputTokens: 10, costUsd: 0.02 });
+  assert.equal(recorded(s.db, LOCAL_OWNER, s.owner.id).runs, 0);
 });
 
 test("claim starts one handed-over job only when its bot is idle", () => {
@@ -349,23 +341,6 @@ test("a bot on a CLI provider is not offered as a helper and is refused by name"
   assert.equal(s.runs.length, 0);
 });
 
-test("a helper that reached its cap while a task waited is not run", async () => {
-  const s = setup();
-  const release = gate();
-  s.replies.push(async () => (await release.opened, { text: "first done", usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.5 } }));
-  const first = s.delegate({ bot: "Scout", task: "first" });
-  while (s.runs.length < 1) await new Promise((r) => setTimeout(r, 5));
-  setCap(s.db, LOCAL_OWNER, s.helper.id, 0.25);
-  const second = s.delegate({ bot: "Scout", task: "second" });
-  await new Promise((r) => setTimeout(r, 30));
-
-  release.open();
-  await first;
-  assert.equal((await second).reason, "capped");
-  assert.equal(s.runs.length, 1, "the capped helper never ran the second task");
-  assert.deepEqual(s.jobs().map((j) => j.status), ["succeeded", "failed"]);
-});
-
 test("a handoff whose owner turn was already stopped never starts the helper", async () => {
   const s = setup();
   const stop = new AbortController();
@@ -423,11 +398,10 @@ test("a helper whose real OpenRouter run fails after two costed tool rounds coun
 
   await assert.rejects(handoffs.delegate({ owner: LOCAL_OWNER, from: boss, helperId: helper.id, task: "go" }), { code: "failed" });
   assert.equal(calls, 3, "two tool rounds, then the 500");
-  const usage = usageByBot(db, LOCAL_OWNER);
-  const today = usage.find((u) => u.botId === helper.id)!.today;
+  const today = recorded(db, LOCAL_OWNER, helper.id);
   assert.equal(today.runs, 1);
   assert.ok(Math.abs(today.costUsd - 0.05) < 1e-9, `cost ${today.costUsd}`);
   assert.equal(today.inputTokens, 20);
   assert.equal(today.outputTokens, 10);
-  assert.equal(usage.find((u) => u.botId === boss.id)!.today.runs, 0, "nothing is recorded against the bot that handed the task over");
+  assert.equal(recorded(db, LOCAL_OWNER, boss.id).runs, 0, "nothing is recorded against the bot that handed the task over");
 });

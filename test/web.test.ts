@@ -15,7 +15,6 @@ import type { RunRequest } from "../src/providers/types.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createMemories } from "../src/memory/memory.ts";
@@ -66,7 +65,6 @@ async function serve(stack: Stack): Promise<void> {
     settings,
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi({ db: stack.db, bots: stack.bots, key: Buffer.alloc(32) }),
-    usage: createUsageApi({ db: stack.db, bots: stack.bots }),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: { "/": { type: "text/html; charset=utf-8", body: PAGE } },

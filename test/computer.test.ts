@@ -23,7 +23,6 @@ import { createProviders } from "../src/providers/providers.ts";
 import type { ComputerApproval } from "../src/tools/computer.ts";
 import { coordinatesOf, SCREEN_IS_DATA, toPixels } from "../src/tools/computer.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
-import { setCap } from "../src/usage/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault, type Vault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
@@ -267,15 +266,6 @@ test("spend is checked before every step: the run stops before a step would pass
   assert.equal(await ask(s), "Stopped: another step would pass this run's spend limit of $0.0100 ($0.0080 spent).");
   person.stop();
   assert.equal(s.seen.length, 2, "$0.004 + $0.004, and a third would make $0.012");
-});
-
-test("the bot's daily cap is checked before every step too, counting what the run has spent so far", async () => {
-  const s = await setup(forever, { cost: 0.004, computer: { maxSpendUsd: 50 } });
-  setCap(s.db, LOCAL_OWNER, s.bot.id, 0.01);
-  const person = owner(s.db);
-  assert.match(await ask(s), /^Stopped: another step would reach Driver's daily cap of \$0\.0100\.$/);
-  person.stop();
-  assert.equal(s.seen.length, 2);
 });
 
 test("a reply with no cost ends the run, because the spend limit cannot be checked", async () => {

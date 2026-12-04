@@ -13,7 +13,6 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler, type Schedule, type Scheduler } from "../src/scheduler/scheduler.ts";
-import { recordUsage, setCap } from "../src/usage/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { signWake, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "../src/web/wake.ts";
@@ -89,11 +88,11 @@ afterEach(async () => {
 
 /**
  * Builder, a bot on the fake OpenRouter, with a schedule for it that is already due. `rule` gives it the
- * workspace_files tool under that rule. `spent` is what it spent today against a $1 cap. `boss` adds Boss, a bot
- * that can hand Builder a task. `also` adds more to the same database.
+ * workspace_files tool under that rule. `boss` adds Boss, a bot that can hand Builder a task. `also` adds more to
+ * the same database.
  */
-function seed(opts: { rule?: Rule; spent?: number; boss?: boolean; also?: (scheduler: Scheduler, bot: Bot) => void } = {}): { bot: Bot; boss?: Bot } {
-  const { rule, spent, also } = opts;
+function seed(opts: { rule?: Rule; boss?: boolean; also?: (scheduler: Scheduler, bot: Bot) => void } = {}): { bot: Bot; boss?: Bot } {
+  const { rule, also } = opts;
   const db = openDb(join(tmp, "app.db"));
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
   const provider = vault.add(LOCAL_OWNER, { name: "OpenRouter", kind: "openrouter", apiKey: "test-key" });
@@ -101,10 +100,6 @@ function seed(opts: { rule?: Rule; spent?: number; boss?: boolean; also?: (sched
   const bot = bots.create(LOCAL_OWNER, { name: "Builder", instructions: "Be brief.", selection: { providerId: provider.id, model: "m" }, tools: rule ? ["workspace_files"] : [] });
   if (rule) setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "workspace_files", rule });
   const boss = opts.boss ? bots.create(LOCAL_OWNER, { name: "Boss", instructions: "Delegate.", selection: { providerId: provider.id, model: "boss" }, tools: ["delegate"] }) : undefined;
-  if (spent !== undefined) {
-    setCap(db, LOCAL_OWNER, bot.id, 1);
-    recordUsage(db, { ownerId: LOCAL_OWNER, botId: bot.id, conversationId: "earlier", usage: { inputTokens: 1, outputTokens: 1, costUsd: spent } });
-  }
   const scheduler = createScheduler(db, createQueue(db), bots);
   scheduler.create(LOCAL_OWNER, { botId: bot.id, cron: "0 8 * * *", prompt: PROMPT });
   db.exec("UPDATE schedules SET next_run_at = '2000-01-01T00:00:00.000Z'");
@@ -213,16 +208,6 @@ test("a job cut off by a restart is recovered and answered once, in the chat it 
   assert.deepEqual(chats.map((c) => c.id), [done.conversationId]);
   const messages = await get<{ role: string; content: string }[]>(base, `/api/conversations/${done.conversationId}/messages`);
   assert.deepEqual(messages.map((m) => [m.role, m.content]), [["user", PROMPT], ["assistant", REPLY]], "the prompt is posted once");
-});
-
-test("a bot over its daily cap does not run a scheduled job: the job fails and leaves an alert", async () => {
-  seed({ spent: 1.5 });
-  const base = await start();
-  const failed = await until("the failed job", async () => (await notes(base)).find((n) => n.kind === "job_failed"));
-  assert.match(failed.text, /reached its daily cap/);
-  assert.equal(asked.length, 0, "the provider was never asked");
-  const id = failed.key.split(":")[1];
-  assert.deepEqual(read<{ kind: string; subject_id: string }>("SELECT kind, subject_id FROM alerts WHERE kind = 'job_failed'"), [{ kind: "job_failed", subject_id: id }]);
 });
 
 test("a scheduled run waits for a tool set to ask first, and when nobody answers in time the call is refused and the job still ends with the bot's answer", async () => {

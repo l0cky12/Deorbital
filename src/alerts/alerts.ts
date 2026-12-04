@@ -8,7 +8,7 @@ import type { OwnerId } from "../db/owner.ts";
  *
  * `message` and `detail` are shown to the owner as written, so never put credentials in them.
  */
-export type AlertKind = "job_failed" | "provider_error" | "cap_reached" | "watch_off";
+export type AlertKind = "job_failed" | "provider_error" | "watch_off";
 
 export type Failure = {
   ownerId: OwnerId;
@@ -16,7 +16,7 @@ export type Failure = {
   botId: string;
   /** The queued job the failure happened in, if a job was running. A job that failed shows from the jobs table. */
   jobId?: number;
-  /** The failing job's id for `job_failed`, the provider's id for `provider_error`, the bot's id for `cap_reached`, the watch's id for `watch_off`. */
+  /** The failing job's id for `job_failed`, the provider's id for `provider_error`, the watch's id for `watch_off`. */
   subjectId: string;
   message: string;
   detail?: unknown;
@@ -30,11 +30,6 @@ export function recordJobFailure(db: DatabaseSync, f: Failure): number {
 /** Record that a provider call errored. Returns the new alert's id. */
 export function recordProviderError(db: DatabaseSync, f: Failure): number {
   return insert(db, "provider_error", f);
-}
-
-/** Record that a bot reached its daily spend cap and was stopped. Returns the new alert's id. */
-export function recordCapReached(db: DatabaseSync, f: Failure): number {
-  return insert(db, "cap_reached", f);
 }
 
 /** Record that a watch turned itself off after repeated failed checks. Returns the new alert's id. */

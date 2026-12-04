@@ -13,7 +13,6 @@ import { CatalogUnavailable, createProviders } from "../src/providers/providers.
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault, PROVIDER_KINDS } from "../src/vault/vault.ts";
 import { loadAssets, PROVIDER_ICONS } from "../src/web/assets.ts";
@@ -109,7 +108,6 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     models: createModelsApi({ vault: stack.vault, providers: stack.providers, prefs: createModelPrefs(stack.db) }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
-    usage: createUsageApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },
@@ -697,7 +695,6 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
     settings: createSettingsApi(stack),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
-    usage: createUsageApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: loadAssets(),

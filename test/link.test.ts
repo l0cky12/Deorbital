@@ -32,7 +32,6 @@ import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 
 const PASSWORD = "correct horse battery";
 const PING_TIMEOUT_MS = 150;
@@ -72,7 +71,6 @@ async function start(): Promise<void> {
     schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
     approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
-    usage: createUsageApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
     aboutMe: createAboutMe(db),
     devices: createDevicesApi({ devices, link, secrets: { names: () => [], set() {}, remove: () => false } }),

@@ -14,7 +14,7 @@ import type { OwnerId } from "../db/owner.ts";
  * Each failure shows once. A failed job shows from the jobs table, with its reason, so an alert raised inside a
  * failed job in the list is left out, and so is every `job_failed` alert.
  */
-export type NotificationKind = "needs_approval" | "question" | "job_done" | "job_failed" | "provider_error" | "cap_reached" | "watch_off";
+export type NotificationKind = "needs_approval" | "question" | "job_done" | "job_failed" | "provider_error" | "watch_off";
 
 export type Notification = {
   /** Unique across kinds, stable between reads. */
@@ -42,7 +42,7 @@ type JobRow = {
   conversation_id: string | null;
 };
 
-type AlertRow = { id: number; kind: "provider_error" | "cap_reached" | "watch_off"; bot_id: string; message: string; detail: string | null; created_at: string };
+type AlertRow = { id: number; kind: "provider_error" | "watch_off"; bot_id: string; message: string; detail: string | null; created_at: string };
 
 /** The reason as the owner reads it. A provider error names the model, and says when the fallback answered instead. */
 function alertText(a: AlertRow): string {
@@ -66,7 +66,7 @@ export function listNotifications(db: DatabaseSync, q: { ownerId: OwnerId; now?:
   const alerts = db
     .prepare(
       `SELECT a.id, a.kind, a.bot_id, a.message, a.detail, a.created_at FROM alerts a
-       WHERE a.owner_id = ? AND a.kind IN ('provider_error', 'cap_reached', 'watch_off') AND a.bot_id IS NOT NULL
+       WHERE a.owner_id = ? AND a.kind IN ('provider_error', 'watch_off') AND a.bot_id IS NOT NULL
          AND (a.job_id IS NULL OR a.job_id NOT IN (SELECT value FROM json_each(?)))
        ORDER BY a.id DESC LIMIT ?`,
     )

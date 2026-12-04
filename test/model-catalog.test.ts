@@ -23,7 +23,6 @@ import { createMemoriesApi } from "../src/web/memories.ts";
 import { createModelsApi } from "../src/web/models.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 
@@ -129,7 +128,6 @@ async function serve(stack: ReturnType<typeof build>, owner: OwnerId = LOCAL_OWN
     models: createModelsApi({ vault: stack.vault, providers: stack.providers, prefs: stack.prefs }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
     approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
-    usage: createUsageApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },

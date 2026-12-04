@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
+import { recordWatchOff } from "../src/alerts/alerts.ts";
 import { createBots, type Bot } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { migrate, MIGRATIONS_DIR } from "../src/db/migrate.ts";
@@ -20,7 +21,6 @@ import { startWorker } from "../src/queue/worker.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
-import { recordUsage, setCap } from "../src/usage/usage.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
@@ -29,7 +29,6 @@ import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 
 /** The key the vault holds. The fake OpenRouter below echoes it back in its error text. */
 const KEY = "sk-or-v1-bell-test-0123456789abcdef";
@@ -106,7 +105,6 @@ async function app(owner: OwnerId = LOCAL_OWNER) {
       schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
       approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
       memories: createMemoriesApi({ memories: createMemories(db), bots }),
-      usage: createUsageApi({ db, bots }),
       search: createSearch(db),
       aboutMe: createAboutMe(db),
       assets: {},
@@ -154,19 +152,6 @@ test("a provider error shows with its bot and the reason, as plain text with the
   assert.equal(JSON.stringify(a.db.prepare("SELECT * FROM alerts").all()).includes(KEY), false, "nor the stored alert");
 });
 
-test("a reached cap shows with its bot and the reason, once a day", async () => {
-  const a = await app();
-  const spender = a.bot("Spender", "fine");
-  setCap(a.db, LOCAL_OWNER, spender.id, 0.01);
-  recordUsage(a.db, { ownerId: LOCAL_OWNER, botId: spender.id, conversationId: "c", usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.02 } });
-  await a.say(spender, "one more");
-  await a.say(spender, "and another");
-
-  const notes = await a.bell();
-  assert.deepEqual(notes.map((n) => [n.kind, n.botId]), [["cap_reached", spender.id]]);
-  assert.match(notes[0]!.text, /^Spender reached its daily cap of \$0\.01 \(\$0\.02 spent today\) and was stopped\./);
-});
-
 test("a scheduled run that fails shows once, as the failed job with its reason, and the key stays hidden there too", async () => {
   const a = await app();
   const scout = a.bot("Scout", "broken");
@@ -176,18 +161,6 @@ test("a scheduled run that fails shows once, as the failed job with its reason, 
   const notes = await a.bell();
   assert.deepEqual(notes.map((n) => [n.kind, n.botId]), [["job_failed", scout.id]], "not again as a provider error");
   assert.equal(notes[0]!.text, `Check the feeds: OpenRouter 401: rejected Bearer [key hidden] ${MARKUP}`);
-});
-
-test("a scheduled run stopped by the cap shows once, as the failed job", async () => {
-  const a = await app();
-  const spender = a.bot("Spender", "fine");
-  setCap(a.db, LOCAL_OWNER, spender.id, 0.01);
-  recordUsage(a.db, { ownerId: LOCAL_OWNER, botId: spender.id, conversationId: "c", usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.02 } });
-  assert.equal((await a.scheduled(spender, "Daily digest")).status, "failed");
-
-  const notes = await a.bell();
-  assert.deepEqual(notes.map((n) => [n.kind, n.botId]), [["job_failed", spender.id]], "not again as a reached cap");
-  assert.match(notes[0]!.text, /^Daily digest: Spender reached its daily cap/);
 });
 
 test("a provider error the fallback saved still shows, saying so, next to the job that succeeded", async () => {
@@ -217,33 +190,29 @@ test("a woken run on an OpenRouter bot does not fall back to a CLI model, whose 
 
 test("an alert from a failed job shows again once twenty newer jobs push that job off the list", async () => {
   const a = await app();
-  const spender = a.bot("Spender", "fine");
-  setCap(a.db, LOCAL_OWNER, spender.id, 0.01);
-  recordUsage(a.db, { ownerId: LOCAL_OWNER, botId: spender.id, conversationId: "c", usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.02 } });
-  await a.scheduled(spender, "Capped digest");
+  const scout = a.bot("Scout", "broken");
+  await a.scheduled(scout, "Check the feeds");
   assert.deepEqual((await a.bell()).map((n) => n.kind), ["job_failed"]);
 
   const insert = a.db.prepare(
     "INSERT INTO jobs (owner_id, bot_id, prompt, status, source, started_at, finished_at) VALUES (?, ?, ?, 'succeeded', 'schedule', '2999-01-01T00:00:00.000Z', ?)",
   );
-  for (let i = 0; i < 20; i++) insert.run(LOCAL_OWNER, spender.id, `later ${i}`, `2999-01-01T00:00:${String(i).padStart(2, "0")}.000Z`);
+  for (let i = 0; i < 20; i++) insert.run(LOCAL_OWNER, scout.id, `later ${i}`, `2999-01-01T00:00:${String(i).padStart(2, "0")}.000Z`);
   const kinds = (await a.bell()).map((n) => n.kind);
   assert.equal(kinds.includes("job_failed"), false);
-  assert.equal(kinds.filter((k) => k === "cap_reached").length, 1, "the failure still shows, once");
+  assert.equal(kinds.filter((k) => k === "provider_error").length, 1, "the failure still shows, once");
 });
 
 test("failures of every kind come newest first, and another owner sees none of them", async () => {
   const a = await app();
   const scout = a.bot("Scout", "broken");
-  const spender = a.bot("Spender", "fine");
+  const watcher = a.bot("Watcher", "fine");
   await a.scheduled(scout, "First, a failed job");
   await a.say(scout, "then a provider error");
-  setCap(a.db, LOCAL_OWNER, spender.id, 0.01);
-  recordUsage(a.db, { ownerId: LOCAL_OWNER, botId: spender.id, conversationId: "c", usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.02 } });
-  await a.say(spender, "then a cap");
+  recordWatchOff(a.db, { ownerId: LOCAL_OWNER, botId: watcher.id, subjectId: "w1", message: "then a watch turned itself off" });
 
   const notes = await a.bell();
-  assert.deepEqual(notes.map((n) => n.kind), ["cap_reached", "provider_error", "job_failed"]);
+  assert.deepEqual(notes.map((n) => n.kind), ["watch_off", "provider_error", "job_failed"]);
   const times = notes.map((n) => n.at);
   assert.deepEqual(times, [...times].sort().reverse());
 
@@ -277,8 +246,8 @@ test("upgrading keeps cap alerts with their bot, leaves out bot-less provider al
   assert.equal(columns.includes("read_at"), false);
   assert.deepEqual(
     listNotifications(db, { ownerId: owner }).map((n) => [n.kind, n.botId]),
-    [["cap_reached", "b2"], ["job_failed", "b1"]],
-    "the failed job shows from the jobs table, and the provider alert that names no bot is left out",
+    [["job_failed", "b1"]],
+    "the failed job shows from the jobs table, the provider alert that names no bot is left out, and cap alerts are no longer shown",
   );
   db.exec(`INSERT INTO alerts (owner_id, kind, subject_id, message, bot_id) VALUES ('${owner}', 'watch_off', 'w1', 'turned off', 'b1')`); // the rebuilt table takes the new kind
   assert.equal(db.prepare("SELECT count(*) AS n FROM alerts").get()!.n, 4, "no alert was lost in the rebuild");
