@@ -60,7 +60,7 @@ describe("the page under the floating window buttons", { skip: browserMissing(),
 
   before(async () => {
     empty = (await boot({ DEORBITAL_NO_SIGN_IN: "1" })).base;
-    signIn = (await boot({})).base;
+    signIn = (await boot({ DEORBITAL_NO_SIGN_IN: "0" })).base;
     const made = await boot({ DEORBITAL_NO_SIGN_IN: "1" }, (dir) => {
       const db = openDb(join(dir, "app.db"));
       const id = createVault(db, loadMasterKey(join(dir, "vault.key"))).add(LOCAL_OWNER, { name: "alpha", kind: "openrouter", apiKey: "alpha" }).id;
@@ -137,10 +137,10 @@ describe("the page under the floating window buttons", { skip: browserMissing(),
     }
   });
 
-  test("the sign-in page is what loads without a session, and keeps clear of the buttons", async () => {
+  test("the page that loads without a session (a first run shows the password form) keeps clear of the buttons", async () => {
     for (const width of widths) {
       const page = await open(`${signIn}/login`, width, 700);
-      assert.equal((await page.locator("form:visible").count()) > 0, true, "a sign-in form is showing");
+      assert.equal((await page.locator("form:visible").count()) > 0, true, "a form is showing");
       await clear(page, `the sign-in page at ${width}px`);
       await page.context().close();
     }

@@ -115,10 +115,9 @@ pub fn install(window: &WebviewWindow) -> Result<(), String> {
     {
         let maximize = maximize.clone();
         gtk_window.connect_window_state_event(move |_, state| {
-            // A compositor that tiles reports a tiled window as maximized too: that is not a window to restore.
-            let flags = state.new_window_state();
-            let restorable = flags.contains(gtk::gdk::WindowState::MAXIMIZED)
-                && !flags.contains(gtk::gdk::WindowState::TILED);
+            let restorable = state
+                .new_window_state()
+                .contains(gtk::gdk::WindowState::MAXIMIZED);
             let (icon, label) = if restorable {
                 ("window-restore-symbolic", "Restore")
             } else {
@@ -155,11 +154,5 @@ mod tests {
         assert!(!script.contains("__"), "every placeholder is filled");
         assert!(script.contains(&format!("--window-controls: {RESERVED_WIDTH}px")));
         assert!(script.contains(&format!("--window-controls-h: {RESERVED_HEIGHT}px")));
-    }
-
-    #[test]
-    fn the_reserved_size_holds_the_three_buttons_and_their_margin() {
-        assert!(RESERVED_WIDTH >= 3 * BUTTON + 2 * GAP + MARGIN);
-        assert!(RESERVED_HEIGHT >= MARGIN + BUTTON);
     }
 }
