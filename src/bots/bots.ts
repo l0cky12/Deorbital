@@ -105,10 +105,8 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
       if (bot.backup.model.trim() === "") throw new InvalidBot("a backup needs a model");
       if (!vault.get(owner, bot.backup.providerId)) throw new InvalidBot("the backup provider is not in your vault");
     }
-    const unknown = bot.tools.filter((t) => !TOOLS.includes(t));
+    const unknown = [...bot.tools, ...(bot.toolScope ?? [])].filter((t) => !TOOLS.includes(t));
     if (unknown.length > 0) throw new InvalidBot(`unknown tool: ${unknown.join(", ")}`);
-    const unknownScoped = (bot.toolScope ?? []).filter((t) => !TOOLS.includes(t));
-    if (unknownScoped.length > 0) throw new InvalidBot(`unknown tool: ${unknownScoped.join(", ")}`);
     if (bot.color != null && !BOT_COLORS.includes(bot.color)) throw new InvalidBot(`color must be one of ${BOT_COLORS.join(", ")}, or none`);
     if (bot.picture != null) {
       if (!PICTURE_SHAPES.includes(bot.picture.shape)) throw new InvalidBot(`picture shape must be one of ${PICTURE_SHAPES.join(", ")}, or none`);
