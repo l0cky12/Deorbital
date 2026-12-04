@@ -59,3 +59,41 @@ jobs:
       - run: npm ci
 
       - run: npm run test:client
+
+  # Rust is pinned so a new stable release's clippy lints cannot turn
+  # unrelated pull requests red.
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev dbus
+
+      # Some tests start a private dbus-daemon or run observer.js under Node,
+      # and pass with only a "skipped:" line when the program is missing.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check the tools the tests need are on PATH
+        run: command -v dbus-daemon && command -v node
+
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - run: cargo fmt --check
+
+      - run: cargo clippy --all-targets -- -D warnings
+
+      - run: cargo build
+
+      - run: cargo test
