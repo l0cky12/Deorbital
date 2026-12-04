@@ -1240,7 +1240,7 @@ function setPlaceholder(bot) {
   const box = $("input");
   const want = state.files.length > 0 ? "Add a message" : bot ? "Message " + bot.name : "Message";
   const style = getComputedStyle(box);
-  measure.font = style.font;
+  measure.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(" "); // not the font shorthand: it can come back empty, and the canvas then measures at 10px
   const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   box.placeholder = measure.measureText(want).width <= room ? want : state.files.length > 0 ? "Add a message" : "Message";
 }
