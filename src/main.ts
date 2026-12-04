@@ -27,6 +27,7 @@ import { createSearch } from "./search/search.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
 import { openBrowser } from "./tools/browser.ts";
 import { createToolbox } from "./tools/toolbox.ts";
+import { startShell } from "./tools/run-command.ts";
 import { createTriggers } from "./triggers/triggers.ts";
 import { createTransfer } from "./transfer/transfer.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
@@ -154,7 +155,8 @@ const mcpServersApi = createMcpServersApi({
     return hadTokens || hadClient;
   },
 });
-const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces"), picturesRoot: join(dataDir, "bot-pictures") });
+const workspacesRoot = join(dataDir, "workspaces");
+const bots = createBots(db, vault, { workspacesRoot, picturesRoot: join(dataDir, "bot-pictures") });
 const handoffs = createHandoffs(db, {
   queue,
   bots,
@@ -162,9 +164,13 @@ const handoffs = createHandoffs(db, {
   providers,
   toolsFor: (owner, helper, signal) => toolbox.forBot(owner, helper, signal, { source: "handoff" }),
 });
+// `run_command` is offered only if bubblewrap can start a sandbox here. If it cannot, bots simply do not get the tool.
+const shell = await startShell({ workspacesRoot });
+if (!shell) console.error("Deorbital: bubblewrap (bwrap) is missing or cannot start here, so bots are not offered run_command");
 // The browser tool needs Playwright and its Chromium, which are optional: without them `browser` is undefined and no bot is offered the tool.
 const browser = await openBrowser({ profilesRoot: join(dataDir, "browser-profiles"), allowPrivateNetworks: privateNetworks });
 const toolbox = createToolbox(db, {
+  shell,
   mcp,
   browser,
   memories,

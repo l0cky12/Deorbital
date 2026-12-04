@@ -15,14 +15,19 @@ import type { OwnerId } from "../db/owner.ts";
  * 4. `expireAllPending` expires only requests that are still pending, and returns how many.
  * 5. A request resolves once: after `approved`, `denied` or `timed_out` its status never changes, and a second
  *    answer returns false.
+ * 6. A `shell` call never gets `allow`, whatever the rule or the source: it asks a person every time ("a shell call
+ *    asks every time, whatever the rule says"). Only `block` changes that.
  *
  * test/restart-safety.test.ts kills the real app around a request and checks none is lost or applied twice.
  */
 export const RULES = ["allow", "approval", "block"] as const;
 export type Rule = (typeof RULES)[number];
 
-/** What a tool does to the world. A tool that declares none is uncategorized and treated as risky. */
-export type Risk = "local" | "internet" | "irreversible";
+/**
+ * What a tool does to the world. A tool that declares none is uncategorized and treated as risky.
+ * `shell` runs a command a model wrote. It is the highest level: an `allow` rule is ignored, so it asks every call.
+ */
+export type Risk = "local" | "internet" | "irreversible" | "shell";
 
 export type ApprovalStatus = "pending" | "approved" | "denied" | "timed_out";
 
@@ -31,6 +36,7 @@ const DEFAULT_RULE: Record<Risk, Rule> = {
   local: "allow",
   internet: "approval",
   irreversible: "approval",
+  shell: "approval",
 };
 
 export const DEFAULT_APPROVAL_TTL_MS = 15 * 60_000;
@@ -118,7 +124,8 @@ export function listRules(db: DatabaseSync, q: { ownerId: OwnerId; botId: string
  *
  * An explicit rule wins. Otherwise the default comes from `risk`, and no risk means approval.
  * `requireApproval` turns an `allow` into a request for a person, for a run whose source `asksForEveryTool`.
- * It never loosens a `block`.
+ * A `shell` risk does the same for every source, so no saved rule lets a command run unasked.
+ * Neither loosens a `block`.
  * `pending` means the action must not run yet: wait for `getApproval` to say `approved`.
  */
 export function checkTool(
@@ -126,7 +133,7 @@ export function checkTool(
   req: Subject & { risk?: Risk; summary: string; detail?: unknown; ttlMs?: number; now?: Date; requireApproval?: boolean },
 ): Verdict {
   const configured = explicitRule(db, req) ?? (req.risk ? DEFAULT_RULE[req.risk] : "approval");
-  const rule = configured === "allow" && req.requireApproval ? "approval" : configured;
+  const rule = configured === "allow" && (req.requireApproval || req.risk === "shell") ? "approval" : configured;
   if (rule !== "approval") return { outcome: rule };
 
   const ttl = req.ttlMs ?? DEFAULT_APPROVAL_TTL_MS;

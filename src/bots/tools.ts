@@ -4,6 +4,7 @@
  * across chats. `delegate` lets it hand a small task to another of the owner's bots and read back a short summary.
  * `browser` drives a headless browser, and exists only when Playwright and its Chromium are installed.
  * `mcp` offers the tools of the MCP servers the operator configured; it is one grant and one approval rule for all of them.
+ * `run_command` runs one shell command in the bot's workspace under bubblewrap. It is offered only where bwrap works.
  */
-export const TOOLS = ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate", "browser", "mcp"] as const;
+export const TOOLS = ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate", "run_command", "browser", "mcp"] as const;
 export type ToolName = (typeof TOOLS)[number];
