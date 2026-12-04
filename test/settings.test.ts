@@ -765,12 +765,13 @@ test("Settings' Providers section is a grouped list that opens one page per prov
   const html = readFileSync(join(import.meta.dirname, "..", "src", "web", "settings.html"), "utf8");
   const css = readFileSync(join(import.meta.dirname, "..", "src", "web", "app.css"), "utf8");
   // One address per provider, and only Providers has a page below it: "Settings links to pages that still ship" runs the route.
-  for (const id of ["provider-search", "providers", "provider-page", "provider-enabled", "provider-default", "models", "models-count", "models-reset", "models-hide-all", "model-search", "models-more"]) {
+  for (const id of ["provider-search", "providers", "provider-page", "provider-enabled", "default-provider", "models", "models-count", "models-reset", "models-hide-all", "model-search", "models-more"]) {
     assert.ok(html.includes(`id="${id}"`), `the page has #${id}`);
   }
-  // The two General switches are real switches, and the look of a switch is in the shared stylesheet.
+  // Turned on is a real switch, and the look of a switch is in the shared stylesheet. The default provider is a select on the list, not a switch on each page.
   assert.match(html, /<input id="provider-enabled" type="checkbox" role="switch"/);
-  assert.match(html, /<input id="provider-default" type="checkbox" role="switch"/);
+  assert.match(html, /<select id="default-provider"/);
+  assert.doesNotMatch(html, /id="provider-default"/);
   assert.match(css, /input\[role="switch"\]:checked/);
   // Groups, the default chip and the saves go through the routes that exist.
   assert.match(html, /\["On", found\.filter/);
