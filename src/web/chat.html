@@ -460,12 +460,16 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .nb-field :is(input, select, textarea) { width: 100%; min-height: 40px; }
   .nb-field textarea { min-height: calc(4lh + 16px); resize: vertical; overflow-x: hidden; }
   .nb-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px 16px; align-items: start; }
+  /* The dialog is as tall as its fields and sits in the middle of the window, so a hint that grew from "Loading models…" to the two-line
+     count would move the whole dialog. On a phone the dialog already fills the window and the hint takes one line. */
+  #bot-model-hint { min-height: 2lh; }
   #bot-form #bot-form-status { margin: 0 24px 16px; overflow-wrap: anywhere; }
   #bot-form .dialog-actions { flex: none; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
   @media (max-width: 479.98px) {
     #bot-form .dialog-head { padding-left: 16px; }
     #bot-scroll { gap: 16px; padding: 16px; }
     .nb-pair { row-gap: 16px; }
+    #bot-model-hint { min-height: 0; }
     .nb-who { gap: 12px; }
     #bot-face .avatar { width: 64px; height: 64px; }
     #bot-form #bot-form-status { margin: 0 16px 12px; }

@@ -114,6 +114,11 @@ test("while a bot is being created its fields are locked, as the panel's are whi
   assert.match(PAGE, /#bot-fields \{[^}]*margin: 0; padding: 0; border: 0;/, "the fieldset adds no box of its own");
 });
 
+test("the model hint keeps two lines of room, so the dialog does not move when the model list arrives", () => {
+  assert.match(PAGE, /\n  #bot-model-hint \{ min-height: 2lh; \}/);
+  assert.match(PAGE, /@media \(max-width: 479\.98px\) \{[^@]*?#bot-model-hint \{ min-height: 0; \}/, "on a phone, where the dialog fills the window, it takes only the line it needs");
+});
+
 test("the dialog's field rule leaves padding alone, so Provider and Model keep the room their chevron needs", () => {
   const rule = PAGE.match(/\.nb-field :is\(input, select, textarea\) \{([^}]*)\}/)?.[1];
   assert.ok(rule, "the dialog sizes its fields");
