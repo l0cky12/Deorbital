@@ -111,9 +111,12 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* One row: attach, the message, send. The row grows with the message and the two buttons stay on its last line. */
   #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
   .composer-row { display: flex; align-items: flex-end; gap: 4px; }
-  #input { display: block; flex: 1; min-width: 0; resize: none; max-height: min(40vh, 12lh + 8px); min-height: var(--btn); padding: calc((var(--btn) - 24px) / 2) 8px; overscroll-behavior: contain; scrollbar-width: none; }
+  #input { display: block; flex: 1; min-width: 0; resize: none; max-height: min(40vh, calc(12lh + var(--btn) - 24px)); min-height: var(--btn); padding: calc((var(--btn) - 24px) / 2) 8px; overscroll-behavior: contain; scrollbar-width: none; }
   #input::-webkit-scrollbar { display: none; }
-  #composer :is(.icon-btn) { width: var(--btn); min-height: var(--btn); }
+  .composer-row > .icon-btn { width: var(--btn); min-height: var(--btn); }
+  #input.scrolled { box-shadow: inset 0 1px 0 var(--muted); }
+  #input.more { box-shadow: inset 0 -1px 0 var(--muted); }
+  #input.scrolled.more { box-shadow: inset 0 1px 0 var(--muted), inset 0 -1px 0 var(--muted); }
   #files { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0 4px; list-style: none; }
   .file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0 4px 0 12px; }
   span.file { padding-right: 12px; }
@@ -235,7 +238,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pop, dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow); }
   dialog::backdrop, #scrim { background: var(--scrim); }
   #scrim { position: fixed; z-index: 19; inset: 0; }
-  #composer { background: var(--surface); border: 1px solid var(--line); }
+  #composer { background: var(--surface); border: 1px solid color-mix(in srgb, var(--muted) 75%, var(--surface)); }
   .sample { background: var(--surface); border: 1px solid var(--line); }
   .sk { background: var(--tint); }
   .step-mark { background: var(--text); color: var(--bg); }
@@ -266,8 +269,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .icon-btn { display: inline-grid; place-items: center; flex: none; width: 32px; min-height: 32px; padding: 0; }
   /* The send button is the one filled circle in the composer; the stop button that replaces it while a reply runs is a ring. */
   .icon-btn.primary { background: var(--accent); color: var(--accent-text); }
-  .icon-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
-  .icon-btn.primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 72%, var(--text)); }
+  .icon-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); color: var(--accent-text); }
+  .icon-btn.primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 72%, var(--text)); color: var(--accent-text); }
   .icon-btn.primary:disabled { background: var(--tint); color: var(--muted); }
   #stop { box-shadow: inset 0 0 0 1px var(--muted); }
   #stop .i { fill: currentColor; }
@@ -321,7 +324,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #input::placeholder, #search::placeholder { color: var(--muted); opacity: 1; }
   @supports selector(:has(a)) {
     #input:focus-visible { outline: none; }
-    #composer:has(#input:focus-visible) { border-color: var(--muted); }
+    #composer:has(#input:focus-visible) { border-color: var(--text); }
   }
   .bf-switches input { appearance: none; position: relative; flex: none; width: 28px; height: 16px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
   .bf-switches input::before { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s ease; }
@@ -455,6 +458,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+  @media (forced-colors: active) { #composer:has(#input:focus-visible) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
@@ -488,6 +492,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (prefers-reduced-motion: reduce) { #bot-panel, body.panel-open #bot-panel { transition: none; } }
   /* A finger needs 44px. Last, so it wins over every size above. */
   @media (pointer: coarse) {
+    #composer { --btn: 44px; }
     .icon-btn { width: 44px; min-height: 44px; }
     .icon-btn.bot-more { top: calc(50% - 22px); right: 4px; width: 44px; min-height: 44px; }
     .bot-row .bot-open { padding-right: 56px; }
@@ -1226,6 +1231,12 @@ function fileChip(name, size, onRemove) {
   return chip;
 }
 
+/** One short line: a long bot name or a narrow screen would wrap it, and the one-row box shows only the top of a second line. */
+function setPlaceholder(bot) {
+  const name = bot?.name ?? "";
+  $("input").placeholder = state.files.length > 0 ? "Add a message" : name && name.length <= 24 ? "Message " + name : "Message";
+}
+
 function renderFiles() {
   keepBottom(() => {
     $("files").hidden = state.files.length === 0;
@@ -1234,7 +1245,7 @@ function renderFiles() {
       renderFiles();
     })));
   });
-  $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files" : "Message " + (botOf(state.botId)?.name ?? "the bot");
+  setPlaceholder(botOf(state.botId));
 }
 
 function pickFiles(picked) {
@@ -1810,7 +1821,7 @@ function renderHead() {
   $("head-avatar").replaceChildren(...(b ? [avatar(b.id)] : []));
   $("chat-name").textContent = b?.name ?? "";
   $("chat-meta").replaceChildren(...(b ? [el("code", { textContent: b.model })] : []));
-  $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files" : "Message " + (b?.name ?? "the bot");
+  setPlaceholder(b);
 }
 
 /** A small dialog for the two things that need a second step: a new name, and a yes before deleting. */
@@ -2451,6 +2462,7 @@ $("activity-close").addEventListener("click", () => $("activity").close());
  * the buttons match what the server kept. `prepare` puts the log in the state the turn starts from.
  */
 async function run(path, body, prepare) {
+  const keyboardInComposer = $("composer").contains(document.activeElement); // the box goes disabled and the button hidden below, so focus would fall to the page
   setBusy(true);
   state.turn = true;
   loadSeq++;
@@ -2462,6 +2474,7 @@ async function run(path, body, prepare) {
   $("send").hidden = true;
   $("stop").hidden = false;
   $("stop").disabled = false;
+  if (keyboardInComposer) $("stop").focus();
   let failure = null;
   try {
     if (!state.conversationId) {
@@ -2497,6 +2510,7 @@ async function run(path, body, prepare) {
     state.cancel = null;
     state.turn = false;
     renderBots();
+    const stopHadFocus = document.activeElement === $("stop");
     $("send").hidden = false;
     $("stop").hidden = true;
     const partial = reply.body.textContent;
@@ -2508,7 +2522,8 @@ async function run(path, body, prepare) {
       addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
     }
     setBusy(false);
-    focusInput();
+    if (stopHadFocus) $("input").focus();
+    else focusInput();
   }
 }
 
@@ -2549,7 +2564,21 @@ function autosize() {
     box.style.height = "auto";
     box.style.height = Math.min(box.scrollHeight, innerHeight * 0.4) + "px";
   });
+  markScroll();
 }
+/** The scrollbar is hidden, so a hairline on the edge with more text past it says the message runs on. */
+function markScroll() {
+  const box = $("input");
+  box.classList.toggle("scrolled", box.scrollTop > 0);
+  box.classList.toggle("more", box.scrollTop + box.clientHeight < box.scrollHeight - 1);
+}
+$("input").addEventListener("scroll", markScroll, { passive: true });
+let inputWidth = 0;
+new ResizeObserver(([entry]) => {
+  if (entry.contentRect.width === inputWidth) return;
+  inputWidth = entry.contentRect.width;
+  autosize(); // a narrower box wraps the draft onto more lines, so its height is worked out again
+}).observe($("input"));
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
