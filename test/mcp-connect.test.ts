@@ -109,6 +109,11 @@ test("the result of a sign-in lands on the row of the saved server it was for, o
   assert.equal(m.resultRow([notes], { ok: false, message: "this sign-in is not one Deorbital started", serverUrl: null }).id, null);
 });
 
+test("a connected server that says something, such as a renewal that failed, shows it in the error colours and keeps its tools and Disconnect", () => {
+  const view = plain(model().serverView({ ...notes, state: "connected", message: "could not renew the sign-in: the sign-in server answered HTTP 503. Try again later", tools: 2 }, { phase: "idle" }));
+  assert.deepEqual(view, { badge: { text: "Connected", tone: "ok" }, tools: 2, notes: [{ text: "could not renew the sign-in: the sign-in server answered HTTP 503. Try again later", tone: "error" }], action: null, disconnect: "disconnect", clientIdNeeded: false });
+});
+
 test("Disconnect shows on a connected server only, waits once pressed, and uses #208's route", () => {
   const m = model();
   const live = { ...notes, state: "connected" as const, message: null, tools: 2 };

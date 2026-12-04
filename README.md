@@ -205,7 +205,7 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Tools.** A bot can search and browse the web, make HTTP and API calls, read and write files in its own workspace, save notes (Memory), ask you questions, hand tasks to other bots, and use the tools of MCP servers. Every bot gets all of them. Skills come on top of these (see [Skills](#skills-v3)).
 
-**Memory.** A bot can save short notes (at most 500 characters each, 20,000 per bot) and look them up in later chats. Nothing is loaded into a chat until the bot asks. Settings has no page for notes right now. `GET /api/bots/<bot id>/memories` lists a bot's notes, `PATCH /api/memories/<id>` with `{"content": "..."}` edits one, and `DELETE /api/memories/<id>` forgets one. A checkbox on the Chat page turns memory off for one conversation.
+**Memory.** A bot can save short notes (at most 500 characters each, 20,000 per bot) and look them up in later chats. Nothing is loaded into a chat until the bot asks. Settings has no page for notes right now. `GET /api/bots/<bot id>/memories` lists a bot's notes, `PATCH /api/memories/<id>` with `{"content": "..."}` edits one, and `DELETE /api/memories/<id>` forgets one. `PATCH /api/conversations/<id>` with `{"memory": false}` takes the memory tool away for that one conversation, and `true` gives it back. The Chat page has no switch for it.
 
 **Untrusted content.** What the web, search and HTTP tools return, what MCP servers return, and the page text a watch starts a run with, reaches the model marked as untrusted content, with a notice to treat it as data and not as instructions.
 

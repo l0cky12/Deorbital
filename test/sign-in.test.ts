@@ -15,7 +15,6 @@ import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createDevices, type Devices } from "../src/devices/devices.ts";
 import { createLink } from "../src/devices/link.ts";
 import { createMemories } from "../src/memory/memory.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -81,7 +80,6 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
     approvals: createApprovalsApi({ db, bots }),
     search: createSearch(db),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
-    aboutMe: createAboutMe(db),
     transfer: createTransfer({ db, vault, bots, providers }),
     wake: createWakeApi({ secret: SECRET, db, bots, chat, queue }),
     triggers: createTriggersApi({ triggers }),
@@ -445,7 +443,7 @@ test("with sign-in turned off every route works without a session and the status
   await serve(false);
   assert.equal((await send("GET", "/")).status, 200);
   assert.equal((await send("GET", "/api/bots")).status, 200);
-  assert.equal((await send("PUT", "/api/about-me", { body: { text: "hi" } })).status, 200);
+  assert.equal((await send("DELETE", "/api/fallback")).status, 200);
   assert.deepEqual(await (await send("GET", "/api/auth/status")).json(), { signInRequired: false, setupNeeded: true, signedIn: true });
   assert.equal((await send("GET", "/api/auth/status", { cookie: `${SESSION_COOKIE}=nonsense` })).status, 200);
 });

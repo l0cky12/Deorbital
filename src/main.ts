@@ -22,7 +22,6 @@ import { createTokenRefresh } from "./mcp/token-refresh.ts";
 import { createTokenRequests } from "./mcp/token-request.ts";
 import { createHandoffs } from "./handoff/handoff.ts";
 import { createMemories } from "./memory/memory.ts";
-import { createAboutMe } from "./profile/about-me.ts";
 import { createModelPrefs } from "./providers/model-prefs.ts";
 import { createProviders } from "./providers/providers.ts";
 import { createQueue } from "./queue/queue.ts";
@@ -211,7 +210,6 @@ const server = createWebServer({
   link: createLinkApi({ db, devices, link }),
   approvals: createApprovalsApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),
-  aboutMe: createAboutMe(db),
   transfer: createTransfer({ db, vault, bots, providers }),
   wake: createWakeApi({ secret: wakeSecret, db, bots, chat, queue }),
   assets: loadAssets(),

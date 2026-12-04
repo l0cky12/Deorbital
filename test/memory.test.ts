@@ -12,7 +12,6 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { listActivity } from "../src/activity/log.ts";
 import { createMemories, MAX_BOT_CHARS, MAX_ENTRY_CHARS, MemoryError } from "../src/memory/memory.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -241,7 +240,6 @@ test("end to end over HTTP: the bot remembers in one chat, the owner edits and f
       approvals: createApprovalsApi({ db: s.db, bots: s.bots }),
       memories: createMemoriesApi({ memories: s.memories, bots: s.bots }),
       search: createSearch(s.db),
-      aboutMe: createAboutMe(s.db),
       assets: {},
       allowedHosts: ["127.0.0.1"],
     }),

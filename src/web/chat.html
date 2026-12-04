@@ -121,10 +121,18 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .approval .what { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
   .approval .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   #approval-note { margin: 0; padding: 8px 12px; }
-  #composer { display: flex; flex-direction: column; padding: 8px; }
-  #input { display: block; width: 100%; resize: none; max-height: 40vh; padding: 4px 8px; }
-  .composer-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-  #memory-toggle { display: flex; align-items: center; gap: 8px; margin-right: auto; padding: 4px 8px; }
+  /* One row: attach, the message, send. The row grows with the message and the two buttons stay on its last line. */
+  #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
+  .composer-row { display: flex; align-items: flex-end; gap: 4px; }
+  /* The field holds the top and bottom space and the two cue borders; the box inside has none, so the text is cut off at the cue line, not under it. */
+  #field { flex: 1; min-width: 0; cursor: text; padding-block: calc((var(--btn) - 26px) / 2); }
+  #input { display: block; width: 100%; resize: none; max-height: 40vh; max-height: min(calc(40vh - var(--btn) + 26px), calc(12lh + 2px)); min-height: calc(1lh + 2px); padding: 0 8px; border: 0 solid transparent; border-block-width: 1px; overscroll-behavior: contain; scroll-padding-block: 1lh; scrollbar-width: none; }
+  #input::-webkit-scrollbar { display: none; }
+  #input::placeholder { white-space: nowrap; }
+  .composer-row > .icon-btn { width: var(--btn); min-height: var(--btn); }
+  /* The 1px top and bottom borders are always there and clear; they take a colour when the message runs on past that edge. */
+  #field.scrolled #input { border-top-color: var(--muted); }
+  #field.more #input { border-bottom-color: var(--muted); }
   #files { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0 4px; list-style: none; }
   .file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0 4px 0 12px; }
   span.file { padding-right: 12px; }
@@ -197,7 +205,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .badge { font-size: 13px; line-height: 16px; font-weight: 600; }
   .primary { font-weight: 600; }
   #chat-title { font-size: 16px; line-height: 24px; }
-  #chat-meta, .msg .note, #memory-toggle, #approval-note, #toast, #activity-note, #activity-about, .act-head, #palette-hint, #results small { font-size: 13px; line-height: 20px; }
+  #chat-meta, .msg .note, #approval-note, #toast, #activity-note, #activity-about, .act-head, #palette-hint, #results small { font-size: 13px; line-height: 20px; }
   .start h2, dialog h2 { font-size: 18px; line-height: 24px; }
   .menu { font-size: 16px; }
   .welcome-main h1 { font-size: 24px; line-height: 32px; letter-spacing: -0.01em; text-wrap: balance; }
@@ -214,7 +222,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #sidebar, #welcome, #thread { background: var(--bg); }
   @media (min-width: 720px) { #sidebar { border-right: 1px solid var(--line); } }
   @media (min-width: 1000px) { #bot-panel { border-left: 1px solid var(--line); } }
-  small, time, .group-label, #bots .none, #chat-meta, .msg .note, #memory-toggle, #palette-hint, #results .none,
+  small, time, .group-label, #bots .none, #chat-meta, .msg .note, #palette-hint, #results .none,
   .start p, #setup-progress, .fine, .sample h2, .step-status, .quiet-link, .palette-field > .i, .tool,
   .marks, .round { color: var(--muted); }
   /* A preview is muted text that also sits on the hover and open-row fills, where plain muted drops under 4.5:1
@@ -238,7 +246,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pop, dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow); }
   dialog::backdrop, #scrim { background: var(--scrim); }
   #scrim { position: fixed; z-index: 19; inset: 0; }
-  #composer { background: var(--surface); border: 1px solid var(--line); }
+  #composer { background: var(--surface); border: 1px solid color-mix(in srgb, var(--muted) 75%, var(--surface)); }
   .sample { background: var(--surface); border: 1px solid var(--line); }
   .sk { background: var(--tint); }
   .step-mark { background: var(--text); color: var(--bg); }
@@ -267,6 +275,13 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   :is(.quiet-link, .tool, .round):hover:not(:disabled), .menu > button:hover small, .note.go:hover small,
   #results li[aria-selected="true"] small { color: var(--text); }
   .icon-btn { display: inline-grid; place-items: center; flex: none; width: 32px; min-height: 32px; padding: 0; }
+  /* The send button is the one filled circle in the composer; the stop button that replaces it while a reply runs is a ring. */
+  .icon-btn.primary { background: var(--accent); color: var(--accent-text); }
+  .icon-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); color: var(--accent-text); }
+  .icon-btn.primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 72%, var(--text)); color: var(--accent-text); }
+  .icon-btn.primary:disabled { background: var(--tint); color: var(--muted); }
+  #stop { box-shadow: inset 0 0 0 1px var(--muted); }
+  #stop .i { fill: currentColor; }
   .brand-link:hover { background: var(--hover); }
   .brand-link:active { background: var(--tint); }
   .brand-link:is(:hover, :focus-visible) .go { color: var(--text); translate: 2px 0; }
@@ -317,19 +332,12 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .approval { border-radius: 12px; }
   #approval-note { border-radius: 8px; }
   #composer { border-radius: 12px; }
-  #input { border: 0; border-radius: 0; background: transparent; }
+  #input { border-radius: 0; background: transparent; }
   #input::placeholder, #search::placeholder { color: var(--muted); opacity: 1; }
   @supports selector(:has(a)) {
-    #input:focus-visible { outline: none; }
-    #composer:has(#input:focus-visible) { border-color: var(--muted); }
+    #input:focus-visible, #composer:focus-visible { outline: none; }
+    #composer:is(:focus-visible, :has(#input:focus-visible)) { border-color: var(--text); }
   }
-  #memory-toggle { border-radius: 8px; cursor: pointer; }
-  #memory-toggle:hover { color: var(--text); }
-  #memory { appearance: none; position: relative; flex: none; width: 28px; height: 16px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
-  #memory::before { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s ease; }
-  #memory:checked { background: var(--text); box-shadow: none; }
-  #memory:checked::before { background: var(--surface); transform: translateX(12px); }
-  #memory:disabled { opacity: .5; cursor: default; }
   .file { min-height: 28px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 13px; line-height: 20px; }
   .file .icon-btn { width: 24px; min-height: 24px; border-radius: 999px; color: var(--muted); }
 
@@ -401,13 +409,14 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (max-width: 1023.98px) { .welcome-body { grid-template-columns: minmax(0, 34rem); } }
 
   @media (max-width: 719.98px) {
+    #composer { --btn: 40px; }
     #sidebar { box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
     .bar .icon-btn { width: 40px; min-height: 40px; }
     #palette-hint span + span { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     .sk, .msg.pending .body::after { animation: none; }
-    #sidebar, #memory::before, .brand-link .go { transition: none; }
+    #sidebar, .brand-link .go { transition: none; }
   }
   /* The bot form: one dialog for a new bot. Rows stack, name over control, so the 520px dialog never needs a second layout. */
   #bot-form { flex: 1 1 auto; }
@@ -425,7 +434,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bf-select > input::-webkit-calendar-picker-indicator { display: none !important; }
   .bf-select > input { padding-right: 36px; }
   .bf-select.combo > .i { pointer-events: auto; cursor: pointer; } /* the field takes typing; the chevron lists the models */
-  @media (prefers-reduced-motion: reduce) { #memory::before { transition: none; } }
   #bot-form-status, #panel-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
   #bot-form-status:empty, #panel-status:empty { display: none; }
   #bot-form-status.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
@@ -447,6 +455,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #send:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; } #input { border-block-color: Canvas; } #field.scrolled #input { border-top-color: CanvasText; } #field.more #input { border-bottom-color: CanvasText; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
@@ -482,6 +491,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (prefers-reduced-motion: reduce) { #bot-panel, body.panel-open #bot-panel { transition: none; } }
   /* A finger needs 44px. Last, so it wins over every size above. */
   @media (pointer: coarse) {
+    #composer { --btn: 44px; }
     .icon-btn, .side-foot .icon-btn { width: 44px; min-height: 44px; }
     .brand-link { min-height: 44px; }
     .icon-btn.bot-more { top: calc(50% - 22px); right: 4px; width: 44px; min-height: 44px; }
@@ -504,6 +514,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 8 2 8H4s2-2 2-8M10 21h4"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.3-8.3a3.7 3.7 0 0 1 5.2 5.2l-8.3 8.3a1.8 1.8 0 0 1-2.6-2.6L15 6.6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16v4M14 6l4 4"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
@@ -552,15 +564,14 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     </div>
     <div id="dock">
       <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
-      <form id="composer">
+      <form id="composer" tabindex="-1" aria-label="Write a message">
         <ul id="files" aria-label="Files to send" hidden></ul>
-        <textarea id="input" rows="1" placeholder="Message the bot" aria-label="Message" disabled></textarea>
         <div class="composer-row">
           <input id="picker" type="file" multiple hidden>
           <button id="attach" class="icon-btn" type="button" aria-label="Attach files" title="Attach files" disabled><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
-          <label id="memory-toggle" title="When off, the bot is not given its memory in this chat"><input type="checkbox" id="memory" role="switch" checked disabled>Memory</label>
-          <button id="send" class="primary" type="submit" disabled>Send</button>
-          <button id="stop" type="button" hidden>Stop</button>
+          <div id="field"><textarea id="input" rows="1" placeholder="Message the bot" aria-label="Message" disabled></textarea></div>
+          <button id="send" class="primary icon-btn round" type="submit" aria-label="Send" title="Send (Enter)" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
+          <button id="stop" class="icon-btn round" type="button" aria-label="Stop" title="Stop" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg></button>
         </div>
       </form>
     </div>
@@ -584,7 +595,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <p id="panel-description-count" class="bf-help bf-count">0 / 2,000</p>
           </div>
           <div class="bf-row">
-            <div class="bf-name"><label for="panel-instructions">Instructions</label><p class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
+            <div class="bf-name"><label for="panel-instructions">Instructions</label><p class="bf-help">This bot reads these before every reply.</p></div>
             <textarea id="panel-instructions" placeholder="What this bot is for and how it should answer."></textarea>
           </div>
           <div class="bf-row">
@@ -732,7 +743,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         <input id="bot-name" required maxlength="80">
       </div>
       <div class="bf-row">
-        <div class="bf-name"><label for="bot-instructions">Instructions</label><p class="bf-help">Your <a href="/settings#/settings/about">About me</a> text comes first, then these instructions. This bot sees both.</p></div>
+        <div class="bf-name"><label for="bot-instructions">Instructions</label><p class="bf-help">This bot reads these before every reply.</p></div>
         <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer."></textarea>
       </div>
       <div class="bf-row">
@@ -777,7 +788,7 @@ function iconButton(name, label, className) {
   return b;
 }
 
-const state = { bots: [], botId: null, chats: [], conversationId: null, sending: false, turn: false, memory: {}, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
+const state = { bots: [], botId: null, chats: [], conversationId: null, sending: false, turn: false, files: [], limits: { maxFiles: 5, maxBytes: 5 * 1024 * 1024, extensions: [] } };
 const botOf = (id) => state.bots.find((b) => b.id === id);
 const botName = (id) => botOf(id)?.name ?? "A bot";
 const stamp = (iso) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -1054,7 +1065,6 @@ function setBusy(busy) {
   $("attach").disabled = !ready || state.limits.maxFiles === 0;
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
   for (const b of document.querySelectorAll("#log button, #bots button")) b.disabled = busy;
-  $("memory").disabled = !ready;
   $("open-search").disabled = !ready;
   $("new").disabled = busy;
 }
@@ -1100,15 +1110,32 @@ function fileChip(name, size, onRemove) {
   return chip;
 }
 
+/** One line that fits the box: a longer one would be cut off mid-letter, so the bot's name is left out when it does not fit. */
+const measure = document.createElement("canvas").getContext("2d");
+function setPlaceholder(bot) {
+  const box = $("input");
+  const want = state.files.length > 0 ? "Add a message" : bot ? "Message " + bot.name : "Message";
+  const style = getComputedStyle(box);
+  measure.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(" "); // not the font shorthand: it can come back empty, and the canvas then measures at 10px
+  const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  box.placeholder = measure.measureText(want).width <= room ? want : state.files.length > 0 ? "Add a message" : "Message";
+}
+
 function renderFiles() {
   keepBottom(() => {
     $("files").hidden = state.files.length === 0;
-    $("files").replaceChildren(...state.files.map((f) => fileChip(f.name, f.size, () => {
+    $("files").replaceChildren(...state.files.map((f) => fileChip(f.name, f.size, (e) => {
+      const at = state.files.indexOf(f);
       state.files = state.files.filter((x) => x !== f);
       renderFiles();
+      // The button just pressed is gone. With a key the next chip's button takes the focus, or the box when none is left; a click or tap goes back to the box.
+      const left = $("files").querySelectorAll("button");
+      if (e.detail !== 0) focusInput();
+      else if (left.length > 0) left[Math.min(at, left.length - 1)].focus();
+      else $("input").focus();
     })));
   });
-  $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files" : "Message " + (botOf(state.botId)?.name ?? "the bot");
+  setPlaceholder(botOf(state.botId));
 }
 
 function pickFiles(picked) {
@@ -1684,7 +1711,7 @@ function renderHead() {
   $("head-avatar").replaceChildren(...(b ? [avatar(b.id)] : []));
   $("chat-name").textContent = b?.name ?? "";
   $("chat-meta").replaceChildren(...(b ? [el("code", { textContent: b.model })] : []));
-  $("input").placeholder = state.files.length > 0 ? "Write a message to go with your files" : "Message " + (b?.name ?? "the bot");
+  setPlaceholder(b);
 }
 
 /** A small dialog for the two things that need a second step: a new name, and a yes before deleting. */
@@ -2011,18 +2038,9 @@ async function openBotPanel(b) {
   panelForm.name.focus();
 }
 
-/** Memory is per chat. A chat that has not started yet keeps whatever the switch says until its first message. */
-async function setMemory(on) {
-  if (!state.conversationId) return;
-  await patchJson("/api/conversations/" + state.conversationId, { memory: on });
-  state.memory[state.conversationId] = on;
-}
-
 function fillConversations(list, selectedId) {
   state.chats = list;
-  state.memory = Object.fromEntries(list.map((c) => [c.id, c.memory]));
   state.conversationId = list.some((c) => c.id === selectedId) ? selectedId : null;
-  if (state.conversationId) $("memory").checked = state.memory[state.conversationId] !== false;
   renderBots();
   renderHead();
   // The row shows the newest chat. Opening it reads its messages anyway; an older one, from search, does not.
@@ -2060,7 +2078,6 @@ async function selectBot(botId, conversationId, focusMessageId) {
     state.botId = botId;
     remember("deorbital.lastBot", botId);
     if (flagged("unread", botId)) changePrefs((p) => withFlag(p, "unread", botId, false)); // an opened bot is a read one
-    $("memory").checked = true;
     shownWaiting = null;
     waitingNote = null;
     answerSeq++;
@@ -2192,6 +2209,10 @@ $("activity-close").addEventListener("click", () => $("activity").close());
  * the buttons match what the server kept. `prepare` puts the log in the state the turn starts from.
  */
 async function run(path, body, prepare) {
+  const viaKey = sentByKey;
+  sentByKey = false;
+  keyboardStop = false;
+  const keyboardInComposer = $("composer").contains(document.activeElement); // the box goes disabled and the button hidden below, so focus would fall to the page
   setBusy(true);
   state.turn = true;
   loadSeq++;
@@ -2203,14 +2224,13 @@ async function run(path, body, prepare) {
   $("send").hidden = true;
   $("stop").hidden = false;
   $("stop").disabled = false;
+  if (keyboardInComposer) $("composer").focus({ preventScroll: true }); // not Stop: the next Space or Enter would cancel the reply
   let failure = null;
   try {
     if (!state.conversationId) {
       const conversation = await (await postJson("/api/bots/" + state.botId + "/conversations")).json();
       state.conversationId = conversation.id;
-      state.memory[conversation.id] = true;
     }
-    if (state.memory[state.conversationId] !== $("memory").checked) await setMemory($("memory").checked);
     const res = await postJson(path(state.conversationId), typeof body === "function" ? await body() : body, cancel.signal);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -2240,6 +2260,7 @@ async function run(path, body, prepare) {
     state.cancel = null;
     state.turn = false;
     renderBots();
+    if (document.activeElement === $("stop") && !$("stop").disabled) holdFocus(true); // tabbed to Stop: it is about to go, so the form takes the focus
     $("send").hidden = false;
     $("stop").hidden = true;
     const partial = reply.body.textContent;
@@ -2251,7 +2272,8 @@ async function run(path, body, prepare) {
       addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
     }
     setBusy(false);
-    focusInput();
+    if ((viaKey || keyboardStop) && document.activeElement === $("composer")) $("input").focus();
+    else focusInput();
   }
 }
 
@@ -2275,7 +2297,12 @@ const resend = (row, m, text) =>
     addMessage("user", text);
   });
 
-$("stop").addEventListener("click", async () => {
+$("stop").addEventListener("click", async (e) => {
+  if (e.detail > 1) {
+    holdFocus(false); // the second click of a double-click on Send lands here, because Stop takes Send's place; it must not leave Stop focused
+    return;
+  }
+  if (e.detail === 0) holdFocus(true); // pressed with Space or Enter: a tap or click has a count of 1
   $("stop").disabled = true;
   const cancel = state.cancel;
   try {
@@ -2290,13 +2317,32 @@ function autosize() {
   const box = $("input");
   keepBottom(() => {
     box.style.height = "auto";
-    box.style.height = Math.min(box.scrollHeight, innerHeight * 0.4) + "px";
+    box.style.height = box.scrollHeight + 2 + "px"; // the CSS max-height caps it; 2 is the clear cue borders
   });
+  markScroll();
 }
+/** The scrollbar is hidden, so a hairline on the edge with more text past it says the message runs on. */
+function markScroll() {
+  const box = $("input");
+  $("field").classList.toggle("scrolled", box.scrollTop > 1);
+  $("field").classList.toggle("more", box.scrollTop + box.clientHeight < box.scrollHeight - 1);
+}
+$("input").addEventListener("scroll", markScroll, { passive: true });
+addEventListener("resize", () => autosize()); // a shorter window lowers the cap, a taller one raises it
+let inputWidth = 0;
+new ResizeObserver(([entry]) => {
+  if (entry.contentRect.width === inputWidth) return;
+  inputWidth = entry.contentRect.width;
+  setPlaceholder(botOf(state.botId)); // the room for the placeholder changed too
+  requestAnimationFrame(autosize); // a narrower box wraps the draft onto more lines, so its height is worked out again; after the callback, so the observer does not see its own resize
+}).observe($("input"));
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
-  if (!text || state.sending || !state.botId) return;
+  if (!text || state.sending || !state.botId) {
+    sentByKey = false;
+    return;
+  }
   const files = state.files;
   $("input").value = "";
   autosize();
@@ -2308,22 +2354,27 @@ $("input").addEventListener("input", () => {
   autosize();
   syncSend();
 });
+// The box is only its text lines; a press on the space around them is still a press on the box, and must not move focus to the form.
+$("composer").addEventListener("mousedown", (e) => {
+  if (e.target.closest("button, textarea") || $("input").disabled) return;
+  e.preventDefault();
+  $("input").focus();
+});
+let keyboardStop = false; // Stop was reached or pressed from the keyboard, so the box gets the focus back at the end
+/** The form can hold focus while the box is disabled and Stop is hidden, so it does not fall to the page. */
+function holdFocus(fromStop) {
+  if (fromStop) keyboardStop = true;
+  $("composer").focus({ preventScroll: true });
+}
+let sentByKey = false; // a send by Enter hands focus back to the box when the reply ends, even where a tap would not raise the keyboard
+$("send").addEventListener("click", (e) => {
+  if (e.detail === 0) sentByKey = true; // Send pressed with Space or Enter
+});
 $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
+    sentByKey = true;
     $("composer").requestSubmit();
-  }
-});
-$("memory").addEventListener("change", async (e) => {
-  const box = e.target;
-  box.disabled = true;
-  try {
-    await setMemory(box.checked);
-  } catch (err) {
-    box.checked = !box.checked;
-    toast("Could not change memory for this chat: " + err.message);
-  } finally {
-    box.disabled = state.sending || state.botId === null;
   }
 });
 $("attach").addEventListener("click", () => $("picker").click());
@@ -2393,7 +2444,6 @@ async function openHit(hit) {
       await selectBot(hit.botId, hit.conversationId, hit.messageId);
     } else {
       state.conversationId = hit.conversationId;
-      $("memory").checked = state.memory[hit.conversationId] !== false;
       renderBots();
       renderHead();
       await loadMessages(hit.messageId);

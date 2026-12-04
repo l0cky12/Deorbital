@@ -23,7 +23,6 @@ import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
 const BOB = "bob" as OwnerId;
@@ -302,7 +301,6 @@ test("the schedules API creates, lists, toggles and deletes, and answers a mista
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
-    aboutMe: createAboutMe(db),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });
@@ -427,7 +425,6 @@ test("POST /api/schedules/:id/run queues one run, answers a repeat with the same
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
-    aboutMe: createAboutMe(db),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });
@@ -576,7 +573,6 @@ test("GET /api/schedules lists only the owner's schedules, and another owner's c
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
-    aboutMe: createAboutMe(db),
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });
