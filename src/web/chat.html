@@ -111,13 +111,15 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* One row: attach, the message, send. The row grows with the message and the two buttons stay on its last line. */
   #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
   .composer-row { display: flex; align-items: flex-end; gap: 4px; }
-  #input { display: block; flex: 1; min-width: 0; resize: none; max-height: 40vh; max-height: min(40vh, calc(12lh + var(--btn) - 24px)); min-height: var(--btn); padding: calc((var(--btn) - 26px) / 2) 8px; overscroll-behavior: contain; scrollbar-width: none; }
+  /* The field holds the top and bottom space and the two cue borders; the box inside has none, so the text is cut off at the cue line, not under it. */
+  #field { flex: 1; min-width: 0; padding-block: calc((var(--btn) - 26px) / 2); border-block: 1px solid transparent; }
+  #input { display: block; width: 100%; resize: none; max-height: 40vh; max-height: min(calc(40vh - var(--btn) + 24px), 12lh); min-height: 1lh; padding: 0 8px; overscroll-behavior: contain; scroll-padding-block: 1lh; scrollbar-width: none; }
   #input::-webkit-scrollbar { display: none; }
-  #input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #input::placeholder { white-space: nowrap; }
   .composer-row > .icon-btn { width: var(--btn); min-height: var(--btn); }
   /* The 1px top and bottom borders are always there and clear; they take a colour when the message runs on past that edge. */
-  #input.scrolled { border-top-color: var(--muted); }
-  #input.more { border-bottom-color: var(--muted); }
+  #field.scrolled { border-top-color: var(--muted); }
+  #field.more { border-bottom-color: var(--muted); }
   #files { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0 4px; list-style: none; }
   .file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0 4px 0 12px; }
   span.file { padding-right: 12px; }
@@ -321,7 +323,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .approval { border-radius: 12px; }
   #approval-note { border-radius: 8px; }
   #composer { border-radius: 12px; }
-  #input { border: 0 solid transparent; border-block-width: 1px; border-radius: 0; background: transparent; }
+  #input { border: 0; border-radius: 0; background: transparent; }
   #input::placeholder, #search::placeholder { color: var(--muted); opacity: 1; }
   @supports selector(:has(a)) {
     #input:focus-visible, #composer:focus-visible { outline: none; }
@@ -459,7 +461,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
-  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #input { border-block-color: Canvas; } #input.scrolled { border-top-color: CanvasText; } #input.more { border-bottom-color: CanvasText; } }
+  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #field { border-block-color: Canvas; } #field.scrolled { border-top-color: CanvasText; } #field.more { border-bottom-color: CanvasText; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
@@ -573,7 +575,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         <div class="composer-row">
           <input id="picker" type="file" multiple hidden>
           <button id="attach" class="icon-btn" type="button" aria-label="Attach files" title="Attach files" disabled><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
-          <textarea id="input" rows="1" placeholder="Message the bot" aria-label="Message" disabled></textarea>
+          <div id="field"><textarea id="input" rows="1" placeholder="Message the bot" aria-label="Message" disabled></textarea></div>
           <button id="send" class="primary icon-btn round" type="submit" aria-label="Send" title="Send (Enter)" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
           <button id="stop" class="icon-btn round" type="button" aria-label="Stop" title="Stop" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg></button>
         </div>
@@ -1232,10 +1234,15 @@ function fileChip(name, size, onRemove) {
   return chip;
 }
 
-/** One short line: a long bot name or a narrow screen would wrap it, and the one-row box shows only the top of a second line. */
+/** One line that fits the box: a longer one would be cut off mid-letter, so the bot's name is left out when it does not fit. */
+const measure = document.createElement("canvas").getContext("2d");
 function setPlaceholder(bot) {
-  const name = bot?.name ?? "";
-  $("input").placeholder = state.files.length > 0 ? "Add a message" : name && name.length <= 24 ? "Message " + name : "Message";
+  const box = $("input");
+  const want = state.files.length > 0 ? "Add a message" : bot ? "Message " + bot.name : "Message";
+  const style = getComputedStyle(box);
+  measure.font = style.font;
+  const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  box.placeholder = measure.measureText(want).width <= room ? want : state.files.length > 0 ? "Add a message" : "Message";
 }
 
 function renderFiles() {
@@ -2564,16 +2571,15 @@ function autosize() {
   const box = $("input");
   keepBottom(() => {
     box.style.height = "auto";
-    box.style.height = box.scrollHeight + 2 + "px"; // the CSS max-height caps it; 2 is the clear top and bottom borders
+    box.style.height = box.scrollHeight + "px"; // the CSS max-height caps it
   });
   markScroll();
 }
 /** The scrollbar is hidden, so a hairline on the edge with more text past it says the message runs on. */
 function markScroll() {
   const box = $("input");
-  const pad = getComputedStyle(box); // the padding scrolls too, and is no text: only a cut-off line is "more"
-  box.classList.toggle("scrolled", box.scrollTop > parseFloat(pad.paddingTop) + 1);
-  box.classList.toggle("more", box.scrollTop + box.clientHeight < box.scrollHeight - parseFloat(pad.paddingBottom) - 1);
+  $("field").classList.toggle("scrolled", box.scrollTop > 1);
+  $("field").classList.toggle("more", box.scrollTop + box.clientHeight < box.scrollHeight - 1);
 }
 $("input").addEventListener("scroll", markScroll, { passive: true });
 addEventListener("resize", () => autosize()); // a shorter window lowers the cap, a taller one raises it
@@ -2581,6 +2587,7 @@ let inputWidth = 0;
 new ResizeObserver(([entry]) => {
   if (entry.contentRect.width === inputWidth) return;
   inputWidth = entry.contentRect.width;
+  setPlaceholder(botOf(state.botId)); // the room for the placeholder changed too
   requestAnimationFrame(autosize); // a narrower box wraps the draft onto more lines, so its height is worked out again; after the callback, so the observer does not see its own resize
 }).observe($("input"));
 $("composer").addEventListener("submit", (e) => {
