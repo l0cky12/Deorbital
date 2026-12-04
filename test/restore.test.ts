@@ -285,7 +285,8 @@ test("a backup taken before computer use was removed restores, and the next star
   assert.equal(done.code, 0, done.err);
   const restored = new DatabaseSync(live);
   try {
-    assert.equal((restored.prepare("SELECT count(*) AS n FROM devices").get() as { n: number }).n, 1, "restore leaves the old tables for the next start");
+    assert.deepEqual({ ...restored.prepare("SELECT status FROM devices").get() }, { status: "active" }, "restore leaves the laptop row as the backup had it");
+    assert.equal((restored.prepare("SELECT count(*) AS n FROM pairing_codes").get() as { n: number }).n, 1, "and the pairing code");
   } finally {
     restored.close();
   }

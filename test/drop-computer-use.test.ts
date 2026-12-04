@@ -53,7 +53,7 @@ test("a database with a paired laptop upgrades, loses the six computer use table
   }
 });
 
-test("a database that never had a laptop upgrades and a second start changes nothing", () => {
+test("a second start after the upgrade applies nothing more", () => {
   const path = join(tmp, "app.db");
   buildDatabaseAt0025(path);
   const first = openDb(path);
