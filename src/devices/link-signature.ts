@@ -3,8 +3,7 @@ import { signaturesMatch } from "../web/signature.ts";
 
 export { freshTimestampMs, signaturesMatch, TIMESTAMP_TOLERANCE_MS } from "../web/signature.ts";
 
-// The link's wire format, shared by the server and the laptop client (`client/`). It uses node:crypto and
-// `src/web/signature.ts` only, so the client imports it without pulling in the server.
+// The link's wire format: how each message to and from a paired laptop is signed and checked.
 
 export type LinkDirection = "to-server" | "to-laptop";
 

@@ -1,7 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 
-// Checks that wake webhooks, triggers and the laptop link share. It imports node:crypto only, so the laptop client can
-// use it without pulling in the server.
+// Checks that wake webhooks, triggers and the laptop link share.
 
 /** How far a signed timestamp may be from the receiver's clock, either way. */
 export const TIMESTAMP_TOLERANCE_MS = 5 * 60_000;
