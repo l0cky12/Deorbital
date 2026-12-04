@@ -176,7 +176,7 @@ export function createChat(
       let partial = "";
       let text: string;
       try {
-        const reply = await providers.run(owner, bot.selection, {
+        const reply = await providers.run(owner, { ...bot.selection, effort: bot.effort }, {
           prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments)),
           cwd: bot.workspacePath,
           signal,

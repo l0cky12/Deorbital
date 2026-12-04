@@ -31,6 +31,8 @@ export type ToolSet = {
 
 export type RunRequest = {
   model: string;
+  /** A level from the model's `efforts`. Left out, the provider uses the model's default. OpenRouter models list none, so it ignores this. */
+  effort?: string;
   prompt: string;
   /**
    * OpenRouter loops: it sends these as function definitions, runs each call the model makes through `call`,
