@@ -6,3 +6,6 @@
  */
 export const TOOLS = ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory", "delegate", "mcp"] as const;
 export type ToolName = (typeof TOOLS)[number];
+
+/** The tools a bot with this scope may use: all of them for no scope (null), else the ones the scope names, in the order of `TOOLS`. */
+export const toolsInScope = (scope: readonly ToolName[] | null): readonly ToolName[] => (scope === null ? TOOLS : TOOLS.filter((t) => scope.includes(t)));

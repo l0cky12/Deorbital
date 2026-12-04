@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { listRules, RULES, setRule, type Rule } from "../approvals/approvals.ts";
 import { BOT_COLORS, InvalidBot, type BotColor, type Bots } from "../bots/bots.ts";
-import { TOOLS, type ToolName } from "../bots/tools.ts";
+import { TOOLS, toolsInScope, type ToolName } from "../bots/tools.ts";
 import { inTransaction } from "../db/transaction.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { Providers } from "../providers/providers.ts";
@@ -36,6 +36,8 @@ export type ExportedBot = {
   /** The bot's backup model, named by provider and model like the main one, or null for none. A file from before backups has no such field. */
   backup: { provider: string; model: string } | null;
   tools: ToolName[];
+  /** The tools the bot may use, or null for every tool. A file from before tool scopes has no such field, and its bots get every tool as before. */
+  toolScope: ToolName[] | null;
   /** Explicit rules only. A tool absent here follows its default. */
   toolRules: Partial<Record<ToolName, Rule>>;
   /** The bot's chat color, or null for None. A file from before colors has no such field. */
@@ -106,6 +108,7 @@ function parseExport(value: unknown): ExportFile & { ignored: string[] } {
   const bots = list(file.bots, "bots").map((b, i): ExportedBot => {
     const r = record(b, `bot ${i + 1}`);
     const toolList = list(r.tools, `bot ${i + 1} tools`).map((t) => text(t, `bot ${i + 1} tool`));
+    const scopeList = r.toolScope === undefined || r.toolScope === null ? null : list(r.toolScope, `bot ${i + 1} toolScope`).map((t) => text(t, `bot ${i + 1} toolScope entry`));
     const rules = r.toolRules === undefined ? {} : record(r.toolRules, `bot ${i + 1} toolRules`);
     const toolRules: ExportedBot["toolRules"] = {};
     for (const [tool, rule] of Object.entries(rules)) {
@@ -126,6 +129,7 @@ function parseExport(value: unknown): ExportFile & { ignored: string[] } {
       model: text(r.model, `bot ${i + 1} model`),
       backup,
       tools: TOOLS.filter((t) => toolList.includes(t)), // a tool this version does not have is dropped, as a rule it cannot apply is
+      toolScope: scopeList === null ? null : [...toolsInScope(scopeList as ToolName[])], // a tool this version does not have is dropped, which only narrows the scope
       toolRules,
       color: BOT_COLORS.find((c) => c === r.color) ?? null, // a color this version does not know is dropped, as a rule it cannot apply is
     };
@@ -198,6 +202,7 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
           model: b.selection.model,
           backup: b.backup ? { provider: providerName.get(b.backup.providerId)!, model: b.backup.model } : null,
           tools: b.tools,
+          toolScope: b.toolScope,
           toolRules,
           color: b.color,
         };
@@ -284,6 +289,7 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
           selection: { providerId: provider.id as ProviderId, model: b.model },
           backup: backupProvider ? { providerId: backupProvider.id as ProviderId, model: b.backup!.model } : null,
           tools: b.tools,
+          toolScope: b.toolScope,
           color: b.color,
         });
         for (const [tool, rule] of Object.entries(b.toolRules)) setRule(db, { ownerId: owner, botId: bot.id, tool, rule });

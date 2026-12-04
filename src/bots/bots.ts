@@ -8,7 +8,7 @@ import type { ModelSelection } from "../providers/types.ts";
 import type { ProviderId, Vault } from "../vault/vault.ts";
 import { SKILL_NAME } from "../skills/skills.ts";
 import { checkPicture, PICTURE_COLORS, PICTURE_SHAPES, type PictureColor, type PicturePreset, type PictureShape, type PictureType } from "./picture.ts";
-import { TOOLS, type ToolName } from "./tools.ts";
+import { TOOLS, toolsInScope, type ToolName } from "./tools.ts";
 
 export type BotId = string & { readonly __brand: "BotId" };
 
@@ -30,6 +30,8 @@ export type Bot = {
   /** The bot's own backup model, or null for none. */
   backup: ModelSelection | null;
   tools: ToolName[];
+  /** The tools the toolbox offers this bot. Null is every tool; an empty list is none. Apart from `tools`, which the toolbox does not read. */
+  toolScope: ToolName[] | null;
   /** Names of skills stored for this bot, sorted. Kept as data only: every bot gets every skill in the folder. */
   skills: string[];
   /** A plain directory the server created for this bot. It never changes. */
@@ -49,6 +51,8 @@ export type NewBot = Pick<Bot, "name" | "instructions" | "selection"> & {
   /** Left out, a new bot has none and an update keeps what the bot had. */
   description?: string;
   tools: readonly ToolName[];
+  /** Left out, a new bot has every tool and an update keeps what the bot had. Null gives every tool; an empty list gives none. */
+  toolScope?: readonly ToolName[] | null;
   skills?: readonly string[];
   /** Left out, a new bot has none and an update keeps what the bot had. Null clears it. */
   backup?: ModelSelection | null;
@@ -76,6 +80,7 @@ type BotRow = {
   color: string | null;
   effort: string | null;
   effort_seq: number;
+  tool_scope: string | null;
   created_at: string;
 };
 
@@ -89,7 +94,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
   if (!isAbsolute(picturesRoot)) throw new Error("picturesRoot must be an absolute path");
 
   /** Check a full bot definition. Throws InvalidBot; the database is untouched. A bot keeps a name that was saved before the length limit, until it is renamed. */
-  function validate(owner: OwnerId, bot: NewBot, own?: Pick<Bot, "id" | "name">): { tools: ToolName[]; skills: string[]; name: string } {
+  function validate(owner: OwnerId, bot: NewBot, own?: Pick<Bot, "id" | "name">): { tools: ToolName[]; toolScope: ToolName[] | null; skills: string[]; name: string } {
     const name = bot.name.trim();
     if (name === "") throw new InvalidBot("a bot needs a name");
     if (name.length > MAX_NAME && name !== own?.name) throw new InvalidBot(`a bot name is at most ${MAX_NAME} characters`);
@@ -102,6 +107,8 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     }
     const unknown = bot.tools.filter((t) => !TOOLS.includes(t));
     if (unknown.length > 0) throw new InvalidBot(`unknown tool: ${unknown.join(", ")}`);
+    const unknownScoped = (bot.toolScope ?? []).filter((t) => !TOOLS.includes(t));
+    if (unknownScoped.length > 0) throw new InvalidBot(`unknown tool: ${unknownScoped.join(", ")}`);
     if (bot.color != null && !BOT_COLORS.includes(bot.color)) throw new InvalidBot(`color must be one of ${BOT_COLORS.join(", ")}, or none`);
     if (bot.picture != null) {
       if (!PICTURE_SHAPES.includes(bot.picture.shape)) throw new InvalidBot(`picture shape must be one of ${PICTURE_SHAPES.join(", ")}, or none`);
@@ -111,7 +118,19 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     if (badSkill !== undefined) throw new InvalidBot(`not a skill name: ${badSkill}`);
     const taken = db.prepare("SELECT id FROM bots WHERE owner_id = ? AND name = ?").get(owner, name) as { id: string } | undefined;
     if (taken && taken.id !== own?.id) throw new InvalidBot(`you already have a bot named "${name}"`);
-    return { name, tools: TOOLS.filter((t) => bot.tools.includes(t)), skills: [...new Set(bot.skills ?? [])].sort() };
+    const toolScope = bot.toolScope == null ? null : [...toolsInScope(bot.toolScope)];
+    return { name, tools: TOOLS.filter((t) => bot.tools.includes(t)), toolScope, skills: [...new Set(bot.skills ?? [])].sort() };
+  }
+
+  /** What the column holds, as the list it names. A list that does not parse is none, so damage never gives a bot more than it had. */
+  function readScope(raw: string | null): ToolName[] | null {
+    if (raw === null) return null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? [...toolsInScope(parsed as ToolName[])] : [];
+    } catch {
+      return [];
+    }
   }
 
   function setBackup(owner: OwnerId, id: BotId, backup: ModelSelection | null): void {
@@ -197,6 +216,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         selection: { providerId: r.provider_id as ProviderId, model: r.model },
         backup: backup ? { providerId: backup.provider_id as ProviderId, model: backup.model } : null,
         tools: TOOLS.filter((t) => granted.includes(t)),
+        toolScope: readScope(r.tool_scope),
         skills: skillRows.filter((k) => k.bot_id === r.id).map((k) => k.skill),
         workspacePath: r.workspace_path,
         color: r.color as BotColor | null,
@@ -208,7 +228,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     });
   }
 
-  const COLUMNS = "id, name, description, instructions, provider_id, model, workspace_path, color, effort, effort_seq, created_at";
+  const COLUMNS = "id, name, description, instructions, provider_id, model, workspace_path, color, effort, effort_seq, tool_scope, created_at";
 
   function get(owner: OwnerId, id: BotId): Bot | undefined {
     const row = db.prepare(`SELECT ${COLUMNS} FROM bots WHERE owner_id = ? AND id = ?`).get(owner, id) as BotRow | undefined;
@@ -225,12 +245,12 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     /** Creates the bot and its workspace directory together. If either fails, neither is kept. */
     create(owner: OwnerId, input: NewBot): Bot {
       return inTransaction(db, () => {
-        const { name, tools, skills } = validate(owner, input);
+        const { name, tools, toolScope, skills } = validate(owner, input);
         const id = randomUUID() as BotId;
         const workspacePath = join(opts.workspacesRoot, id);
         db.prepare(
-          "INSERT INTO bots (id, owner_id, name, description, instructions, provider_id, model, workspace_path, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(id, owner, name, input.description ?? "", input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath, input.color ?? null);
+          "INSERT INTO bots (id, owner_id, name, description, instructions, provider_id, model, workspace_path, color, tool_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(id, owner, name, input.description ?? "", input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath, input.color ?? null, toolScope && JSON.stringify(toolScope));
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
         if (input.backup) setBackup(owner, id, input.backup);
@@ -241,7 +261,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     },
 
     /**
-     * Change any of name, description, instructions, provider and model, backup, tools, skills, or color. Switching the model is an update of
+     * Change any of name, description, instructions, provider and model, backup, tools, tool scope, skills, or color. Switching the model is an update of
      * `selection`. The workspace cannot change. Returns undefined if `owner` has no such bot.
      */
     update(owner: OwnerId, id: BotId, patch: BotPatch): Bot | undefined {
@@ -249,15 +269,15 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
       const bot = inTransaction(db, () => {
         const current = get(owner, id);
         if (!current) return undefined;
-        const next: NewBot = { ...current, picture: undefined, ...patch };
-        const { name, tools, skills } = validate(owner, next, current);
+        const next: NewBot = { ...current, picture: undefined, ...patch, toolScope: patch.toolScope === undefined ? current.toolScope : patch.toolScope }; // an undefined scope keeps the bot's, never widens it
+        const { name, tools, toolScope, skills } = validate(owner, next, current);
         const model = next.selection.model.trim();
         const switched = next.selection.providerId !== current.selection.providerId || model !== current.selection.model;
         db.prepare(
-          `UPDATE bots SET name = ?, description = ?, instructions = ?, provider_id = ?, model = ?, color = ?,
+          `UPDATE bots SET name = ?, description = ?, instructions = ?, provider_id = ?, model = ?, color = ?, tool_scope = ?,
              effort = CASE WHEN ? THEN NULL ELSE effort END, effort_seq = effort_seq + ?
            WHERE owner_id = ? AND id = ?`,
-        ).run(name, next.description ?? "", next.instructions, next.selection.providerId, model, next.color ?? null, switched ? 1 : 0, switched ? 1 : 0, owner, id);
+        ).run(name, next.description ?? "", next.instructions, next.selection.providerId, model, next.color ?? null, toolScope && JSON.stringify(toolScope), switched ? 1 : 0, switched ? 1 : 0, owner, id);
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
         if (patch.backup !== undefined) setBackup(owner, id, patch.backup);
