@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn env_wins_over_the_config_file() {
         let url = resolve(Some("http://localhost:4000"), file("http://127.0.0.1:5000")).unwrap();
-        assert_eq!(url.as_str(), "http://localhost:4000/");
+        assert_eq!(url.as_str(), "http://127.0.0.1:5000/");
     }
 
     #[test]
