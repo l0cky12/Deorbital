@@ -479,7 +479,7 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     assert.equal(await activeTitle(page), "Hidden models2", "going up passes through the row");
   });
 
-  test("a provider that is off and has the bot on it is dimmed and its runtime line says Off; other providers have no own-provider state", async () => {
+  test("a provider that is off and has the bot on it is dimmed and its runtime line says Off, and another provider has no Effort row", async () => {
     const page = await visit();
     await json(`/api/bots/${botId}`, { method: "PATCH", body: JSON.stringify({ providerId: providerIds.offp, model: "stepfun/step-5" }) });
     await json(`/api/providers/${providerIds.offp}`, { method: "PUT", body: JSON.stringify({ enabled: false }) });
@@ -487,7 +487,6 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     assert.equal(await page.locator(".mp-name-head").textContent(), "offp", "it opens on the bot's provider although it is off");
     assert.equal(await page.locator(".mp-runtime").textContent(), "OpenRouter · Off");
     assert.equal(await page.locator(".mp-pane").getAttribute("class"), "mp-pane mp-off");
-    assert.equal(await page.locator(".mp-pane").getAttribute("data-own"), "true");
     assert.equal(await tab(page, "offp").getAttribute("class"), "mp-tab mp-off");
     assert.equal(await tab(page, "offp").getAttribute("aria-label"), "offp, this bot's provider, off");
     assert.equal(await tab(page, "offp").locator(".mp-mark").evaluate((e) => getComputedStyle(e).opacity), "0.5", "the icon is dimmed");
@@ -497,12 +496,10 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
 
     await tab(page, "alpha").click();
     await page.locator(".mp-row").first().waitFor();
-    assert.equal(await page.locator(".mp-pane").getAttribute("data-own"), "false", "another provider than the bot's");
     assert.equal(await page.locator(".mp-pane").getAttribute("class"), "mp-pane");
     assert.equal(await page.locator(".mp-runtime").textContent(), "OpenRouter");
     assert.equal(await page.locator("#model-picker").getByText("Effort").count(), 0, "no Effort row on another provider");
     await tab(page, "hid").click();
-    assert.equal(await page.locator(".mp-pane").getAttribute("data-own"), "false");
   });
 
   test("when every model of a provider is hidden it says so, offers Settings, and the Hidden models row still opens", async () => {

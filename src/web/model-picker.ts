@@ -166,7 +166,6 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     const off = p?.enabled === false;
     runtime.textContent = p ? [deps.kindLabel(p.kind), off ? "Off" : rt?.installed === false ? "not installed" : rt?.version].filter(Boolean).join(" · ") : "";
     main.classList.toggle("mp-off", off);
-    main.dataset.own = String(p !== undefined && p.id === own?.providerId);
   }
 
   function row(model: PickerModel, typed: boolean): HTMLElement {
@@ -201,16 +200,18 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     const hidden = all.filter((m) => m.hidden);
     const keptVisible = matchModels(visible, query);
     const keptHidden = matchModels(hidden, query);
-    const typed = keptVisible.length + keptHidden.length === 0 ? typedId(all, query) : null; // an id is offered only when nothing else matches, so a half-typed name does not bring one
+    const nothingKept = keptVisible.length + keptHidden.length === 0;
+    const typed = nothingKept ? typedId(all, query) : null; // an id is offered only when nothing else matches, so a half-typed name does not bring one
     const searching = query.trim() !== "";
-    count.textContent = pane.state === "ready" ? (searching ? countText(keptVisible.length + keptHidden.length, all.length, true) : countText(visible.length, visible.length, false)) : "";
+    const counted = searching ? { shown: keptVisible.length + keptHidden.length, total: all.length } : { shown: visible.length, total: visible.length };
+    count.textContent = pane.state === "ready" ? countText(counted.shown, counted.total, searching) : "";
     const parts: Node[] = [];
     if (pane.state === "loading") parts.push(stateBlock("Loading models…"));
     else if (pane.state === "not-installed") parts.push(stateBlock(pane.message, { label: "Check again", run: () => void load(true) }));
     else if (pane.state === "failed") parts.push(stateBlock("Could not load the models: " + pane.message, { label: "Try again", run: () => void load(true) }));
     else if (all.length === 0) parts.push(stateBlock("This provider shows no models. Type a model id above, or turn some on in Settings.", { label: "Open Providers", href: deps.settingsHref }));
     else if (visible.length === 0) parts.push(stateBlock("Every model of this provider is hidden. Open Hidden models below to pick one, or turn some on in Settings.", { label: "Open Providers", href: deps.settingsHref }));
-    else if (keptVisible.length + keptHidden.length === 0 && !typed) parts.push(stateBlock("No model matches “" + query.trim() + "”."));
+    else if (nothingKept && !typed) parts.push(stateBlock("No model matches “" + query.trim() + "”."));
     const list = el("div", { className: "mp-list" });
     const group = (label: string, models: PickerModel[]): HTMLElement => {
       const node = el("div", { className: "mp-group", role: "radiogroup" });
