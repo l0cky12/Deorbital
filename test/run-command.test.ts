@@ -121,6 +121,11 @@ test("a run that asks for every tool asks for this one too, and a denied call ne
   assert.equal(parse(await call).reason, "denied");
 });
 
+test("the approval card keeps the command's spaces and line breaks", () => {
+  const page = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
+  assert.match(page, /\.approval \.what span \{ white-space: pre-wrap; \}/);
+});
+
 test("bad input is refused before anything is asked", async () => {
   const { toolbox, bot, db } = stack(brokenShell(join(tmp, "workspaces")));
   const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
