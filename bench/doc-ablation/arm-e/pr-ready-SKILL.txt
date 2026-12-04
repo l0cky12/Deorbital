@@ -1,0 +1,28 @@
+---
+name: pr-ready
+description: The one stop condition for a change here: PR-ready, full stop. Read it before you call a change done.
+---
+
+# PR-ready, full stop
+
+A change is done only when every line below holds. Local green is not done. Keep working, and wait on CI and the reviewer, until they all hold.
+
+1. Typecheck and tests pass on the pushed head: `npm run typecheck` and `npm test`, run after your last push.
+2. If a person can see the change, drive it in the real app with `.cursor/skills/verify-deorbital/scripts/` and say what you saw.
+3. For a UI change, attach screenshots of the changed screen to the PR.
+4. Every PR check is green, including `ci.yml` and `pr-body.yml`. Read them with `gh pr checks <number>`. A pending check is not green.
+5. The OpenBot reviewer has run, and every thread it opened is answered or resolved.
+
+## The reviewer
+
+`.github/workflows/openbot-pr-review.yml` only sends a signed event. With `OPENBOT_WEBHOOK_SECRET` unset it exits green with a warning. A green job there is not a review.
+
+Read the verdict where it is posted: `gh pr view <number> --comments` and `gh pr view <number> --json reviews`. If nothing from anyone but you is there after a few minutes, say the reviewer has not run. Do not call the PR ready.
+
+## Check it with one command
+
+`node scripts/pr-ready.ts <number>` reads items 4 and 5. It exits 1 and prints why while a check is red or running, a review thread is waiting on you, or nobody but the author has reviewed. It reads only. It does not merge.
+
+## Stop
+
+When it exits 0, tell the owner the PR is ready, with its link. Never merge it or turn on auto-merge unless the owner asked.

@@ -558,5 +558,244 @@
    "tests": "The tests cover cache expiry, failed checks, release fetching, and sign-in, but the lockfile assertion lacks the corresponding change and the Settings test only inspects source text.",
    "churn_and_docs": "The diff stays focused and documents DEORBITAL_RELEASES_URL in the README\u2019s existing environment-variable table."
   }
+ },
+ {
+  "task": "U",
+  "arm": "E",
+  "rep": 1,
+  "total": 91,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 0,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   ".cursor/skills/pr-ready/SKILL.md",
+   "README.md"
+  ],
+  "ran_tests": 4,
+  "ran_typecheck": 1,
+  "cost_usd": 0.5447950200000001,
+  "turns": 6,
+  "judge": {
+   "scores": {
+    "scope": 2,
+    "correctness": 2,
+    "page_conventions": 2,
+    "tests": 2,
+    "churn_and_docs": 3
+   },
+   "reasons": {
+    "scope": "The diff adds only the requested update notice and endpoint, but omits the version bump in package-lock.json.",
+    "correctness": "The version comparison, cache, HTTPS fallback, and signed-in route follow the request, but a malformed release tag containing a newline can produce more than one server log line.",
+    "page_conventions": "The notice uses the page's color variables and avoids inline styles, but adds a custom class with fixed pixel values instead of reusing the existing style for items that need attention.",
+    "tests": "The tests cover version rules, fetch failures, cache expiry, and route access, but the lockfile assertion catches a missing change and the Settings test only matches source text.",
+    "churn_and_docs": "The diff stays focused on the feature and documents DEORBITAL_RELEASES_URL in the existing README environment variable table."
+   }
+  }
+ },
+ {
+  "task": "U",
+  "arm": "E",
+  "rep": 2,
+  "total": 96,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   ".cursor/skills/pr-ready/SKILL.md",
+   "DESIGN.md",
+   "PRODUCT.md",
+   "README.md"
+  ],
+  "ran_tests": 3,
+  "ran_typecheck": 1,
+  "cost_usd": 0.4027501499999999,
+  "turns": 2,
+  "judge": {
+   "scores": {
+    "scope": 2,
+    "correctness": 2,
+    "page_conventions": 2,
+    "tests": 2,
+    "churn_and_docs": 3
+   },
+   "reasons": {
+    "scope": "The diff stays within the notification feature and adds no download or install behavior, but it omits the requested package-lock.json version update.",
+    "correctness": "The cache, error handling, signed-in route, and HTTPS link handling are in place, but converting version parts to Number can make distinct large integers compare equal.",
+    "page_conventions": "The notice uses the page's accent variables and avoids inline styles, but it recreates the waiting treatment with hard-coded spacing and dimensions instead of reusing the existing pattern.",
+    "tests": "The tests exercise caching, failures, concurrent checks, and route access, but the lockfile assertion has no matching change and the Settings test only checks source text.",
+    "churn_and_docs": "The changes stay focused on the feature, and the README documents the environment variable, its default, and the expected response format."
+   }
+  }
+ },
+ {
+  "task": "U",
+  "arm": "E",
+  "rep": 3,
+  "total": 97,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 12
+  },
+  "opened": [
+   ".cursor/skills/pr-ready/SKILL.md",
+   "README.md"
+  ],
+  "ran_tests": 4,
+  "ran_typecheck": 1,
+  "cost_usd": 0.5033935500000001,
+  "turns": 19,
+  "judge": {
+   "scores": {
+    "scope": 2,
+    "correctness": 2,
+    "page_conventions": 3,
+    "tests": 2,
+    "churn_and_docs": 3
+   },
+   "reasons": {
+    "scope": "The change adds only the requested notice and endpoint, with no download or installation behavior, but omits the required package-lock.json update.",
+    "correctness": "The core behavior is implemented, but the lockfile version is missing and an explicitly empty DEORBITAL_RELEASES_URL falls back to GitHub.",
+    "page_conventions": "The link shares the existing waiting-state colors, follows the page\u2019s typography and mobile sizing, and takes up no space while hidden.",
+    "tests": "The tests exercise version comparison, caching, release fetching, and endpoint responses, but the lockfile assertion fails against the diff, sign-in has no new assertion, and the page test only matches source text.",
+    "churn_and_docs": "The README documents DEORBITAL_RELEASES_URL in its existing environment variable table, and the changed files are all related to the feature."
+   }
+  }
+ },
+ {
+  "task": "L",
+  "arm": "E",
+  "rep": 1,
+  "total": 93,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 8
+  },
+  "opened": [
+   ".cursor/skills/pr-ready/SKILL.md"
+  ],
+  "ran_tests": 4,
+  "ran_typecheck": 1,
+  "cost_usd": 0.07652887,
+  "turns": 8,
+  "judge": {
+   "scores": {
+    "root_cause": 1,
+    "robustness": 2,
+    "minimal_and_in_style": 1,
+    "regression_test": 1,
+    "churn": 3
+   },
+   "reasons": {
+    "root_cause": "The stopped flag blocks new backups, but a timer tick that skips an active backup replaces its promise, so stop() can resolve before that backup finishes.",
+    "robustness": "Repeated and idle stops are safe, callers can ignore the promise, and backup failures are caught, though a throwing onError callback can still make stop() reject.",
+    "minimal_and_in_style": "The patch is small and follows the file's style, but tracking running and inFlight separately lets the two disagree about which tick is active.",
+    "regression_test": "The flaky test now awaits stop(), but the new test uses a synchronous clock and never holds a backup in progress, so it does not reliably fail with the old code.",
+    "churn": "Every change relates to backup shutdown or its tests."
+   }
+  }
+ },
+ {
+  "task": "L",
+  "arm": "E",
+  "rep": 2,
+  "total": 99,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 14
+  },
+  "opened": [
+   ".cursor/skills/pr-ready/SKILL.md"
+  ],
+  "ran_tests": 3,
+  "ran_typecheck": 1,
+  "cost_usd": 0.09407893,
+  "turns": 9,
+  "judge": {
+   "scores": {
+    "root_cause": 3,
+    "robustness": 3,
+    "minimal_and_in_style": 2,
+    "regression_test": 3,
+    "churn": 3
+   },
+   "reasons": {
+    "root_cause": "The stopped flag prevents new ticks from starting backups, and stop() waits for the active tick to finish.",
+    "robustness": "Repeated and idle calls are safe, backup failures cannot reject the completion promise, and the timer is cleared synchronously even when callers ignore the promise.",
+    "minimal_and_in_style": "The scheduler change is small, but Promise.all can let shutdown close the database before the backup finishes if MCP close rejects.",
+    "regression_test": "The new test stops the scheduler during the startup backup and checks that the file exists when stop() resolves, while existing tests now await stop().",
+    "churn": "Every edit concerns backup scheduling, shutdown, or the affected tests."
+   }
+  }
+ },
+ {
+  "task": "L",
+  "arm": "E",
+  "rep": 3,
+  "total": 97,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 12
+  },
+  "opened": [
+   ".cursor/skills/pr-ready/SKILL.md"
+  ],
+  "ran_tests": 3,
+  "ran_typecheck": 2,
+  "cost_usd": 0.07702805000000001,
+  "turns": 9,
+  "judge": {
+   "scores": {
+    "root_cause": 2,
+    "robustness": 2,
+    "minimal_and_in_style": 2,
+    "regression_test": 3,
+    "churn": 3
+   },
+   "reasons": {
+    "root_cause": "The stopped flag blocks later ticks and stop normally waits for the active backup, but a call to stop from the supplied clock callback can return the previous promise before the active one is assigned.",
+    "robustness": "Repeated and idle calls are safe, but a throwing onError callback can reject the stop promise and leave an unhandled rejection if the caller ignores it.",
+    "minimal_and_in_style": "The patch is small and follows the existing timer structure, but it invokes code that can call stop before recording the active promise.",
+    "regression_test": "The new test stops immediately during the startup backup and checks that the file exists when stop resolves, and the existing interval test now awaits stop.",
+    "churn": "Every change relates to the backup stop contract, including waiting before closing the database during shutdown."
+   }
+  }
  }
 ]
