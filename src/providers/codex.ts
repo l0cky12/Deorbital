@@ -26,8 +26,9 @@ export function parseModels(body: unknown): ModelInfo[] {
 }
 
 /**
- * Runs `codex exec`. Only the model, its effort and the output file are set. Sandbox, approvals and the git-repo check
- * stay entirely with the CLI and the user's own Codex config.
+ * Runs `codex exec`. Only the model, its effort and the output file are set, plus `--skip-git-repo-check`: a bot's
+ * workspace is a plain folder, and no Codex setting lets `exec` start outside a git repo without it. Sandbox and
+ * approvals stay entirely with the CLI and the user's own Codex config.
  */
 export function codexDriver(command = "codex"): Driver {
   return {
@@ -40,7 +41,7 @@ export function codexDriver(command = "codex"): Driver {
       let text: string;
       try {
         const answerFile = join(dir, "answer.txt");
-        const args = ["exec", "-m", model, ...(effort ? ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`] : []), "-o", answerFile];
+        const args = ["exec", "-m", model, ...(effort ? ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`] : []), "--skip-git-repo-check", "-o", answerFile];
         await runProcess(command, args, { stdin: prompt, cwd, signal });
         text = await readFile(answerFile, "utf8").catch(() => "");
       } finally {
