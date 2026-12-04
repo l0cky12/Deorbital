@@ -168,7 +168,7 @@ async function denyNext(base: string, botId: string): Promise<void> {
   assert.equal((await post(base, `/api/approvals/${card.key.split(":")[1]}`, { decision: "denied" })).status, 200);
 }
 
-test("a due schedule runs its prompt in a new chat named after it, uses a tool it allows without asking, and finishes the job", async () => {
+test("#81: a due schedule runs its prompt in a new chat named after it, uses a tool it allows without asking, and finishes the job", async () => {
   const { bot } = seed({ rule: "allow" });
   const base = await start();
 
@@ -186,7 +186,7 @@ test("a due schedule runs its prompt in a new chat named after it, uses a tool i
   assert.deepEqual(messages.map((m) => [m.role, m.content]), [["user", PROMPT], ["assistant", REPLY]]);
 });
 
-test("a job cut off by a restart is recovered and answered once, in the chat it started in", async () => {
+test("#81: a job cut off by a restart is recovered and answered once, in the chat it started in", async () => {
   const { bot } = seed();
   hang = true;
   await start();
