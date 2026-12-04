@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
+import { COMPUTER_TABLES } from "./fixtures/legacy-computer-db.ts";
 
 const REAL_MIGRATIONS = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).length;
 
@@ -93,6 +94,14 @@ for (const [why, sql] of [
     assert.deepEqual(migrate(db, migrationsWith({ "0099_bad.sql": NOTES_OK })), ["0099_bad.sql"]);
   });
 }
+
+test("a fresh database has none of the computer use tables", () => {
+  const db = openDb(":memory:");
+  const names = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name);
+  for (const t of COMPUTER_TABLES) assert.ok(!names.includes(t), `${t} is gone`);
+  assert.ok((db.prepare("PRAGMA table_info(approvals)").all() as { name: string }[]).some((c) => c.name === "detail"));
+  db.close();
+});
 
 test("a database that is ahead of this build's migrations refuses to open", () => {
   const path = join(tmp, "app.db");

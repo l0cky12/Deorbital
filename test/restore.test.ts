@@ -11,6 +11,7 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
+import { COMPUTER_TABLES, buildDatabaseAt0025 } from "./fixtures/legacy-computer-db.ts";
 
 const NODE = [process.execPath, "--disable-warning=ExperimentalWarning"];
 const RESTORE = join(import.meta.dirname, "..", "src", "db", "restore.ts");
@@ -254,11 +255,8 @@ test("a missing backup is refused with the reason, and the current database is u
   assert.ok(readFileSync(live).equals(bytes));
 });
 
-test("sign-in sessions, pairing codes and paired laptops in a backup are ended on restore, but the password is kept", async () => {
+test("sign-in sessions in a backup are ended on restore, but the password is kept", async () => {
   const app = openApp();
-  const at = "2026-12-01T00:00:00.000Z";
-  app.db.prepare("INSERT INTO devices (id, owner_id, name, platform, secret, created_at) VALUES ('d1', ?, 'Work laptop', 'Linux', x'00', ?)").run(LOCAL_OWNER, at);
-  app.db.prepare("INSERT INTO pairing_codes (code_hash, owner_id, created_at, expires_at) VALUES (?, ?, ?, '2099-01-01T00:00:00.000Z')").run("a".repeat(64), LOCAL_OWNER, at);
   const provider = app.vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
   assert.ok(provider);
   app.db.prepare("INSERT INTO owner_passwords (owner_id, hash) VALUES (?, 'scrypt$kept')").run(LOCAL_OWNER);
@@ -271,11 +269,31 @@ test("sign-in sessions, pairing codes and paired laptops in a backup are ended o
   try {
     assert.equal((db.prepare("SELECT count(*) AS n FROM sessions").get() as { n: number }).n, 0);
     assert.equal((db.prepare("SELECT hash FROM owner_passwords").get() as { hash: string }).hash, "scrypt$kept");
-    assert.equal((db.prepare("SELECT count(*) AS n FROM pairing_codes").get() as { n: number }).n, 0, "a code from before the backup does not come back");
-    const laptop = db.prepare("SELECT name, status, revoked_at FROM devices").get() as { name: string; status: string; revoked_at: string | null };
-    assert.equal(laptop.name, "Work laptop", "the laptop row is kept");
-    assert.equal(laptop.status, "revoked", "a laptop revoked after the backup is not let back in");
-    assert.ok(laptop.revoked_at);
+  } finally {
+    db.close();
+  }
+});
+
+test("a backup taken before computer use was removed restores, and the next start drops its six tables", async () => {
+  mkdirSync(backups, { recursive: true });
+  const old = join(dataDir, "old.db");
+  buildDatabaseAt0025(old);
+  const source = new DatabaseSync(old);
+  const name = (await backupNow(source, backups, { now: new Date("2026-12-01T12:00:00.123Z") })).split("/").pop()!;
+  source.close();
+  const done = restore(name);
+  assert.equal(done.code, 0, done.err);
+  const restored = new DatabaseSync(live);
+  try {
+    assert.equal((restored.prepare("SELECT count(*) AS n FROM devices").get() as { n: number }).n, 1, "restore leaves the old tables for the next start");
+  } finally {
+    restored.close();
+  }
+  const db = openDb(live);
+  try {
+    const names = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name);
+    for (const t of COMPUTER_TABLES) assert.ok(!names.includes(t), `${t} is gone after the next start`);
+    assert.deepEqual((db.prepare("SELECT name FROM bots ORDER BY name").all() as { name: string }[]).map((r) => r.name), ["Driver", "Writer"]);
   } finally {
     db.close();
   }
