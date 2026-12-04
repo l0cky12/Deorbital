@@ -58,7 +58,7 @@ export type WebDeps = {
   allowedHosts: readonly string[];
 };
 
-const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, empty_reply: 502 };
+const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, too_large: 413, empty_reply: 502 };
 const ID = "([0-9a-f-]{36})";
 /** An import carries whole conversations, so it may be far larger than any other request. */
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
@@ -174,6 +174,17 @@ export function createWebServer(deps: WebDeps): Server {
       if (!started) throw err instanceof ChatError ? err : new HttpError(502, message); // what the provider said
       emit({ type: "error", message });
       res.end();
+    }
+  }
+
+  /** The name the browser gave the file, percent-encoded in `X-File-Name` so any name fits in a header. */
+  function uploadName(req: IncomingMessage): string {
+    const raw = req.headers["x-file-name"];
+    if (typeof raw !== "string" || raw === "") throw new HttpError(400, "send the file name in X-File-Name");
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      throw new HttpError(400, "X-File-Name is not valid");
     }
   }
 
@@ -389,6 +400,17 @@ export function createWebServer(deps: WebDeps): Server {
       const id = m[1] as ConversationId;
       const { content, attachments } = await messageBody(req, true);
       await streamTurn(res, (opts) => chat.send(owner, id, content, { ...opts, attachments }));
+    } else if ((m = at("POST", `/api/conversations/${ID}/attachments`))) {
+      const declared = Number(req.headers["content-length"]);
+      if (declared > chat.limits.maxBytes) {
+        res.setHeader("Connection", "close"); // do not read the rest of a file that is already too big
+        throw new HttpError(413, `the file is larger than ${chat.limits.maxBytes} bytes`);
+      }
+      json(res, 201, await chat.stage(owner, m[1] as ConversationId, uploadName(req), req));
+    } else if ((m = at("DELETE", `/api/conversations/${ID}/attachments`))) {
+      const removed = chat.unstage(owner, m[1] as ConversationId, url.searchParams.get("path") ?? "");
+      if (!removed) throw new HttpError(404, "no such attached file");
+      json(res, 200, { removed: true });
     } else if ((m = at("POST", `/api/conversations/${ID}/regenerate`))) {
       const id = m[1] as ConversationId;
       await streamTurn(res, (opts) => chat.regenerate(owner, id, opts));
@@ -417,6 +439,7 @@ export function createWebServer(deps: WebDeps): Server {
 
   return createServer((req, res) => {
     route(req, res).catch((err: unknown) => {
+      if (res.destroyed) return; // the browser went away mid-request: nobody to answer, and not a bug
       if (res.headersSent) return void res.end();
       if (err instanceof HttpError) return json(res, err.status, { ...err.extra, error: err.message });
       if (err instanceof ImportRejected) return json(res, 400, { error: err.message });
