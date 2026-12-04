@@ -1,4 +1,5 @@
 import { InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type NewBot } from "../bots/bots.ts";
+import { InvalidPicture, type PicturePreset } from "../bots/picture.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { KeyRejected } from "../providers/openrouter.ts";
@@ -11,6 +12,8 @@ import { HttpError } from "./http.ts";
 
 /** What the page sees of a provider. There is no secret in it, only whether one is stored and its last four characters, when they were kept. `enabled` is false for a provider turned off; `isDefault` marks the one new bots start on; `defaultModel` is the model a new bot on it starts with, or null. */
 export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; hasKey: boolean; keyLast4: string | null; usedBy: string[]; enabled: boolean; isDefault: boolean; defaultModel: string | null };
+/** What the page sees of a bot's own mark: a preset to draw, or the address of the stored picture. Null leaves the mark the page deals. */
+export type PictureView = ({ kind: "preset" } & PicturePreset) | { kind: "upload"; url: string };
 export type BotView = {
   id: BotId;
   name: string;
@@ -26,6 +29,8 @@ export type BotView = {
   workspacePath: string;
   /** The bot's chat color, or null for None. */
   color: BotColor | null;
+  /** The bot's picture, apart from the chat color. */
+  picture: PictureView | null;
   /** The reasoning effort chosen for the model, or null for its default. A save names `effortSeq` as the count it saw. */
   effort: string | null;
   effortSeq: number;
@@ -38,7 +43,7 @@ export type FallbackView = { fallback: ModelSelection | null };
 
 export type SettingsDeps = {
   vault: Pick<Vault, "add" | "get" | "list" | "remove" | "states" | "keys" | "setSecret" | "clearSecret" | "setEnabled" | "setDefault" | "setDefaultModel">;
-  bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove" | "setEffort">;
+  bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove" | "setEffort" | "setPictureUpload" | "readPicture">;
   providers: Pick<Providers, "listModels" | "verifyKey" | "getFallback" | "setFallback">;
   /** The shared skills folder, to check the skill names a bot is saved with. Left out, no name is known. */
   skills?: Pick<Skills, "list">;
@@ -77,6 +82,12 @@ function parseColor(value: unknown): BotColor | null {
   return value as BotColor | null; // the bots module rejects names it does not know
 }
 
+/** A preset is `{ shape, color }`. The bots module rejects names it does not know. */
+function parsePreset(value: unknown): PicturePreset {
+  if (!isRecord(value) || typeof value.shape !== "string" || typeof value.color !== "string") throw new HttpError(400, "send a shape and a color");
+  return { shape: value.shape, color: value.color } as PicturePreset;
+}
+
 function parseSkillNames(value: unknown, known: readonly SkillSummary[]): string[] {
   if (!Array.isArray(value) || !value.every((t) => typeof t === "string")) throw new HttpError(400, "skills must be a list of names");
   const unknown = value.filter((name) => !known.some((s) => s.name === name));
@@ -109,8 +120,13 @@ function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
     skills: parseSkillNames(body.skills ?? [], known),
     ...(backup === undefined ? {} : { backup }),
     ...(body.color === undefined ? {} : { color: parseColor(body.color) }),
+    ...(body.picture === undefined ? {} : { picture: body.picture === null ? null : parsePreset(body.picture) }),
   };
 }
+
+/** How the page sees `picture`. An upload is named by an address that changes with each new file, so a cached copy is never the old one. */
+export const toPictureView = (b: Pick<Bot, "id" | "picture">): PictureView | null =>
+  b.picture === null ? null : b.picture.kind === "preset" ? { kind: "preset", shape: b.picture.shape, color: b.picture.color } : { kind: "upload", url: `/api/bots/${b.id}/picture?v=${b.picture.file.split(".")[0]}` };
 
 const toBotView = (b: Bot): BotView => ({
   id: b.id,
@@ -125,6 +141,7 @@ const toBotView = (b: Bot): BotView => ({
   skills: b.skills,
   workspacePath: b.workspacePath,
   color: b.color,
+  picture: toPictureView(b),
   effort: b.effort,
   effortSeq: b.effortSeq,
   createdAt: b.createdAt,
@@ -344,6 +361,39 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       const updated = asRequest(() => bots.update(owner, id, patch));
       if (!updated) throw new HttpError(404, "no such bot");
       return toBotView(updated);
+    },
+
+    setBotPreset(owner: OwnerId, id: BotId, body: unknown): BotView {
+      const picture = parsePreset(body);
+      const updated = asRequest(() => bots.update(owner, id, { picture }));
+      if (!updated) throw new HttpError(404, "no such bot");
+      return toBotView(updated);
+    },
+
+    /** Keep `bytes` as the bot's picture. The page sends a square PNG or WebP of at most 256 pixels; anything else is refused with 400. */
+    setBotUpload(owner: OwnerId, id: BotId, bytes: Buffer): BotView {
+      try {
+        const updated = bots.setPictureUpload(owner, id, bytes);
+        if (!updated) throw new HttpError(404, "no such bot");
+        return toBotView(updated);
+      } catch (err) {
+        if (err instanceof InvalidPicture) throw new HttpError(400, err.message);
+        throw err;
+      }
+    },
+
+    /** Take the bot's picture away, which deletes an uploaded file. The bot goes back to the mark the page deals. */
+    removeBotPicture(owner: OwnerId, id: BotId): BotView {
+      const updated = asRequest(() => bots.update(owner, id, { picture: null }));
+      if (!updated) throw new HttpError(404, "no such bot");
+      return toBotView(updated);
+    },
+
+    /** The bot's uploaded picture as stored. 404 for a bot with a preset or none. */
+    readBotPicture(owner: OwnerId, id: BotId): { type: string; bytes: Buffer } {
+      const picture = bots.readPicture(owner, id);
+      if (!picture) throw new HttpError(404, "no such picture");
+      return picture;
     },
 
     /**

@@ -12,13 +12,14 @@ import type { ProviderId } from "../vault/vault.ts";
 import type { Asset } from "./assets.ts";
 import type { ApprovalsApi } from "./approvals.ts";
 import type { AuthApi } from "./auth.ts";
+import { MAX_PICTURE_BYTES } from "../bots/picture.ts";
 import { HttpError, json, readBody, readJson } from "./http.ts";
 import type { MemoriesApi } from "./memories.ts";
 import type { McpServersApi } from "./mcp-servers.ts";
 import type { McpSignInApi } from "./mcp-sign-in.ts";
 import type { ListRequest, ModelsApi } from "./models.ts";
 import type { SchedulesApi } from "./schedules.ts";
-import type { SettingsApi } from "./settings.ts";
+import { toPictureView, type SettingsApi } from "./settings.ts";
 import type { TriggersApi } from "./triggers.ts";
 import type { UpdatesApi } from "./updates.ts";
 import type { WakeApi } from "./wake.ts";
@@ -237,13 +238,31 @@ export function createWebServer(deps: WebDeps): Server {
     } else if (at("POST", "/api/auth/logout-all")) {
       auth.logoutAll(req, res);
     } else if (at("GET", "/api/bots")) {
-      json(res, 200, bots.list(owner).map((b) => ({ id: b.id, name: b.name, model: b.selection.model, color: b.color })));
+      json(res, 200, bots.list(owner).map((b) => ({ id: b.id, name: b.name, model: b.selection.model, color: b.color, picture: toPictureView(b) })));
     } else if (at("POST", "/api/bots")) {
       json(res, 201, await settings.createBot(owner, await readJson(req), abortOnClose(res)));
     } else if ((m = at("GET", `/api/bots/${ID}`))) {
       json(res, 200, settings.getBot(owner, m[1] as BotId));
     } else if ((m = at("PATCH", `/api/bots/${ID}`))) {
       json(res, 200, await settings.updateBot(owner, m[1] as BotId, await readJson(req), abortOnClose(res)));
+    } else if ((m = at("PUT", `/api/bots/${ID}/picture`))) {
+      const id = m[1] as BotId;
+      const type = req.headers["content-type"] ?? "";
+      json(res, 200, type.startsWith("application/json") ? settings.setBotPreset(owner, id, await readJson(req)) : settings.setBotUpload(owner, id, await readBody(req, MAX_PICTURE_BYTES + 1)));
+    } else if ((m = at("DELETE", `/api/bots/${ID}/picture`))) {
+      json(res, 200, settings.removeBotPicture(owner, m[1] as BotId));
+    } else if ((m = at("GET", `/api/bots/${ID}/picture`))) {
+      const picture = settings.readBotPicture(owner, m[1] as BotId);
+      // The address changes with every new file (?v=), so a browser may keep this one. Nothing in the file runs: it is an image, and it is sent as one.
+      res
+        .writeHead(200, {
+          "Content-Type": picture.type,
+          "Content-Length": picture.bytes.length,
+          "Cache-Control": "private, max-age=31536000, immutable",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
+        })
+        .end(picture.bytes);
     } else if ((m = at("PUT", `/api/bots/${ID}/effort`))) {
       json(res, 200, await settings.setBotEffort(owner, m[1] as BotId, await readJson(req), abortOnClose(res)));
     } else if ((m = at("DELETE", `/api/bots/${ID}`))) {
