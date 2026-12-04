@@ -48,6 +48,8 @@ export type RunRequest = {
    * call it once with the whole reply. `run` still resolves with the full text either way.
    */
   onText?: (chunk: string) => void;
+  /** Called with what each round of a tool loop reported, as it arrives, so a caller can stop a run that has spent enough. */
+  onUsage?: (usage: Usage) => void;
 };
 
 /** What a run cost, as the provider reported it. A field is null when the provider did not say. */

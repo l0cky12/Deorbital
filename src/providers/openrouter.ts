@@ -151,7 +151,7 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
    * a streamed call arrives in fragments, and the user waits on the tools anyway. The last round sets
    * `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer.
    */
-  async function runWithTools(model: string, prompt: string, tools: ToolSet, signal?: AbortSignal): Promise<{ text: string; usage?: Usage }> {
+  async function runWithTools(model: string, prompt: string, tools: ToolSet, signal?: AbortSignal, onUsage?: (usage: Usage) => void): Promise<{ text: string; usage?: Usage }> {
     const functions = tools.definitions.map((d) => ({ type: "function", function: d }));
     const messages: WireMessage[] = [{ role: "user", content: prompt }];
     let usage: Usage | undefined;
@@ -161,6 +161,7 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
         const body = JSON.stringify({ model, messages, tools: functions, ...(final ? { tool_choice: "none" } : {}) });
         const turn = parseTurn(await call("/chat/completions", { method: "POST", body, signal }));
         usage = addUsage(usage, turn.usage);
+        if (turn.usage) onUsage?.(turn.usage);
         if (turn.calls.length === 0) {
           if (turn.text === "") throw new Error("OpenRouter reply has no text");
           return { text: turn.text, usage };
@@ -178,9 +179,9 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
     async listModels(signal) {
       return parseModels(await call("/models", { method: "GET", signal }));
     },
-    async run({ model, prompt, signal, onText, tools }) {
+    async run({ model, prompt, signal, onText, tools, onUsage }) {
       if (tools && tools.definitions.length > 0) {
-        const result = await runWithTools(model, prompt, tools, signal);
+        const result = await runWithTools(model, prompt, tools, signal, onUsage);
         onText?.(result.text);
         return result;
       }
