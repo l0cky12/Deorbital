@@ -2907,8 +2907,9 @@ async function start() {
   selectSeq++; // a bot still opening is dropped: this run opens one itself, and its chats must not unlock the composer meanwhile
   setBusy(true);
   try {
-    const [limits, bots] = await Promise.all([api("/api/attachment-limits").then((r) => r.json()), readBots()]);
+    const [limits] = await Promise.all([api("/api/attachment-limits").then((r) => r.json()), readBots()]);
     if (run !== starts) return;
+    const bots = newestBots; // not this run's own read: the list may have been read again, with a bot just made, while limits loaded
     state.limits = limits;
     $("picker").accept = limits.extensions.join(",");
     state.bots = bots;

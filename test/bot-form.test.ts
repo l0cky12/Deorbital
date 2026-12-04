@@ -120,12 +120,17 @@ test("of two start() runs, the one begun last decides what shows, whichever read
     const state = { botId: null as string | null, conversationId: null, limits: null, bots: [] as Bot[] };
     const queue = [...reads];
     const answers: (typeof reads)[number][] = [];
+    const order = { started: 0, used: 0 };
     const ctx = {
+      newestBots: [] as Bot[],
       state, polling: 1, listReady: false, prefs: {}, location: { search: "" }, URLSearchParams,
       setBusy() {}, changePrefs() {}, renderBots() {}, renderHead() {}, remembered: () => null, keepBots: (p: unknown) => p,
       $: () => ({ replaceChildren() {} }),
       api: async () => { const next = queue.shift()!; answers.push(next); return { json: () => next.limits }; },
-      readBots: () => answers.at(-1)!.bots,
+      readBots: () => { // as the page's reader: the newest-started answer is kept as newestBots
+        const mine = ++order.started;
+        return answers.at(-1)!.bots.then((b) => { if (mine > order.used) { order.used = mine; ctx.newestBots = b; } return b; });
+      },
       botOf: (id: string) => state.bots.find((b) => b.id === id),
       selectBot: async (id: string) => { seen.selected.push(id); },
       refreshNotifications: async () => {}, refreshSummaries: async () => {},
@@ -135,7 +140,7 @@ test("of two start() runs, the one begun last decides what shows, whichever read
       selectSeq: 0,
     };
     const startFn = runInNewContext(`${PAGE.slice(start, end)}\nstart`, ctx) as () => Promise<Error | undefined>;
-    return { start: startFn, seen, state };
+    return { start: startFn, seen, state, ctx };
   };
   { // the welcome screen's start() is slow; a create since starts again and finds the new bot
     const older = later<unknown>();
@@ -164,6 +169,16 @@ test("of two start() runs, the one begun last decides what shows, whichever read
     older.fail(new Error("late"));
     assert.equal(await first, undefined);
     assert.deepEqual(page.seen.problems, ["Could not load: offline"], "the older failure does not show over the newer one");
+  }
+  { // a create lands while start() waits on its limits: the list read again since, with the new bot, is the one kept
+    const limits = later<unknown>();
+    const page = run([{ limits: limits.p, bots: Promise.resolve([{ id: "milo" }]) }]);
+    const starting = page.start();
+    await new Promise((s) => setImmediate(s));
+    page.ctx.newestBots = [{ id: "milo" }, { id: "scout" }]; // the create's own read of the list
+    limits.settle({ extensions: [] });
+    await starting;
+    assert.deepEqual(page.state.bots, [{ id: "milo" }, { id: "scout" }], "start() does not put back the list it read before the bot was made");
   }
   assert.match(PAGE, /async function showWelcome\(current\) \{[\s\S]*?catch \(err\) \{\s*problem = err\.message;\s*\}\s*if \(!current\(\)\) return;/, "the welcome screen checks it is still current after its own read");
 });
@@ -233,6 +248,7 @@ test("a start() begun while a bot is still opening drops that opening, so its la
     $: () => ({ checked: false, hidden: false, replaceChildren() {} }),
     setBusy: (b: boolean) => seen.busy.push(b),
     api: async (path: string) => ({ json: () => (path === "/api/attachment-limits" ? limits.p : path.includes("/milo/") ? miloChats.p : Promise.resolve([{ id: "scout-chat" }])) }),
+    newestBots: [{ id: "milo" }, { id: "scout" }],
     readBots: async () => [{ id: "milo" }, { id: "scout" }],
     botOf: (id: string) => state.bots.find((b) => b.id === id),
     fillConversations: (list: { id: string }[]) => seen.filled.push(list[0]!.id),
