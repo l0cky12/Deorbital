@@ -633,6 +633,7 @@ const heading = (slug) => [...bySlug.get(slug).section.querySelectorAll("h1")].f
 /** The provider whose page is open, or null on the list and in every other section. */
 let currentProvider = null;
 function show(slug, providerId = null) {
+  const was = current;
   current = slug;
   currentProvider = slug === "providers" ? providerId : null;
   $("providers-view").hidden = currentProvider !== null;
@@ -647,6 +648,7 @@ function show(slug, providerId = null) {
   hideLeave();
   window.scrollTo(0, 0);
   if (currentProvider) openProviderPage();
+  if (slug === "servers" && was !== null && was !== "servers") refreshServers();
 }
 
 /**
@@ -1487,6 +1489,7 @@ let servers = [];
 const rowOf = (id) => serverRows.get(id) || { phase: "idle" };
 
 function renderServers() {
+  const typed = new Map([...$("srv-list").querySelectorAll(".client-id input")].map((box) => [box.id, box.value]));
   if (servers.length === 0) return $("srv-list").replaceChildren(empty("No server yet. Add one below by its name and address."));
   $("srv-list").replaceChildren(...servers.map((s) => {
     const v = serverView(s, rowOf(s.id));
@@ -1511,7 +1514,7 @@ function renderServers() {
       ...actions);
     for (const n of v.notes) li.querySelector(".row-main").append(el("span", { className: "row-note" + (n.tone ? " " + n.tone : ""), textContent: n.text }));
     if (v.clientIdNeeded) {
-      clientBox = el("input", { id: "srv-client-" + s.id, maxLength: 256, spellcheck: false, autocomplete: "off", value: rowOf(s.id).clientId || "" });
+      clientBox = el("input", { id: "srv-client-" + s.id, maxLength: 256, spellcheck: false, autocomplete: "off", value: typed.get("srv-client-" + s.id) ?? (rowOf(s.id).clientId || "") });
       li.append(el("div", { className: "client-id" }, el("label", { htmlFor: clientBox.id, textContent: "Client id" }), clientBox));
     }
     return li;
@@ -1522,6 +1525,17 @@ async function loadServers() {
   servers = await (await api("/api/mcp-servers")).json();
   renderServers();
 }
+
+/** Read the servers again when the person comes back to them, unless they are typing in the list or a Delete waits for its second click. */
+function refreshServers() {
+  const list = $("srv-list");
+  if ((list.contains(document.activeElement) && document.activeElement.matches("input")) || list.querySelector("[data-armed]")) return;
+  for (const [id, row] of serverRows) if (row.phase === "signed-in") serverRows.delete(id); // the fresh state says what it is now
+  loadServers().catch((err) => say($("srv-status"), "Could not load: " + err.message, "error"));
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && current === "servers") refreshServers();
+});
 
 async function connectServer(s, clientId) {
   serverRows.set(s.id, { ...rowOf(s.id), phase: "connecting", clientId });
