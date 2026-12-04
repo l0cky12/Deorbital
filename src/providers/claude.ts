@@ -1,5 +1,5 @@
 import { claudeModels } from "./claude-models.ts";
-import { runProcess } from "./process.ts";
+import { envWith, runProcess } from "./process.ts";
 import { isRecord, type Driver, type RunResult, type Usage } from "./types.ts";
 
 /** The CLI reports the run's cost in dollars and its tokens in `usage`. Cached input tokens count as input. */
@@ -68,15 +68,16 @@ function parseResult(stdout: string): RunResult {
 
 /**
  * Runs `claude -p`. Only the model, its effort and the output format are set. Permissions, tools and sandboxing stay
- * entirely with the CLI and the user's own Claude Code settings.
+ * entirely with the CLI and the user's own Claude Code settings. With an `apiKey` the CLI gets it as `ANTHROPIC_API_KEY`,
+ * which the CLI prefers over the claude.ai login on the machine. Without one it uses that login.
  */
-export function claudeDriver(command = "claude", helpTimeoutMs = 2000): Driver {
+export function claudeDriver(command = "claude", helpTimeoutMs = 2000, apiKey?: string): Driver {
   return {
     // The list is fixed. Only the effort levels come from the CLI, so a help that fails or hangs costs the levels, not the models.
     listModels: async (signal) => claudeModels(effortLevels(await readHelp(command, helpTimeoutMs, signal))),
     async run({ model, effort, prompt, cwd, signal, onText }) {
       const args = ["-p", "--output-format", "json", "--model", model, ...(effort ? ["--effort", effort] : [])];
-      const { stdout } = await runProcess(command, args, { stdin: prompt, cwd, signal });
+      const { stdout } = await runProcess(command, args, { stdin: prompt, cwd, signal, env: envWith("ANTHROPIC_API_KEY", apiKey) });
       const result = parseResult(stdout);
       onText?.(result.text);
       return result;

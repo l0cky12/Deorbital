@@ -10,7 +10,7 @@ import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { claudeDriver, effortLevels } from "../src/providers/claude.ts";
 import { parseModels as parseCodexModels } from "../src/providers/codex.ts";
 import { KeyRejected, openRouterDriver } from "../src/providers/openrouter.ts";
-import { createProviders } from "../src/providers/providers.ts";
+import { CatalogUnavailable, NeedsKey, createProviders } from "../src/providers/providers.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 
@@ -49,7 +49,7 @@ afterEach(async () => {
 });
 
 /** A stand-in CLI: a node script that logs argv, stdin and cwd to `<script>.log`, then runs `body`. */
-function fakeCli(name: string, body: string): { path: string; calls: () => { argv: string[]; stdin: string; cwd: string }[] } {
+function fakeCli(name: string, body: string): { path: string; calls: () => { argv: string[]; stdin: string; cwd: string; keys: { anthropic?: string; codex?: string; openai?: string } }[] } {
   const path = join(tmp, name);
   writeFileSync(
     path,
@@ -58,7 +58,7 @@ const fs = require("node:fs");
 const argv = process.argv.slice(2);
 let stdin = "";
 try { stdin = fs.readFileSync(0, "utf8"); } catch {}
-fs.appendFileSync(__filename + ".log", JSON.stringify({ argv, stdin, cwd: process.cwd() }) + "\\n");
+fs.appendFileSync(__filename + ".log", JSON.stringify({ argv, stdin, cwd: process.cwd(), keys: { anthropic: process.env.ANTHROPIC_API_KEY, codex: process.env.CODEX_API_KEY, openai: process.env.OPENAI_API_KEY } }) + "\\n");
 ${body}
 `,
   );
@@ -502,4 +502,78 @@ test("Claude and Codex key check: the shape is checked first, then the provider'
     assert.ok(!(err as Error).message.includes(key));
   }
   assert.deepEqual(seen, [], "a key of the wrong shape is never sent");
+});
+
+const lastAuth = (): string | undefined => seen.at(-1)?.auth;
+
+/** Run `body` with these variables set in this process's environment, which a CLI started without its own env inherits. */
+async function withEnv(vars: Record<string, string>, body: () => Promise<void>): Promise<void> {
+  const before = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try {
+    await body();
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+test("Claude and Codex run with the stored key, which beats the machine's own login, and with the inherited environment when no key is stored", async () => {
+  const claude = fakeClaude();
+  const codex = fakeCodex();
+  const p = setup({ claude: claude.path, codex: codex.path });
+  const MACHINE = { ANTHROPIC_API_KEY: "machine-anthropic", CODEX_API_KEY: "machine-codex", OPENAI_API_KEY: "machine-openai" };
+  const ask = (providerId: typeof p.claude.id, model: string) => p.providers.run(LOCAL_OWNER, { providerId, model }, { prompt: "hi" }, { botId: "b" });
+
+  await withEnv(MACHINE, async () => {
+    await ask(p.claude.id, "sonnet");
+    await ask(p.codex.id, "gpt-6.2-sol");
+    assert.deepEqual(claude.calls().at(-1)!.keys, { anthropic: "machine-anthropic", codex: "machine-codex", openai: "machine-openai" }, "no stored key: the CLI is left as the machine has it");
+    assert.deepEqual(codex.calls().at(-1)!.keys, { anthropic: "machine-anthropic", codex: "machine-codex", openai: "machine-openai" });
+
+    p.vault.setSecret(LOCAL_OWNER, p.claude.id, "sk-ant-api03-STORED-CLAUDE-KEY-0123456789");
+    p.vault.setSecret(LOCAL_OWNER, p.codex.id, "sk-proj-STORED-CODEX-KEY-0123456789");
+    await ask(p.claude.id, "sonnet");
+    await ask(p.codex.id, "gpt-6.2-sol");
+    assert.deepEqual(claude.calls().at(-1)!.keys, { anthropic: "sk-ant-api03-STORED-CLAUDE-KEY-0123456789", codex: "machine-codex", openai: "machine-openai" }, "Claude gets the stored key as ANTHROPIC_API_KEY and nothing else changes");
+    assert.deepEqual(codex.calls().at(-1)!.keys, { anthropic: "machine-anthropic", codex: "sk-proj-STORED-CODEX-KEY-0123456789", openai: "machine-openai" }, "Codex gets the stored key as CODEX_API_KEY and nothing else changes");
+
+    p.vault.clearSecret(LOCAL_OWNER, p.claude.id);
+    p.vault.clearSecret(LOCAL_OWNER, p.codex.id);
+    await ask(p.claude.id, "sonnet");
+    await ask(p.codex.id, "gpt-6.2-sol");
+    assert.equal(claude.calls().at(-1)!.keys.anthropic, "machine-anthropic", "a removed key puts the machine login back");
+    assert.equal(codex.calls().at(-1)!.keys.codex, "machine-codex");
+  });
+});
+
+test("a CLI error that repeats the stored key is cleaned before it leaves the provider", async () => {
+  const KEY = "sk-ant-api03-ECHOED-KEY-0123456789abcd";
+  const claude = fakeCli("claude-echo", `process.stderr.write("invalid x-api-key " + process.env.ANTHROPIC_API_KEY); process.exit(1);`);
+  const p = setup({ claude: claude.path });
+  p.vault.setSecret(LOCAL_OWNER, p.claude.id, KEY);
+  const err = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }, { botId: "b" }).catch((e: Error) => e);
+  assert.ok(err instanceof Error && err.message.includes("invalid x-api-key"), String(err));
+  assert.ok(!`${err.message}\n${err.stack}`.includes(KEY));
+});
+
+test("an OpenRouter provider whose key was removed stays, and a run or its catalog fails with a message that says to add one, without calling OpenRouter", async () => {
+  const { providers, vault, openrouter } = setup();
+  assert.equal(vault.clearSecret(LOCAL_OWNER, openrouter.id), true);
+  seen.length = 0;
+
+  const run = await providers.run(LOCAL_OWNER, { providerId: openrouter.id, model: "m" }, { prompt: "hi" }, { botId: "b" }).catch((e: Error) => e);
+  assert.ok(run instanceof NeedsKey);
+  assert.match(run.message, /or has no API key\. Add one on its page in Settings\./);
+
+  const catalog = await providers.catalog(LOCAL_OWNER, openrouter.id).catch((e: Error) => e);
+  assert.ok(catalog instanceof CatalogUnavailable);
+  assert.match(catalog.message, /has no API key/);
+  assert.deepEqual(seen, [], "OpenRouter was never called");
+
+  vault.setSecret(LOCAL_OWNER, openrouter.id, "sk-or-v1-NEW-KEY-0123456789abcdef");
+  assert.equal((await providers.catalog(LOCAL_OWNER, openrouter.id)).models.length, 3, "adding a key brings it back");
+  assert.equal(lastAuth(), "Bearer sk-or-v1-NEW-KEY-0123456789abcdef");
 });

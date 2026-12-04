@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runProcess } from "./process.ts";
+import { envWith, runProcess } from "./process.ts";
 import { isRecord, type Driver, type ModelInfo } from "./types.ts";
 
 const effortNames = (v: unknown): string[] =>
@@ -28,9 +28,10 @@ export function parseModels(body: unknown): ModelInfo[] {
 /**
  * Runs `codex exec`. Only the model, its effort and the output file are set, plus `--skip-git-repo-check`: a bot's
  * workspace is a plain folder, and no Codex setting lets `exec` start outside a git repo without it. Sandbox and
- * approvals stay entirely with the CLI and the user's own Codex config.
+ * approvals stay entirely with the CLI and the user's own Codex config. With an `apiKey` the CLI gets it as `CODEX_API_KEY`,
+ * which `exec` prefers over the login on the machine (it ignores `OPENAI_API_KEY`). Without one it uses that login.
  */
-export function codexDriver(command = "codex"): Driver {
+export function codexDriver(command = "codex", apiKey?: string): Driver {
   return {
     async listModels(signal) {
       const { stdout } = await runProcess(command, ["debug", "models"], { signal });
@@ -42,7 +43,7 @@ export function codexDriver(command = "codex"): Driver {
       try {
         const answerFile = join(dir, "answer.txt");
         const args = ["exec", "-m", model, ...(effort ? ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`] : []), "--skip-git-repo-check", "-o", answerFile];
-        await runProcess(command, args, { stdin: prompt, cwd, signal });
+        await runProcess(command, args, { stdin: prompt, cwd, signal, env: envWith("CODEX_API_KEY", apiKey) });
         text = await readFile(answerFile, "utf8").catch(() => "");
       } finally {
         await rm(dir, { recursive: true, force: true });
