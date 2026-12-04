@@ -812,7 +812,7 @@ test("Settings has no Your data page, so #/settings/data is an unknown address a
 test("Settings has no Schedules, Watches, Triggers or Memories page, so their old addresses open About me", () => {
   const html = String(loadAssets()["/settings"]!.body);
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["about", "account", "devices", "providers", "fallback"]);
+  assert.deepEqual(rows, ["about", "account", "devices", "providers", "fallback", "servers"]);
   for (const slug of ["schedules", "watches", "triggers", "memories"]) {
     assert.ok(!rows.includes(slug), `no row opens #/settings/${slug}`);
     assert.doesNotMatch(html, new RegExp(`data-slug="${slug}"|settings/${slug}`), `no section or link answers #/settings/${slug}`);

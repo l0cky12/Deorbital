@@ -91,6 +91,8 @@
   .rows > li.editing .row-actions { justify-content: flex-end; }
   .rows .select { flex: none; width: 18rem; max-width: 100%; margin-left: auto; }
   #dev-list .row-main { flex-basis: 16rem; }
+  .rows > li > .client-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
+  .client-id > input { flex: 1 1 14rem; }
   .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
   .badge.error { background: var(--error-bg); color: var(--error-text); }
   /* The one-time secret waits on the person, so it takes the waiting look, like the unsaved-edit bar. */
@@ -231,6 +233,7 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
 </svg>
 <div id="app">
 <nav id="side" aria-label="Settings">
@@ -249,6 +252,9 @@
     <div class="group"><p class="group-label" id="g-models">Models</p><ul class="nav-list" aria-labelledby="g-models">
       <li><a class="nav-row" href="#/settings/providers" data-slug="providers"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg>Providers</a></li>
       <li><a class="nav-row" href="#/settings/fallback" data-slug="fallback"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg>Fallback model</a></li>
+    </ul></div>
+    <div class="group"><p class="group-label" id="g-tools">Tools</p><ul class="nav-list" aria-labelledby="g-tools">
+      <li><a class="nav-row" href="#/settings/servers" data-slug="servers"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>MCP servers</a></li>
     </ul></div>
   </div>
   <p id="nav-none" role="status" hidden></p>
@@ -381,6 +387,30 @@
     </div>
     <p class="card-note">When one bot hands a task to another, only an OpenRouter model can serve as the fallback. Deorbital cannot hold the Claude or Codex command-line tools to the receiving bot's tool rules.</p>
     </form>
+  </section>
+
+  <section class="sec" data-slug="servers" data-words="mcp server servers tool tools connect sign in signin oauth remote address url" aria-labelledby="srv-title" hidden>
+    <h1 id="srv-title" tabindex="-1">MCP servers</h1>
+    <p class="intro">Remote servers that give your bots more tools. When a server asks you to sign in, press Connect, sign in on the server's own page, and you come back here.</p>
+    <h2 class="card-label" id="srv-label">Your servers</h2>
+    <div class="card"><ul id="srv-list" class="rows" aria-labelledby="srv-label"><li class="empty-note">Loading…</li></ul></div>
+    <p id="srv-status" class="status" role="status"></p>
+    <h2 class="card-label" id="srv-add-label">Add a server</h2>
+    <form id="srv-form" class="card" autocomplete="off" aria-labelledby="srv-add-label">
+      <div class="set">
+        <div class="set-name"><label for="srv-name">Name</label><p class="help">Lower-case letters, digits or dashes, such as <code>notes</code>. Its tools are named after it.</p></div>
+        <input id="srv-name" required maxlength="24" spellcheck="false">
+      </div>
+      <div class="set">
+        <div class="set-name"><label for="srv-url">Address</label><p class="help">The server's MCP address, such as <code>https://example.com/mcp</code>.</p></div>
+        <input id="srv-url" type="url" required maxlength="2000" spellcheck="false">
+      </div>
+      <div class="card-foot">
+        <p id="srv-form-status" class="status" role="status"></p>
+        <button id="srv-add" class="primary" type="submit" disabled>Add server</button>
+      </div>
+    </form>
+    <p class="card-note">Servers in <code>mcp.json</code> are not listed here. A sign-in is stored encrypted, and this page never shows it.</p>
   </section>
 
   <section class="sec" data-slug="devices" data-words="laptop laptops pair pairing code client revoke rename computer check connected stop kill switch secret secrets password screenshots" aria-labelledby="dev-title" hidden>
@@ -1292,6 +1322,165 @@ $("sec-form").addEventListener("submit", async (e) => {
   }
 });
 
+// ---------- MCP servers
+
+// servers model: start
+const SERVER_BADGE = { connected: ["Connected", "ok"], "needs-sign-in": ["Needs sign-in", ""], failed: ["Not connected", "error"] };
+/** Long enough for discovery and a client registration; a sign-in that has not started by then says so instead of spinning. */
+const CONNECT_TIMEOUT_MS = 45000;
+
+/**
+ * What a server's row shows: a badge, notes under its name, and its action. `row.phase` is what this page knows of the
+ * row's sign-in: "idle", "connecting" (Connect was pressed), "failed" (it did not start or did not finish), "signed-in", or
+ * "disconnecting" (Disconnect was pressed).
+ */
+function serverView(s, row) {
+  const [text, tone] = row.phase === "connecting" ? ["Connecting…", ""] : SERVER_BADGE[s.state] || SERVER_BADGE.failed;
+  const notes = [];
+  if (row.phase === "failed") notes.push({ text: "Sign-in did not finish: " + row.message, tone: "error" });
+  else if (row.phase === "signed-in" && s.state === "connected") notes.push({ text: "Signed in. Its tools are ready for the next run.", tone: "ok" });
+  else if (row.phase === "signed-in") notes.push({ text: "Signed in, but the server still says: " + (s.message || "not connected"), tone: "error" });
+  else if (s.state !== "connected" && s.message) notes.push({ text: s.message, tone: s.state === "failed" ? "error" : "" });
+  const action = s.state === "connected" && row.phase !== "failed" ? null : row.phase === "connecting" ? "connecting" : "connect";
+  const disconnect = row.phase === "disconnecting" ? "disconnecting" : s.state === "connected" ? "disconnect" : null;
+  return { badge: { text, tone }, tools: s.state === "connected" ? s.tools : null, notes, action, disconnect, clientIdNeeded: Boolean(row.clientIdNeeded) && action !== null };
+}
+
+/**
+ * Starts the sign-in for a saved server through `request(body)`, which answers `{ status, body }`. Comes back with where to
+ * send the browser, or why it cannot start. It never waits longer than `timeoutMs`.
+ */
+async function startConnect(server, clientId, request, timeoutMs = CONNECT_TIMEOUT_MS) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ status: 0, body: { error: "the server did not answer in time. Try again." } }), timeoutMs); });
+  const body = clientId ? { serverUrl: server.url, clientId } : { serverUrl: server.url };
+  let got;
+  try {
+    got = await Promise.race([request(body), late]);
+  } catch (err) {
+    got = { status: 0, body: { error: "could not reach Deorbital (" + (err && err.message || "no answer") + ")" } };
+  } finally {
+    clearTimeout(timer);
+  }
+  if (got.status === 200 && got.body && typeof got.body.authorizationUrl === "string") return { go: got.body.authorizationUrl };
+  const message = (got.body && got.body.error) || "the sign-in could not start (HTTP " + got.status + ")";
+  return { failed: message, clientIdNeeded: Boolean(got.body && got.body.code === "client-id-needed") };
+}
+
+/** The row a returning sign-in belongs to: the saved server at its address, or none when it names no saved server. */
+function resultRow(servers, result) {
+  const server = result.serverUrl ? servers.find((s) => s.url === result.serverUrl) : undefined;
+  return { id: server ? server.id : null, row: result.ok ? { phase: "signed-in" } : { phase: "failed", message: result.message } };
+}
+// servers model: end
+
+const serverRows = new Map();
+let servers = [];
+const rowOf = (id) => serverRows.get(id) || { phase: "idle" };
+
+function renderServers() {
+  if (servers.length === 0) return $("srv-list").replaceChildren(empty("No server yet. Add one below by its name and address."));
+  $("srv-list").replaceChildren(...servers.map((s) => {
+    const v = serverView(s, rowOf(s.id));
+    const actions = [];
+    let clientBox;
+    if (v.action) {
+      const connect = el("button", { type: "button", textContent: v.action === "connecting" ? "Connecting…" : "Connect", disabled: v.action === "connecting" });
+      connect.addEventListener("click", () => connectServer(s, clientBox ? clientBox.value.trim() : ""));
+      actions.push(connect);
+    }
+    if (v.disconnect) {
+      const off = el("button", { type: "button", textContent: v.disconnect === "disconnecting" ? "Disconnecting…" : "Disconnect", disabled: v.disconnect === "disconnecting" });
+      off.addEventListener("click", () => disconnectServer(s));
+      actions.push(off);
+    }
+    const remove = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(remove, "Click again to delete", () => removeServer(s));
+    actions.push(remove);
+    const li = row(el("strong", { textContent: s.name }),
+      [el("span", { className: "badge" + (v.badge.tone ? " " + v.badge.tone : ""), textContent: v.badge.text }), el("span", { textContent: s.url }),
+        ...(v.tools === null ? [] : [el("span", { textContent: v.tools + (v.tools === 1 ? " tool" : " tools") })])],
+      ...actions);
+    for (const n of v.notes) li.querySelector(".row-main").append(el("span", { className: "row-note" + (n.tone ? " " + n.tone : ""), textContent: n.text }));
+    if (v.clientIdNeeded) {
+      clientBox = el("input", { id: "srv-client-" + s.id, maxLength: 256, spellcheck: false, autocomplete: "off", value: rowOf(s.id).clientId || "" });
+      li.append(el("div", { className: "client-id" }, el("label", { htmlFor: clientBox.id, textContent: "Client id" }), clientBox));
+    }
+    return li;
+  }));
+}
+
+async function loadServers() {
+  servers = await (await api("/api/mcp-servers")).json();
+  renderServers();
+}
+
+async function connectServer(s, clientId) {
+  serverRows.set(s.id, { ...rowOf(s.id), phase: "connecting", clientId });
+  say($("srv-status"), "");
+  renderServers();
+  const started = await startConnect(s, clientId, async (body) => {
+    const res = await fetch("/api/mcp/sign-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (res.status === 401) location.assign("/login");
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  });
+  if (started.go) return location.assign(started.go);
+  serverRows.set(s.id, { phase: "failed", message: started.failed, clientIdNeeded: started.clientIdNeeded || rowOf(s.id).clientIdNeeded, clientId });
+  renderServers();
+}
+
+/** Deletes the server's stored sign-in through #208's route. The server stays saved and its row says what it is now. */
+async function disconnectServer(s) {
+  serverRows.set(s.id, { phase: "disconnecting" });
+  say($("srv-status"), "");
+  renderServers();
+  try {
+    await send("POST", "/api/mcp-servers/" + s.id + "/disconnect");
+    say($("srv-status"), "Disconnected " + s.name + ". Its sign-in is deleted; press Connect to sign in again.", "ok");
+  } catch (err) {
+    say($("srv-status"), "Could not disconnect " + s.name + ": " + err.message, "error");
+  }
+  serverRows.delete(s.id);
+  await loadServers().catch((err) => say($("srv-status"), err.message, "error"));
+}
+
+async function removeServer(s) {
+  try {
+    await send("DELETE", "/api/mcp-servers/" + s.id);
+    serverRows.delete(s.id);
+    say($("srv-status"), "Deleted " + s.name + ". Its tools are gone.", "ok");
+  } catch (err) {
+    say($("srv-status"), err.message, "error");
+  }
+  await loadServers().catch((err) => say($("srv-status"), err.message, "error"));
+}
+
+/** After a sign-in, the server sent the browser back here; ask it once how that went, and say so on the server's row. */
+async function showSignInResult() {
+  const { result } = await (await api("/api/mcp/sign-in/result")).json();
+  if (!result) return;
+  const { id, row } = resultRow(servers, result);
+  if (id) serverRows.set(id, row);
+  else say($("srv-status"), (result.ok ? "" : "Sign-in did not finish: ") + result.message, result.ok ? "ok" : "error");
+  renderServers();
+}
+
+const srvFilled = () => $("srv-name").value.trim() !== "" || $("srv-url").value.trim() !== "";
+$("srv-form").addEventListener("input", () => { $("srv-add").disabled = !srvFilled(); });
+$("srv-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("srv-add").disabled = true;
+  try {
+    const added = await (await send("POST", "/api/mcp-servers", { name: $("srv-name").value.trim(), url: $("srv-url").value.trim() })).json();
+    $("srv-form").reset();
+    say($("srv-form-status"), "Added " + added.name + ".", "ok");
+    await loadServers();
+  } catch (err) {
+    say($("srv-form-status"), err.message, "error");
+  } finally {
+    $("srv-add").disabled = !srvFilled();
+  }
+});
 
 function openFromAddress() {
   const { slug, target, unknown, provider } = route(location.hash);
@@ -1334,6 +1523,10 @@ async function loadUpdate() {
   loadDevices().catch((err) => say($("dev-status"), "Could not load: " + err.message, "error"));
   loadSecrets().catch((err) => say($("sec-status"), "Could not load: " + err.message, "error"));
   loadUpdate().catch(() => {}); // no answer means no notice; the server logs why
+  loadServers().then(showSignInResult).catch((err) => {
+    say($("srv-status"), "Could not load: " + err.message, "error");
+    if ($("srv-list").textContent === "Loading…") $("srv-list").replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load your servers. Reload the page to try again." }));
+  });
   try {
     await loadProviders();
   } catch (err) {
