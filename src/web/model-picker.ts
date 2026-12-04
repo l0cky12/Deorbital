@@ -3,8 +3,9 @@
 // which the page and the tests both run. The server strips the types and puts the file into chat.html, so it has no imports
 // and every name here is unique on the page.
 
-export type PickerProvider = { id: string; name: string; kind: string };
-export type PickerModel = { id: string; name: string; isDefault?: boolean };
+export type PickerProvider = { id: string; name: string; kind: string; /** Off hides the provider from the rail, except for the bot that is still on it. A missing flag counts as on. */ enabled?: boolean };
+/** `hidden` is a model the owner turned off in Settings: it is listed under "Hidden models", not among the rows. */
+export type PickerModel = { id: string; name: string; isDefault?: boolean; hidden?: boolean };
 export type PickerRuntime = { installed: boolean; version: string | null };
 export type PickerCatalog = { models: PickerModel[]; runtime: PickerRuntime | null };
 /** What a catalog call throws when the models cannot be listed: `code` says why. */
@@ -66,6 +67,11 @@ export function railMarks(providers: PickerProvider[], ownId: string | null): { 
   });
 }
 
+/** The providers the rail lists: the ones that are on, and the bot's own even when it is off, since the bot still runs there. */
+export function railProviders(providers: PickerProvider[], ownId: string | null): PickerProvider[] {
+  return providers.filter((p) => p.enabled !== false || p.id === ownId);
+}
+
 /** The count line: every model, or how many the search keeps. */
 export function countText(shown: number, total: number, searching: boolean): string {
   const noun = total === 1 ? "model" : "models";
@@ -98,6 +104,7 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
   let selected = -1;
   let pane: Pane = { state: "loading" };
   let query = "";
+  let hiddenOpen = false;
   let saving = false;
   let asked = 0;
   const cache = new Map<string, { at: number; catalog: PickerCatalog }>();
@@ -139,7 +146,8 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
         tab.dataset.index = String(i);
         tab.tabIndex = i === selected ? 0 : -1;
         tab.setAttribute("aria-selected", String(i === selected));
-        tab.setAttribute("aria-label", p.name + (marks[i]!.dot ? ", this bot's provider" : ""));
+        tab.setAttribute("aria-label", p.name + (marks[i]!.dot ? ", this bot's provider" : "") + (p.enabled === false ? ", off" : ""));
+        if (p.enabled === false) tab.classList.add("mp-off");
         if (marks[i]!.dot) tab.append(el("span", { className: "mp-dot" }));
         if (marks[i]!.number) tab.append(el("span", { className: "mp-num", textContent: String(marks[i]!.number) }));
         return tab;
@@ -155,7 +163,10 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     const p = current();
     name.textContent = p?.name ?? "";
     const rt = pane.state === "ready" ? pane.catalog.runtime : pane.state === "loading" ? null : pane.runtime;
-    runtime.textContent = p ? [deps.kindLabel(p.kind), rt?.installed === false ? "not installed" : rt?.version].filter(Boolean).join(" · ") : "";
+    const off = p?.enabled === false;
+    runtime.textContent = p ? [deps.kindLabel(p.kind), off ? "Off" : rt?.installed === false ? "not installed" : rt?.version].filter(Boolean).join(" · ") : "";
+    main.classList.toggle("mp-off", off);
+    main.dataset.own = String(p !== undefined && p.id === own?.providerId);
   }
 
   function row(model: PickerModel, typed: boolean): HTMLElement {
@@ -169,6 +180,14 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     return node;
   }
 
+  /** The last row of the list: opens the hidden models as rows. A search holds it open, so it does nothing then. */
+  function hiddenRow(number: number, open: boolean): HTMLElement {
+    const node = el("div", { className: "mp-row mp-more", role: "button" }, el("span", { className: "mp-label", textContent: "Hidden models" }), el("span", { className: "mp-chip", textContent: String(number) }), el("span", { className: "mp-chev" }));
+    node.tabIndex = -1;
+    node.setAttribute("aria-expanded", String(open));
+    return node;
+  }
+
   function stateBlock(text: string, action?: { label: string; run(): void } | { label: string; href: string }): HTMLElement {
     const block = el("div", { className: "mp-state" }, el("p", { textContent: text }));
     if (action && "run" in action) block.append(el("button", { type: "button", className: "mp-action", textContent: action.label, onclick: action.run }));
@@ -177,31 +196,56 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
   }
 
   function renderBody(): void {
-    const models = listed();
-    const kept = matchModels(models, query);
-    const typed = kept.length === 0 ? typedId(models, query) : null; // an id is offered only when nothing else matches, so a half-typed name does not bring one
+    const all = listed();
+    const visible = all.filter((m) => !m.hidden);
+    const hidden = all.filter((m) => m.hidden);
+    const keptVisible = matchModels(visible, query);
+    const keptHidden = matchModels(hidden, query);
+    const typed = keptVisible.length + keptHidden.length === 0 ? typedId(all, query) : null; // an id is offered only when nothing else matches, so a half-typed name does not bring one
     const searching = query.trim() !== "";
-    count.textContent = pane.state === "ready" ? countText(kept.length, models.length, searching) : "";
+    count.textContent = pane.state === "ready" ? (searching ? countText(keptVisible.length + keptHidden.length, all.length, true) : countText(visible.length, visible.length, false)) : "";
     const parts: Node[] = [];
     if (pane.state === "loading") parts.push(stateBlock("Loading models…"));
     else if (pane.state === "not-installed") parts.push(stateBlock(pane.message, { label: "Check again", run: () => void load(true) }));
     else if (pane.state === "failed") parts.push(stateBlock("Could not load the models: " + pane.message, { label: "Try again", run: () => void load(true) }));
-    else if (models.length === 0) parts.push(stateBlock("This provider shows no models. Type a model id above, or turn some on in Settings.", { label: "Open Providers", href: deps.settingsHref }));
-    const group = el("div", { className: "mp-list", role: "radiogroup" });
-    group.setAttribute("aria-label", "Models");
-    if (pane.state === "ready" && kept.length === 0 && models.length > 0 && !typed) parts.push(stateBlock("No model matches “" + query.trim() + "”."));
-    group.append(...kept.map((m) => row(m, false)));
-    if (typed) group.append(row({ id: typed, name: typed }, true));
-    if (group.children.length > 0) parts.push(group);
+    else if (all.length === 0) parts.push(stateBlock("This provider shows no models. Type a model id above, or turn some on in Settings.", { label: "Open Providers", href: deps.settingsHref }));
+    else if (visible.length === 0) parts.push(stateBlock("Every model of this provider is hidden. Open Hidden models below to pick one, or turn some on in Settings.", { label: "Open Providers", href: deps.settingsHref }));
+    else if (keptVisible.length + keptHidden.length === 0 && !typed) parts.push(stateBlock("No model matches “" + query.trim() + "”."));
+    const list = el("div", { className: "mp-list" });
+    const group = (label: string, models: PickerModel[]): HTMLElement => {
+      const node = el("div", { className: "mp-group", role: "radiogroup" });
+      node.setAttribute("aria-label", label);
+      node.append(...models.map((m) => row(m, m.id === typed)));
+      return node;
+    };
+    if (keptVisible.length > 0) list.append(group("Models", keptVisible));
+    if (typed) list.append(group("Models", [{ id: typed, name: typed }]));
+    if (hidden.length > 0) {
+      const open = hiddenOpen || searching;
+      list.append(hiddenRow(searching ? keptHidden.length : hidden.length, open));
+      if (open && keptHidden.length > 0) list.append(group("Hidden models", keptHidden));
+    }
+    if (list.children.length > 0) parts.push(list);
     body.replaceChildren(...parts);
     body.setAttribute("aria-busy", String(pane.state === "loading" || saving));
   }
 
   const rows = (): HTMLElement[] => [...body.querySelectorAll<HTMLElement>(".mp-row")];
+  const pickable = (): HTMLElement[] => rows().filter((r) => r.getAttribute("role") === "radio");
+  /** Opens or closes the hidden models, and keeps the focus on the row so the arrow keys carry on from it. */
+  function toggleHidden(): void {
+    if (query.trim() !== "") return;
+    hiddenOpen = !hiddenOpen;
+    renderBody();
+    body.querySelector<HTMLElement>(".mp-more")?.focus();
+  }
   const showError = (text: string | null): void => {
     status.hidden = text === null;
     status.textContent = text ?? "";
   };
+
+  /** A bot whose model is hidden would not see it checked, so its provider opens with the hidden models showing. */
+  const ownIsHidden = (catalog: PickerCatalog): boolean => own !== null && current()?.id === own.providerId && catalog.models.some((m) => m.hidden && m.id === own!.model);
 
   async function load(fresh: boolean): Promise<void> {
     const p = current();
@@ -210,6 +254,7 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     const hit = cache.get(p.id);
     if (!fresh && hit && Date.now() - hit.at < CACHE_MS) {
       pane = { state: "ready", catalog: hit.catalog };
+      hiddenOpen = ownIsHidden(hit.catalog);
     } else {
       pane = { state: "loading" };
       renderHead();
@@ -219,6 +264,7 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
         if (mine !== asked) return;
         cache.set(p.id, { at: Date.now(), catalog });
         pane = { state: "ready", catalog };
+        hiddenOpen = ownIsHidden(catalog);
       } catch (err) {
         if (mine !== asked) return;
         const e = err as PickerFailure;
@@ -233,6 +279,7 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     if (index < 0 || index >= providers.length || index === selected) return;
     selected = index;
     query = "";
+    hiddenOpen = false;
     search.value = "";
     showError(null);
     renderRail();
@@ -279,14 +326,16 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
       (all.find((r) => r.getAttribute("aria-checked") === "true") ?? all[0])?.focus();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const first = rows()[0];
+      const first = pickable()[0];
       if (first) void pick(first.dataset.id!);
     }
   });
 
   body.addEventListener("click", (e) => {
     const r = (e.target as HTMLElement).closest<HTMLElement>(".mp-row");
-    if (r) void pick(r.dataset.id!);
+    if (!r) return;
+    if (r.classList.contains("mp-more")) toggleHidden();
+    else void pick(r.dataset.id!);
   });
   body.addEventListener("keydown", (e) => {
     const r = (e.target as HTMLElement).closest<HTMLElement>(".mp-row");
@@ -295,7 +344,8 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     const here = all.indexOf(r);
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      void pick(r.dataset.id!);
+      if (r.classList.contains("mp-more")) toggleHidden();
+      else void pick(r.dataset.id!);
     } else if (e.key === "ArrowUp" && here === 0) {
       e.preventDefault();
       search.focus();
@@ -325,6 +375,7 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
     providers = [];
     selected = -1;
     query = "";
+    hiddenOpen = false;
     search.value = "";
     showError(null);
     pane = { state: "loading" };
@@ -340,8 +391,8 @@ export function mountModelPicker(deps: PickerDeps): { open(): void; close(): voi
       const [bot, list] = await Promise.all([deps.loadBot(), deps.loadProviders()]);
       if (!isOpen || mine !== asked) return;
       own = bot;
-      providers = list;
-      const at = list.findIndex((p) => p.id === bot.providerId);
+      providers = railProviders(list, bot.providerId);
+      const at = providers.findIndex((p) => p.id === bot.providerId);
       selected = at >= 0 ? at : 0;
       renderRail();
       await load(false);
