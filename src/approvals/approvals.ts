@@ -1,6 +1,23 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { OwnerId } from "../db/owner.ts";
 
+/**
+ * Tool approvals. A bot's rule for a tool, or the tool's risk, decides whether a call runs, waits for a person
+ * or is refused. Invariants, each checked after every step of random operation sequences against a plain model in
+ * test/queue-approvals-model.test.ts ("the queue and approvals agree with a plain model"):
+ *
+ * 1. A run nobody watches (`asksForEveryTool(source)`) never gets `allow`: it asks before every tool, even when
+ *    the rule is `allow`. A chat or schedule follows the bot's rules ("a run nobody watches asks before every tool").
+ * 2. A `block` rule is never bypassed, by any source or status.
+ * 3. A pending request times out `DEFAULT_APPROVAL_TTL_MS` (15 minutes) after it was made, unless the caller sets
+ *    a `ttlMs`, and a late answer never overrides the timeout. A bad `ttlMs` is refused before anything is stored
+ *    ("an invalid ttl is refused").
+ * 4. `expireAllPending` expires only requests that are still pending, and returns how many.
+ * 5. A request resolves once: after `approved`, `denied` or `timed_out` its status never changes, and a second
+ *    answer returns false.
+ *
+ * test/restart-safety.test.ts kills the real app around a request and checks none is lost or applied twice.
+ */
 export const RULES = ["allow", "approval", "block"] as const;
 export type Rule = (typeof RULES)[number];
 

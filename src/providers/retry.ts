@@ -14,6 +14,18 @@ export class Exhausted extends Error {
   }
 }
 
+/*
+ * Invariants, checked on random policies and provider answers in test/providers-model.test.ts ("retries stop at the
+ * policy's cap"):
+ *
+ * 1. A request is sent at most `maxRetries + 1` times.
+ * 2. No wait is longer than `maxWaitMs`. A longer ask is `Exhausted` at once, without sleeping.
+ * 3. A valid `Retry-After` is the wait, to the millisecond. With no usable header the wait is `baseDelayMs`
+ *    doubled for each retry.
+ * 4. `Exhausted` names the status and, when retries ran out, how many were made. `retryAfterMs` is what the
+ *    provider asked for, if it said.
+ * 5. An answer that is not rate limited or unavailable goes back to the caller untouched.
+ */
 export type RetryPolicy = {
   /** Retries after the first try. */
   maxRetries: number;
