@@ -183,7 +183,7 @@ export type RunFor = { botId: string; jobId?: number };
  * `Exhausted` and `Unauthorized`). A provider may echo the key back in its error text, and that text reaches the chat, the job's
  * reason and the bell.
  */
-function withoutSecret(err: unknown, secret: string): unknown {
+export function withoutSecret(err: unknown, secret: string): unknown {
   if (!(err instanceof Error) || secret === "" || !`${err.message}\n${err.stack}`.includes(secret)) return err;
   const hide = (text: string): string => text.replaceAll(secret, "[key hidden]");
   try {
