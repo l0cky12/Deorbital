@@ -110,7 +110,8 @@ function soonRow(name: string): { tag: string; title: string; text: string; html
 for (const [name, id] of [["Files", "panel-files"], ["Tables", "panel-tables"], ["Apps", null], ["Publish agent", "panel-publish"], ["Notify me", "panel-notify"]] as const) {
   test(`the panel lists ${name} as one greyed row marked Soon, with its reason as the tooltip and in what a screen reader hears`, () => {
     const row = soonRow(name);
-    assert.match(row.tag, /\bdisabled\b/, "greyed, and the browser sends it no click");
+    assert.match(row.tag, /\baria-disabled="true"/, "greyed and said to be unavailable, yet still reachable by Tab and touch, so its reason can be had");
+    assert.doesNotMatch(row.tag, /\sdisabled\b/);
     assert.match(row.tag, /type="button"/, "it can never submit the bot form");
     assert.doesNotMatch(row.tag + row.html, /(?<!<use )\bhref=|\bonclick=|\bformaction=|<(?:a|input|select|textarea)\b/, "it goes nowhere and holds no field");
     assert.match(row.html, /<span class="soon" aria-hidden="true">Soon<\/span>/, "it shows Soon, which is not read out twice");
@@ -118,6 +119,7 @@ for (const [name, id] of [["Files", "panel-files"], ["Tables", "panel-tables"], 
     assert.ok(row.text.split(/\s+/).length >= 5, "the reason is a reason, not only the state");
     assert.equal(row.title, row.text.slice(name.length + 1), "and the tooltip gives the same reason");
     if (id) assert.equal(PAGE.split(id).length - 1, 1, "only its markup mentions it: no style or script reads, stores or sends anything for it");
+    assert.match(PAGE, /for \(const row of \$\("panel-form"\)\.querySelectorAll\('\.prow\[aria-disabled="true"\]'\)\) \{\n  row\.addEventListener\("click", \(\) => toast\([^\n]*\)\);\n\}/, "pressing it only shows the reason");
   });
 }
 
@@ -137,9 +139,11 @@ test("each setting on the list opens its own page in the panel, Back and Escape 
   assert.match(PAGE, /e\.key === "Escape" && panelPage\(\) !== "home"/, "Escape goes back to the list before it closes the drawer");
 });
 
-test("Save shows only once a field differs from the bot, and a field the browser would flag on a hidden page is shown first", () => {
-  assert.match(section('<aside id="bot-panel"', "</aside>"), /<div id="panel-actions" class="panel-actions" hidden>/);
-  assert.match(PAGE, /\$\("panel-actions"\)\.hidden = !changed && !panelSave;/);
+test("Save shows only once a field differs from the bot, beside one status line, and a field the browser would flag on a hidden page is shown first", () => {
+  assert.match(section('<aside id="bot-panel"', "</aside>"), /<div id="panel-actions" class="panel-actions">\s*<p id="panel-status" role="status">Loading…<\/p>\s*<button id="panel-save" class="primary" type="submit" disabled hidden>Save<\/button>/);
+  assert.match(PAGE, /\$\("panel-save"\)\.hidden = !changed && !panelSave;/);
+  assert.match(PAGE, /const text = panelNote\.text \|\| \(changed \? "Unsaved changes" : ""\);/, "with nothing else to say the bar says there are unsaved changes");
+  assert.match(PAGE, /if \(text === "Saved\."\) panelNoteTimer = setTimeout/, "Saved. goes away by itself");
   assert.match(PAGE, /querySelector\("input:invalid, select:invalid, textarea:invalid"\)\?\.closest\("\.pv"\)/);
 });
 
@@ -191,6 +195,6 @@ test("the panel reads the backup from the bot, shows it after Save, and a change
   assert.match(script, /fillBackup\(backupForm, providers, stored\)/, "opening the panel fills the backup from the bot");
   assert.match(script, /backupForm\.provider\.value = backupId;\s*\n\s*backupForm\.model\.value = bot\.backupModel \?\? ""/, "Save shows the backup the server answered with");
   assert.match(script, /backupForm\.provider\.addEventListener\("change"[\s\S]*?syncPanelSave\(\)/, "picking a backup provider wakes Save");
-  assert.match(script, /\$\("panel-form"\)\.addEventListener\("input", syncPanelSave\)/, "typing a backup model does too");
+  assert.match(script, /\$\("panel-form"\)\.addEventListener\("input", \(\) => \([^\n]*syncPanelSave\(\)\)\)/, "typing a backup model does too");
   assert.match(script, /backupProviderId: f\.backup\.provider\.value \|\| null/, "None reads as null");
 });

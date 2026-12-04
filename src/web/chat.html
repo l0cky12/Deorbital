@@ -430,7 +430,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bf-select > input { padding-right: 36px; }
   .bf-select.combo > .i { pointer-events: auto; cursor: pointer; } /* the field takes typing; the chevron lists the models */
   #bot-form-status, #bot-form-earlier, #panel-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
-  #panel-status:empty { display: none; }
   #bot-form-status.error, #bot-form-earlier.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
   #bot-form-status a { color: var(--text); }
   :is(#bot-form, #panel-form) .bf-help a { color: var(--text); }
@@ -518,7 +517,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pv.grow > textarea { flex: 1 1 auto; min-height: 10lh; resize: none; }
   .pv-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .pv-field + .pv-field { margin-top: 16px; }
-  .pv .swatches { margin-top: 8px; }
+  /* On its page the colors get a line of their own under None, so eight fit in one row at the panel's starting width. */
+  .pv .swatches { --chip: 32px; display: grid; grid-template-columns: repeat(auto-fill, var(--chip)); margin-top: 8px; }
+  .pv .swatch.none { grid-column: 1 / -1; justify-self: start; }
   /* Who the bot is: its face, and its name, which is edited where it stands. */
   .panel-who { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0 24px; }
   .panel-face { display: grid; width: 64px; height: 64px; }
@@ -538,17 +539,18 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .prow:focus-visible { outline-offset: -2px; }
   .prow > .i { color: var(--muted); }
   .prow-name { flex: none; }
-  .prow-value { flex: 1 1 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .prow-value { flex: 0 1 auto; max-width: 60%; margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; line-height: 20px; }
   #panel-model-value { display: block; text-align: right; font-family: var(--mono); }
   #panel-instructions-value, #panel-description-value { display: block; text-align: right; }
   .prow-value .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
-  /* A setting that is not built yet: greyed, marked Soon, and it does nothing. Its reason is its tooltip and is read out with it. */
-  .prow:disabled { opacity: 1; color: var(--muted); pointer-events: none; }
+  /* A setting that is not built yet: greyed and marked Soon. Its reason is its tooltip, is read out with it, and shows when it is pressed. */
+  .prow[aria-disabled="true"] { color: var(--muted); cursor: default; }
+  .prow[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
   .soon { margin-left: auto; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; line-height: 18px; }
-  #panel-status { margin: 8px 0; }
+  /* One bar under the pages: what is going on (unsaved, saving, saved, an error) and Save. With nothing to say it folds away. */
   .panel-actions { flex: none; display: flex; align-items: center; gap: 12px; margin: 0 -12px; padding: 12px; border-top: 1px solid var(--line); }
-  .panel-dirty { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 20px; color: var(--muted); }
-  #panel-status:not(:empty) ~ .panel-actions .panel-dirty { visibility: hidden; }
+  .panel-actions.idle { padding: 0; border-top-color: transparent; }
+  #panel-status { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
   #panel-edge:is(:hover, .dragging)::after { background: var(--muted); }
@@ -572,8 +574,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .menu > button, .menu > a { min-height: 44px; }
     #bots > .quiet-link { min-height: 44px; }
     #bot-form :is(input, select, button), #panel-form :is(input:not([type="checkbox"]), select, button) { min-height: 44px; }
-    .prow { min-height: 48px; }
     .swatch .chip { min-width: 44px; height: 44px; }
+    .pv .swatches { --chip: 44px; }
   }
 </style>
 </head>
@@ -687,14 +689,14 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             </ul>
             <h3 class="pg-label" id="pg-knows">Knows</h3>
             <ul class="pg" aria-labelledby="pg-knows">
-              <li title="Not available yet: what Files does is still to be decided."><button id="panel-files" class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="prow-name">Files</span><span class="sr">Not available yet: what Files does is still to be decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
-              <li title="Not available yet: it is not defined."><button id="panel-tables" class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-table"/></svg><span class="prow-name">Tables</span><span class="sr">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet: what Files does is still to be decided."><button id="panel-files" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="prow-name">Files</span><span class="sr">Not available yet: what Files does is still to be decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet: it is not defined."><button id="panel-tables" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-table"/></svg><span class="prow-name">Tables</span><span class="sr">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
             </ul>
             <h3 class="pg-label" id="pg-does">Does</h3>
             <ul class="pg" aria-labelledby="pg-does">
-              <li title="Not available yet. What Apps does has not been decided."><button class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span class="prow-name">Apps</span><span class="sr">Not available yet. What Apps does has not been decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
-              <li title="Not yet. It needs a privacy review first."><button id="panel-publish" class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span class="prow-name">Publish agent</span><span class="sr">Not yet. It needs a privacy review first.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
-              <li title="Not available yet: it is not defined."><button id="panel-notify" class="prow" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="prow-name">Notify me</span><span class="sr">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet. What Apps does has not been decided."><button class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span class="prow-name">Apps</span><span class="sr">Not available yet. What Apps does has not been decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not yet. It needs a privacy review first."><button id="panel-publish" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span class="prow-name">Publish agent</span><span class="sr">Not yet. It needs a privacy review first.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet: it is not defined."><button id="panel-notify" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="prow-name">Notify me</span><span class="sr">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
             </ul>
           </div>
           <div class="pv" data-pv="description" hidden>
@@ -748,10 +750,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
           </div>
         </div>
       </fieldset>
-      <p id="panel-status" role="status">Loading…</p>
-      <div id="panel-actions" class="panel-actions" hidden>
-        <span class="panel-dirty">Unsaved changes</span>
-        <button id="panel-save" class="primary" type="submit" disabled>Save</button>
+      <div id="panel-actions" class="panel-actions">
+        <p id="panel-status" role="status">Loading…</p>
+        <button id="panel-save" class="primary" type="submit" disabled hidden>Save</button>
       </div>
     </form>
   </aside>
@@ -2151,47 +2152,73 @@ let panelSave = null; // the save that has the fields locked
 const showDescriptionCount = () => {
   $("panel-description-count").textContent = descriptionCount(panelForm.description.value);
 };
+/** What the bar under the panel says: loading, saving, saved or an error. With none it says whether there are unsaved changes. */
+let panelNote = { text: "Loading…", kind: "" };
+let panelNoteTimer = 0;
+function panelSay(text, kind) {
+  clearTimeout(panelNoteTimer);
+  panelNote = { text, kind: kind ?? "" };
+  if (text === "Saved.") panelNoteTimer = setTimeout(() => panelNote.text === "Saved." && panelSay(""), 2500);
+  syncPanelSave();
+}
 /** Save shows with the first edit and goes again when the fields match the bot. The rows and the face follow the fields as they change. */
 const syncPanelSave = () => {
   const changed = !!panelBot && Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length > 0;
   $("panel-save").disabled = !changed;
-  $("panel-actions").hidden = !changed && !panelSave;
+  $("panel-save").hidden = !changed && !panelSave;
+  const text = panelNote.text || (changed ? "Unsaved changes" : "");
+  const kind = panelNote.text ? panelNote.kind : "";
+  if (panelForm.status.textContent !== text || panelForm.status.className !== kind) setStatus(panelForm, text, kind);
+  $("panel-actions").classList.toggle("idle", !text && $("panel-save").hidden);
   showPanelSummary();
 };
 const wordCount = (text) => (text.trim() ? text.trim().split(/\s+/).length : 0);
-/** What each row of the panel's list says it is set to, from the fields as they are now. */
+/** What each row of the panel's list says it is set to, from the fields as they are now. Blank while the bot loads, so no stale or made-up value shows. */
 function showPanelSummary() {
   const color = panelForm.colors.querySelector("input:checked");
   const words = wordCount(panelForm.instructions.value);
-  $("panel-model-value").textContent = panelForm.model.value.trim() || "None";
-  $("panel-instructions-value").textContent = words === 0 ? "Empty" : words.toLocaleString("en-US") + (words === 1 ? " word" : " words");
-  $("panel-description-value").textContent = panelForm.description.value.trim().replace(/\s+/g, " ") || "Empty";
-  $("panel-color-value").textContent = color.value ? color.closest(".swatch").title : "None";
-  $("panel-color-dot").hidden = !color.value;
+  const model = panelForm.model.value.trim();
+  const backup = backupForm.provider.value && backupForm.model.value.trim();
+  const values = !panelBot
+    ? { model: "", instructions: "", description: "", color: "" }
+    : {
+        model: model.split("/").at(-1) || "None", // the part after the vendor, which tells models apart; the whole id is the row's tooltip
+        instructions: words === 0 ? "Empty" : words.toLocaleString("en-US") + (words === 1 ? " word" : " words"),
+        description: panelForm.description.value.trim().replace(/\s+/g, " ") || "Empty",
+        color: color.value ? color.closest(".swatch").title : "None",
+      };
+  for (const [key, text] of Object.entries(values)) $("panel-" + key + "-value").textContent = text;
+  $("panel-model-value").closest(".prow").title = panelBot ? "Model: " + (model || "None") + (backup ? ". Backup: " + backup : "") : "";
+  $("panel-description-value").closest(".prow").title = panelBot ? panelForm.description.value.trim().slice(0, 300) : "";
+  $("panel-color-dot").hidden = !panelBot || !color.value;
   if (color.value) $("panel-color-dot").style.setProperty("--c", "var(" + avatarToken(color.value, 0) + ")");
   const at = state.bots.findIndex((b) => b.id === state.botId);
-  $("panel-face").replaceChildren(...(state.botId ? [face(at >= 0 ? at : hashOf(state.botId), color.value || null)] : []));
+  $("panel-face").replaceChildren(...(!state.botId ? [] : panelBot ? [face(at >= 0 ? at : hashOf(state.botId), color.value || null)] : [avatar(state.botId)]));
 }
 /** The panel shows its list of settings, or one setting opened from a row of it. Back, or Escape, returns to the row. */
 const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", color: "Chat color" };
 let panelOpener = null;
+let listScroll = 0; // where the list was scrolled when a row opened its page, so Back lands there
 const panelPage = () => $("panel-form").dataset.view;
 function showPanelPage(page, focus) {
   const home = !(page in PANEL_PAGES);
+  if (panelPage() === "home" && !home) listScroll = $("panel-scroll").scrollTop;
   $("panel-form").dataset.view = home ? "home" : page;
   for (const pv of $("panel-form").querySelectorAll(".pv")) pv.hidden = pv.dataset.pv !== $("panel-form").dataset.view;
   $("panel-title").textContent = home ? "Bot settings" : PANEL_PAGES[page];
   $("panel-back").hidden = home;
-  $("panel-scroll").scrollTop = 0;
+  $("panel-scroll").scrollTop = home ? listScroll : 0;
   if (focus) focusPanel();
 }
-/** Focus goes to what the page is for: on the list, the row just come back from or the name; on a setting, its field. */
+/** Focus goes to what the page is for: on the list, the row just come back from or the first row (not the name, which would raise
+ *  a phone's keyboard); on a setting, its field. */
 function focusPanel() {
   const page = $("panel-form").querySelector('.pv[data-pv="' + panelPage() + '"]');
   const target = panelPage() === "home"
-    ? (panelOpener && page.contains(panelOpener) ? panelOpener : panelForm.name)
+    ? (panelOpener && page.contains(panelOpener) ? panelOpener : page.querySelector(".prow[data-open]"))
     : ["input:checked", "select", "textarea", "input"].map((x) => page.querySelector(x)).find(Boolean);
   target?.focus({ preventScroll: true });
+  if (panelPage() === "home") target?.scrollIntoView({ block: "nearest" });
 }
 for (const row of $("panel-form").querySelectorAll(".prow[data-open]")) {
   row.addEventListener("click", () => {
@@ -2200,6 +2227,10 @@ for (const row of $("panel-form").querySelectorAll(".prow[data-open]")) {
   });
 }
 $("panel-back").addEventListener("click", () => showPanelPage("home", true));
+/** A row for something not built yet says why when it is pressed, so a tap or a key gets the reason a pointer gets from its tooltip. */
+for (const row of $("panel-form").querySelectorAll('.prow[aria-disabled="true"]')) {
+  row.addEventListener("click", () => toast(row.querySelector(".prow-name").textContent + ". " + row.querySelector(".sr").textContent));
+}
 /** Save checks the fields before the browser does, so a field it would flag on a page not shown is shown first. */
 $("panel-save").addEventListener("click", () => {
   const bad = $("panel-fields").querySelector("input:invalid, select:invalid, textarea:invalid")?.closest(".pv");
@@ -2210,6 +2241,8 @@ async function loadPanel() {
   const mine = ++panelLoads;
   panelBot = null;
   $("panel-form").reset(); // the last bot's values do not stay up while this one loads
+  panelForm.name.value = botOf(state.botId)?.name ?? ""; // the list already knows the name, so the head does not blink empty
+  listScroll = 0;
   showPanelPage("home", false);
   panelOpener = null;
   showDescriptionCount();
@@ -2222,7 +2255,7 @@ async function loadPanel() {
   panelSave = null;
   $("panel-fields").disabled = true;
   syncPanelSave();
-  setStatus(panelForm, "Loading…");
+  panelSay("Loading…");
   try {
     const [providers, stored] = await Promise.all(["/api/providers", "/api/bots/" + state.botId].map(async (path) => (await api(path)).json()));
     if (mine !== panelLoads) return;
@@ -2232,16 +2265,17 @@ async function loadPanel() {
     showDescriptionCount();
     syncPanelSave();
     $("panel-fields").disabled = false;
-    setStatus(panelForm, "");
+    panelSay("");
     if (panelIsOpen()) { // a model list can cost a request or a process, so a hidden panel waits until it shows
       loadBotModels(panelForm);
       loadBotModels(backupForm);
     }
   } catch (err) {
-    if (mine === panelLoads) setStatus(panelForm, "Could not load this bot: " + err.message, "error");
+    if (mine === panelLoads) panelSay("Could not load this bot: " + err.message, "error");
   }
 }
-$("panel-form").addEventListener("input", syncPanelSave);
+/** An edit starts over: the last save's result no longer describes the fields. */
+$("panel-form").addEventListener("input", () => (panelNote.text === "Saved." || panelNote.kind === "error" ? panelSay("") : syncPanelSave()));
 panelForm.description.addEventListener("input", showDescriptionCount);
 $("panel-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2251,7 +2285,7 @@ $("panel-form").addEventListener("submit", async (e) => {
   const mineSave = (panelSave = {});
   $("panel-save").disabled = true;
   $("panel-fields").disabled = true; // an edit made while this saves would be overwritten by its answer
-  setStatus(panelForm, "Saving…");
+  panelSay("Saving…");
   try {
     const bot = await (await patchJson("/api/bots/" + stored.id, changes)).json();
     Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model, color: bot.color });
@@ -2279,18 +2313,17 @@ $("panel-form").addEventListener("submit", async (e) => {
       if (backupId !== shownBackup) loadBotModels(backupForm);
     }
     if (panelBot?.id !== stored.id) return; // another bot was picked while this reloaded
-    setStatus(panelForm, "Saved.");
+    panelSay("Saved.");
   } catch (err) {
     if (panelBot !== stored) return;
-    setStatus(panelForm, err.message, "error");
-    syncPanelSave();
+    panelSay(err.message, "error");
   } finally {
     if (panelSave === mineSave) {
       panelSave = null;
       if (panelBot?.id === stored.id) {
         $("panel-fields").disabled = false;
         syncPanelSave();
-        if (!$("bot-panel").contains(document.activeElement)) focusPanel(); // Save went away with the changes, or the fields were locked while it saved
+        if (!document.activeElement || document.activeElement === document.body) focusPanel(); // Save went away with the changes, or the fields were locked while it saved
       }
     }
   }

@@ -20,7 +20,7 @@ function appsRow(): { tag: string; text: string } {
 
 test("the bot panel has an Apps row that is greyed out, and it says in a line why", () => {
   const { tag, text } = appsRow();
-  assert.match(tag, /\bdisabled\b/, "the row cannot be pressed");
+  assert.match(tag, /\baria-disabled="true"/, "the row is marked unavailable");
   assert.match(text, /^Not available yet\b/, "its reason leads with the state");
   assert.ok(text.split(/\s+/).length >= 5, "and gives the reason, not only the state");
 });
