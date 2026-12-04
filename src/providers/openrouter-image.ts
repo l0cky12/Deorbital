@@ -10,6 +10,9 @@ export const PICTURE_IMAGE_MODEL = "recraft/recraft-v4.1-flash-v2";
 
 /** A generated picture is cropped to 256 px by the page, so a provider answer far past this is not a picture to keep. */
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+/** The whole reply: the image as base64 (a third larger) and a little JSON around it. An error reply is far smaller. */
+const MAX_REPLY_BYTES = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 4096;
+const MAX_ERROR_BYTES = 64 * 1024;
 const GENERATE_TIMEOUT_MS = 120_000;
 const PRICE_TIMEOUT_MS = 5_000;
 
@@ -24,6 +27,29 @@ function typeOf(bytes: Buffer): GeneratedImage["mediaType"] | undefined {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
   if (bytes.length >= 12 && bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") return "image/webp";
   return undefined;
+}
+
+/** The reply as JSON, read up to `limit` bytes. A longer reply is cancelled where it stands, so a runaway one never fills memory. Undefined when it is not JSON. */
+async function readJsonLimited(res: Response, limit: number): Promise<unknown> {
+  const reader = res.body?.getReader();
+  if (!reader) return undefined;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel();
+      throw new ImageFailed("OpenRouter sent a reply that is too large to use. Try again.");
+    }
+    parts.push(value);
+  }
+  try {
+    return JSON.parse(Buffer.concat(parts).toString("utf8"));
+  } catch {
+    return undefined;
+  }
 }
 
 function failure(status: number, body: unknown): ImageFailed {
@@ -47,12 +73,15 @@ export async function generateImage(
     body: JSON.stringify({ model: PICTURE_IMAGE_MODEL, prompt, aspect_ratio: "1:1", n: 1 }),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  const body: unknown = await res.json().catch(() => undefined);
+  const body = await readJsonLimited(res, res.ok ? MAX_REPLY_BYTES : MAX_ERROR_BYTES).catch((err: unknown) => {
+    if (res.ok) throw err;
+    return undefined;
+  });
   if (!res.ok) throw failure(res.status, body);
   const first = isRecord(body) && Array.isArray(body.data) ? body.data[0] : undefined;
   const encoded = isRecord(first) && typeof first.b64_json === "string" ? first.b64_json : "";
   if (encoded === "") throw new ImageFailed("OpenRouter sent no picture. Try again.");
-  if (encoded.length > (MAX_IMAGE_BYTES * 4) / 3) throw new ImageFailed("OpenRouter sent a picture that is too large to use. Try again.");
+  if (encoded.length > Math.ceil((MAX_IMAGE_BYTES * 4) / 3)) throw new ImageFailed("OpenRouter sent a picture that is too large to use. Try again.");
   const bytes = Buffer.from(encoded, "base64");
   const mediaType = typeOf(bytes);
   if (!mediaType) throw new ImageFailed("OpenRouter sent a file that is not a PNG, JPEG or WebP picture. Try again.");

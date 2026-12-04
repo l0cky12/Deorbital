@@ -182,6 +182,36 @@ test("a failed call is not retried, says why in plain words, and never carries t
   }
 });
 
+test("a reply that never ends is cut off at the limit and the stream is cancelled, so it cannot fill memory", async () => {
+  let pulled = 0;
+  let cancelled = false;
+  const endless = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled++;
+      controller.enqueue(new Uint8Array(1024 * 1024).fill(0x41));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const { db, vault, api } = setup((call) => (call.method === "POST" ? new Response(endless, { status: 200, headers: { "Content-Type": "application/json" } }) : json(PRICE_ROW)));
+  try {
+    vault.add(LOCAL_OWNER, { name: "router", kind: "openrouter", apiKey: KEY });
+    await assert.rejects(api.generate(LOCAL_OWNER, { prompt: "a fox" }), rejectsWith(502, /too large/));
+    assert.equal(cancelled, true);
+    assert.ok(pulled < 30, `read ${pulled} MB before stopping`);
+  } finally {
+    db.close();
+  }
+  const big = setup((call) => (call.method === "POST" ? json({ error: { message: "x".repeat(200_000) } }, 500) : json(PRICE_ROW)));
+  try {
+    big.vault.add(LOCAL_OWNER, { name: "router", kind: "openrouter", apiKey: KEY });
+    await assert.rejects(big.api.generate(LOCAL_OWNER, { prompt: "a fox" }), rejectsWith(502, /answered 500: no reason given/), "an oversized error reply is not read in full, and still fails plainly");
+  } finally {
+    big.db.close();
+  }
+});
+
 test("a prompt that is empty, not text, or too long is refused before any call", async () => {
   const { db, vault, api, calls } = setup();
   try {
