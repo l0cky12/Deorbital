@@ -667,6 +667,24 @@ test("a provider turned off is still listed, and a bot already on it keeps its m
   assert.deepEqual([...(await res.text()).matchAll(/"type":"text","text":"([^"]*)"/g)].map((m) => m[1]), ["po", "ng"]);
 });
 
+test("a model hidden from the picker is not listed, but its id can still be typed as a bot's model", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const provider = (await addOpenRouter(base)).json;
+  const listed = async () => (await api(base, "GET", `/api/providers/${provider.id}/models`)).json.map((m: any) => m.id);
+  const all = await listed();
+  const hidden = all[0];
+  assert.ok(all.length > 1, "the stub lists several models");
+
+  assert.equal((await api(base, "PUT", `/api/providers/${provider.id}/visibility`, { model: hidden, shown: false })).status, 200);
+  assert.ok(!(await listed()).includes(hidden), "the picker and the new-bot dialog read this list, so the hidden model is gone from it");
+
+  const made = await api(base, "POST", "/api/bots", { name: "Typed", instructions: "x", providerId: provider.id, model: hidden });
+  assert.equal(made.status, 201, "typing the id still works");
+  assert.equal(made.json.model, hidden);
+  const odd = await api(base, "POST", "/api/bots", { name: "Odd", instructions: "x", providerId: provider.id, model: "not/in-any-list" });
+  assert.equal(odd.status, 201, "an id that is in no list is saved as typed");
+});
+
 test("an unexpected failure is a plain 500 that keeps its detail out of the response", async () => {
   const settings = createSettingsApi(stack);
   settings.listProviders = () => {
