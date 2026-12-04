@@ -3036,9 +3036,10 @@ function renderSide() {
   if (!side.collapsed && sideWide.matches) sideEdge.setAttribute("aria-valuenow", String(Math.round(sideWidthNow())));
   hideSideTip();
 }
+const saveSide = () => remember(SIDE_KEY, JSON.stringify(side));
 function setSideCollapsed(collapsed) {
   side = { ...side, collapsed };
-  remember(SIDE_KEY, JSON.stringify(side));
+  saveSide();
   renderSide();
 }
 /** Takes the width the sidebar has on screen, which a small window may cut below the one asked for, so the next key starts from what is seen. */
@@ -3046,7 +3047,7 @@ function commitSideWidth(width) {
   side = { ...side, width: clampSideWidth(width) };
   drawSideLayout(side);
   side = { ...side, width: clampSideWidth(sideWidthNow()) };
-  remember(SIDE_KEY, JSON.stringify(side));
+  saveSide();
   renderSide();
 }
 let sideFrame = 0;
