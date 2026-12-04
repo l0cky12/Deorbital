@@ -9,8 +9,8 @@ import type { Starter } from "../bots/starter.ts";
 import { PROVIDER_KINDS, ProviderIsDefault, type NewProvider, type Provider, type ProviderId, type ProviderKind, type Vault } from "../vault/vault.ts";
 import { HttpError } from "./http.ts";
 
-/** What the page sees of a provider. There is no secret in it, only whether one is stored. `enabled` is false for a provider turned off; `isDefault` marks the one new bots start on; `defaultModel` is the model a new bot on it starts with, or null. */
-export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; hasKey: boolean; usedBy: string[]; enabled: boolean; isDefault: boolean; defaultModel: string | null };
+/** What the page sees of a provider. There is no secret in it, only whether one is stored and its last four characters, when they were kept. `enabled` is false for a provider turned off; `isDefault` marks the one new bots start on; `defaultModel` is the model a new bot on it starts with, or null. */
+export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; hasKey: boolean; keyLast4: string | null; usedBy: string[]; enabled: boolean; isDefault: boolean; defaultModel: string | null };
 export type BotView = {
   id: BotId;
   name: string;
@@ -37,7 +37,7 @@ export type AddedProviderView = ProviderView & { starterBot: string | null };
 export type FallbackView = { fallback: ModelSelection | null };
 
 export type SettingsDeps = {
-  vault: Pick<Vault, "add" | "get" | "list" | "remove" | "states" | "setEnabled" | "setDefault" | "setDefaultModel">;
+  vault: Pick<Vault, "add" | "get" | "list" | "remove" | "states" | "keys" | "setSecret" | "clearSecret" | "setEnabled" | "setDefault" | "setDefaultModel">;
   bots: Pick<Bots, "create" | "get" | "list" | "update" | "remove" | "setEffort">;
   providers: Pick<Providers, "listModels" | "verifyKey" | "getFallback" | "setFallback">;
   /** The shared skills folder, to check the skill names a bot is saved with. Left out, no name is known. */
@@ -172,9 +172,10 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
   const usedBy = (owner: OwnerId, id: ProviderId): string[] =>
     bots.list(owner).filter((b) => b.selection.providerId === id).map((b) => b.name);
 
-  const toProviderView = (owner: OwnerId, p: Provider, states = vault.states(owner)): ProviderView => ({
+  const toProviderView = (owner: OwnerId, p: Provider, states = vault.states(owner), keys = vault.keys(owner)): ProviderView => ({
     ...p,
-    hasKey: p.kind === "openrouter",
+    hasKey: keys.has(p.id),
+    keyLast4: keys.get(p.id)?.last4 ?? null,
     usedBy: usedBy(owner, p.id),
     enabled: states.get(p.id)?.enabled ?? true,
     isDefault: states.get(p.id)?.isDefault ?? false,
@@ -203,7 +204,8 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
   return {
     listProviders: (owner: OwnerId): ProviderView[] => {
       const states = vault.states(owner);
-      return vault.list(owner).map((p) => toProviderView(owner, p, states));
+      const keys = vault.keys(owner);
+      return vault.list(owner).map((p) => toProviderView(owner, p, states, keys));
     },
 
     /** Turn a provider on or off. The default cannot be turned off. Bots already on a provider keep their model either way. */
@@ -244,7 +246,7 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       if (vault.list(owner).some((p) => p.name === input.name)) throw new HttpError(409, `you already have a provider named "${input.name}"`);
       if (input.kind === "openrouter") {
         try {
-          await providers.verifyKey(input.apiKey, signal);
+          await providers.verifyKey("openrouter", input.apiKey, signal);
         } catch (err) {
           if (err instanceof KeyRejected) throw new HttpError(400, `${err.message}. Check the key and try again. Nothing was saved.`);
           throw new HttpError(502, `Could not check the key with OpenRouter, so nothing was saved. ${err instanceof Error ? err.message : ""}`.trim());
@@ -253,6 +255,33 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       const added = vault.add(owner, input);
       const starterBot = (await starter?.offer(owner, added, signal)) ?? null;
       return { ...toProviderView(owner, added), starterBot: starterBot?.name ?? null };
+    },
+
+    /**
+     * Store a key for the provider, or replace the one it has. The key is checked first, so a typo never reaches the vault,
+     * and the answer is the provider's view, which never holds the key.
+     */
+    async setProviderKey(owner: OwnerId, id: ProviderId, body: unknown, signal?: AbortSignal): Promise<ProviderView> {
+      if (!isRecord(body)) throw new HttpError(400, "send { apiKey }");
+      const apiKey = text(body.apiKey, "apiKey", 512).trim();
+      if (apiKey === "") throw new HttpError(400, "send the API key to store");
+      const provider = ownedProvider(owner, id);
+      try {
+        await providers.verifyKey(provider.kind, apiKey, signal);
+      } catch (err) {
+        if (err instanceof KeyRejected) throw new HttpError(400, `${err.message}. Check the key and try again. Nothing was changed.`);
+        const why = err instanceof Error ? err.message.replaceAll(apiKey, "[key hidden]") : "";
+        throw new HttpError(502, `Could not check the key, so nothing was changed. ${why}`.trim());
+      }
+      if (!vault.setSecret(owner, id, apiKey)) throw new HttpError(404, "no such provider");
+      return toProviderView(owner, provider);
+    },
+
+    /** Forget the provider's key. The provider stays, and a bot on it runs on the machine's login (Claude, Codex) or reports that it needs a key (OpenRouter). */
+    clearProviderKey(owner: OwnerId, id: ProviderId): ProviderView {
+      const provider = ownedProvider(owner, id);
+      if (!vault.clearSecret(owner, id)) throw new HttpError(404, "no such provider");
+      return toProviderView(owner, provider);
     },
 
     removeProvider(owner: OwnerId, id: ProviderId): void {

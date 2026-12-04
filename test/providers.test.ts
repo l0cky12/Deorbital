@@ -22,7 +22,7 @@ const SAFETY_FLAGS = /permission|sandbox|approval|bypass|dangerous|yolo|full-aut
 
 let tmp: string;
 let server: Server;
-let seen: { method: string; url: string; auth?: string; body: string }[];
+let seen: { method: string; url: string; auth?: string; apiKey?: string; body: string }[];
 let respond: (req: IncomingMessage, body: string) => { status: number; json: unknown };
 
 beforeEach(async () => {
@@ -36,7 +36,7 @@ beforeEach(async () => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => {
-      seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body });
+      seen.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, apiKey: req.headers["x-api-key"] as string | undefined, body });
       const { status, json } = respond(req, body);
       res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(json));
     });
@@ -90,6 +90,7 @@ function setup(cli: { claude?: string; codex?: string } = {}) {
   const port = (server.address() as AddressInfo).port;
   const providers = createProviders(db, vault, {
     openRouter: { baseUrl: `http://127.0.0.1:${port}` },
+    keyCheck: { anthropicBaseUrl: `http://127.0.0.1:${port}`, openaiBaseUrl: `http://127.0.0.1:${port}` },
     claudeCommand: cli.claude,
     codexCommand: cli.codex,
   });
@@ -448,23 +449,57 @@ test("OpenRouter key check: a good key passes, a bad key is rejected as such, an
   const { providers } = setup();
 
   respond = () => ({ status: 200, json: { data: { label: "sk-or-v1-abc...xyz" } } });
-  await providers.verifyKey(API_KEY);
+  await providers.verifyKey("openrouter", API_KEY);
   assert.deepEqual(seen.map((s) => [s.method, s.url, s.auth]), [["GET", "/key", `Bearer ${API_KEY}`]]);
 
   for (const status of [401, 403]) {
     respond = () => ({ status, json: { error: { message: "User not found.", code: status } } });
-    const err = await providers.verifyKey(API_KEY).catch((e: Error) => e);
+    const err = await providers.verifyKey("openrouter", API_KEY).catch((e: Error) => e);
     assert.ok(err instanceof KeyRejected);
     assert.ok(!(err as Error).message.includes(API_KEY), "the message never repeats the key");
   }
 
   respond = () => ({ status: 500, json: { error: { message: "boom" } } });
-  const outage = await providers.verifyKey(API_KEY).catch((e: Error) => e);
+  const outage = await providers.verifyKey("openrouter", API_KEY).catch((e: Error) => e);
   assert.ok(outage instanceof Error && !(outage instanceof KeyRejected));
 
   await new Promise((r) => server.close(r));
-  const down = await providers.verifyKey(API_KEY).catch((e: Error) => e);
+  const down = await providers.verifyKey("openrouter", API_KEY).catch((e: Error) => e);
   assert.ok(down instanceof Error && !(down instanceof KeyRejected), "an unreachable OpenRouter is not a bad key");
   server = createServer(); // afterEach closes it
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+});
+
+test("Claude and Codex key check: the shape is checked first, then the provider's free model list, and only a 401 or 403 blames the key", async () => {
+  const { providers } = setup();
+  const CLAUDE_KEY = "sk-ant-api03-CLAUDE-MARKER-0123456789wxyz";
+  const CODEX_KEY = "sk-proj-CODEX-MARKER-0123456789klmn";
+
+  respond = () => ({ status: 200, json: { data: [] } });
+  await providers.verifyKey("claude_cli", CLAUDE_KEY);
+  await providers.verifyKey("codex_cli", CODEX_KEY);
+  assert.deepEqual(seen.map((s) => [s.method, s.url, s.apiKey, s.auth]), [
+    ["GET", "/v1/models?limit=1", CLAUDE_KEY, undefined],
+    ["GET", "/v1/models", undefined, `Bearer ${CODEX_KEY}`],
+  ]);
+
+  for (const [kind, key] of [["claude_cli", CLAUDE_KEY], ["codex_cli", CODEX_KEY]] as const) {
+    for (const status of [401, 403]) {
+      respond = () => ({ status, json: { error: { message: "nope" } } });
+      const err = await providers.verifyKey(kind, key).catch((e: Error) => e);
+      assert.ok(err instanceof KeyRejected, `${kind} ${status}`);
+      assert.ok(!(err as Error).message.includes(key));
+    }
+    respond = () => ({ status: 500, json: {} });
+    const outage = await providers.verifyKey(kind, key).catch((e: Error) => e);
+    assert.ok(outage instanceof Error && !(outage instanceof KeyRejected), `${kind}: an outage is not a bad key`);
+  }
+
+  seen.length = 0;
+  for (const [kind, key] of [["claude_cli", CODEX_KEY], ["codex_cli", CLAUDE_KEY], ["claude_cli", "sk-ant-short"], ["codex_cli", "hello world"]] as const) {
+    const err = await providers.verifyKey(kind, key).catch((e: Error) => e);
+    assert.ok(err instanceof KeyRejected, `${kind} ${key}`);
+    assert.ok(!(err as Error).message.includes(key));
+  }
+  assert.deepEqual(seen, [], "a key of the wrong shape is never sent");
 });

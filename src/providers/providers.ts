@@ -1,10 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { recordProviderError } from "../alerts/alerts.ts";
 import type { OwnerId } from "../db/owner.ts";
-import type { Vault } from "../vault/vault.ts";
+import type { ProviderKind, Vault } from "../vault/vault.ts";
 import { claudeDriver } from "./claude.ts";
 import { codexDriver } from "./codex.ts";
 import { createFallbacks } from "./fallback.ts";
+import { checkCliKey, type KeyCheckOptions } from "./key-check.ts";
 import { checkApiKey, openRouterDriver, type OpenRouterOptions } from "./openrouter.ts";
 import { CatalogUnavailable, createProbe, type Catalog, type ProbeOptions } from "./probe.ts";
 import { Exhausted, rateLimitAware, retryingFetch, type RetryPolicy } from "./retry.ts";
@@ -18,6 +19,7 @@ export type ProviderOptions = {
   codexCommand?: string;
   retry?: Partial<RetryPolicy>;
   probe?: ProbeOptions;
+  keyCheck?: KeyCheckOptions;
 };
 
 /**
@@ -92,8 +94,9 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
   }
 
   return {
-    /** Check an OpenRouter key before it goes in the vault. Rejects with KeyRejected if the key is bad. */
-    verifyKey: (apiKey: string, signal?: AbortSignal): Promise<void> => checkApiKey({ ...opts.openRouter, apiKey }, signal),
+    /** Check a key before it goes in the vault: OpenRouter's `/key`, or for a CLI the provider's own model list. Rejects with KeyRejected if the key is bad. */
+    verifyKey: (kind: ProviderKind, apiKey: string, signal?: AbortSignal): Promise<void> =>
+      kind === "openrouter" ? checkApiKey({ ...opts.openRouter, apiKey }, signal) : checkCliKey(kind, apiKey, opts.keyCheck, signal),
 
     catalog,
 
