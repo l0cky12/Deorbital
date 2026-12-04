@@ -11,96 +11,194 @@ import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { browserMissing, launchChromium } from "./browser.ts";
 
-// The desktop window has no frame: three buttons float over the page's top-right corner (desktop/src/controls.rs) and the
-// shell sets --window-controls on the page to the room they take. This checks the page keeps every control out from under them.
+// The desktop window has no frame: three buttons float over the page's top-right corner (desktop/src/controls.rs), and the
+// shell runs desktop/src/controls.js on every page to say how much room they take. This runs that real script, then checks
+// that no control on a page, in a drawer, or in a dialog sits under the buttons.
 
 const RUST = readFileSync(join(import.meta.dirname, "..", "desktop", "src", "controls.rs"), "utf8");
-const RESERVED = Number(/const RESERVED_WIDTH: u32 = (\d+);/.exec(RUST)?.[1]);
-const SCRIPT = /pub fn page_script\(\)[\s\S]*?--window-controls: \{RESERVED_WIDTH\}px/.test(RUST);
+const SCRIPT = readFileSync(join(import.meta.dirname, "..", "desktop", "src", "controls.js"), "utf8");
+const size = (name: string) => Number(new RegExp(`const ${name}: u32 = (\\d+);`).exec(RUST)?.[1]);
+const [BUTTON, GAP, MARGIN] = [size("BUTTON"), size("GAP"), size("MARGIN")];
+const WIDTH = 3 * BUTTON + 2 * GAP + MARGIN + 8;
+const HEIGHT = MARGIN + BUTTON + 8;
+const PAGE_SCRIPT = SCRIPT.replaceAll("__WIDTH__", String(WIDTH)).replaceAll("__HEIGHT__", String(HEIGHT));
 
-test("the shell hands the page the width it reserves, as --window-controls", () => {
-  assert.ok(RESERVED >= 104, `the buttons need 3 x 28 + 2 x 6 + an 8px margin, got ${RESERVED}`);
-  assert.ok(SCRIPT, "page_script sets --window-controls to RESERVED_WIDTH");
+test("the shell reserves room for three buttons, a gap between each and a margin, and says so to the page", () => {
+  assert.match(RUST, /pub const RESERVED_WIDTH: u32 = 3 \* BUTTON \+ 2 \* GAP \+ MARGIN \+ 8;/, "this test computes the width the same way");
+  assert.match(RUST, /pub const RESERVED_HEIGHT: u32 = MARGIN \+ BUTTON \+ 8;/, "and the height");
+  assert.deepEqual([BUTTON, GAP, MARGIN], [28, 6, 8]);
+  assert.match(SCRIPT, /--window-controls: __WIDTH__px; --window-controls-h: __HEIGHT__px/);
 });
 
-describe("the page under the floating window buttons", { skip: browserMissing(), timeout: 240_000 }, () => {
-  let tmp = "";
-  let app: ChildProcess;
+describe("the page under the floating window buttons", { skip: browserMissing(), timeout: 480_000 }, () => {
+  const apps: { child: ChildProcess; dir: string }[] = [];
   let browser: Browser;
-  let base = "";
+  let empty = ""; // no sign-in and no bots: the welcome page
+  let signIn = ""; // sign-in on: the sign-in page
+  let busy = ""; // no sign-in and one bot with a long name: the chat and the settings
   let botId = "";
 
-  before(async () => {
-    tmp = mkdtempSync(join(tmpdir(), "deorbital-window-controls-"));
-    const db = openDb(join(tmp, "app.db"));
-    const providerId = createVault(db, loadMasterKey(join(tmp, "vault.key"))).add(LOCAL_OWNER, { name: "alpha", kind: "openrouter", apiKey: "alpha" }).id;
-    db.close();
-    app = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
-      env: { ...process.env, DEORBITAL_DATA_DIR: tmp, HOST: "127.0.0.1", PORT: "0", DEORBITAL_NO_SIGN_IN: "1" },
+  async function boot(env: Record<string, string>, seed?: (dir: string) => string): Promise<{ base: string; providerId: string }> {
+    const dir = mkdtempSync(join(tmpdir(), "deorbital-window-controls-"));
+    const providerId = seed?.(dir) ?? "";
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
+      env: { ...process.env, DEORBITAL_DATA_DIR: dir, HOST: "127.0.0.1", PORT: "0", ...env },
       stdio: ["ignore", "pipe", "inherit"],
     });
-    base = await new Promise<string>((resolve, reject) => {
+    apps.push({ child, dir });
+    const base = await new Promise<string>((resolve, reject) => {
       let out = "";
-      app.stdout!.on("data", (d) => {
+      child.stdout!.on("data", (d) => {
         out += d;
         const m = /running at (http:\/\/[^\s]+)/.exec(out);
         if (m) resolve(m[1]!);
       });
-      app.on("exit", (code) => reject(new Error(`the app exited (${code}): ${out}`)));
+      child.on("exit", (code) => reject(new Error(`the app exited (${code}): ${out}`)));
     });
-    const long = "W".repeat(79);
-    const res = await fetch(`${base}/api/bots`, {
+    return { base, providerId };
+  }
+
+  before(async () => {
+    empty = (await boot({ DEORBITAL_NO_SIGN_IN: "1" })).base;
+    signIn = (await boot({})).base;
+    const made = await boot({ DEORBITAL_NO_SIGN_IN: "1" }, (dir) => {
+      const db = openDb(join(dir, "app.db"));
+      const id = createVault(db, loadMasterKey(join(dir, "vault.key"))).add(LOCAL_OWNER, { name: "alpha", kind: "openrouter", apiKey: "alpha" }).id;
+      db.close();
+      return id;
+    });
+    busy = made.base;
+    const res = await fetch(`${busy}/api/bots`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: long, instructions: "Help.", providerId, model: "stepfun/step-5", tools: [], skills: [] }),
+      body: JSON.stringify({ name: "W".repeat(79), instructions: "Help.", providerId: made.providerId, model: "stepfun/step-5", tools: [], skills: [] }),
     });
-    const made = (await res.json()) as { id: string };
-    assert.equal(res.status, 201, JSON.stringify(made));
-    botId = made.id;
+    const bot = (await res.json()) as { id: string };
+    assert.equal(res.status, 201, JSON.stringify(bot));
+    botId = bot.id;
     browser = await launchChromium();
   });
 
   after(async () => {
     await browser?.close();
-    app?.kill();
-    if (tmp) rmSync(tmp, { recursive: true, force: true });
+    for (const app of apps) {
+      app.child.kill();
+      rmSync(app.dir, { recursive: true, force: true });
+    }
   });
 
-  const pages = ["/", "/?bot=BOT", "/settings", "/settings#/settings/providers", "/login"];
-  const widths = [400, 719, 720, 999, 1000, 1023, 1280, 2560];
-
-  const under = (page: Page) =>
-    page.evaluate((reserved) => {
-      const found: string[] = [];
-      for (const el of document.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [role='button'], [tabindex]:not([tabindex='-1'])")) {
-        if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
-        const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) continue;
-        if (r.right > innerWidth - reserved && r.left < innerWidth && r.bottom > 0 && r.top < 44) {
-          found.push(`${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""} at ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`);
-        }
-      }
-      return found;
-    }, RESERVED);
-
-  for (const path of pages) {
-    test(`${path} keeps every control out from under the buttons at ${widths.join(", ")} px wide`, async () => {
-      for (const width of widths) {
-        const context = await browser.newContext({ viewport: { width, height: 700 } });
-        await context.addInitScript(`(() => { const s = new CSSStyleSheet(); s.replaceSync(":root { --window-controls: ${RESERVED}px; }"); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; })();`);
-        const page = await context.newPage();
-        await page.goto(base + path.replace("BOT", botId));
-        await page.waitForLoadState("networkidle");
-        await page.evaluate(() => document.fonts.ready);
-        assert.deepEqual(await under(page), [], `${path} at ${width}px has controls under the window buttons`);
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${path} at ${width}px scrolls sideways`);
-        if (path.includes("bot=")) {
-          await page.locator("#panel-toggle").click();
-          await page.waitForTimeout(350);
-          assert.deepEqual(await under(page), [], `${path} at ${width}px, with the panel toggled, has controls under the window buttons`);
-        }
-        await context.close();
-      }
-    });
+  async function open(url: string, width: number, height: number): Promise<Page> {
+    const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
+    await context.addInitScript(PAGE_SCRIPT);
+    const page = await context.newPage();
+    await page.goto(url);
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => document.fonts.ready);
+    return page;
   }
+
+  // Every visible control inside `scope` (the whole page when it is empty) that overlaps the corner the buttons take.
+  const under = (page: Page, scope = "") =>
+    page.evaluate(
+      ([scope, width, height]) => {
+        const found: string[] = [];
+        const root = scope ? document.querySelector(scope)! : document;
+        for (const el of root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [role='button'], [tabindex]:not([tabindex='-1'])")) {
+          if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          if (r.right > innerWidth - Number(width) && r.left < innerWidth && r.bottom > 0 && r.top < Number(height)) {
+            found.push(`${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""} at ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+          }
+        }
+        return found;
+      },
+      [scope, WIDTH, HEIGHT] as const,
+    );
+
+  const widths = [400, 500, 719, 720, 999, 1000, 1023, 1280, 2560];
+  const clear = async (page: Page, what: string, scope = "") => assert.deepEqual(await under(page, scope), [], `${what} has controls under the window buttons`);
+  const closeDialog = (page: Page, id: string) => page.evaluate((id) => (document.getElementById(id) as HTMLDialogElement).close(), id);
+
+  test("the script puts the reserved size on the page as two CSS variables", async () => {
+    const page = await open(`${busy}/`, 800, 600);
+    const read = (name: string) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+    assert.equal(await read("--window-controls"), `${WIDTH}px`);
+    assert.equal(await read("--window-controls-h"), `${HEIGHT}px`);
+    await page.context().close();
+  });
+
+  test("the welcome page, with no bots yet, keeps its Settings link out from under the buttons", async () => {
+    for (const width of widths) {
+      const page = await open(`${empty}/`, width, 700);
+      assert.equal(await page.locator("#welcome").isVisible(), true, "the welcome page is what loaded");
+      await clear(page, `the welcome page at ${width}px`);
+      await page.context().close();
+    }
+  });
+
+  test("the sign-in page is what loads without a session, and keeps clear of the buttons", async () => {
+    for (const width of widths) {
+      const page = await open(`${signIn}/login`, width, 700);
+      assert.equal((await page.locator("form:visible").count()) > 0, true, "a sign-in form is showing");
+      await clear(page, `the sign-in page at ${width}px`);
+      await page.context().close();
+    }
+  });
+
+  test("the chat keeps clear of the buttons with the bot panel open, collapsed and as a drawer, and never scrolls sideways", async () => {
+    for (const width of widths) {
+      const page = await open(`${busy}/?bot=${botId}`, width, 700);
+      assert.equal(await page.locator("#chat-name").textContent(), "W".repeat(79), "the bot is open");
+      await clear(page, `the chat at ${width}px`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `the chat at ${width}px scrolls sideways`);
+      await page.locator("#panel-toggle").click();
+      await clear(page, `the chat at ${width}px with the panel toggled`);
+      await page.context().close();
+    }
+  });
+
+  test("the bot list drawer, the new bot dialog and the other chat dialogs stay clear at the window's smallest height", async () => {
+    for (const width of widths) {
+      const page = await open(`${busy}/?bot=${botId}`, width, 500);
+      if (width < 720) {
+        await page.locator("#open-nav").click();
+        await clear(page, `the bot list drawer at ${width}px`, "#sidebar");
+      }
+      await page.locator("#new").click();
+      await page.locator("#bot-dialog[open]").waitFor();
+      await clear(page, `the new bot dialog at ${width}px`, "#bot-dialog");
+      await closeDialog(page, "bot-dialog");
+      for (const id of ["palette", "activity", "ask"]) {
+        await page.evaluate((id) => (document.getElementById(id) as HTMLDialogElement).showModal(), id);
+        await clear(page, `the ${id} dialog at ${width}px`, `#${id}`);
+        await closeDialog(page, id);
+      }
+      await page.context().close();
+    }
+  });
+
+  test("settings keeps clear of the buttons, in its list drawer, its add provider dialog and its unsaved changes banner", async () => {
+    for (const width of widths) {
+      const page = await open(`${busy}/settings#/settings/providers`, width, 500);
+      await clear(page, `settings at ${width}px`);
+      if (width < 720) {
+        await page.locator("#open-nav").click();
+        await clear(page, `the settings list drawer at ${width}px`, "#side");
+        await page.keyboard.press("Escape");
+      }
+      await page.locator("#provider-add-open").click();
+      await page.locator("#add-provider[open]").waitFor();
+      await clear(page, `the add provider dialog at ${width}px`, "#add-provider");
+      await closeDialog(page, "add-provider");
+      await page.evaluate(() => {
+        document.getElementById("leave")!.hidden = false;
+        document.getElementById("leave-text")!.textContent = "You have unsaved changes to this section.";
+        document.body.style.minHeight = "4000px";
+        for (const el of [document.scrollingElement, document.getElementById("pane")]) if (el) el.scrollTop = 600;
+      });
+      await clear(page, `the unsaved changes banner at ${width}px`, "#leave");
+      await page.context().close();
+    }
+  });
 });

@@ -32,9 +32,9 @@ Then pick Deorbital in your app launcher. Picking it again while the window is o
 
 ## The window
 
-The window has no title and no bar. The page fills it, and three small buttons (minimize, maximize or restore, close) float over its top-right corner. They are drawn with your GTK theme's colors, a little see-through until you point at them, and the close button turns red. The page keeps its own top-right controls clear of them through the `--window-controls` CSS variable that the program sets on every page ([`src/controls.rs`](src/controls.rs)).
+The window has no title and no bar. The page fills it, and three small buttons (minimize, maximize or restore, close) float over its top-right corner. They use your GTK theme's colors, a little see-through until you point at them, and the close button turns red. The program tells every page how much room they take through two CSS variables, `--window-controls` and `--window-controls-h` ([`src/controls.js`](src/controls.js), sized in [`src/controls.rs`](src/controls.rs)), and the chat and settings pages keep their own controls, drawers and dialogs clear of that corner. Update the shell and the server together: an older server knows nothing of the variables, so its top-right button can sit under these.
 
-Without a title bar there is nothing to drag. Move the window the way your desktop does for any window (on Hyprland, `SUPER` and a left drag when it floats), and resize it from its edges. On Hyprland a tiled window needs neither.
+Without a title bar there is nothing to drag. Move the window the way your desktop does for any window (on Hyprland, `SUPER` and a left drag when it floats), and resize it from its edges. On Hyprland a tiled window needs neither. Hyprland ignores a client's request to minimize, so the minimize button does nothing there, as the title bar's did.
 
 ## Which server it opens
 

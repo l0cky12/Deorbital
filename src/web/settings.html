@@ -135,7 +135,7 @@
   .mark.icon { background: none; }
   .mark > img { width: 100%; height: 100%; object-fit: contain; }
   /* Add provider: a dialog over the list. The head and the buttons stay put, and only the fields scroll when the window is short. */
-  #add-provider { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  #add-provider { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px - 2 * var(--window-controls-h, 0px)); padding: 0; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
   #add-provider[open] { display: flex; flex-direction: column; }
   #add-provider::backdrop { background: var(--scrim); }
   .pf { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
@@ -207,7 +207,7 @@
   @container (max-width: 419.98px) { .themes { gap: 12px; padding: 12px; } .mini-main { padding: 8px 6px 6px; } .mini-side { padding: 6px 4px; } .mini-line.late { display: none; } }
   @media (prefers-reduced-motion: reduce) { .preview { transition: none; } }
 
-  .leave { position: sticky; top: 16px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; padding: 12px 16px; }
+  .leave { position: sticky; top: max(16px, var(--window-controls-h, 0px)); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; padding: 12px 16px; }
   .leave p { flex: 1 1 16rem; margin: 0; }
   .leave-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -266,7 +266,7 @@
   /* Under 720px the section list is the chat page's drawer, opened from a bar that names the page. */
   @media (max-width: 719.98px) {
     #app { grid-template-columns: minmax(0, 1fr); }
-    #side { position: fixed; z-index: 20; inset: 0 auto 0 0; width: min(var(--nav), 88vw); height: auto; visibility: hidden; transform: translateX(-100%);
+    #side { position: fixed; z-index: 20; inset: 0 auto 0 0; width: min(var(--nav), 88vw, 100vw - var(--window-controls, 0px)); height: auto; visibility: hidden; transform: translateX(-100%);
       border-right: 0; box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
     body.nav-open #side { visibility: visible; transform: none; transition: transform .2s ease; } /* visible at once, so the search can take focus */
     #scrim { position: fixed; z-index: 19; inset: 0; }
@@ -282,7 +282,7 @@
     .model-row { min-height: 44px; }
     .sec #provider-title { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
   }
-  @media (min-width: 720px) { #scrim { display: none; } }
+  @media (min-width: 720px) { #scrim { display: none; } .leave { margin-top: var(--window-controls-h, 0px); } } /* the banner starts below the desktop window's buttons */
   @media (prefers-reduced-motion: reduce) { #side, body.nav-open #side { transition: none; } }
 </style>
 </head>

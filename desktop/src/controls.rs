@@ -5,30 +5,44 @@
 use gtk::prelude::*;
 use tauri::WebviewWindow;
 
-/// Width the buttons take at the window's right edge, in CSS pixels. The page keeps its own top-right
-/// controls clear of it through `--window-controls` (see `page_script`).
-const RESERVED_WIDTH: u32 = 112;
+const BUTTON: u32 = 28;
+const GAP: u32 = 6;
+const MARGIN: u32 = 8;
 
-const STYLE: &str = "
-.deorbital-controls { margin: 8px 8px 0 0; }
-.deorbital-controls button {
-  min-width: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 999px;
+/// What the buttons take at the window's top-right corner, in CSS pixels, with 8 to spare. The page
+/// keeps its own controls clear of it through `--window-controls` and `--window-controls-h`.
+pub const RESERVED_WIDTH: u32 = 3 * BUTTON + 2 * GAP + MARGIN + 8;
+pub const RESERVED_HEIGHT: u32 = MARGIN + BUTTON + 8;
+
+fn style() -> String {
+    format!(
+        "
+.deorbital-controls {{ margin: {MARGIN}px {MARGIN}px 0 0; }}
+.deorbital-controls button {{
+  min-width: {BUTTON}px; min-height: {BUTTON}px; padding: 0; border: 0; border-radius: 999px;
   box-shadow: none; text-shadow: none;
   background-image: none; background-color: alpha(@theme_bg_color, 0.55);
   color: @theme_fg_color;
-}
-.deorbital-controls button:hover { background-color: alpha(@theme_bg_color, 0.92); }
-.deorbital-controls button:active { background-color: @theme_bg_color; }
-.deorbital-controls button.close:hover { background-color: #e5484d; color: #ffffff; }
-.deorbital-controls button:focus { box-shadow: inset 0 0 0 2px alpha(@theme_selected_bg_color, 0.9); }
-";
-
-/// Script that tells the page how much room the buttons take. It sets one CSS variable and nothing
-/// else; the page reads no state from the window and calls nothing.
-pub fn page_script() -> String {
-    format!(
-        "(() => {{ try {{ const sheet = new CSSStyleSheet(); sheet.replaceSync(':root {{ --window-controls: {RESERVED_WIDTH}px; }}'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; }} catch {{}} }})();"
+}}
+.deorbital-controls button:hover {{ background-color: alpha(@theme_bg_color, 0.92); }}
+.deorbital-controls button:active {{ background-color: @theme_bg_color; }}
+.deorbital-controls button.close:hover {{ background-color: #e5484d; color: #ffffff; }}
+.deorbital-controls button:focus {{ box-shadow: inset 0 0 0 2px alpha(@theme_selected_bg_color, 0.9); }}
+"
     )
+}
+
+/// The script (`controls.js`) that sets the two variables on every page.
+pub fn page_script() -> String {
+    include_str!("controls.js")
+        .replace("__WIDTH__", &RESERVED_WIDTH.to_string())
+        .replace("__HEIGHT__", &RESERVED_HEIGHT.to_string())
+}
+
+fn name(button: &gtk::Button, label: &str) {
+    if let Some(accessible) = button.accessible() {
+        gtk::atk::prelude::AtkObjectExt::set_name(&accessible, label);
+    }
 }
 
 fn button(icon: &str, label: &str) -> (gtk::Button, gtk::Image) {
@@ -38,9 +52,7 @@ fn button(icon: &str, label: &str) -> (gtk::Button, gtk::Image) {
     button.set_relief(gtk::ReliefStyle::None);
     button.set_focus_on_click(false);
     button.set_tooltip_text(Some(label));
-    if let Some(accessible) = button.accessible() {
-        gtk::atk::prelude::AtkObjectExt::set_name(&accessible, label);
-    }
+    name(&button, label);
     (button, image)
 }
 
@@ -57,7 +69,7 @@ pub fn install(window: &WebviewWindow) -> Result<(), String> {
 
     let provider = gtk::CssProvider::new();
     provider
-        .load_from_data(STYLE.as_bytes())
+        .load_from_data(style().as_bytes())
         .map_err(|e| e.to_string())?;
     if let Some(screen) = gtk::gdk::Screen::default() {
         gtk::StyleContext::add_provider_for_screen(
@@ -72,8 +84,10 @@ pub fn install(window: &WebviewWindow) -> Result<(), String> {
     let (close, _) = button("window-close-symbolic", "Close");
     close.style_context().add_class("close");
 
-    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, GAP as i32);
     controls.style_context().add_class("deorbital-controls");
+    // The buttons sit at the physical right edge, where the page reserves room, in every locale.
+    controls.set_direction(gtk::TextDirection::Ltr);
     controls.set_halign(gtk::Align::End);
     controls.set_valign(gtk::Align::Start);
     controls.pack_start(&minimize, false, false, 0);
@@ -101,16 +115,18 @@ pub fn install(window: &WebviewWindow) -> Result<(), String> {
     {
         let maximize = maximize.clone();
         gtk_window.connect_window_state_event(move |_, state| {
-            let (icon, label) = if state
-                .new_window_state()
-                .contains(gtk::gdk::WindowState::MAXIMIZED)
-            {
+            // A compositor that tiles reports a tiled window as maximized too: that is not a window to restore.
+            let flags = state.new_window_state();
+            let restorable = flags.contains(gtk::gdk::WindowState::MAXIMIZED)
+                && !flags.contains(gtk::gdk::WindowState::TILED);
+            let (icon, label) = if restorable {
                 ("window-restore-symbolic", "Restore")
             } else {
                 ("window-maximize-symbolic", "Maximize")
             };
             maximize_icon.set_from_icon_name(Some(icon), gtk::IconSize::Menu);
             maximize.set_tooltip_text(Some(label));
+            name(&maximize, label);
             gtk::glib::Propagation::Proceed
         });
     }
@@ -122,8 +138,28 @@ pub fn install(window: &WebviewWindow) -> Result<(), String> {
     gtk_window.remove(&vbox);
     overlay.add(&page);
     overlay.add_overlay(&controls);
-    overlay.set_overlay_pass_through(&controls, true);
     gtk_window.add(&overlay);
     overlay.show_all();
+    // Moving the page out of its box dropped the keyboard focus it took when the window was built.
+    page.grab_focus();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_script_sets_both_variables_to_the_reserved_size() {
+        let script = page_script();
+        assert!(!script.contains("__"), "every placeholder is filled");
+        assert!(script.contains(&format!("--window-controls: {RESERVED_WIDTH}px")));
+        assert!(script.contains(&format!("--window-controls-h: {RESERVED_HEIGHT}px")));
+    }
+
+    #[test]
+    fn the_reserved_size_holds_the_three_buttons_and_their_margin() {
+        assert!(RESERVED_WIDTH >= 3 * BUTTON + 2 * GAP + MARGIN);
+        assert!(RESERVED_HEIGHT >= MARGIN + BUTTON);
+    }
 }
