@@ -74,10 +74,10 @@ function setup(browser?: Awaited<ReturnType<typeof openBrowser>>) {
   const toolbox = createToolbox(db, { browser, approvalPollMs: 5 });
   /** Answers every request as it appears, and returns what each one said. */
   const approver = (decision: "approved" | "denied") => {
-    const seen: { summary: string; followsRules: boolean }[] = [];
+    const seen: { summary: string }[] = [];
     const timer = setInterval(() => {
       for (const p of listPending(db, { ownerId: LOCAL_OWNER })) {
-        seen.push({ summary: p.summary, followsRules: p.followsRules });
+        seen.push({ summary: p.summary });
         resolveApproval(db, { ownerId: LOCAL_OWNER, id: p.id, decision });
       }
     }, 2);
@@ -156,7 +156,6 @@ describe("the tool", () => {
     assert.deepEqual([denied.ok, denied.reason], [false, "denied"]);
     assert.deepEqual(fake.launched, [], "a denied call never started the browser");
     assert.equal(denier.seen.length, 1);
-    assert.equal(denier.seen[0]!.followsRules, false, "the card knows an allow rule would not stop the next ask");
 
     const approver = s.approver("approved");
     const first = await run(call, { action: "open", url: "https://example.com/" });

@@ -254,12 +254,11 @@ export class BrowserRuntime {
     );
   }
 
-  /** The `browser` tool for one bot. It declares `alwaysAsk`: a rule that allows a tool never skips its approval. */
+  /** The `browser` tool for one bot. It declares `risk: "shell"`, so no rule that allows a tool skips its approval. */
   tool(botId: string) {
     const snapshot = async (page: PageLike, action: string): Promise<Done> => ({ ok: true, action, url: page.url(), title: await page.title().catch(() => "") });
     return {
-      risk: "irreversible" as const,
-      alwaysAsk: true,
+      risk: "shell" as const,
       untrusted: true,
       prepare: (raw: unknown): Invalid | { ok: true; summary: string; run(): Promise<Done | Failure> } => {
         const args = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
