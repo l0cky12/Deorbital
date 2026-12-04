@@ -16,7 +16,7 @@ export type WorkerDeps = {
  * Runs the jobs on the queue. Every tick, each bot that is free starts its oldest queued job, and the bot
  * answers the job's prompt in a chat of its own. Handed-over jobs are left to the bot that asked for them.
  *
- * - A job runs like a chat message (`chat.send`), so the bot's daily cap and provider fallback apply.
+ * - A job runs like a chat message (`chat.send`), so provider fallback applies.
  * - Its tool calls are approved as the job's stored `source` says: a scheduled job follows the bot's rules,
  *   and any other source asks for every tool. The prompt has no say.
  * - A job's chat is opened and linked to it in one step. A job run again after a restart answers the message

@@ -6,14 +6,14 @@ import type { Providers } from "../providers/providers.ts";
 import { spentBefore, type ToolSet } from "../providers/types.ts";
 import type { Queue } from "../queue/queue.ts";
 import { sleep } from "../tools/sleep.ts";
-import { CapReached, enforceCap, recordUsage } from "../usage/usage.ts";
+import { recordUsage } from "../usage/usage.ts";
 import type { Vault } from "../vault/vault.ts";
 
 export const MAX_SUMMARY_CHARS = 2000;
 const DEFAULT_POLL_MS = 200;
 const DEFAULT_WAIT_MS = 10 * 60_000;
 
-export type HandoffErrorCode = "not_found" | "self" | "capped" | "busy" | "empty_reply" | "failed" | "cancelled";
+export type HandoffErrorCode = "not_found" | "self" | "busy" | "empty_reply" | "failed" | "cancelled";
 
 /** An expected failure. The message is safe to show the bot that asked. */
 export class HandoffError extends Error {
@@ -49,7 +49,7 @@ const framed = (from: string, task: string): string =>
  * - The task is a job on the helper's line in the ordinary queue, so a busy helper finishes what it has first.
  * - The helper starts clean: its own instructions and the task, with no chat history and nothing the asker
  *   knows. Its transcript is not kept. Only the summary goes back.
- * - The helper's usage counts against its own daily cap.
+ * - The helper's usage is recorded against the helper.
  */
 export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
   const pollMs = opts.pollMs ?? DEFAULT_POLL_MS;
@@ -58,14 +58,6 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
   /** Only OpenRouter bots can help: the CLI drivers ignore the restricted tool set and run under their own permissions. */
   const canHelp = (owner: OwnerId, bot: Bot): boolean => opts.vault.get(owner, bot.selection.providerId)?.kind === "openrouter";
   const helpers = (owner: OwnerId, from: Pick<Bot, "id">): Bot[] => opts.bots.list(owner).filter((b) => b.id !== from.id && canHelp(owner, b));
-
-  function checkCap(owner: OwnerId, helper: Bot, jobId?: number): void {
-    try {
-      enforceCap(db, owner, helper, { jobId });
-    } catch (err) {
-      throw err instanceof CapReached ? new HandoffError("capped", err.message) : err;
-    }
-  }
 
   return {
     /** The bots `from` may hand a task to: the owner's other OpenRouter bots. */
@@ -76,7 +68,6 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
       if (!named) throw new HandoffError("not_found", "that bot no longer exists");
       if (named.id === from.id) throw new HandoffError("self", "you cannot hand a task to yourself");
       if (!canHelp(owner, named)) throw new HandoffError("not_found", `${named.name} cannot take handed-over tasks`);
-      checkCap(owner, named);
 
       const job = opts.queue.enqueue({ ownerId: owner, botId: named.id, prompt: task, source: "handoff", delegatedBy: from.id });
       const cancelled = (): HandoffError => new HandoffError("cancelled", "the handoff was cancelled before the helper finished");
@@ -102,19 +93,12 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
           }
         }
 
-        // The helper may have been edited, capped or deleted while the task waited.
+        // The helper may have been edited or deleted while the task waited.
         const helper = opts.bots.list(owner).find((b) => b.id === named.id);
         if (!helper || !canHelp(owner, helper)) {
           end({ status: "failed", error: "the helper is no longer available" });
           throw new HandoffError("not_found", `${named.name} is no longer available`);
         }
-        try {
-          checkCap(owner, helper, job.id);
-        } catch (err) {
-          if (err instanceof HandoffError) end({ status: "failed", error: err.message });
-          throw err;
-        }
-
         const reply = await opts.providers.run(owner, helper.selection, {
           prompt: buildPrompt(helper.instructions, [], framed(from.name, task)),
           cwd: helper.workspacePath,

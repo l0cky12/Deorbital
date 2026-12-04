@@ -26,7 +26,6 @@ import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 
 const KEY_MARKER = "sk-or-v1-SECRET-KEY-MARKER-0123456789abcdef";
 
@@ -292,7 +291,6 @@ async function serve(a: Install): Promise<string> {
     settings: createSettingsApi({ vault: a.vault, bots: a.bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler }),
     approvals: createApprovalsApi({ db: a.db, bots: a.bots, key: Buffer.alloc(32) }),
-    usage: createUsageApi({ db: a.db, bots: a.bots }),
     search: createSearch(a.db),
     memories: createMemoriesApi({ memories: createMemories(a.db), bots: a.bots }),
     aboutMe: createAboutMe(a.db),

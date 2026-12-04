@@ -27,7 +27,6 @@ import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 
 const PASSWORD = "correct horse battery";
 
@@ -57,7 +56,6 @@ export async function startLinkServer() {
     schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
     approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
-    usage: createUsageApi({ db, bots }),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
     aboutMe: createAboutMe(db),
     devices: createDevicesApi({ devices, link, secrets: { names: () => [], set() {}, remove: () => false } }),

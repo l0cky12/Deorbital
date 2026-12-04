@@ -17,7 +17,7 @@ labels: bug
 
 ## Area
 
-<!-- Keep one: Chat and bots / Providers and models / Schedules, watches, and webhooks / Approvals / Skills and MCP tools / Memory / Handoff between bots / Computer use and the laptop client / Settings, sign-in, and usage / Other -->
+<!-- Keep one: Chat and bots / Providers and models / Schedules, watches, and webhooks / Approvals / Skills and MCP tools / Memory / Handoff between bots / Computer use and the laptop client / Settings and sign-in / Other -->
 
 ## Provider
 

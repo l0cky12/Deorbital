@@ -30,7 +30,6 @@
   .update[hidden] { display: none; }
   .update .i { color: var(--accent); }
   .update:not([hidden]) + .side-foot { margin-top: 8px; }
-  .usage { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; }
   .brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 4px; }
   .brand .i { width: 24px; height: 24px; }
 
@@ -142,7 +141,7 @@
 
   /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
   .sec h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
-  .card-label, .group-label, .help, .card-note, .status, .field-error, .back, .usage, .badge, .row-meta, #nav-none, .empty-note, .count { font-size: 13px; line-height: 20px; }
+  .card-label, .group-label, .help, .card-note, .status, .field-error, .back, .badge, .row-meta, #nav-none, .empty-note, .count { font-size: 13px; line-height: 20px; }
   .card-label { font-weight: 600; }
   .bar-title, .brand, .primary { font-weight: 600; }
   .nav-row[aria-current="page"] { font-weight: 600; }
@@ -153,8 +152,8 @@
      focus, and the unsaved-changes bar that waits on the person. Muted text never sits on a fill. */
   #side, #pane, .bar { background: var(--bg); }
   #pane { border-left: 1px solid var(--line); }
-  .back, .usage, .group-label, .intro, .help, .card-label, .card-note, .status, .row-meta, #nav-none, .empty-note, .count, .find > .i, .nav-row .i, #nav-clear, .select > .i,
-  .nav-row, .nav-row[aria-current="page"] .i, .back:hover, .usage:hover, #nav-clear:hover { color: var(--text); }
+  .back, .group-label, .intro, .help, .card-label, .card-note, .status, .row-meta, #nav-none, .empty-note, .count, .find > .i, .nav-row .i, #nav-clear, .select > .i,
+  .nav-row, .nav-row[aria-current="page"] .i, .back:hover, #nav-clear:hover { color: var(--text); }
   .empty-note.error { color: var(--error-text); }
   [aria-invalid="true"] { border-color: var(--error-text); }
   [aria-invalid="true"]:focus-visible { outline-color: var(--error-text); }
@@ -186,10 +185,10 @@
   .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); border-color: transparent; }
   .primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 72%, var(--text)); }
   .primary:disabled { background: var(--tint); color: var(--muted); opacity: 1; }
-  .quiet, .danger, .nav-row, .back, .usage, .icon-btn { border: 0; border-radius: 8px; background: transparent; text-decoration: none; cursor: pointer; }
+  .quiet, .danger, .nav-row, .back, .icon-btn { border: 0; border-radius: 8px; background: transparent; text-decoration: none; cursor: pointer; }
   .quiet { color: var(--text); }
-  :is(.quiet, .danger, .nav-row, .back, .usage, .icon-btn):hover:not(:disabled):not([aria-current="page"]) { background: var(--hover); }
-  :is(.quiet, .danger, .nav-row, .back, .usage, .icon-btn):active:not(:disabled) { background: var(--tint); }
+  :is(.quiet, .danger, .nav-row, .back, .icon-btn):hover:not(:disabled):not([aria-current="page"]) { background: var(--hover); }
+  :is(.quiet, .danger, .nav-row, .back, .icon-btn):active:not(:disabled) { background: var(--tint); }
   body:has(#leave:not([hidden])) .nav-row:not([aria-current="page"]) { background: transparent; } /* the bar names where the click goes */
   .icon-btn { display: inline-grid; place-items: center; flex: none; width: 40px; min-height: 40px; padding: 0; color: var(--text); }
   .badge { display: inline-block; padding: 0 8px; border-radius: 4px; white-space: nowrap; }
@@ -207,7 +206,7 @@
     .leave { top: 64px; }
     .sec h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .sec .intro { margin-top: 0; }
-    .nav-row, .back, .usage, .update { min-height: 44px; }
+    .nav-row, .back, .update { min-height: 44px; }
     button, .btn, input:not([type="checkbox"]), .select > select { min-height: 44px; }
     #provider-search, #model-search { height: 44px; }
     .prov-row, .model-row { min-height: 56px; }
@@ -226,7 +225,6 @@
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
   <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-2.8-2.2-5-5-5"/><circle cx="12" cy="12" r="1.5"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
-  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M9 16v-5M14 16V7M19 16v-3"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
@@ -261,7 +259,6 @@
   <a id="update" class="update" href="#" target="_blank" rel="noopener noreferrer" hidden><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><span id="update-text">New version available</span></a>
   <div class="side-foot">
     <span class="brand"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>Deorbital</span>
-    <a class="usage" href="/usage"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>Usage</a>
   </div>
 </nav>
 <div id="scrim" hidden></div>

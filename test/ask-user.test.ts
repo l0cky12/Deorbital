@@ -21,7 +21,6 @@ import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
-import { createUsageApi } from "../src/web/usage.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
@@ -86,7 +85,6 @@ async function serve(providersBase = "http://127.0.0.1:1", owner: OwnerId = LOCA
       schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
       approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
       memories: createMemoriesApi({ memories: createMemories(db), bots }),
-      usage: createUsageApi({ db, bots }),
       search: createSearch(db),
       aboutMe: createAboutMe(db),
       assets: {},

@@ -53,12 +53,15 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .icon-btn.bot-more { position: absolute; top: calc(50% - 16px); right: 4px; width: 32px; min-height: 32px; }
   #bots .none { margin: 16px 0 0; padding: 0 8px; }
   #bots > .quiet-link { margin-top: 16px; }
-  .side-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 4px 0; border-top: 1px solid transparent; }
+  /* The footer: the name opens Settings, and the marketplace waits beside it. */
+  .side-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 0 0; border-top: 1px solid transparent; }
   .side-top { border-bottom: 1px solid transparent; padding-bottom: 4px; } /* with the list's 3px, the same 8px as before */
   #sidebar[data-more-below] .side-foot { border-top-color: var(--line); } /* the list runs on under it */
   #sidebar[data-more-above] .side-top { border-bottom-color: var(--line); }
-  .side-foot .icon-btn { color: var(--muted); }
-  .side-foot .brand { flex: 1; min-width: 0; padding: 0 4px; }
+  .side-foot .icon-btn { width: 40px; min-height: 40px; color: var(--muted); }
+  .brand-link { flex: 1; min-width: 0; min-height: 40px; padding: 0 8px; border-radius: 12px; color: var(--text); text-decoration: none; }
+  .brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brand-link .i.go { width: 16px; height: 16px; margin-left: -4px; color: var(--muted); transition: translate .15s ease-out, color .15s ease-out; }
 
   /* The open chat's title is the way to the bot's other chats. */
   .head-avatar { flex: none; display: grid; }
@@ -251,6 +254,12 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   :is(.quiet-link, .tool, .round):hover:not(:disabled), .menu > button:hover small, .note.go:hover small,
   #results li[aria-selected="true"] small { color: var(--text); }
   .icon-btn { display: inline-grid; place-items: center; flex: none; width: 32px; min-height: 32px; padding: 0; }
+  .brand-link:hover { background: var(--hover); }
+  .brand-link:active { background: var(--tint); }
+  .brand-link:is(:hover, :focus-visible) .go { color: var(--text); translate: 2px 0; }
+  /* Shown before it works: no fill on hover or press, and dimmed like a disabled control. Its title says why. */
+  .side-foot .soon { cursor: default; opacity: .6; }
+  .side-foot .soon:is(:hover, :active) { background: transparent; color: var(--muted); }
 
   /* Rows: the open or pressed bot gets the tint, a hovered one (its "…" included) the lighter fill. The badge's
      ring and the "…" take the row's colour as a solid, so they hide what is under them. */
@@ -385,7 +394,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   }
   @media (prefers-reduced-motion: reduce) {
     .sk, .msg.pending .body::after { animation: none; }
-    #sidebar, #memory::before { transition: none; }
+    #sidebar, #memory::before, .brand-link .go { transition: none; }
   }
   /* The bot form: one dialog for a new bot. Rows stack, name over control, so the 520px dialog never needs a second layout. */
   #bot-form { flex: 1 1 auto; }
@@ -469,7 +478,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (prefers-reduced-motion: reduce) { #bot-panel, body.panel-open #bot-panel { transition: none; } }
   /* A finger needs 44px. Last, so it wins over every size above. */
   @media (pointer: coarse) {
-    .icon-btn { width: 44px; min-height: 44px; }
+    .icon-btn, .side-foot .icon-btn { width: 44px; min-height: 44px; }
+    .brand-link { min-height: 44px; }
     .icon-btn.bot-more { top: calc(50% - 22px); right: 4px; width: 44px; min-height: 44px; }
     .bot-row .bot-open { padding-right: 56px; }
     .menu > button, .menu > a { min-height: 44px; }
@@ -495,8 +505,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
-  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M9 16v-5M14 16V7M19 16v-3"/></symbol>
-  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M20 7h-9M14 17H4"/><circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 4h16l1 5H3zM3 9a3 3 0 0 0 6 0M9 9a3 3 0 0 0 6 0M15 9a3 3 0 0 0 6 0M5 12v8h14v-8M10 20v-4h4v4"/></symbol>
   <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-2.8-2.2-5-5-5"/><circle cx="12" cy="12" r="1.5"/></symbol>
 </svg>
 
@@ -515,9 +525,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
       </div>
     </nav>
     <div class="side-foot">
-      <span class="brand"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>Deorbital</span>
-      <a class="icon-btn round" href="/usage" aria-label="Usage" title="Usage"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg></a>
-      <a class="icon-btn round" href="/settings" aria-label="Settings" title="Settings"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></a>
+      <a class="brand brand-link" href="/settings" aria-label="Deorbital settings" title="Settings"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg><span class="brand-name">Deorbital</span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></a>
+      <button id="marketplace" class="icon-btn round soon" type="button" aria-disabled="true" aria-label="Marketplace, coming soon" title="Marketplace, coming soon"><svg class="i" aria-hidden="true"><use href="#i-store"/></svg></button>
     </div>
   </aside>
   <div id="scrim" hidden></div>
@@ -1910,7 +1919,7 @@ function syncPanelComputerNotes() {
   $("panel-computer-steps-help").textContent = cli ? "Each step is one action the tool asks for." : "Each step is one call to the model.";
   $("panel-computer-spend-help").textContent = cli
     ? cli.tool + " reports no cost per step, so this limit is not checked. Steps and time are, and the activity log shows each run's steps and time."
-    : "Checked before every step, together with the bot's daily cap.";
+    : "Checked before every step.";
 }
 /** Shows the open bot's laptop limits as the server has them, or hides the rows when the bot does not have the computer tool. */
 function fillPanelComputer(bot) {
