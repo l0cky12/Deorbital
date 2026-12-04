@@ -1,14 +1,19 @@
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 import { isAbsolute, relative, resolve } from "node:path";
+import { startGuardProxy, type GuardProxy } from "./browser-proxy.ts";
 import { isNonPublicAddress } from "./public-net.ts";
 
 export const BROWSER = "browser";
 
-/** What `read` returns at most, in characters. */
-export const MAX_READ_CHARS = 20_000;
+/** What `read` returns of the page text at most, in bytes. */
+export const MAX_READ_BYTES = 20_000;
+const MAX_TITLE_CHARS = 200;
+/** One call, start to finish: a navigation, then the title. No page makes a call run longer. */
+const CALL_DEADLINE_MS = 45_000;
+const DNS_DEADLINE_MS = 5_000;
 const NAVIGATION_TIMEOUT_MS = 30_000;
 const ACTION_TIMEOUT_MS = 10_000;
 const DEFAULT_IDLE_MS = 5 * 60_000;
@@ -23,7 +28,7 @@ export type PageLike = {
   getByText(text: string): { first(): { click(options: { timeout: number }): Promise<void> } };
   fill(selector: string, text: string, options: { timeout: number }): Promise<void>;
   getAttribute(selector: string, name: string, options: { timeout: number }): Promise<string | null>;
-  innerText(selector: string, options: { timeout: number }): Promise<string>;
+  evaluate(pageFunction: (max: number) => string, arg: number): Promise<string>;
   title(): Promise<string>;
   url(): string;
   close(): Promise<void>;
@@ -33,17 +38,16 @@ export type PageLike = {
 export type ContextLike = {
   pages(): PageLike[];
   newPage(): Promise<PageLike>;
-  route(
-    url: string,
-    handler: (route: { request(): { url(): string }; continue(): Promise<void>; abort(code: string): Promise<void> }) => Promise<void> | void,
-  ): Promise<unknown>;
   on(event: "page", listener: (page: PageLike) => void): unknown;
   on(event: "close", listener: () => void): unknown;
   close(): Promise<void>;
 };
 export type Engine = {
   executablePath(): string;
-  launchPersistentContext(profileDir: string, options: { headless: true; acceptDownloads: false; timeout: number }): Promise<ContextLike>;
+  launchPersistentContext(
+    profileDir: string,
+    options: { headless: true; acceptDownloads: false; chromiumSandbox: true; timeout: number; proxy?: { server: string } },
+  ): Promise<ContextLike>;
 };
 
 export type BrowserOptions = {
@@ -51,6 +55,8 @@ export type BrowserOptions = {
   profilesRoot: string;
   /** Lets pages and the addresses they load come from private networks. Default: public addresses only. */
   allowPrivateNetworks?: boolean;
+  /** Which addresses a page may not reach when private ones are not allowed. Default: every private, loopback and link-local address. */
+  blockAddress?: (address: string) => boolean;
   /** How long a bot's browser stays open with nothing to do. Default 5 minutes. */
   idleMs?: number;
   /** Loads Playwright. Default: `import("playwright")`. Returns nothing when it is not installed. */
@@ -58,7 +64,7 @@ export type BrowserOptions = {
 };
 
 type Invalid = { ok: false; reason: "invalid_input"; message: string };
-type Failure = { ok: false; reason: "invalid_input" | "blocked_address" | "timeout" | "browser_unavailable" | "action_failed"; message: string };
+type Failure = { ok: false; reason: "invalid_input" | "blocked_address" | "page_changed" | "timeout" | "browser_unavailable" | "action_failed"; message: string };
 type Done = { ok: true; action: string; url: string; title: string; text?: string; truncated?: boolean };
 
 const invalid = (message: string): Invalid => ({ ok: false, reason: "invalid_input", message });
@@ -93,6 +99,22 @@ function field(value: unknown, what: string): string | Invalid {
   return value;
 }
 
+/** Rejects when `work` runs past `ms`, so a step Playwright gives no timeout of its own cannot hold a call forever. */
+function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(`took longer than ${ms / 1000} seconds`), { name: "TimeoutError" })), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/** At most `max` bytes of `text`, cut on a whole character. */
+function capBytes(text: string, max: number): { text: string; truncated: boolean } {
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.length <= max) return { text, truncated: false };
+  return { text: bytes.subarray(0, max).toString("utf8").replace(/\uFFFD+$/, ""), truncated: true };
+}
+
 /** One line of what went wrong, with none of Playwright's call log. */
 function failed(err: unknown): Failure {
   const first = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.trim();
@@ -117,6 +139,10 @@ export class BrowserRuntime {
   readonly #engine: Engine;
   readonly #root: string;
   readonly #allowPrivate: boolean;
+  readonly #blockAddress: (address: string) => boolean;
+  #proxy?: Promise<GuardProxy>;
+  /** Browsers still starting, so `close` can wait for them. */
+  readonly #starting = new Set<Promise<unknown>>();
   readonly #idleMs: number;
   readonly #sessions = new Map<string, Session>();
   /** One call at a time per bot: they share one tab. */
@@ -124,18 +150,21 @@ export class BrowserRuntime {
   /** A browser that is shutting down still holds its profile folder, so the next one for that bot waits for it. */
   readonly #closing = new Map<string, Promise<void>>();
   #closed = false;
+  /** Set when Chromium cannot start here at all (no binary, no sandbox), so the tool stops being offered. */
+  #broken = false;
 
   constructor(engine: Engine, opts: BrowserOptions) {
     if (!isAbsolute(opts.profilesRoot)) throw new Error("profilesRoot must be an absolute path");
     this.#engine = engine;
     this.#root = resolve(opts.profilesRoot);
     this.#allowPrivate = opts.allowPrivateNetworks === true;
+    this.#blockAddress = opts.blockAddress ?? isNonPublicAddress;
     this.#idleMs = opts.idleMs ?? DEFAULT_IDLE_MS;
   }
 
-  /** Always true for a runtime that exists: `openBrowser` returns nothing when there is no engine. */
+  /** False once the app is stopping, or once Chromium has failed to start for a reason that will not go away. */
   available(): boolean {
-    return !this.#closed;
+    return !this.#closed && !this.#broken;
   }
 
   /** The folder holding one bot's cookies and storage. Throws for an id that is not a plain name, so it can never leave `profilesRoot`. */
@@ -152,31 +181,59 @@ export class BrowserRuntime {
     if (url.protocol !== "http:" && url.protocol !== "https:") return false;
     if (this.#allowPrivate) return true;
     const host = url.hostname.replace(/^\[|\]$/g, "");
-    if (net.isIP(host)) return !isNonPublicAddress(host);
+    if (net.isIP(host)) return !this.#blockAddress(host);
     try {
-      const found = await lookup(host, { all: true });
-      return !found.some((a) => isNonPublicAddress(a.address));
-    } catch {
-      return true; // a name that does not resolve fails in the browser on its own
+      const found = await within(lookup(host, { all: true }), DNS_DEADLINE_MS);
+      return !found.some((a) => this.#blockAddress(a.address));
+    } catch (err) {
+      return (err as { code?: unknown }).code === "ENOTFOUND"; // a name that does not exist fails in the browser on its own
     }
   }
 
-  async #start(botId: string): Promise<Session> {
+  /** The proxy every request goes through when private addresses are not allowed. Started with the first browser. */
+  #guard(): Promise<GuardProxy> {
+    this.#proxy ??= startGuardProxy(this.#blockAddress);
+    return this.#proxy;
+  }
+
+  /** A profile folder is ours alone: refuse one that is, or sits behind, a link. */
+  async #assertPlainFolder(dir: string): Promise<void> {
+    for (const path of [this.#root, dir]) {
+      if ((await lstat(path)).isSymbolicLink()) throw new Error("a profile folder must not be a symbolic link");
+    }
+  }
+
+  #start(botId: string): Promise<Session> {
+    const starting = this.#launch(botId);
+    this.#starting.add(starting);
+    void starting.then(
+      () => this.#starting.delete(starting),
+      () => this.#starting.delete(starting),
+    );
+    return starting;
+  }
+
+  async #launch(botId: string): Promise<Session> {
     const dir = this.profileDir(botId);
     await this.#closing.get(botId);
     await mkdir(dir, { recursive: true });
-    const context = await this.#engine.launchPersistentContext(dir, { headless: true, acceptDownloads: false, timeout: NAVIGATION_TIMEOUT_MS });
+    await this.#assertPlainFolder(dir);
+    const proxy = this.#allowPrivate ? undefined : await this.#guard();
+    let context: ContextLike;
     try {
-      // Every request the page makes, redirects and images included, passes the same check as the address the bot gave.
-      await context.route("**/*", async (route) => {
-        let allowed = false;
-        try {
-          allowed = await this.#mayLoad(new URL(route.request().url()));
-        } catch {
-          allowed = false;
-        }
-        await (allowed ? route.continue() : route.abort("blockedbyclient"));
+      context = await this.#engine.launchPersistentContext(dir, {
+        headless: true,
+        acceptDownloads: false,
+        chromiumSandbox: true,
+        timeout: NAVIGATION_TIMEOUT_MS,
+        ...(proxy ? { proxy: { server: proxy.url } } : {}),
       });
+    } catch (err) {
+      if (/Executable doesn't exist|sandbox/i.test(err instanceof Error ? err.message : "")) this.#broken = true;
+      throw err;
+    }
+    try {
+      if (this.#closed) throw new Error("the browser is shutting down");
       const page = context.pages()[0] ?? (await context.newPage());
       page.setDefaultTimeout(ACTION_TIMEOUT_MS);
       page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
@@ -229,7 +286,7 @@ export class BrowserRuntime {
   }
 
   /** Runs `work` on the bot's tab, one call at a time per bot, starting the browser when it is not open. */
-  #use(botId: string, work: (page: PageLike) => Promise<Done>): Promise<Done | Failure> {
+  #use(botId: string, work: (page: PageLike) => Promise<Done | Failure>): Promise<Done | Failure> {
     const run = async (): Promise<Done | Failure> => {
       if (this.#closed) return { ok: false, reason: "browser_unavailable", message: "the browser is shutting down" };
       let session = this.#sessions.get(botId);
@@ -241,7 +298,7 @@ export class BrowserRuntime {
       }
       this.#stopIdleTimer(session);
       try {
-        return await work(session.page);
+        return await within(work(session.page), CALL_DEADLINE_MS);
       } catch (err) {
         return failed(err);
       } finally {
@@ -256,22 +313,45 @@ export class BrowserRuntime {
     return next;
   }
 
-  /** Closes every bot's browser. Later calls are refused. */
+  /** Closes every bot's browser, those still starting or already closing included, then the proxy. Later calls are refused. */
   async close(): Promise<void> {
     this.#closed = true;
+    await Promise.allSettled([...this.#starting]);
     const open = [...this.#sessions.values()];
     this.#sessions.clear();
-    await Promise.all(
-      open.map((s) => {
+    await Promise.all([
+      ...open.map((s) => {
         this.#stopIdleTimer(s);
         return s.context.close().catch(() => {});
       }),
-    );
+      ...this.#closing.values(),
+    ]);
+    await (await this.#proxy?.catch(() => undefined))?.close();
   }
 
   /** The `browser` tool for one bot. It declares `risk: "shell"`, so no rule that allows a tool skips its approval. */
   tool(botId: string) {
-    const snapshot = async (page: PageLike, action: string): Promise<Done> => ({ ok: true, action, url: page.url(), title: await page.title().catch(() => "") });
+    const snapshot = async (page: PageLike, action: string): Promise<Done> => ({
+      ok: true,
+      action,
+      url: shorten(page.url(), MAX_URL_LENGTH),
+      title: (await page.title().catch(() => "")).slice(0, MAX_TITLE_CHARS),
+    });
+    /**
+     * An action on the page that is open. The card names the page, and the action refuses to run if the tab moved to another
+     * while the card waited, since the selector would then mean something else.
+     */
+    const onThisPage = (action: string): { where: string; run(act: (page: PageLike) => Promise<Done | Failure>): Promise<Done | Failure> } => {
+      const at = this.#sessions.get(botId)?.page.url() ?? "about:blank";
+      return {
+        where: at === "about:blank" ? "no page open" : shorten(at, 120),
+        run: (act) =>
+          this.#use(botId, async (page) => {
+            if (page.url() !== at) return { ok: false, reason: "page_changed", message: "the page changed while your owner was deciding, so nothing was done. Read it again and ask again."};
+            return act(page);
+          }),
+      };
+    };
     return {
       risk: "shell" as const,
       untrusted: true,
@@ -297,11 +377,12 @@ export class BrowserRuntime {
             const hasSelector = args.selector !== undefined;
             const target = field(hasSelector ? args.selector : args.text, hasSelector ? "selector" : "text");
             if (typeof target !== "string") return hasSelector || args.text !== undefined ? target : invalid("click needs a selector or text");
+            const here = onThisPage("click");
             return {
               ok: true,
-              summary: `Click ${hasSelector ? "the element" : "the text"} ${JSON.stringify(shorten(target, 80))} in the browser`,
+              summary: `Click ${hasSelector ? "the element" : "the text"} ${JSON.stringify(shorten(target, 80))} on ${here.where}`,
               run: () =>
-                this.#use(botId, async (page) => {
+                here.run(async (page) => {
                   if (hasSelector) await page.click(target, { timeout: ACTION_TIMEOUT_MS });
                   else await page.getByText(target).first().click({ timeout: ACTION_TIMEOUT_MS });
                   return snapshot(page, "click");
@@ -314,26 +395,30 @@ export class BrowserRuntime {
             if (typeof args.text !== "string" || args.text.length > MAX_FIELD_CHARS) return invalid(`text must be text of at most ${MAX_FIELD_CHARS} characters`);
             const text = args.text;
             const shown = (await this.#hidesText(botId, selector)) ? `${text.length} hidden characters` : JSON.stringify(shorten(text, 60));
+            const here = onThisPage("type");
             return {
               ok: true,
-              summary: `Type ${shown} into ${JSON.stringify(shorten(selector, 80))} in the browser`,
+              summary: `Type ${shown} into ${JSON.stringify(shorten(selector, 80))} on ${here.where}`,
               run: () =>
-                this.#use(botId, async (page) => {
+                here.run(async (page) => {
                   await page.fill(selector, text, { timeout: ACTION_TIMEOUT_MS });
                   return snapshot(page, "type");
                 }),
             };
           }
-          case "read":
+          case "read": {
+            const here = onThisPage("read");
             return {
               ok: true,
-              summary: "Read the page open in the browser",
+              summary: `Read ${here.where}`,
               run: () =>
-                this.#use(botId, async (page) => {
-                  const full = await page.innerText("body", { timeout: ACTION_TIMEOUT_MS });
-                  return { ...(await snapshot(page, "read")), text: full.slice(0, MAX_READ_CHARS), truncated: full.length > MAX_READ_CHARS };
+                here.run(async (page) => {
+                  // The page cuts its own text first, so a huge page never crosses to Node whole. One character over the cap is enough to know it was cut.
+                  const text = capBytes(await page.evaluate((max) => (document.body?.innerText ?? "").slice(0, max), MAX_READ_BYTES + 1), MAX_READ_BYTES);
+                  return { ...(await snapshot(page, "read")), ...text };
                 }),
             };
+          }
           default:
             return invalid("action must be open, click, type or read");
         }
@@ -343,7 +428,7 @@ export class BrowserRuntime {
 }
 
 export const BROWSER_SPEC = {
-  description: `Use a real web browser, which runs scripts and keeps its own cookies and sign-ins, one tab at a time. open loads a page. click presses an element, by a CSS selector or by the text it shows. type fills a field found by selector. read returns the title, address and visible text of the page, up to ${MAX_READ_CHARS} characters. Only http and https addresses. Your owner approves every call.`,
+  description: `Use a real web browser, which runs scripts and keeps its own cookies and sign-ins, one tab at a time. open loads a page. click presses an element, by a CSS selector or by the text it shows. type fills a field found by selector. read returns the title, address and visible text of the page, up to 20 KB. If the page changes while your owner decides, the call does nothing and you read again. Only http and https addresses. Your owner approves every call.`,
   parameters: {
     type: "object",
     properties: {

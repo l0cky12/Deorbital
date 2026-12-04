@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { listActivity } from "../src/activity/log.ts";
 import { getApproval, listPending, resolveApproval, setRule } from "../src/approvals/approvals.ts";
 import { createBots } from "../src/bots/bots.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
-import { MAX_READ_CHARS, openBrowser, type ContextLike, type Engine, type PageLike } from "../src/tools/browser.ts";
+import { MAX_READ_BYTES, openBrowser, type ContextLike, type Engine, type PageLike } from "../src/tools/browser.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
@@ -23,13 +24,13 @@ afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 
 /** A browser that records what it was asked and shows a page with `body` as its text. */
 function fakeEngine(body = "Hello from a page", closeMs = 0) {
-  const launched: { dir: string; closed: boolean }[] = [];
+  const launched: { dir: string; closed: boolean; options: unknown }[] = [];
   const goto: string[] = [];
   const events: string[] = [];
   const engine: Engine = {
     executablePath: () => "/nowhere",
-    async launchPersistentContext(dir) {
-      const entry = { dir, closed: false };
+    async launchPersistentContext(dir, options) {
+      const entry = { dir, closed: false, options };
       launched.push(entry);
       events.push("launch");
       let url = "about:blank";
@@ -42,7 +43,7 @@ function fakeEngine(body = "Hello from a page", closeMs = 0) {
         getByText: () => ({ first: () => ({ click: async () => {} }) }),
         fill: async () => {},
         getAttribute: async (selector) => (selector === "#pw" ? "password" : selector === "#gone" ? Promise.reject(new Error("no element")) : null),
-        innerText: async () => body,
+        evaluate: async (_read, max) => body.slice(0, max),
         title: async () => "A page",
         url: () => url,
         close: async () => {},
@@ -52,7 +53,6 @@ function fakeEngine(body = "Hello from a page", closeMs = 0) {
       const context: ContextLike = {
         pages: () => [page],
         newPage: async () => page,
-        route: async () => {},
         on: () => undefined,
         close: async () => {
           await new Promise((r) => setTimeout(r, closeMs));
@@ -168,7 +168,7 @@ describe("the tool", () => {
     assert.equal(second.ok, true);
     assert.deepEqual(
       approver.seen.map((r) => r.summary),
-      ["Open https://example.com/ in the browser", "Read the page open in the browser", "Read the page open in the browser"],
+      ["Open https://example.com/ in the browser", "Read https://example.com/", "Read https://example.com/"],
       "each call asked",
     );
   });
@@ -209,13 +209,19 @@ describe("the tool", () => {
     assert.deepEqual([result.ok, result.reason], [false, "browser_unavailable"], "a bad id never starts a browser");
   });
 
-  test("returns at most 20 KB of a long page, and says it cut it", async () => {
-    const browser = (await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => fakeEngine("a".repeat(MAX_READ_CHARS * 3)).engine }))!;
+  test("returns at most 20 KB of a long page, on a whole character, and says it cut it", async () => {
+    const browser = (await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => fakeEngine("a".repeat(MAX_READ_BYTES * 3)).engine }))!;
     const done = await exec(browser, "bot-1", { action: "read" });
-    assert.equal(done.text.length, MAX_READ_CHARS);
+    assert.equal(Buffer.byteLength(done.text), MAX_READ_BYTES);
     assert.equal(done.truncated, true);
     assert.equal(done.title, "A page");
     await browser.close();
+
+    const wide = (await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => fakeEngine("é".repeat(MAX_READ_BYTES)).engine }))!;
+    const cut = await exec(wide, "bot-1", { action: "read" });
+    assert.ok(Buffer.byteLength(cut.text) <= MAX_READ_BYTES && cut.truncated, "two-byte characters are counted as bytes");
+    assert.ok(!cut.text.includes("\uFFFD") && /^é+$/.test(cut.text), "and never cut in half");
+    await wide.close();
 
     const short = (await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => fakeEngine("short").engine }))!;
     const small = await exec(short, "bot-1", { action: "read" });
@@ -268,10 +274,110 @@ describe("the tool", () => {
     };
     assert.ok(!(await summary("#name")).includes("hunter2"), "no page is open yet, so it cannot tell");
     await exec(browser, "bot-1", { action: "open", url: "https://example.com/" });
-    assert.equal(await summary("#name"), 'Type "hunter2" into "#name" in the browser');
-    assert.equal(await summary("#pw"), 'Type 7 hidden characters into "#pw" in the browser');
-    assert.equal(await summary("#gone"), 'Type 7 hidden characters into "#gone" in the browser');
+    assert.equal(await summary("#name"), 'Type "hunter2" into "#name" on https://example.com/');
+    assert.equal(await summary("#pw"), 'Type 7 hidden characters into "#pw" on https://example.com/');
+    assert.equal(await summary("#gone"), 'Type 7 hidden characters into "#gone" on https://example.com/');
     await browser.close();
+  });
+
+  test("refuses a click or type when the page changed while the card waited, and names the page on the card", async () => {
+    const fake = fakeEngine();
+    const browser = (await openBrowser({ profilesRoot: join(tmp, "profiles"), allowPrivateNetworks: true, load: async () => fake.engine }))!;
+    await exec(browser, "bot-1", { action: "open", url: "https://a.example/" });
+    const click = await browser.tool("bot-1").prepare({ action: "click", selector: "#buy" });
+    const type = await browser.tool("bot-1").prepare({ action: "type", selector: "#name", text: "x" });
+    assert.ok(click.ok && type.ok);
+    assert.match(click.summary, /on https:\/\/a\.example\//);
+    assert.match(type.summary, /on https:\/\/a\.example\//);
+    await exec(browser, "bot-1", { action: "open", url: "https://b.example/" });
+    for (const stale of [click, type]) {
+      const answer = (await stale.run()) as { ok: boolean; reason: string };
+      assert.deepEqual([answer.ok, answer.reason], [false, "page_changed"]);
+    }
+    const fresh = await browser.tool("bot-1").prepare({ action: "click", selector: "#buy" });
+    assert.ok(fresh.ok);
+    assert.equal(((await fresh.run()) as { ok: boolean }).ok, true, "asked again on the page that is open, it runs");
+    await browser.close();
+  });
+
+  test("launches with Chromium's sandbox, through the guard proxy unless private networks are allowed", async () => {
+    const strictFake = fakeEngine();
+    const strict = (await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => strictFake.engine }))!;
+    await exec(strict, "bot-1", { action: "read" });
+    const options = strictFake.launched[0]!.options as { chromiumSandbox: boolean; headless: boolean; acceptDownloads: boolean; proxy?: { server: string } };
+    assert.deepEqual([options.chromiumSandbox, options.headless, options.acceptDownloads], [true, true, false]);
+    assert.match(options.proxy?.server ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
+    await strict.close();
+
+    const openFake = fakeEngine();
+    const open = (await openBrowser({ profilesRoot: join(tmp, "profiles"), allowPrivateNetworks: true, load: async () => openFake.engine }))!;
+    await exec(open, "bot-1", { action: "read" });
+    assert.equal((openFake.launched[0]!.options as { proxy?: unknown }).proxy, undefined);
+    await open.close();
+  });
+
+  test("refuses a profile folder that is a symbolic link", async () => {
+    const fake = fakeEngine();
+    const root = join(tmp, "profiles");
+    mkdirSync(root);
+    mkdirSync(join(tmp, "elsewhere"));
+    symlinkSync(join(tmp, "elsewhere"), join(root, "bot-1"));
+    const browser = (await openBrowser({ profilesRoot: root, load: async () => fake.engine }))!;
+    const answer = await exec(browser, "bot-1", { action: "read" });
+    assert.deepEqual([answer.ok, answer.reason], [false, "browser_unavailable"]);
+    assert.deepEqual(fake.launched, []);
+    await browser.close();
+  });
+
+  test("stops being offered once Chromium cannot start here at all, but not after another kind of failure", async () => {
+    const missing: Engine = { executablePath: () => "/nowhere", launchPersistentContext: async () => Promise.reject(new Error("browserType.launchPersistentContext: Executable doesn't exist at /x/headless_shell")) };
+    const a = (await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => missing }))!;
+    assert.equal(a.available(), true);
+    assert.equal((await exec(a, "bot-1", { action: "read" })).reason, "browser_unavailable");
+    assert.equal(a.available(), false);
+    const s = setup(a);
+    assert.ok(!names(s.toolbox.forBot(LOCAL_OWNER, s.mk("a"), undefined, { source: "chat" })).includes("browser"));
+
+    const flaky: Engine = { executablePath: () => "/nowhere", launchPersistentContext: async () => Promise.reject(new Error("profile is locked")) };
+    const b = (await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => flaky }))!;
+    assert.equal((await exec(b, "bot-1", { action: "read" })).reason, "browser_unavailable");
+    assert.equal(b.available(), true);
+  });
+
+  test("shutting down while a browser is still starting closes that browser too", async () => {
+    const fake = fakeEngine();
+    const slow: Engine = {
+      ...fake.engine,
+      async launchPersistentContext(dir, o) {
+        await new Promise((r) => setTimeout(r, 60));
+        return fake.engine.launchPersistentContext(dir, o);
+      },
+    };
+    const browser = (await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => slow }))!;
+    const call = exec(browser, "bot-1", { action: "read" });
+    await new Promise((r) => setTimeout(r, 10));
+    await browser.close();
+    assert.equal(fake.launched.length, 1);
+    assert.equal(fake.launched[0]!.closed, true, "close waited for the launch and shut the new browser");
+    assert.equal((await call).reason, "browser_unavailable");
+  });
+
+  test("keeps a password out of the stored approval and the activity log, as well as the card", async () => {
+    const browser = await openBrowser({ profilesRoot: join(tmp, "profiles"), load: async () => fakeEngine().engine });
+    const s = setup(browser);
+    const bot = s.mk("a");
+    const { call } = s.toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
+    const approver = s.approver("approved");
+    await run(call, { action: "open", url: "https://example.com/" });
+    await run(call, { action: "type", selector: "#pw", text: "correct-horse-battery" });
+    await run(call, { action: "type", selector: "#name", text: "plain-visible-text" });
+    approver.stop();
+    const stored = JSON.stringify([listActivity(s.db, { ownerId: LOCAL_OWNER, botId: bot.id }), approver.seen]);
+    assert.ok(!stored.includes("correct-horse-battery"));
+    assert.ok(stored.includes("21 hidden characters"));
+    assert.ok(stored.includes("plain-visible-text"));
+    const row = s.db.prepare("SELECT summary FROM approvals WHERE summary LIKE '%hidden%'").get() as { summary: string };
+    assert.ok(!row.summary.includes("correct-horse-battery"));
   });
 
   test("shows a failure as a short refusal, not a stack trace", async () => {
@@ -344,6 +450,47 @@ describe("a real headless Chromium", { skip: browserMissing(), timeout: 120_000 
       const missing = await act("bot-a", { action: "click", selector: "#nothing-here" });
       assert.deepEqual([missing.ok, missing.reason], [false, "timeout"]);
       assert.ok(existsSync(browser.profileDir("bot-a")) && existsSync(browser.profileDir("bot-b")));
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("cannot be sent to a private address by a redirect, and still loads ordinary pages through the guard", async () => {
+    const secret = createServer((_, res) => res.end("<title>SECRET</title>private service"));
+    await new Promise<void>((r) => secret.listen(0, "127.0.0.2", r));
+    const secretPort = (secret.address() as AddressInfo).port;
+    const front = createServer((req, res) => {
+      if (req.url === "/go") res.writeHead(302, { location: `http://127.0.0.2:${secretPort}/` }).end();
+      else res.writeHead(200, { "Content-Type": "text/html" }).end("<title>Front</title>front page");
+    });
+    await new Promise<void>((r) => front.listen(0, "127.0.0.1", r));
+    const frontPort = (front.address() as AddressInfo).port;
+    // Only 127.0.0.2 is private for this test, so the front page, on 127.0.0.1, stands in for a public site.
+    const browser = await openBrowser({ profilesRoot: join(tmp, "profiles"), blockAddress: (a) => a === "127.0.0.2" });
+    assert.ok(browser);
+    try {
+      const fine = await exec(browser, "bot-a", { action: "open", url: `http://127.0.0.1:${frontPort}/` });
+      assert.deepEqual([fine.ok, fine.title], [true, "Front"]);
+      await exec(browser, "bot-a", { action: "open", url: `http://127.0.0.1:${frontPort}/go` });
+      const after = await exec(browser, "bot-a", { action: "read" });
+      assert.ok(!JSON.stringify(after).includes("SECRET") && !JSON.stringify(after).includes("private service"), JSON.stringify(after));
+      assert.equal((await exec(browser, "bot-a", { action: "open", url: `http://127.0.0.2:${secretPort}/` })).reason, "blocked_address");
+    } finally {
+      await browser.close();
+      await new Promise((r) => (secret.closeAllConnections(), secret.close(r)));
+      await new Promise((r) => (front.closeAllConnections(), front.close(r)));
+    }
+  });
+
+  test("keeps a bot's cookie across a close and a fresh start, and closes the app's browser for good on shutdown", async () => {
+    const browser = await openBrowser({ profilesRoot: join(tmp, "profiles"), allowPrivateNetworks: true, idleMs: 300 });
+    assert.ok(browser);
+    try {
+      await exec(browser, "bot-a", { action: "open", url: `${base}/` });
+      assert.match((await exec(browser, "bot-a", { action: "read" })).text, /no cookie/);
+      await new Promise((r) => setTimeout(r, 1200)); // idle: the browser closes and writes its profile
+      await exec(browser, "bot-a", { action: "open", url: `${base}/` });
+      assert.match((await exec(browser, "bot-a", { action: "read" })).text, /seen=1/, "a fresh Chromium on the same folder has the cookie");
     } finally {
       await browser.close();
     }
