@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 export const RUN_COMMAND = "run_command";
 
@@ -35,7 +35,8 @@ const invalid = (message: string) => ({ ok: false as const, reason: "invalid_inp
  * (besides the fresh /tmp), the system dirs are read-only, and no home dir, data dir or secret is mounted.
  */
 export function sandboxArgs(workspace: string, command: readonly string[]): string[] {
-  const args = ["--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--hostname", "sandbox"];
+  // --cap-drop ALL matters when the app runs as root: without it bwrap keeps every capability for the command.
+  const args = ["--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--clearenv", "--hostname", "sandbox"];
   for (const dir of SYSTEM_DIRS) args.push("--ro-bind-try", dir, dir);
   for (const file of ETC_FILES) args.push("--ro-bind-try", file, file);
   args.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp");
@@ -69,8 +70,9 @@ class Capture {
     return this.dropped > 0;
   }
   text(): string {
-    const text = Buffer.concat(this.chunks).toString("utf8");
-    return this.truncated ? `${text}\n[output truncated: kept the first ${this.max} bytes, dropped ${this.dropped} more]` : text;
+    // Control bytes would grow sixfold as \uXXXX escapes in the JSON the model gets, past the cap.
+    const text = Buffer.concat(this.chunks).toString("utf8").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "\ufffd");
+    return this.truncated ? `${text.replace(/\ufffd+$/, "")}\n[output truncated: kept the first ${this.max} bytes, dropped ${this.dropped} more]` : text;
   }
 }
 
@@ -82,9 +84,13 @@ function runBwrap(bwrap: string, args: string[], timeoutMs: number, maxBytes: nu
     const stdout = new Capture(maxBytes);
     const stderr = new Capture(maxBytes);
     if (signal?.aborted) return resolve({ exitCode: null, signal: "SIGKILL", timedOut: false, stdout, stderr });
-    const child = spawn(bwrap, args, { stdio: ["ignore", "pipe", "pipe"], detached: true, env: { PATH: process.env.PATH ?? SANDBOX_ENV.PATH } });
+    // bwrap writes to fd 3 once the sandbox is up. A bwrap that exits without writing never started the command.
+    const child = spawn(bwrap, ["--info-fd", "3", ...args], { stdio: ["ignore", "pipe", "pipe", "pipe"], detached: true, env: { PATH: process.env.PATH ?? SANDBOX_ENV.PATH } });
+    const out = child.stdout!;
+    const err = child.stderr!;
     let timedOut = false;
     let settled = false;
+    let started = false;
     const kill = (): void => {
       try {
         if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL"); // bwrap leads its own group; its pid namespace dies with it
@@ -104,17 +110,18 @@ function runBwrap(bwrap: string, args: string[], timeoutMs: number, maxBytes: nu
       kill();
       // A grandchild that escaped could hold the pipes open, so stop waiting for them shortly after the kill.
       setTimeout(() => {
-        child.stdout.destroy();
-        child.stderr.destroy();
+        out.destroy();
+        err.destroy();
         finish({ signal: "SIGKILL" });
       }, 2000).unref();
     }, timeoutMs);
     const onAbort = (): void => kill();
     signal?.addEventListener("abort", onAbort, { once: true });
-    child.stdout.on("data", (c: Buffer) => stdout.add(c));
-    child.stderr.on("data", (c: Buffer) => stderr.add(c));
+    out.on("data", (c: Buffer) => stdout.add(c));
+    err.on("data", (c: Buffer) => stderr.add(c));
+    child.stdio[3]?.on("data", () => (started = true));
     child.on("error", (spawnError) => finish({ spawnError }));
-    child.on("close", (exitCode, sig) => finish({ exitCode, signal: sig }));
+    child.on("close", (exitCode, sig) => finish(started ? { exitCode, signal: sig } : { spawnError: new Error(`bwrap exited with ${exitCode ?? sig} before the sandbox started`) }));
   });
 }
 
@@ -135,18 +142,23 @@ export async function startShell(opts: { workspacesRoot: string; bwrap?: string 
   }
 }
 
+const within = (root: string, p: string): boolean => {
+  const rel = relative(root, p);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
 /** The workspace's real path, created if a bot has none yet, or undefined when it is not inside `root`. */
 export function resolveWorkspace(root: string, workspace: string): string | undefined {
-  if (!isAbsolute(root) || !isAbsolute(workspace)) return undefined;
+  if (!isAbsolute(root) || !isAbsolute(workspace) || !within(root, workspace)) return undefined;
   mkdirSync(root, { recursive: true });
   const realRoot = realpathSync(root);
-  const lexical = relative(root, workspace);
-  if (lexical === "" || lexical === ".." || lexical.startsWith(`..${sep}`) || isAbsolute(lexical)) return undefined;
-  mkdirSync(workspace, { recursive: true });
+  // Check where the folder would go before creating it, so a symlinked parent cannot make a folder outside the root.
+  if (!existsSync(workspace)) {
+    if (!within(realRoot, join(realpathSync(dirname(workspace)), basename(workspace)))) return undefined;
+    mkdirSync(workspace);
+  }
   const real = realpathSync(workspace);
-  const inside = relative(realRoot, real);
-  if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return undefined;
-  return real;
+  return within(realRoot, real) ? real : undefined;
 }
 
 /**
@@ -165,7 +177,8 @@ export function createRunCommand(opts: { shell: Shell; workspace: string; signal
       const command = input.command;
       if (typeof command !== "string" || command.trim() === "") return invalid("command must be the text to run");
       if (command.length > MAX_COMMAND_CHARS) return invalid(`command is at most ${MAX_COMMAND_CHARS} characters`);
-      if (command.includes("\u0000")) return invalid("command must not contain a null character");
+      // Controls and invisible or direction-changing characters could make the approval card read differently from what runs.
+      if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(command.replace(/[\n\t]/g, ""))) return invalid("command must not contain control, invisible or direction-changing characters, other than tabs and line breaks");
       const seconds = input.timeout_seconds ?? DEFAULT_TIMEOUT_SECONDS;
       if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > MAX_TIMEOUT_SECONDS) {
         return invalid(`timeout_seconds must be a whole number from 1 to ${MAX_TIMEOUT_SECONDS}`);
@@ -174,6 +187,7 @@ export function createRunCommand(opts: { shell: Shell; workspace: string; signal
         ok: true as const,
         summary: `Run in the workspace with no network (${seconds}s limit): ${command}`,
         async run(): Promise<unknown> {
+          if (signal?.aborted) return { ok: false, reason: "cancelled", message: "the run was stopped, so nothing ran" };
           const real = resolveWorkspace(shell.workspacesRoot, workspace);
           if (!real) return { ok: false, reason: "invalid_workspace", message: "this bot's workspace is not inside the app's workspaces folder, so nothing ran" };
           const out = await runBwrap(shell.bwrap, sandboxArgs(real, ["sh", "-c", command]), seconds * 1000, maxOutputBytes, signal);

@@ -24,6 +24,7 @@ afterEach(() => rmSync(tmp, { recursive: true, force: true }));
 const probeRoot = mkdtempSync(join(tmpdir(), "deorbital-run-command-probe-"));
 const probed = await startShell({ workspacesRoot: probeRoot });
 rmSync(probeRoot, { recursive: true, force: true });
+if (!probed && process.env.REQUIRE_BWRAP === "1") throw new Error("REQUIRE_BWRAP=1 but bwrap cannot create a sandbox here");
 const skip = probed ? false : "skipped: bwrap is missing or cannot create a sandbox here (no bwrap, or user namespaces are off)";
 if (skip) console.log(`# run-command: ${skip}`);
 
@@ -129,7 +130,7 @@ test("the approval card keeps the command's spaces and line breaks", () => {
 test("bad input is refused before anything is asked", async () => {
   const { toolbox, bot, db } = stack(brokenShell(join(tmp, "workspaces")));
   const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
-  for (const input of [undefined, null, [], {}, { command: "" }, { command: "  " }, { command: 5 }, { command: "a\u0000b" }, { command: "x".repeat(4001) }, { command: "id", timeout_seconds: 0 }, { command: "id", timeout_seconds: 301 }, { command: "id", timeout_seconds: 1.5 }, { command: "id", timeout_seconds: "5" }]) {
+  for (const input of [undefined, null, [], {}, { command: "" }, { command: "  " }, { command: 5 }, { command: "a\u0000b" }, { command: "echo \u202eevil" }, { command: "ls\u200b" }, { command: "a\rb" }, { command: "a\u2028b" }, { command: "x".repeat(4001) }, { command: "id", timeout_seconds: 0 }, { command: "id", timeout_seconds: 301 }, { command: "id", timeout_seconds: 1.5 }, { command: "id", timeout_seconds: "5" }]) {
     assert.equal(parse(await set.call("run_command", input)).reason, "invalid_input", JSON.stringify(input));
   }
   assert.deepEqual(listPending(db, { ownerId: LOCAL_OWNER }), []);
@@ -156,6 +157,8 @@ test("a workspace outside the workspaces folder is refused, and one that resolve
   assert.equal(resolveWorkspace(root, root), undefined);
   symlinkSync(outside, join(root, "link"));
   assert.equal(resolveWorkspace(root, join(root, "link")), undefined, "a symlink out of the folder is followed, then refused");
+  assert.equal(resolveWorkspace(root, join(root, "link", "made")), undefined);
+  assert.equal(existsSync(join(outside, "made")), false, "nothing was created outside the folder");
   assert.equal(resolveWorkspace("relative", "relative/b1"), undefined);
 });
 
@@ -203,6 +206,30 @@ test("a command cannot read the home dir, the app's data or another bot's worksp
   assert.match(String(result.stderr), /No such file or directory/);
 });
 
+test("a command has no Linux capabilities", { skip }, async () => {
+  const { bot, workspacesRoot } = stack(probed);
+  const result = await direct(bot, workspacesRoot)({ command: "grep CapEff /proc/self/status" });
+  assert.match(String(result.stdout), /CapEff:\s+0000000000000000/);
+});
+
+test("a bwrap that starts but cannot set up the sandbox refuses the call", async () => {
+  const fake = join(tmp, "failing-bwrap");
+  writeFileSync(fake, "#!/bin/sh\necho 'bwrap: No permissions to creating new namespace' >&2\nexit 1\n", { mode: 0o755 });
+  const workspacesRoot = join(tmp, "workspaces");
+  const tool = createRunCommand({ shell: { bwrap: fake, workspacesRoot }, workspace: join(workspacesRoot, "b1") });
+  const out = (await (tool.prepare({ command: "id" }) as { run(): Promise<unknown> }).run()) as Result;
+  assert.equal(out.reason, "sandbox_unavailable");
+});
+
+test("a run stopped before it starts does not run", async () => {
+  const workspacesRoot = join(tmp, "workspaces");
+  const controller = new AbortController();
+  controller.abort();
+  const tool = createRunCommand({ shell: { bwrap: "bwrap", workspacesRoot }, workspace: join(workspacesRoot, "b1"), signal: controller.signal });
+  const out = (await (tool.prepare({ command: "id" }) as { run(): Promise<unknown> }).run()) as Result;
+  assert.equal(out.reason, "cancelled");
+});
+
 test("the network is unreachable, even the host's loopback", { skip }, async () => {
   const { bot, workspacesRoot } = stack(probed);
   let hits = 0;
@@ -219,8 +246,8 @@ test("the network is unreachable, even the host's loopback", { skip }, async () 
     });
     const out = String(result.stdout);
     assert.doesNotMatch(out, /loopback=0|internet=0/, out);
-    assert.match(out, /loopback=[1-9]/);
-    assert.match(out, /internet=[1-9]/);
+    assert.match(out, /loopback=1\b/);
+    assert.match(out, /internet=1\b/);
     assert.match(out, /\n0\n$/, "no interface but loopback exists");
     assert.equal(hits, 0, "the host's own server never saw a connection");
   } finally {
