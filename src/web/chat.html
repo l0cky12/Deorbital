@@ -2154,8 +2154,9 @@ async function createBot(fields, opening) {
     state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
     await start();
   } else {
-    // After Cancel you may be mid-reply or mid-edit somewhere else: only the list changes. The bot is made even if that read fails.
-    const failed = await (document.body.dataset.view === "welcome" ? start() : reloadBots().then(() => null, (err) => err));
+    // After Cancel you may be mid-reply or mid-edit somewhere else: only the list changes, and the welcome screen opens the new bot.
+    // If the list cannot be read, the screen stays as it was and still works; the bot is made all the same.
+    const failed = await reloadBots().then(() => (document.body.dataset.view === "welcome" ? start() : null), (err) => err);
     if (failed) made += " The bot list did not refresh: " + failed.message;
   }
   tellCreate(made, "Created " + bot.name + ".");
