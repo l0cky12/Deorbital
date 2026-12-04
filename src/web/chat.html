@@ -464,6 +464,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (max-width: 479.98px) {
     #bot-form .dialog-head { padding-left: 16px; }
     #bot-scroll { gap: 16px; padding: 16px; }
+    .nb-pair { row-gap: 16px; }
     .nb-who { gap: 12px; }
     #bot-face .avatar { width: 64px; height: 64px; }
     #bot-form #bot-form-status { margin: 0 16px 12px; }
@@ -2037,12 +2038,11 @@ const laptopsFailed = (err) => setStatus(panelForm, "Could not load your laptops
 let newBotAt = 0;
 let newBotAsked = 0;
 const pickedColor = () => dialogForm.colors.querySelector("input:checked").value;
-const showNewFace = () => $("bot-face").replaceChildren(face(newBotAt, pickedColor()));
 /** Shows the face dealt to place `n`, and drops any read of the list still on its way. */
 const placeNewFace = (n) => {
   newBotAsked++;
   newBotAt = n;
-  showNewFace();
+  $("bot-face").replaceChildren(face(newBotAt, pickedColor()));
 };
 $("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.setProperty("--c", "var(" + avatarToken(pickedColor(), newBotAt) + ")"));
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */

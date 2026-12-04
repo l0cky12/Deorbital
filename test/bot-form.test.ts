@@ -57,12 +57,15 @@ test("the dialog grows to the window and scrolls only its middle, with no border
   assert.doesNotMatch(scroll[3]!, /border/);
   assert.match(scroll[3]!, /overflow-y: auto/);
   assert.match(PAGE, /#bot-form #bot-form-status \{[^}]*overflow-wrap: anywhere/, "a long error wraps inside the dialog");
+  const phone = PAGE.match(/@media \(max-width: 479\.98px\) \{[^@]*?#bot-scroll \{ gap: (\d+px);[^@]*?\.nb-pair \{ row-gap: (\d+px); \}/);
+  assert.ok(phone, "on a phone the stacked Provider and Model have their own row gap");
+  assert.equal(phone[2], phone[1], "Provider to Model is the same space as between any other two fields");
 });
 
 test("the preview is the face the sidebar will deal the new bot: the same drawing, at the list's length, read fresh and newest read wins", () => {
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
   assert.match(PAGE, /function avatar\(botId\) \{[^}]*return face\(/, "the sidebar draws with face()");
-  assert.match(PAGE, /const showNewFace = \(\) => \$\("bot-face"\)\.replaceChildren\(face\(newBotAt, /, "the preview draws with face() at newBotAt");
+  assert.match(PAGE, /const placeNewFace = \(n\) => \{[^}]*\$\("bot-face"\)\.replaceChildren\(face\(newBotAt, /, "the preview draws with face() at newBotAt");
   assert.match(open, /api\("\/api\/bots"\)/, "opening reads the list fresh");
   assert.match(open, /\$\("bot-scroll"\)\.scrollTop = 0;/, "it opens at the top, whatever scroll Cancel left");
   assert.match(open, /const mine = newBotAsked;[\s\S]*if \(mine === newBotAsked\) placeNewFace\(bots\.length\);/, "a late answer from an earlier opening is ignored");
