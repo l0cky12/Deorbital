@@ -728,8 +728,9 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   // The Tool permissions screen is gone, so no row, section or link points at it.
   assert.doesNotMatch(got["/settings"]!.body, /Tool permissions|data-slug="permissions"|settings\/permissions|perm-rules/);
 
-  // The Add form is gone (#179), so the page holds no key field; #176 brings an Add button back.
-  assert.doesNotMatch(got["/settings"]!.body, /id="provider-(form|key|kind|add)"/);
+  // The Add provider dialog (#176) holds a masked key field, and the page never holds a key.
+  assert.match(got["/settings"]!.body, /<dialog id="add-provider"/);
+  assert.match(got["/settings"]!.body, /<input id="provider-key" type="password"/);
   assert.ok(!got["/settings"]!.body.includes(GOOD_KEY));
 
   // Each provider kind's icon is served as a PNG, byte for byte the file in src/web/icons.
@@ -757,10 +758,12 @@ test("Settings' Providers section is a grouped list that opens one page per prov
   assert.match(html, /\["On", found\.filter/);
   assert.match(html, /"\/api\/settings\/default-provider"/);
   assert.match(html, /"\/api\/providers\/" \+ p\.id, \{ enabled: on \}/);
-  // The per-provider Remove control and the Add form are gone from the page (#179); #176 brings an Add button back.
+  // The per-provider Remove control is gone (#179). Add provider (#176) is a button beside the search that opens a dialog and posts to the route.
   assert.doesNotMatch(html, /Click again to remove|send\("DELETE", "\/api\/providers\/" \+ p\.id\)/);
-  assert.doesNotMatch(html, /id="provider-form"|send\("POST", "\/api\/providers"|>Add a provider<|>Add provider</);
-  // The first-run steps still link to #provider-form, which now opens Providers.
+  assert.match(html, /<button id="provider-add-open" class="primary" type="button" aria-haspopup="dialog">Add provider<\/button>/);
+  assert.match(html, /send\("POST", "\/api\/providers", body\)/);
+  // The first-run steps still link to #provider-form, which no element has now, so it opens Providers.
+  assert.doesNotMatch(html, /id="provider-form"/);
   assert.match(html, /const MOVED = \{ "provider-form": "providers" \}/);
   // A row and a provider's page show the kind's icon, or the first letter.
   assert.match(html, /src: "\/icons\/" \+ p\.kind \+ "\.png"/);
