@@ -1249,8 +1249,12 @@ function renderFiles() {
   keepBottom(() => {
     $("files").hidden = state.files.length === 0;
     $("files").replaceChildren(...state.files.map((f) => fileChip(f.name, f.size, () => {
+      const at = state.files.indexOf(f);
       state.files = state.files.filter((x) => x !== f);
       renderFiles();
+      const left = $("files").querySelectorAll("button"); // the button just pressed is gone: the next chip's takes the focus, or the box
+      if (left.length > 0) left[Math.min(at, left.length - 1)].focus();
+      else focusInput();
     })));
   });
   setPlaceholder(botOf(state.botId));
@@ -2521,7 +2525,7 @@ async function run(path, body, prepare) {
     state.cancel = null;
     state.turn = false;
     renderBots();
-    if (document.activeElement === $("stop")) holdFocus(true); // tabbed to Stop: it is about to go, so the form takes the focus
+    if (document.activeElement === $("stop") && !$("stop").disabled) holdFocus(true); // tabbed to Stop: it is about to go, so the form takes the focus
     $("send").hidden = false;
     $("stop").hidden = true;
     const partial = reply.body.textContent;
