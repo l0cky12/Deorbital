@@ -12,6 +12,7 @@
     "restore": "node --disable-warning=ExperimentalWarning src/db/restore.ts",
     "reset-password": "node --disable-warning=ExperimentalWarning src/auth/reset-password.ts",
     "typecheck": "tsc",
+    "pr-ready": "node --disable-warning=ExperimentalWarning scripts/pr-ready.ts",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
   },
   "devDependencies": {

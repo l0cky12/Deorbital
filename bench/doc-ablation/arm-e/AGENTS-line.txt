@@ -1,0 +1,1 @@
+A change is done only when `.cursor/skills/pr-ready/SKILL.md` holds, so keep working past your first green local run and wait on CI and the reviewer.
