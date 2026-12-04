@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Deorbital laptop client
+Comment=Lets your Deorbital bots use this laptop's screen, mouse and keyboard
+Exec=deorbital-client --hold run
+Icon=io.github.l0cky12.Deorbital
+Terminal=true
+Categories=Network;
