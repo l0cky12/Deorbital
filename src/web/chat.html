@@ -112,14 +112,14 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
   .composer-row { display: flex; align-items: flex-end; gap: 4px; }
   /* The field holds the top and bottom space and the two cue borders; the box inside has none, so the text is cut off at the cue line, not under it. */
-  #field { flex: 1; min-width: 0; cursor: text; padding-block: calc((var(--btn) - 26px) / 2); border-block: 1px solid transparent; }
-  #input { display: block; width: 100%; resize: none; max-height: 40vh; max-height: min(calc(40vh - var(--btn) + 24px), 12lh); min-height: 1lh; padding: 0 8px; overscroll-behavior: contain; scroll-padding-block: 1lh; scrollbar-width: none; }
+  #field { flex: 1; min-width: 0; cursor: text; padding-block: calc((var(--btn) - 26px) / 2); }
+  #input { display: block; width: 100%; resize: none; max-height: 40vh; max-height: min(calc(40vh - var(--btn) + 26px), calc(12lh + 2px)); min-height: calc(1lh + 2px); padding: 0 8px; border: 0 solid transparent; border-block-width: 1px; overscroll-behavior: contain; scroll-padding-block: 1lh; scrollbar-width: none; }
   #input::-webkit-scrollbar { display: none; }
   #input::placeholder { white-space: nowrap; }
   .composer-row > .icon-btn { width: var(--btn); min-height: var(--btn); }
   /* The 1px top and bottom borders are always there and clear; they take a colour when the message runs on past that edge. */
-  #field.scrolled { border-top-color: var(--muted); }
-  #field.more { border-bottom-color: var(--muted); }
+  #field.scrolled #input { border-top-color: var(--muted); }
+  #field.more #input { border-bottom-color: var(--muted); }
   #files { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0 4px; list-style: none; }
   .file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0 4px 0 12px; }
   span.file { padding-right: 12px; }
@@ -323,7 +323,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .approval { border-radius: 12px; }
   #approval-note { border-radius: 8px; }
   #composer { border-radius: 12px; }
-  #input { border: 0; border-radius: 0; background: transparent; }
+  #input { border-radius: 0; background: transparent; }
   #input::placeholder, #search::placeholder { color: var(--muted); opacity: 1; }
   @supports selector(:has(a)) {
     #input:focus-visible, #composer:focus-visible { outline: none; }
@@ -461,7 +461,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
-  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #send:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; } #field { border-block-color: Canvas; } #field.scrolled { border-top-color: CanvasText; } #field.more { border-bottom-color: CanvasText; } }
+  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #send:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; } #input { border-block-color: Canvas; } #field.scrolled #input { border-top-color: CanvasText; } #field.more #input { border-bottom-color: CanvasText; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
@@ -2575,7 +2575,7 @@ function autosize() {
   const box = $("input");
   keepBottom(() => {
     box.style.height = "auto";
-    box.style.height = box.scrollHeight + "px"; // the CSS max-height caps it
+    box.style.height = box.scrollHeight + 2 + "px"; // the CSS max-height caps it; 2 is the clear cue borders
   });
   markScroll();
 }
