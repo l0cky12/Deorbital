@@ -68,6 +68,7 @@ function populate(a: Install, opts: { withOpenRouter?: boolean } = {}): void {
     description: "Answers short questions.\nAsks before it browses.",
     instructions: "Be brief.\n```\nnot a fence\n```",
     selection: { providerId: claude.id, model: "opus" },
+    backup: { providerId: codex.id, model: "gpt-backup" },
     tools: ["web_search", "workspace_files"],
   });
   a.bots.create(LOCAL_OWNER, { name: "Coder", instructions: "", selection: { providerId: codex.id, model: "gpt" }, tools: [] });
@@ -283,6 +284,7 @@ test("the Markdown export is readable and keeps text that looks like Markdown in
   assert.match(md, /^# Deorbital export/);
   assert.match(md, /### Helper/);
   assert.match(md, /- Model: opus on My Claude/);
+  assert.match(md, /- Backup model: gpt-backup on My Codex/);
   assert.match(md, /- Tool rules: web_search = block/);
   assert.match(md, /- Fallback when a provider is exhausted: gpt-fallback on My Codex/);
   assert.match(md, /\*\*You\*\* \(2026-01-01T10:00:00.000Z\)\n\n```\nHello there\n```/);
@@ -395,4 +397,89 @@ test("a description that is not text rejects the file, and one over 2,000 charac
   const report = b.transfer.import(LOCAL_OWNER, file("x".repeat(2001)));
   assert.equal(report.created.bots, 0);
   assert.match(report.skipped.join("\n"), /Bot "B" was not imported: .*description is at most 2000 characters/);
+});
+
+test("a bot's backup model is exported by provider name and model, and import restores it where that provider exists", () => {
+  const a = install("a");
+  populate(a);
+  const exported = a.transfer.export(LOCAL_OWNER);
+  assert.deepEqual(exported.bots.find((b) => b.name === "Helper")!.backup, { provider: "My Codex", model: "gpt-backup" });
+  assert.equal(exported.bots.find((b) => b.name === "Coder")!.backup, null);
+
+  const b = install("b");
+  const codex = b.vault.add(LOCAL_OWNER, { name: "My Codex", kind: "codex_cli" });
+  const report = b.transfer.import(LOCAL_OWNER, JSON.parse(JSON.stringify(exported)));
+  assert.deepEqual(report.skipped, []);
+  const helper = b.bots.list(LOCAL_OWNER).find((x) => x.name === "Helper")!;
+  assert.deepEqual(helper.backup, { providerId: codex.id, model: "gpt-backup" });
+  assert.equal(b.bots.list(LOCAL_OWNER).find((x) => x.name === "Coder")!.backup, null);
+});
+
+test("a bot whose backup provider is missing here is created without a backup, and the import says so", () => {
+  const file = {
+    format: "deorbital-export",
+    version: 1,
+    providers: [
+      { name: "P", kind: "claude_cli" },
+      { name: "Router", kind: "openrouter" },
+    ],
+    bots: [
+      { name: "Needs router", instructions: "", provider: "P", model: "m", backup: { provider: "Router", model: "m/x" }, tools: [] },
+      { name: "Unlisted", instructions: "", provider: "P", model: "m", backup: { provider: "Nowhere", model: "m" }, tools: [] },
+      { name: "Blank model", instructions: "", provider: "P", model: "m", backup: { provider: "P", model: "  " }, tools: [] },
+    ],
+  };
+  const b = install("b");
+  const report = b.transfer.import(LOCAL_OWNER, file);
+  assert.equal(report.created.bots, 3);
+  for (const bot of b.bots.list(LOCAL_OWNER)) assert.equal(bot.backup, null, bot.name);
+  for (const name of ["Needs router", "Unlisted", "Blank model"]) {
+    assert.ok(report.skipped.some((s) => s === `The backup model on "${name}" was not imported because that provider is not set up here.`), name);
+  }
+});
+
+test("an older file with no backup field imports a bot with no backup and no note", () => {
+  const a = install("a");
+  populate(a);
+  const older = JSON.parse(JSON.stringify(a.transfer.export(LOCAL_OWNER))) as { bots: Record<string, unknown>[] };
+  for (const bot of older.bots) delete bot.backup;
+  const b = install("b");
+  const report = b.transfer.import(LOCAL_OWNER, older);
+  assert.deepEqual(report.skipped, []);
+  assert.equal(report.created.bots, 2);
+  for (const bot of b.bots.list(LOCAL_OWNER)) assert.equal(bot.backup, null);
+});
+
+test("re-importing a file leaves an existing bot's backup as it is", () => {
+  const a = install("a");
+  populate(a);
+  const file = JSON.parse(JSON.stringify(a.transfer.export(LOCAL_OWNER)));
+  const b = install("b");
+  const claude = b.vault.add(LOCAL_OWNER, { name: "My Claude", kind: "claude_cli" });
+  const mine = b.bots.create(LOCAL_OWNER, { name: "Helper", instructions: "", selection: { providerId: claude.id, model: "sonnet" }, backup: { providerId: claude.id, model: "haiku" }, tools: [] });
+  b.transfer.import(LOCAL_OWNER, file);
+  b.transfer.import(LOCAL_OWNER, file);
+  assert.deepEqual(b.bots.get(LOCAL_OWNER, mine.id)!.backup, { providerId: claude.id, model: "haiku" });
+});
+
+test("a backup that is not a provider and a model rejects the file", () => {
+  const file = (backup: unknown) => ({ format: "deorbital-export", version: 1, providers: [{ name: "P", kind: "claude_cli" }], bots: [{ name: "B", instructions: "", provider: "P", model: "m", backup, tools: [] }] });
+  const b = install("b");
+  for (const bad of ["opus", { provider: "P" }, { model: "m" }, { provider: 1, model: "m" }]) assert.throws(() => b.transfer.import(LOCAL_OWNER, file(bad)), ImportRejected);
+  assert.deepEqual(b.bots.list(LOCAL_OWNER), []);
+});
+
+test("over HTTP: a backup travels through export and import and reads back on GET /api/bots/:id", async () => {
+  const a = install("a");
+  populate(a);
+  const base = await serve(a);
+  const body = await (await fetch(`${base}/api/export?format=json`)).text();
+
+  const b = install("b");
+  const codex = b.vault.add(LOCAL_OWNER, { name: "My Codex", kind: "codex_cli" });
+  const baseB = await serve(b);
+  assert.equal((await fetch(`${baseB}/api/import`, { method: "POST", headers: { "Content-Type": "application/json" }, body })).status, 200);
+  const helper = b.bots.list(LOCAL_OWNER).find((x) => x.name === "Helper")!;
+  const got = (await (await fetch(`${baseB}/api/bots/${helper.id}`)).json()) as { backupProviderId: string | null; backupModel: string | null };
+  assert.deepEqual([got.backupProviderId, got.backupModel], [codex.id, "gpt-backup"]);
 });
