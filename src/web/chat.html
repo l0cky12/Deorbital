@@ -413,7 +413,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .sk, .msg.pending .body::after { animation: none; }
     #sidebar, #memory::before, .brand-link .go { transition: none; }
   }
-  /* The bot panel's rows: name over control. */
+  /* The bot panel's rows, name over control. The new-bot dialog shares their label, help and select parts. */
   #panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .bf-row { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
   .bf-row + .bf-row { border-top: 1px solid var(--line); }
@@ -458,7 +458,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .nb-field :is(input, select, textarea) { width: 100%; min-height: 40px; }
   .nb-field textarea { min-height: calc(4lh + 16px); resize: vertical; overflow-x: hidden; }
   .nb-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px 16px; align-items: start; }
-  #bot-form #bot-form-status { margin: 0 24px 16px; }
+  #bot-form #bot-form-status { margin: 0 24px 16px; overflow-wrap: anywhere; }
   #bot-form .dialog-actions { flex: none; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
   @media (max-width: 479.98px) {
     #bot-form .dialog-head { padding-left: 16px; }
@@ -470,13 +470,13 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   }
   @media (prefers-reduced-motion: reduce) { #bot-face .body { transition: none; } }
   /* The chat color picker in the bot panel and the new-bot dialog: None, then the eight bot identity colors. The checked one has a ring in
-     the text color, so it does not depend on telling colors apart. Each color has an edge mixed toward the text color, so yellow on white
-     still reaches 3:1. */
+     the text color, so it does not depend on telling colors apart. On light, each color has an edge mixed toward the text color, so
+     yellow on white still reaches 3:1; on dark every color already does. */
   .swatches { display: flex; flex-wrap: wrap; gap: 12px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .swatch { position: relative; display: block; border-radius: 8px; cursor: pointer; }
   :is(.bf-row, .nb-field) .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
   .swatch .chip { display: grid; place-items: center; min-width: 32px; height: 32px; border-radius: 8px; background: var(--c); }
-  .swatch:not(.none) .chip { outline: 1px solid color-mix(in srgb, var(--c) 60%, var(--text)); outline-offset: -1px; }
+  @media (prefers-color-scheme: light) { .swatch:not(.none) .chip { outline: 1px solid color-mix(in srgb, var(--c) 60%, var(--text)); outline-offset: -1px; } }
   .swatch.none .chip { padding: 0 12px; border: 1px solid var(--line); background: var(--surface); }
   .swatch input[value="red"] + .chip { --c: var(--bot-1); }
   .swatch input[value="orange"] + .chip { --c: var(--bot-2); }
@@ -489,7 +489,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
-  /* The bot panel: the open bot's five fields, in the rows above. It sits on the right of the thread, a drag on its
+  /* The bot panel: the open bot's fields, in the rows above. It sits on the right of the thread, a drag on its
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
   #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 12px 16px 16px; background: var(--bg); }
@@ -2046,6 +2046,7 @@ async function openBotForm() {
   setStatus(dialogForm, "Loading…");
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();
+  $("bot-scroll").scrollTop = 0;
   dialogForm.name.focus();
   try {
     const providers = await (await api("/api/providers")).json();
