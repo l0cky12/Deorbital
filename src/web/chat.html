@@ -2078,8 +2078,11 @@ async function openBotForm() {
   placeNewFace(newestBots.length);
   readBots().catch(() => {}); // another tab may have made a bot since this one last read the list
   // "Loading…" goes in the model hint, which keeps two lines of room, not the status line, which would grow the centred dialog and
-  // move it when it cleared. The status line is for what needs acting on.
+  // move it when it cleared.
   setStatus(dialogForm, "");
+  dialogForm.asked++; // a model list read for the last opening does not land in this one
+  fillForm(dialogForm, []);
+  dialogForm.models.replaceChildren();
   dialogForm.hint.textContent = "Loading…";
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();

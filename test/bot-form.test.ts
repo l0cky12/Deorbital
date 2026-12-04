@@ -122,6 +122,7 @@ test("a create answers only the opening of the dialog that sent it, so a late an
   assert.match(open, /^async function openBotForm\(\) \{\s*const opening = \+\+botFormOpening;/, "each opening is counted");
   assert.match(open, /const providers = await [^\n]*\n\s*if \(opening !== botFormOpening\) return;/, "a providers read from an opening since closed does not fill the new one");
   assert.match(open, /catch \(err\) \{\s*if \(opening !== botFormOpening\) return;/, "nor put its error in it");
+  assert.match(open, /dialogForm\.asked\+\+;[^\n]*\n\s*fillForm\(dialogForm, \[\]\);\s*dialogForm\.models\.replaceChildren\(\);/, "nor does a model list read, and the last opening's providers and models are cleared");
   const create = PAGE.slice(PAGE.indexOf("async function createBot"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function createBot")));
   assert.match(create, /if \(opening === botFormOpening\) \{\s*\$\("bot-dialog"\)\.close\(\);\s*state\.botId = bot\.id;/, "only the same opening closes and moves to the new bot");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
@@ -133,7 +134,7 @@ test("a create answers only the opening of the dialog that sent it, so a late an
 
 test("opening says Loading in the model hint, not the status line, so the centred dialog does not grow and shrink on every opening", () => {
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
-  assert.match(open, /setStatus\(dialogForm, ""\);\s*dialogForm\.hint\.textContent = "Loading…";[\s\S]*showModal\(\)/);
+  assert.match(open, /setStatus\(dialogForm, ""\);[\s\S]*?dialogForm\.hint\.textContent = "Loading…";[\s\S]*showModal\(\)/);
   assert.doesNotMatch(open, /setStatus\(dialogForm, "Loading…"\)/);
   assert.match(open, /if \(providers\.length === 0\) setStatus\(dialogForm, \["Add a provider first/, "the status line is only written when there is something to act on, so a late create result that landed meanwhile stays");
 });
