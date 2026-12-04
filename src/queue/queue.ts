@@ -17,7 +17,7 @@ import type { OwnerId } from "../db/owner.ts";
  * - A machine that is off runs nothing, and its queued jobs stay queued. Call `recover` once at startup.
  * - A job another bot handed over (`delegatedBy`) is claimed by its id with `claim`, because the bot that
  *   handed it over waits for that one job, and `claimNext` never starts a job while one of those is first in
- *   line. The run that waits does not survive a restart, so call `cancelDelegated` once at startup too.
+ *   line. The run that waits does not survive a restart, so call `failDelegated` once at startup too.
  *
  * Invariants, each checked after every step of random operation sequences against a plain model in
  * test/queue-approvals-model.test.ts ("the queue and approvals agree with a plain model"):
@@ -250,19 +250,40 @@ export function createQueue(db: DatabaseSync, hooks: QueueHooks = {}) {
     },
 
     /**
-     * Call once at startup. A delegated job belongs to a run that waited for it, and no run survives a restart,
-     * so each one still queued, running or awaiting approval is cancelled. Returns how many.
+     * Call once at startup. A delegated job belongs to a run that is gone after a restart, so each one still queued, running
+     * or awaiting approval fails with `error`. Returns them as they now are, empty on a second call.
      */
-    cancelDelegated(): number {
+    failDelegated(error: string): Job[] {
       const jobs = db
         .prepare(
-          `UPDATE jobs SET status = 'cancelled', finished_at = ${NOW}
+          `UPDATE jobs SET status = 'failed', error = ?, finished_at = ${NOW}
            WHERE delegated_by IS NOT NULL AND status IN ('queued', 'running', 'awaiting_approval')
            RETURNING *`,
         )
-        .all() as Row[];
-      for (const row of jobs) hooks.onFinish?.(toJob(row));
-      return jobs.length;
+        .all(error) as Row[];
+      const failed = jobs.map(toJob);
+      for (const job of failed) hooks.onFinish?.(job);
+      return failed;
+    },
+
+    /** End a job that never started, for a reason it could not run. Null when it is not queued. */
+    failUnstarted(q: { ownerId: OwnerId; id: number; error: string }): Job | null {
+      const job = one(
+        `UPDATE jobs SET status = 'failed', error = ?, finished_at = ${NOW} WHERE owner_id = ? AND id = ? AND status = 'queued' RETURNING *`,
+        q.error,
+        q.ownerId,
+        q.id,
+      );
+      if (job) hooks.onFinish?.(job);
+      return job;
+    },
+
+    /** Put a running job back at its place in line, for a run that could not start yet. False if it was not running. */
+    requeue(q: { ownerId: OwnerId; id: number }): boolean {
+      return (
+        db.prepare("UPDATE jobs SET status = 'queued', started_at = NULL WHERE owner_id = ? AND id = ? AND status = 'running'").run(q.ownerId, q.id)
+          .changes === 1
+      );
     },
 
     get(ownerId: OwnerId, id: number): Job | null {

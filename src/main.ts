@@ -16,7 +16,7 @@ import { createMcpServers, restoreMcpServers } from "./mcp/servers.ts";
 import { createSignIn } from "./mcp/signin.ts";
 import { createTokenRefresh } from "./mcp/token-refresh.ts";
 import { createTokenRequests } from "./mcp/token-request.ts";
-import { createHandoffs } from "./handoff/handoff.ts";
+import { createHandoffs, DEFAULT_LIMITS } from "./handoff/handoff.ts";
 import { createMemories } from "./memory/memory.ts";
 import { createModelPrefs } from "./providers/model-prefs.ts";
 import { createProviders } from "./providers/providers.ts";
@@ -92,6 +92,18 @@ const attachmentMaxMb = Number(env.DEORBITAL_ATTACHMENT_MAX_MB ?? 100);
 if (!Number.isInteger(attachmentMaxFiles) || attachmentMaxFiles < 0) throw new Error(`DEORBITAL_ATTACHMENT_MAX_FILES must be a whole number, 0 or more, got "${env.DEORBITAL_ATTACHMENT_MAX_FILES}"`);
 if (!(attachmentMaxMb > 0 && attachmentMaxMb <= 100)) throw new Error(`DEORBITAL_ATTACHMENT_MAX_MB must be above 0 and at most 100, got "${env.DEORBITAL_ATTACHMENT_MAX_MB}"`);
 
+// Helpers: how deep a chain of bots may go, how many tasks one bot may have out at once, and what the helpers of one lead turn may spend.
+const handoffLimits = {
+  maxDepth: Number(env.DEORBITAL_DELEGATE_MAX_DEPTH ?? DEFAULT_LIMITS.maxDepth),
+  maxParallel: Number(env.DEORBITAL_DELEGATE_MAX_PARALLEL ?? DEFAULT_LIMITS.maxParallel),
+  budgetUsd: Number(env.DEORBITAL_DELEGATE_BUDGET_USD ?? DEFAULT_LIMITS.budgetUsd),
+  budgetTokens: Number(env.DEORBITAL_DELEGATE_BUDGET_TOKENS ?? DEFAULT_LIMITS.budgetTokens),
+};
+if (!Number.isInteger(handoffLimits.maxDepth) || handoffLimits.maxDepth < 1) throw new Error(`DEORBITAL_DELEGATE_MAX_DEPTH must be a whole number, 1 or more, got "${env.DEORBITAL_DELEGATE_MAX_DEPTH}"`);
+if (!Number.isInteger(handoffLimits.maxParallel) || handoffLimits.maxParallel < 1) throw new Error(`DEORBITAL_DELEGATE_MAX_PARALLEL must be a whole number, 1 or more, got "${env.DEORBITAL_DELEGATE_MAX_PARALLEL}"`);
+if (!(handoffLimits.budgetUsd > 0)) throw new Error(`DEORBITAL_DELEGATE_BUDGET_USD must be above 0, got "${env.DEORBITAL_DELEGATE_BUDGET_USD}"`);
+if (!(handoffLimits.budgetTokens > 0)) throw new Error(`DEORBITAL_DELEGATE_BUDGET_TOKENS must be above 0, got "${env.DEORBITAL_DELEGATE_BUDGET_TOKENS}"`);
+
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, "app.db"));
 const backups =
@@ -110,8 +122,6 @@ const queue = createQueue(db, {
     if (job.status === "failed") recordJobFailure(db, { ownerId: job.ownerId, botId: job.botId, jobId: job.id, subjectId: String(job.id), message: job.error! });
   },
 });
-queue.cancelDelegated(); // a handed-over task belongs to a run that waits for it, and no run survives a restart
-queue.recover(); // any other job left running was cut off, so it goes back to the front of its bot's line
 const vaultKey = loadMasterKey(join(dataDir, "vault.key"));
 const vault = createVault(db, vaultKey);
 const openRouterOptions = env.DEORBITAL_OPENROUTER_URL ? { baseUrl: env.DEORBITAL_OPENROUTER_URL } : undefined;
@@ -161,8 +171,11 @@ const handoffs = createHandoffs(db, {
   bots,
   vault,
   providers,
-  toolsFor: (owner, helper, signal) => toolbox.forBot(owner, helper, signal, { source: "handoff" }),
+  toolsFor: (owner, helper, signal, delegation) => toolbox.forBot(owner, helper, signal, { source: "handoff", delegation }),
+  limits: handoffLimits,
 });
+handoffs.interrupted(); // a helper run lives in the process that started it, so a restart fails what it cut off, and tells whoever asked
+queue.recover(); // any other job left running was cut off, so it goes back to the front of its bot's line
 // `run_command` is offered only if bubblewrap can start a sandbox here. If it cannot, bots simply do not get the tool.
 const shell = await startShell({ workspacesRoot });
 if (!shell) console.error("Deorbital: bubblewrap (bwrap) is missing or cannot start here, so bots are not offered run_command");

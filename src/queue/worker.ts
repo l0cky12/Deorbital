@@ -8,7 +8,7 @@ const DEFAULT_TICK_MS = 1_000;
 
 export type WorkerDeps = {
   db: DatabaseSync;
-  queue: Pick<Queue, "waiting" | "claimNext" | "setConversation" | "finish">;
+  queue: Pick<Queue, "waiting" | "claimNext" | "setConversation" | "finish" | "requeue">;
   chat: Pick<Chat, "start" | "update" | "messages" | "send" | "regenerate">;
 };
 
@@ -41,13 +41,19 @@ export function startWorker(deps: WorkerDeps, tickMs: number = DEFAULT_TICK_MS):
     });
   }
 
-  /** The bot's reply to the job's prompt, asking for it only if the chat does not hold one yet. */
+  /**
+   * The bot's reply to the job's prompt, asking for it only if the chat does not hold one yet. A chat that already had
+   * messages when the job was added (a helper's result sent to its lead) has the prompt posted by the run itself.
+   */
   async function answer(job: Job, id: ConversationId): Promise<Message> {
     const run = { source: job.source, jobId: job.id };
-    const last = deps.chat.messages(job.ownerId, id).at(-1);
-    if (last === undefined) return (await deps.chat.send(job.ownerId, id, job.prompt, run)).assistant;
-    if (last.role === "user") return (await deps.chat.regenerate(job.ownerId, id, run)).assistant;
-    return last;
+    const send = async (): Promise<Message> => (await deps.chat.send(job.ownerId, id, job.prompt, run)).assistant;
+    const posted = (m: Message | undefined): boolean => m?.role === "user" && m.content === job.prompt.trim();
+    const all = deps.chat.messages(job.ownerId, id);
+    const last = all.at(-1);
+    if (last === undefined) return send();
+    if (last.role === "user") return posted(last) ? (await deps.chat.regenerate(job.ownerId, id, run)).assistant : send();
+    return posted(all.at(-2)) || all.length === 1 ? last : send();
   }
 
   async function run(job: Job): Promise<void> {
@@ -56,6 +62,10 @@ export function startWorker(deps: WorkerDeps, tickMs: number = DEFAULT_TICK_MS):
       const reply = await answer(job, chatFor(job));
       outcome = reply.stopped ? { status: "cancelled" } : { status: "succeeded" };
     } catch (err) {
+      if (err instanceof ChatError && err.code === "busy") {
+        deps.queue.requeue({ ownerId: job.ownerId, id: job.id }); // the chat is mid-reply: try again on a later tick
+        return;
+      }
       if (err instanceof ChatError && err.code === "stopped") outcome = { status: "cancelled" };
       else outcome = { status: "failed", error: err instanceof Error ? err.message : String(err) };
     }
