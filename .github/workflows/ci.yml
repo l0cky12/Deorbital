@@ -11,7 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -35,6 +35,26 @@ jobs:
 
       - run: npm ci
         if: steps.project.outputs.present == 'true'
+
+      # The keyboard tests drive a real Chromium, the one the locked Playwright version pins. Its download is cached by that
+      # version, so a run only fetches it when Playwright changes. A missing browser fails those tests in CI; they never skip.
+      - name: Read the Playwright version
+        id: playwright
+        if: steps.project.outputs.present == 'true'
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        id: browser-cache
+        if: steps.project.outputs.present == 'true'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - run: npx playwright install --with-deps chromium
+        if: steps.project.outputs.present == 'true' && steps.browser-cache.outputs.cache-hit != 'true'
+
+      - run: npx playwright install-deps chromium
+        if: steps.project.outputs.present == 'true' && steps.browser-cache.outputs.cache-hit == 'true'
 
       - run: npm run typecheck
         if: steps.project.outputs.present == 'true'

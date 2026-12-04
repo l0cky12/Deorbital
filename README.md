@@ -165,7 +165,7 @@ All are optional.
 | `DEORBITAL_RELEASES_URL` | the project's releases | Where Settings looks for a newer release, for the "New version available" link and the [update button](#updating). |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
 
-**Working on Deorbital.** Run `npm install` once, then `npm test` and `npm run typecheck`.
+**Working on Deorbital.** Run `npm install` once, then `npx playwright install chromium` (the browser tests use the Chromium that the locked Playwright version pins; it is a test dependency only), then `npm test` and `npm run typecheck`. CI installs the same browser in `.github/workflows/ci.yml`, and a missing browser there fails the tests instead of skipping them. A local checkout without the browser skips them.
 
 ## Updating
 
