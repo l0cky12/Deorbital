@@ -256,6 +256,8 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Users.** Every record has an owner, so the design supports several users. v1 ships for one.
 
+**Sidebar width.** On a window 720 pixels wide or more, drag the right edge of the bot list to make it narrower or wider, between 240 and 480 pixels. The edge is also a keyboard control: focus it, then use the left and right arrow keys (16 pixels a press, 64 with Shift), Home and End. The button at the top left of the list, or Enter on the edge, folds it to a narrow strip that shows only each bot's mark. Hover a mark, or Tab to it, to see the bot's name. Search, New bot, Settings and the unread counts stay in the strip, and clicking a mark opens that bot. Press the button again to bring back the last width. The browser remembers the width and whether the list is folded. Under 720 pixels the list is the slide-out drawer, which keeps its own width.
+
 **Stack.** TypeScript end to end, in one repository, with a web app, an API server, and a SQLite database.
 
 v1 is done when you can do all of this from a browser: create a bot, give it providers, chat with it, give it a task, watch it work, approve what is risky, and see what it did. Chatting, approving, handoffs, scheduled runs and seeing what a bot did work today. Giving a bot a one-off task to run later has no page yet.
