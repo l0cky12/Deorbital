@@ -3,7 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { OwnerId } from "../db/owner.ts";
 import { open, seal } from "./crypto.ts";
 
-export type McpTokenInput = { accessToken: string; refreshToken?: string };
+/** `expiresAt` is when the access token runs out, if the server said. */
+export type McpTokenInput = { accessToken: string; refreshToken?: string; expiresAt?: Date };
 
 /**
  * The one form a server URL is stored and matched in: parsed, with the host lower-cased, the default port dropped and
@@ -25,7 +26,7 @@ export function tokenUrl(raw: string): string {
 /** The context a token is sealed to: its owner, the one server URL, and which of the two tokens it is. */
 const bind = (owner: OwnerId, serverUrl: string, kind: "access" | "refresh") => `mcp-token:${owner}:${serverUrl}:${kind}`;
 
-type Row = { access_token: Uint8Array; refresh_token: Uint8Array | null };
+type Row = { access_token: Uint8Array; refresh_token: Uint8Array | null; expires_at: string | null };
 
 /**
  * An owner's sign-in tokens for remote MCP servers, one set per server URL. There is deliberately no call that returns
@@ -33,7 +34,13 @@ type Row = { access_token: Uint8Array; refresh_token: Uint8Array | null };
  */
 export function createMcpTokens(db: DatabaseSync, key: Buffer) {
   const find = (owner: OwnerId, serverUrl: string): Row | undefined =>
-    db.prepare("SELECT access_token, refresh_token FROM mcp_tokens WHERE owner_id = ? AND server_url = ?").get(owner, serverUrl) as Row | undefined;
+    db.prepare("SELECT access_token, refresh_token, expires_at FROM mcp_tokens WHERE owner_id = ? AND server_url = ?").get(owner, serverUrl) as Row | undefined;
+
+  const expiry = (at: Date | undefined): string | null => {
+    if (at === undefined) return null;
+    if (Number.isNaN(at.getTime())) throw new Error("the expiry is not a valid time");
+    return at.toISOString();
+  };
 
   return {
     /** Keep the tokens for `serverUrl`, replacing any stored for it before. A failed write leaves the old ones in place. */
@@ -43,9 +50,33 @@ export function createMcpTokens(db: DatabaseSync, key: Buffer) {
       const access = seal(key, bind(owner, serverUrl, "access"), tokens.accessToken);
       const refresh = tokens.refreshToken ? seal(key, bind(owner, serverUrl, "refresh"), tokens.refreshToken) : null;
       db.prepare(
-        `INSERT INTO mcp_tokens (id, owner_id, server_url, access_token, refresh_token) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (owner_id, server_url) DO UPDATE SET access_token = excluded.access_token, refresh_token = excluded.refresh_token`,
-      ).run(randomUUID(), owner, serverUrl, access, refresh);
+        `INSERT INTO mcp_tokens (id, owner_id, server_url, access_token, refresh_token, expires_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (owner_id, server_url) DO UPDATE SET access_token = excluded.access_token, refresh_token = excluded.refresh_token, expires_at = excluded.expires_at`,
+      ).run(randomUUID(), owner, serverUrl, access, refresh, expiry(tokens.expiresAt));
+    },
+
+    /**
+     * Swap in the tokens a refresh gave, in one write. Only a row that is still there is changed, so a refresh that finishes
+     * after the owner disconnected stores nothing: returns false then. With no new refresh token the stored one stays, as
+     * OAuth allows a server to keep it.
+     */
+    replace(owner: OwnerId, rawUrl: string, tokens: McpTokenInput): boolean {
+      const serverUrl = tokenUrl(rawUrl);
+      if (tokens.accessToken === "") throw new Error("an access token is required");
+      const access = seal(key, bind(owner, serverUrl, "access"), tokens.accessToken);
+      const refresh = tokens.refreshToken ? seal(key, bind(owner, serverUrl, "refresh"), tokens.refreshToken) : null;
+      return (
+        db
+          .prepare("UPDATE mcp_tokens SET access_token = ?, refresh_token = COALESCE(?, refresh_token), expires_at = ? WHERE owner_id = ? AND server_url = ?")
+          .run(access, refresh, expiry(tokens.expiresAt), owner, serverUrl).changes > 0
+      );
+    },
+
+    /** When the access token for `serverUrl` runs out: null if the server did not say, undefined if none is stored. Not a secret. */
+    expiresAt(owner: OwnerId, rawUrl: string): Date | null | undefined {
+      const row = find(owner, tokenUrl(rawUrl));
+      if (!row) return undefined;
+      return row.expires_at === null ? null : new Date(row.expires_at);
     },
 
     /** Whether tokens are stored for `serverUrl`. Says nothing about them. */

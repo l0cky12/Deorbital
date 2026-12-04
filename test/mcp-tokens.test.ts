@@ -35,7 +35,7 @@ test("a stored token is read back only through useToken, and is not in the datab
   assert.equal(tokens.useToken(LOCAL_OWNER, URL_A, (t) => t), ACCESS);
   assert.equal(tokens.useRefreshToken(LOCAL_OWNER, URL_A, (t) => t), REFRESH);
   assert.equal(tokens.has(LOCAL_OWNER, URL_A), true);
-  assert.deepEqual(Object.keys(tokens).sort(), ["has", "remove", "store", "useRefreshToken", "useToken"], "no call returns a token");
+  assert.deepEqual(Object.keys(tokens).sort(), ["expiresAt", "has", "remove", "replace", "store", "useRefreshToken", "useToken"], "no call returns a token");
 
   const raw = db.prepare("SELECT access_token, refresh_token FROM mcp_tokens").get() as { access_token: Uint8Array; refresh_token: Uint8Array };
   for (const [value, plain] of [[raw.access_token, ACCESS], [raw.refresh_token, REFRESH]] as const) {

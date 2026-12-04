@@ -15,8 +15,12 @@ import { createLink } from "./devices/link.ts";
 import { DEFAULT_SCREENSHOT_DAYS, startScreenshotSweep } from "./devices/screenshots.ts";
 import { createComputerSecrets } from "./devices/secrets.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
+import { createMcpClients, findMcpClient, forgetMcpClient } from "./mcp/clients.ts";
 import { loadMcpConfig, startMcp } from "./mcp/mcp.ts";
 import { createMcpServers, restoreMcpServers } from "./mcp/servers.ts";
+import { createSignIn } from "./mcp/signin.ts";
+import { createTokenRefresh } from "./mcp/token-refresh.ts";
+import { createTokenRequests } from "./mcp/token-request.ts";
 import { createHandoffs } from "./handoff/handoff.ts";
 import { createMemories } from "./memory/memory.ts";
 import { createAboutMe } from "./profile/about-me.ts";
@@ -33,6 +37,7 @@ import { createTransfer } from "./transfer/transfer.ts";
 import { loadMasterKey } from "./vault/crypto.ts";
 import { createCheck } from "./watches/check.ts";
 import { createWatches } from "./watches/watches.ts";
+import { createMcpTokens, tokenUrl } from "./vault/mcp-tokens.ts";
 import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
 import { createAuthApi, newSetupCode } from "./web/auth.ts";
@@ -44,6 +49,7 @@ import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
 import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
 import { createMcpServersApi } from "./web/mcp-servers.ts";
+import { createMcpSignInApi } from "./web/mcp-sign-in.ts";
 import { createModelsApi } from "./web/models.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUpdatesApi } from "./web/updates.ts";
@@ -118,14 +124,27 @@ const providers = createProviders(db, vault, {
 const privateNetworks = env.DEORBITAL_ALLOW_PRIVATE_NETWORKS === "1";
 const memories = createMemories(db);
 const skills = createSkills(join(dataDir, "skills"));
+// An owner's sign-in tokens for their remote MCP servers: sent only with requests for the server each was stored for, and
+// renewed at that server's own token endpoint when they run out (#208).
+const mcpTokens = createMcpTokens(db, vaultKey);
+const mcpTokenRefresh = createTokenRefresh({ tokens: mcpTokens, findClient: (owner, resource) => findMcpClient(db, owner, resource), allowPrivateNetworks: privateNetworks });
 // MCP servers listed in <data dir>/mcp.json start now, and stop with the app. A server that fails is logged and skipped.
 const mcp = await startMcp(loadMcpConfig(join(dataDir, "mcp.json")), {
   allowPrivateNetworks: privateNetworks,
+  signIn: createTokenRequests(mcpTokens, undefined, mcpTokenRefresh.refresh),
   onError: (server, message) => console.error(`Deorbital: MCP server "${server}": ${message}`),
 });
 // Servers owners added from Settings connect now too, with the same rule: one that is down is logged and the rest go on.
 const mcpServers = createMcpServers(db);
 await restoreMcpServers(mcpServers, mcp, (server, message) => console.error(`Deorbital: MCP server "${server}": ${message}`));
+// Signing in to remote MCP servers from the owner's browser. The callback is at DEORBITAL_PUBLIC_URL when it is set (behind a proxy),
+// else at the address the browser used to reach Deorbital.
+const publicUrl = env.DEORBITAL_PUBLIC_URL ? new URL(env.DEORBITAL_PUBLIC_URL).origin : undefined;
+const mcpSignIn = createSignIn({
+  tokens: createMcpTokens(db, vaultKey),
+  clientsFor: (redirectUri) => createMcpClients(db, { redirectUri, allowPrivateNetworks: privateNetworks }),
+  allowPrivateNetworks: privateNetworks,
+});
 const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });
 const handoffs = createHandoffs(db, {
   queue,
@@ -179,12 +198,21 @@ const server = createWebServer({
     starter: createStarter({ db, bots, providers, onError: (message) => console.error(`Deorbital: could not set up the starter bot: ${message}`) }),
   }),
   models: createModelsApi({ vault, providers, prefs: createModelPrefs(db) }),
-  mcpServers: createMcpServersApi({ store: mcpServers, mcp }),
+  mcpServers: createMcpServersApi({
+    store: mcpServers,
+    mcp,
+    signOut: (owner, url) => {
+      const hadTokens = mcpTokens.remove(owner, url);
+      const hadClient = forgetMcpClient(db, owner, tokenUrl(url));
+      return hadTokens || hadClient;
+    },
+  }),
   updates: createUpdatesApi({
     current: appVersion,
     latest: () => fetchLatestRelease(releasesUrl),
     onError: (message) => console.error(`Deorbital: could not check for a new version: ${message}`),
   }),
+  mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, publicUrl }),
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),

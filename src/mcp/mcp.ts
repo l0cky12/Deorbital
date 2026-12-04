@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
 import { connectStdio, type ConnectOptions, type McpCallResult, type McpClient, type McpServerConfig } from "./client.ts";
+import type { Exchange, Received } from "../tools/public-net.ts";
 import { connectHttp, remoteUrl, SignInRequired } from "./http.ts";
 
 /** One tool from one connected server, under the name the model sees. */
@@ -136,7 +137,18 @@ const statusOf = (e: Entry): McpServerStatus => ({ name: e.name, url: e.url, sta
  */
 export async function startMcp(
   servers: McpServerConfig[],
-  { onError = () => {}, ...connect }: ConnectOptions & { onError?: (server: string, message: string) => void } = {},
+  {
+    onError = () => {},
+    signIn,
+    ...connect
+  }: ConnectOptions & {
+    onError?: (server: string, message: string) => void;
+    /**
+     * How an owner's own server is reached (`createTokenRequests`): it adds the owner's token for that server's URL, if one
+     * is stored. The servers in mcp.json belong to no one owner, so they never get a token.
+     */
+    signIn?: { send(owner: OwnerId, url: URL, o: Exchange): Promise<Received> };
+  } = {},
 ): Promise<McpRuntime> {
   const tools: McpTool[] = [];
   const clients: McpClient[] = [];
@@ -177,14 +189,35 @@ export async function startMcp(
       const entry: Entry = { owner, name, url, tools: [], state: "failed", message: "still connecting" };
       owned.set(keyOf(owner, name), entry);
       try {
-        const client = await connectHttp({ name, url }, connect);
+        const send = signIn && ((target: URL, o: Exchange) => signIn.send(owner, target, o));
+        const client = await connectHttp({ name, url }, { ...connect, send });
         if (owned.get(keyOf(owner, name)) !== entry) {
           await client.close(); // removed while it was connecting
           entry.message = "removed while it was connecting";
           return statusOf(entry);
         }
         entry.client = client;
-        entry.tools = toolsOf(name, client, new Set([...tools.map((t) => t.name), ...ownersEntries(owner).flatMap((e) => e.tools.map((t) => t.name))]), onError);
+        const taken = new Set([...tools.map((t) => t.name), ...ownersEntries(owner).flatMap((e) => e.tools.map((t) => t.name))]);
+        // A call that finds the sign-in gone moves the server to needs-sign-in, so Settings says so; one that works moves it back.
+        entry.tools = toolsOf(name, client, taken, onError).map((t) => ({
+          ...t,
+          async call(args, signal) {
+            try {
+              const out = await t.call(args, signal);
+              if (owned.get(keyOf(owner, name)) === entry && entry.state === "needs-sign-in") {
+                entry.state = "connected";
+                entry.message = null;
+              }
+              return out;
+            } catch (e) {
+              if (e instanceof SignInRequired && owned.get(keyOf(owner, name)) === entry) {
+                entry.state = "needs-sign-in";
+                entry.message = e.message;
+              }
+              throw e;
+            }
+          },
+        }));
         entry.state = "connected";
         entry.message = null;
       } catch (e) {
