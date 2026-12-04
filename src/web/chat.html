@@ -2077,7 +2077,10 @@ async function openBotForm() {
   $("bot-fields").disabled = false;
   placeNewFace(newestBots.length);
   readBots().catch(() => {}); // another tab may have made a bot since this one last read the list
-  setStatus(dialogForm, "Loading…");
+  // "Loading…" goes in the model hint, which keeps two lines of room, not the status line, which would grow the centred dialog and
+  // move it when it cleared. The status line is for what needs acting on.
+  setStatus(dialogForm, "");
+  dialogForm.hint.textContent = "Loading…";
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();
   $("bot-scroll").scrollTop = 0;
@@ -2086,9 +2089,10 @@ async function openBotForm() {
     const providers = await (await api("/api/providers")).json();
     fillForm(dialogForm, providers);
     $("bot-submit").disabled = providers.length === 0;
-    setStatus(dialogForm, providers.length === 0 ? ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })] : "");
+    if (providers.length === 0) setStatus(dialogForm, ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })]);
     loadBotModels(dialogForm);
   } catch (err) {
+    dialogForm.hint.textContent = "";
     setStatus(dialogForm, "Could not load the form: " + err.message, "error");
   }
 }

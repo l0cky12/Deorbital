@@ -129,6 +129,13 @@ test("a create answers only the opening of the dialog that sent it, so a late an
   assert.match(PAGE, /const tellCreate = \(text, kind\) => \(\$\("bot-dialog"\)\.open \? setStatus\(dialogForm, text, kind\) : toast\(text\)\);/, "while a draft is open the dialog covers the toast, so the message goes in its status line");
 });
 
+test("opening says Loading in the model hint, not the status line, so the centred dialog does not grow and shrink on every opening", () => {
+  const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
+  assert.match(open, /setStatus\(dialogForm, ""\);\s*dialogForm\.hint\.textContent = "Loading…";[\s\S]*showModal\(\)/);
+  assert.doesNotMatch(open, /setStatus\(dialogForm, "Loading…"\)/);
+  assert.match(open, /if \(providers\.length === 0\) setStatus\(dialogForm, \["Add a provider first/, "the status line is only written when there is something to act on, so a late create result that landed meanwhile stays");
+});
+
 test("the model hint keeps two lines of room, so the dialog does not move when the model list arrives", () => {
   assert.match(PAGE, /\n  #bot-model-hint \{ min-height: 2lh; \}/);
   assert.match(PAGE, /@media \(max-width: 479\.98px\) \{[^@]*?#bot-model-hint \{ min-height: 0; \}/, "on a phone, where the dialog fills the window, it takes only the line it needs");
