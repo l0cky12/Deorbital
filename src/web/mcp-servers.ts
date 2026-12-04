@@ -67,6 +67,14 @@ export function createMcpServersApi({ store, mcp, signOut }: McpServersDeps) {
       return { ...view(server, await mcp.add(owner, { name: server.name, url: server.url })), signedOut };
     },
 
+    /** Connects the owner's saved servers at `url` again, after a sign-in stored a token for it, so no restart is needed. */
+    async reconnect(owner: OwnerId, url: string): Promise<void> {
+      for (const s of store.list(owner).filter((s) => s.url === url)) {
+        await mcp.remove(owner, s.name);
+        await mcp.add(owner, { name: s.name, url: s.url });
+      }
+    },
+
     /** Stops offering the server's tools at once, and deletes its stored sign-in. Returns the removed server. */
     async remove(owner: OwnerId, id: string): Promise<StoredMcpServer> {
       const server = store.get(owner, id);

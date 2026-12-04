@@ -145,6 +145,15 @@ const mcpSignIn = createSignIn({
   clientsFor: (redirectUri) => createMcpClients(db, { redirectUri, allowPrivateNetworks: privateNetworks }),
   allowPrivateNetworks: privateNetworks,
 });
+const mcpServersApi = createMcpServersApi({
+  store: mcpServers,
+  mcp,
+  signOut: (owner, url) => {
+    const hadTokens = mcpTokens.remove(owner, url);
+    const hadClient = forgetMcpClient(db, owner, tokenUrl(url));
+    return hadTokens || hadClient;
+  },
+});
 const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });
 const handoffs = createHandoffs(db, {
   queue,
@@ -198,21 +207,13 @@ const server = createWebServer({
     starter: createStarter({ db, bots, providers, onError: (message) => console.error(`Deorbital: could not set up the starter bot: ${message}`) }),
   }),
   models: createModelsApi({ vault, providers, prefs: createModelPrefs(db) }),
-  mcpServers: createMcpServersApi({
-    store: mcpServers,
-    mcp,
-    signOut: (owner, url) => {
-      const hadTokens = mcpTokens.remove(owner, url);
-      const hadClient = forgetMcpClient(db, owner, tokenUrl(url));
-      return hadTokens || hadClient;
-    },
-  }),
+  mcpServers: mcpServersApi,
   updates: createUpdatesApi({
     current: appVersion,
     latest: () => fetchLatestRelease(releasesUrl),
     onError: (message) => console.error(`Deorbital: could not check for a new version: ${message}`),
   }),
-  mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, publicUrl }),
+  mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, publicUrl, onSignedIn: mcpServersApi.reconnect }),
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),

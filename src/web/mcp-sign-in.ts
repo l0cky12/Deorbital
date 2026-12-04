@@ -11,13 +11,29 @@ export type McpSignInDeps = {
   signIn: Pick<SignIn, "start" | "finish">;
   /** The address the owner's browser reaches Deorbital at, if it is not the address the request came to (behind a proxy). */
   publicUrl?: string;
+  /** A token was just stored for `serverUrl`: connect the owner's saved servers at that address again, so it is used now. */
+  onSignedIn?: (owner: OwnerId, serverUrl: string) => Promise<void>;
 };
 
-/** What the callback page says: whether the sign-in finished, and one plain sentence. */
-export type CallbackResult = { ok: boolean; message: string };
+/** How a sign-in ended, in one plain sentence, and the server it was for when that is known. Never holds a token. */
+export type CallbackResult = { ok: boolean; message: string; serverUrl: string | null };
 
-/** The two calls behind signing in to a remote MCP server. Both need the owner's own signed-in session. */
-export function createMcpSignInApi({ signIn, publicUrl }: McpSignInDeps) {
+/** The last few sessions' results wait at most this long for Settings to read them. */
+const RESULT_TTL_MS = 10 * 60_000;
+const MAX_RESULTS = 50;
+
+/** The calls behind signing in to a remote MCP server. Each needs the owner's own signed-in session. */
+export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInDeps, now: () => number = Date.now) {
+  // The callback sends the browser back to Settings, which reads how the sign-in ended from here, once. The words stay out of
+  // the address, so a link cannot make Settings show a message of someone else's choosing.
+  const results = new Map<string, CallbackResult & { at: number }>();
+  const keep = (session: string, result: CallbackResult): CallbackResult => {
+    results.delete(session);
+    results.set(session, { ...result, at: now() });
+    for (const [old, r] of results) if (results.size > MAX_RESULTS || r.at + RESULT_TTL_MS <= now()) results.delete(old);
+    return result;
+  };
+
   return {
     /** Body `{ serverUrl, clientId?, scopes? }`. Returns the address to send the owner's browser to. */
     async start(owner: OwnerId, session: string, host: string | undefined, body: unknown): Promise<{ authorizationUrl: string; clientIdSource: string }> {
@@ -36,15 +52,26 @@ export function createMcpSignInApi({ signIn, publicUrl }: McpSignInDeps) {
       }
     },
 
-    /** The browser's return from the server. Never throws for a sign-in that did not finish: the page says why. */
+    /** The browser's return from the server. Never throws for a sign-in that did not finish: the result says why. */
     async callback(owner: OwnerId, session: string, query: URLSearchParams): Promise<CallbackResult> {
+      let serverUrl: string;
       try {
-        const done = await signIn.finish(owner, session, { code: query.get("code"), state: query.get("state"), error: query.get("error"), error_description: query.get("error_description") });
-        return { ok: true, message: `Signed in to ${done.serverUrl}.` };
+        ({ serverUrl } = await signIn.finish(owner, session, { code: query.get("code"), state: query.get("state"), error: query.get("error"), error_description: query.get("error_description") }));
       } catch (err) {
-        if (err instanceof SignInError || err instanceof DiscoveryError) return { ok: false, message: err.message };
+        if (err instanceof SignInError) return keep(session, { ok: false, message: err.message, serverUrl: err.serverUrl ?? null });
+        if (err instanceof DiscoveryError) return keep(session, { ok: false, message: err.message, serverUrl: null });
         throw err;
       }
+      await onSignedIn?.(owner, serverUrl);
+      return keep(session, { ok: true, message: `Signed in to ${serverUrl}.`, serverUrl });
+    },
+
+    /** How this session's last sign-in ended, or null. Reading it clears it, so a reload does not say it again. */
+    result(session: string): CallbackResult | null {
+      const r = results.get(session);
+      results.delete(session);
+      if (!r || r.at + RESULT_TTL_MS <= now()) return null;
+      return { ok: r.ok, message: r.message, serverUrl: r.serverUrl };
     },
   };
 }
