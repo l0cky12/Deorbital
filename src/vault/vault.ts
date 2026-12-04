@@ -16,8 +16,8 @@ export type NewProvider = { name: string } & (
   | { kind: "claude_cli" | "codex_cli" }
 );
 
-/** Whether a provider is offered to new bots, and whether it is the one they start on. */
-export type ProviderState = { enabled: boolean; isDefault: boolean };
+/** Whether a provider is offered to new bots, whether it is the one they start on, and the model a new bot on it starts with (null when none is chosen). */
+export type ProviderState = { enabled: boolean; isDefault: boolean; defaultModel: string | null };
 
 /** Thrown when the default provider is asked to turn off: new bots need somewhere to start. */
 export class ProviderIsDefault extends Error {}
@@ -87,7 +87,18 @@ export function createVault(db: DatabaseSync, key: Buffer) {
     states(owner: OwnerId): Map<string, ProviderState> {
       const def = db.prepare("SELECT provider_id FROM provider_defaults WHERE owner_id = ?").get(owner) as { provider_id: string } | undefined;
       const rows = db.prepare("SELECT id, enabled FROM providers WHERE owner_id = ?").all(owner) as { id: string; enabled: number }[];
-      return new Map(rows.map((r) => [r.id, { enabled: r.enabled === 1, isDefault: r.id === def?.provider_id }]));
+      const models = new Map((db.prepare("SELECT provider_id, model FROM provider_default_models WHERE owner_id = ?").all(owner) as { provider_id: string; model: string }[]).map((r) => [r.provider_id, r.model]));
+      return new Map(rows.map((r) => [r.id, { enabled: r.enabled === 1, isDefault: r.id === def?.provider_id, defaultModel: models.get(r.id) ?? null }]));
+    },
+
+    /** Choose the model a new bot on this provider starts with, or pass null to clear it. Returns false if `owner` has no such provider. Visibility is not touched. */
+    setDefaultModel(owner: OwnerId, id: ProviderId, model: string | null): boolean {
+      return inTransaction(db, () => {
+        if (!db.prepare("SELECT 1 FROM providers WHERE owner_id = ? AND id = ?").get(owner, id)) return false;
+        if (model === null) db.prepare("DELETE FROM provider_default_models WHERE owner_id = ? AND provider_id = ?").run(owner, id);
+        else db.prepare("INSERT INTO provider_default_models (owner_id, provider_id, model) VALUES (?, ?, ?) ON CONFLICT (owner_id, provider_id) DO UPDATE SET model = excluded.model").run(owner, id, model);
+        return true;
+      });
     },
 
     /** Turn a provider on or off. Returns false if `owner` has no such provider. Throws ProviderIsDefault when asked to turn the default off. */

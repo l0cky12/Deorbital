@@ -1964,9 +1964,11 @@ function setStatus(f, text, kind) {
   f.status.className = kind ?? "";
   f.status.replaceChildren(...(Array.isArray(text) ? text : [text]));
 }
-async function loadBotModels(f) {
+/** `prefill` (the new-bot dialog) puts the provider's default model in the field before the list arrives, or empties it when the provider has none. */
+async function loadBotModels(f, prefill) {
   const mine = ++f.asked;
   const providerId = f.provider.value;
+  if (prefill) f.model.value = f.defaults.get(providerId) ?? "";
   f.models.replaceChildren();
   f.hint.textContent = providerId ? "Loading models…" : "";
   if (!providerId) return;
@@ -2073,12 +2075,13 @@ async function openBotForm() {
     if (opening !== botFormOpening) return; // Cancel and reopen: the newer opening fills the form
     const providers = all.filter((p) => p.enabled); // a provider turned off in Settings is not offered to a new bot
     fillForm(dialogForm, providers);
+    dialogForm.defaults = new Map(providers.map((p) => [p.id, p.defaultModel]));
     const start = providers.find((p) => p.isDefault);
     if (start) dialogForm.provider.value = start.id;
     $("bot-submit").disabled = providers.length === 0;
     if (all.length === 0) setStatus(dialogForm, ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })]);
     else if (providers.length === 0) setStatus(dialogForm, ["Every provider is turned off. Turn one on, then you can create a bot. ", el("a", { href: "/settings#/settings/providers", textContent: "Open Providers" })]);
-    loadBotModels(dialogForm);
+    loadBotModels(dialogForm, true);
   } catch (err) {
     if (opening !== botFormOpening) return;
     dialogForm.hint.textContent = "";
@@ -2093,7 +2096,7 @@ $("bot-action").addEventListener("click", (e) => {
 });
 $("bot-close").addEventListener("click", () => $("bot-dialog").close());
 $("bot-cancel").addEventListener("click", () => $("bot-dialog").close());
-for (const f of [dialogForm, panelForm]) f.provider.addEventListener("change", () => loadBotModels(f));
+for (const f of [dialogForm, panelForm]) f.provider.addEventListener("change", () => loadBotModels(f, f === dialogForm));
 backupForm.provider.addEventListener("change", () => {
   backupForm.model.value = ""; // the last provider's model means nothing to this one
   showBackupModel(backupForm);
