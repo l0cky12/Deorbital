@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-// These checks replace the visual rules that used to live in DESIGN.md as prose.
+// The visual rules for the pages, as checks. A blinded eval showed an agent needs no design prose beside them.
 // A new violation fails here with the file and the value. To allow a legacy
 // value, add it to LEGACY with a reason; the list may only shrink.
 
@@ -95,7 +95,7 @@ test("the only blurred shadow is var(--shadow); other shadows are zero-blur ring
   }
 });
 
-// Contrast: WCAG ratios computed from the tokens in app.css, so DESIGN.md need not quote them.
+// Contrast: WCAG ratios computed from the tokens in app.css, so no page of prose has to quote them.
 type Rgb = [number, number, number];
 function tokens(scheme: "light" | "dark"): Record<string, string> {
   const css = read("app.css");
@@ -152,7 +152,7 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-// PRODUCT.md's vocabulary rule: the page says "chat", never "conversation", and never "agent".
+// The vocabulary rule: the page says "chat", never "conversation", and never "agent".
 // This reads the markup a person sees before any script runs; strings a script writes are not covered.
 const SAID_BEFORE = new Set(["chat.html Publish agent"]); // a deliberate label, pinned by test/bot-panel.test.ts
 

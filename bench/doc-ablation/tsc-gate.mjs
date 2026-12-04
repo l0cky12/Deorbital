@@ -1,0 +1,12 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+const rid = process.argv[2];
+const g = `/tmp/eval/grade/${rid}`;
+rmSync(`${g}/node_modules`, { recursive: true, force: true }); symlinkSync("/tmp/eval/nm/node_modules", `${g}/node_modules`);
+for (const f of ["zz-probe-updates.test.ts", "zz-probe-backup.test.ts"]) rmSync(`${g}/test/${f}`, { force: true });
+const r = spawnSync("node_modules/.bin/tsc", [], { cwd: g, encoding: "utf8", timeout: 300000 });
+const gr = JSON.parse(readFileSync(`/tmp/eval/runs/${rid}/grade.json`, "utf8"));
+gr.points.tsc = r.status === 0 ? gr.max.tsc : 0;
+gr.notes.tsc = r.status === 0 ? "ok" : (r.stdout + r.stderr).slice(0, 800);
+writeFileSync(`/tmp/eval/runs/${rid}/grade.json`, JSON.stringify(gr, null, 1));
+console.log(rid, gr.points.tsc, r.status === 0 ? "" : gr.notes.tsc.split("\n").slice(0, 3).join(" | "));

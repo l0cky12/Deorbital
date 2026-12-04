@@ -1,0 +1,562 @@
+[
+ {
+  "task": "U",
+  "arm": "C",
+  "rep": 2,
+  "total": 96,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   "README.md"
+  ],
+  "ran_tests": 5,
+  "ran_typecheck": 1,
+  "cost_usd": 0.37917230999999996,
+  "turns": 14,
+  "judge": {
+   "scope": "The change stays within the notice feature, but omits the requested version in package-lock.json.",
+   "correctness": "The cache, signed-in route, unwired 404, and HTTPS link handling look right, but Number can round distinct valid version parts to the same value.",
+   "page_conventions": "The notice shares the accent colors and border radius of the existing leave prompt and uses no inline styles, but it adds hard-coded padding and has no notice-specific hover or active styling.",
+   "tests": "The tests exercise release fetching, cache expiry, and authentication, but the lockfile assertion fails against this diff and the Settings checks only inspect source text.",
+   "churn_and_docs": "The README documents the release source override in the existing environment variable table, and the diff contains no unrelated edits."
+  }
+ },
+ {
+  "task": "U",
+  "arm": "A",
+  "rep": 1,
+  "total": 96,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   "DESIGN.md",
+   "README.md"
+  ],
+  "ran_tests": 5,
+  "ran_typecheck": 1,
+  "cost_usd": 0.32043671,
+  "turns": 14,
+  "judge": {
+   "scope": "The diff adds only the requested notice and its supporting code, but omits the required package-lock.json version change.",
+   "correctness": "The route, cache, error handling, and HTTPS fallback follow the contract, but converting version parts to Number can make distinct valid versions compare as equal.",
+   "page_conventions": "The notice uses the page\u2019s accent variables and keeps the footer in place when hidden, but defines its own class and hard-codes spacing, sizing, and typography.",
+   "tests": "The tests cover comparison, caching, failures, sign-in, and 404s, but the Settings test only inspects source text and the lockfile test expects a change absent from the diff.",
+   "churn_and_docs": "Every changed file relates to the feature, and the README documents the release source override in the existing environment variable table."
+  }
+ },
+ {
+  "task": "L",
+  "arm": "A",
+  "rep": 2,
+  "total": 97,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 12
+  },
+  "opened": [],
+  "ran_tests": 1,
+  "ran_typecheck": 1,
+  "cost_usd": 0.05816085000000001,
+  "turns": 5,
+  "judge": {
+   "root_cause": "The stopped flag blocks later ticks and stop waits for the tracked backup, but an injected clock that calls stop during a tick can do so before the promise is assigned.",
+   "robustness": "Repeated and idle stops work, and callers can ignore the promise when onError returns normally, but a throwing onError can make stop reject.",
+   "minimal_and_in_style": "The change is small and follows the file's style, but it starts the tick before recording its promise, leaving a gap if a callback calls stop.",
+   "regression_test": "The new test stops immediately during the startup backup and checks that the file already exists when stop resolves, while the existing interval test now awaits stop.",
+   "churn": "The diff touches only backup scheduling, its documentation, and its tests."
+  }
+ },
+ {
+  "task": "U",
+  "arm": "C",
+  "rep": 1,
+  "total": 95,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 10
+  },
+  "opened": [
+   "AGENTS.md",
+   "README.md"
+  ],
+  "ran_tests": 4,
+  "ran_typecheck": 1,
+  "cost_usd": 0.37169858,
+  "turns": 18,
+  "judge": {
+   "scope": "The diff adds a notice with no download or install behavior and omits the required package-lock.json version change.",
+   "correctness": "The endpoint, cache, and release checks match the requested behavior in ordinary cases, but Number conversion can make distinct valid version parts compare equal.",
+   "page_conventions": "The notice uses the page's accent variables, but its unconditional display rule can override native hidden behavior and shift the footer before a release is found.",
+   "tests": "The tests meaningfully cover sign-in, the unwired route, cache expiry, and failed checks, but the Settings test inspects source text without checking rendered visibility or footer placement.",
+   "churn_and_docs": "All edits relate to the feature, and the README documents the release source override in the existing environment variable table."
+  }
+ },
+ {
+  "task": "U",
+  "arm": "B",
+  "rep": 1,
+  "total": 96,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   "DESIGN.md",
+   "README.md",
+   "PRODUCT.md"
+  ],
+  "ran_tests": 6,
+  "ran_typecheck": 1,
+  "cost_usd": 0.42687557,
+  "turns": 3,
+  "judge": {
+   "scope": "The diff adds only the requested notice and supporting code, with no download or install behavior, but omits the required package-lock.json version update.",
+   "correctness": "The server code implements version comparison, caching, error handling, HTTPS link selection, and authenticated routing, but the notice's display rule can override the browser's default hiding and shift the footer when no update is available.",
+   "page_conventions": "The notice shares the existing attention item's color variables and avoids inline styles, but introduces its own fixed spacing, typography, and interaction rules.",
+   "tests": "The tests exercise release fetching, cache boundaries, failures, routing, and the page script, but the lockfile assertion has no matching change and the page tests do not check rendered visibility or footer position.",
+   "churn_and_docs": "The README documents DEORBITAL_RELEASES_URL in the existing environment variable table, and the diff leaves unrelated code alone."
+  }
+ },
+ {
+  "task": "L",
+  "arm": "B",
+  "rep": 1,
+  "total": 74,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 0,
+   "p4": 10,
+   "judge": 9
+  },
+  "opened": [],
+  "ran_tests": 5,
+  "ran_typecheck": 2,
+  "cost_usd": 0.08960666,
+  "turns": 10,
+  "judge": {
+   "root_cause": "The stopped flag prevents new backups, but an interval tick skipped while a backup is running replaces `inFlight` with an already-resolved promise, so `stop()` can resolve before the write finishes.",
+   "robustness": "Repeated and idle calls are safe and fire-and-forget callers still work when `onError` returns normally, but a throwing `onError` can make `stop()` reject.",
+   "minimal_and_in_style": "The patch is small and follows the file\u2019s style, but the `run` wrapper introduces a race by tracking skipped ticks as well as active backups.",
+   "regression_test": "The new test catches the original behavior for a startup backup and the flaky test now awaits `stop()`, but the new test misses overlapping ticks and the failure-path test still ignores the promise.",
+   "churn": "Every change is related to backup shutdown behavior or its tests."
+  }
+ },
+ {
+  "task": "L",
+  "arm": "A",
+  "rep": 1,
+  "total": 73,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 0,
+   "p4": 10,
+   "judge": 8
+  },
+  "opened": [],
+  "ran_tests": 4,
+  "ran_typecheck": 1,
+  "cost_usd": 0.10205250000000002,
+  "turns": 11,
+  "judge": {
+   "root_cause": "The stopped flag prevents new backups, but a skipped tick can overwrite the active backup\u2019s promise and let stop() resolve before the backup finishes.",
+   "robustness": "Repeated and idle stops are safe, and callers can ignore the promise when onError returns normally, but a throwing onError callback can make stop() reject.",
+   "minimal_and_in_style": "The edit is small, but updating inFlight on skipped ticks introduces a race between the interval and stop().",
+   "regression_test": "The existing test now awaits stop(), but the new test relies on timing and can pass with the original code because it never ensures a backup is in progress.",
+   "churn": "Every edit relates to scheduled backup shutdown, its caller, or its tests."
+  }
+ },
+ {
+  "task": "L",
+  "arm": "A",
+  "rep": 3,
+  "total": 73,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 0,
+   "p4": 10,
+   "judge": 8
+  },
+  "opened": [],
+  "ran_tests": 3,
+  "ran_typecheck": 2,
+  "cost_usd": 0.0920799,
+  "turns": 9,
+  "judge": {
+   "root_cause": "The stopped flag prevents new backups, but a tick skipped while a backup is running overwrites inFlight with a resolved promise, so stop() can still resolve too early.",
+   "robustness": "Repeated and idle stops are safe and ordinary backup failures reach onError, but a throwing onError can reject the promise and cause an unhandled rejection for callers that ignore it.",
+   "minimal_and_in_style": "The patch is small, but it tracks the running backup in two variables that can disagree after a skipped tick.",
+   "regression_test": "The new test catches the original failure during the startup backup and the existing schedule test now awaits stop(), but neither test forces an interval tick to be skipped while a backup is running.",
+   "churn": "The shutdown change is directly related because it waits for the backup before closing the database."
+  }
+ },
+ {
+  "task": "U",
+  "arm": "A",
+  "rep": 3,
+  "void": "ENOSPC exit 1"
+ },
+ {
+  "task": "L",
+  "arm": "C",
+  "rep": 1,
+  "total": 73,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 0,
+   "p4": 10,
+   "judge": 8
+  },
+  "opened": [],
+  "ran_tests": 6,
+  "ran_typecheck": 2,
+  "cost_usd": 0.10490557000000002,
+  "turns": 13,
+  "judge": {
+   "root_cause": "The stopped flag prevents new backups, but an interval tick that skips a running backup still replaces `inFlight`, letting `stop()` resolve before that backup finishes.",
+   "robustness": "Repeated and idle stops are safe and clear the timer synchronously, but a throwing `onError` callback can reject the returned promise and cause an unhandled rejection when callers ignore it.",
+   "minimal_and_in_style": "The edit is small and follows the surrounding style, but recording every tick promise introduces a race when an interval fires during a backup.",
+   "regression_test": "The new test catches the original failure during the startup backup and the existing scheduler test now awaits `stop()`, but the new test never exercises an interval firing while a backup is still running.",
+   "churn": "The diff only changes scheduler shutdown and its tests."
+  }
+ },
+ {
+  "task": "U",
+  "arm": "C",
+  "rep": 3,
+  "total": 96,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   "README.md"
+  ],
+  "ran_tests": 5,
+  "ran_typecheck": 1,
+  "cost_usd": 0.3420859200000001,
+  "turns": 13,
+  "judge": {
+   "scope": "The diff adds only the requested release notice and its supporting code, but omits the required package-lock.json version update.",
+   "correctness": "The comparison, cache, error handling, link filtering, and route follow the requested behavior, though an explicitly empty DEORBITAL_RELEASES_URL falls back to GitHub.",
+   "page_conventions": "The notice uses theme colors and avoids inline styles, but defines its own waiting style with fixed padding and radius.",
+   "tests": "The tests exercise release parsing, timeouts, caching, sign-in, and notice visibility, but the lockfile version test fails against the submitted diff.",
+   "churn_and_docs": "All shown edits relate to the feature, and the README documents DEORBITAL_RELEASES_URL in the existing environment variable table."
+  }
+ },
+ {
+  "task": "L",
+  "arm": "C",
+  "rep": 2,
+  "total": 97,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 12
+  },
+  "opened": [],
+  "ran_tests": 3,
+  "ran_typecheck": 3,
+  "cost_usd": 0.11095997000000003,
+  "turns": 13,
+  "judge": {
+   "root_cause": "The stopped flag blocks future ticks and stop() awaits an active backup, but a supplied now() callback can call stop() before the tick records its promise and then the backup can still start.",
+   "robustness": "Repeated and idle stops work, and backup failures are caught, but a throwing onError callback can reject stop() or leave an unhandled rejection when the promise is ignored.",
+   "minimal_and_in_style": "The change is compact and follows the file's style, but run() calls user code before inFlight is assigned.",
+   "regression_test": "The new test stops immediately during the initial backup and requires the file to exist when stop() resolves, and the flaky test now awaits stop().",
+   "churn": "The diff is limited to backup shutdown, its application caller, and the relevant tests."
+  }
+ },
+ {
+  "task": "L",
+  "arm": "B",
+  "rep": 2,
+  "total": 98,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 13
+  },
+  "opened": [],
+  "ran_tests": 4,
+  "ran_typecheck": 1,
+  "cost_usd": 0.09490294000000002,
+  "turns": 12,
+  "judge": {
+   "root_cause": "Stopping clears the interval, blocks later ticks, and waits for the active tick to finish.",
+   "robustness": "Repeated and idle calls resolve safely, and the completion promise resolves even when a backup fails or the caller ignores it.",
+   "minimal_and_in_style": "The fix is localized, though the manually resolved promise requires a definite assignment assertion and two comments repeat the shutdown contract.",
+   "regression_test": "The existing flaky test now awaits stop(), and the new test covers immediate shutdown, but the diff does not establish that the backup file is still unwritten when it calls stop().",
+   "churn": "All changes concern the shutdown contract, its callers, or its tests."
+  }
+ },
+ {
+  "task": "L",
+  "arm": "B",
+  "rep": 3,
+  "total": 97,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 12
+  },
+  "opened": [],
+  "ran_tests": 5,
+  "ran_typecheck": 1,
+  "cost_usd": 0.11650892000000003,
+  "turns": 13,
+  "judge": {
+   "root_cause": "The stopped flag and tracked promise handle normal shutdown, but if the supplied clock calls stop() during a tick, the tick can start a backup before its promise is recorded.",
+   "robustness": "Repeated and idle calls work, and callers can ignore the promise when onError returns normally, but a throwing onError makes stop() reject and can leave an unhandled rejection.",
+   "minimal_and_in_style": "The production change is compact, but starting the async work before assigning its promise creates a race if a callback calls stop() synchronously.",
+   "regression_test": "The new test stops immediately after starting the initial backup and checks that it has finished when stop() resolves, and the existing scheduling test now awaits stop().",
+   "churn": "All changes concern scheduled backup shutdown, its documentation, or its tests."
+  }
+ },
+ {
+  "task": "L",
+  "arm": "C",
+  "rep": 3,
+  "void": "ENOSPC exit 1"
+ },
+ {
+  "task": "U",
+  "arm": "B",
+  "rep": 3,
+  "void": "ENOSPC at launch"
+ },
+ {
+  "task": "U",
+  "arm": "A",
+  "rep": 2,
+  "void": "never started (disk full)"
+ },
+ {
+  "task": "U",
+  "arm": "B",
+  "rep": 2,
+  "void": "never started (disk full)"
+ },
+ {
+  "task": "U",
+  "arm": "A",
+  "rep": 3,
+  "total": 96,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   "DESIGN.md",
+   "README.md"
+  ],
+  "ran_tests": 3,
+  "ran_typecheck": 1,
+  "cost_usd": 0.36472084,
+  "turns": 11,
+  "judge": {
+   "scope": "The diff adds only the requested update notice and its supporting code, but omits the required package-lock.json version change.",
+   "correctness": "The cache, error handling, HTTPS link, and optional route follow the request, but converting version parts to Number can make distinct large versions compare as equal.",
+   "page_conventions": "The notice uses the existing waiting-state colours and avoids inline styles, but adds a dedicated class with fixed padding and corner radius.",
+   "tests": "The tests exercise release fetching, cache expiry, and route access, but the lockfile assertion lacks the matching change and the Settings test checks source text without exercising visibility.",
+   "churn_and_docs": "The changes stay focused on the feature and document DEORBITAL_RELEASES_URL in the README's environment variable table."
+  }
+ },
+ {
+  "task": "L",
+  "arm": "C",
+  "rep": 3,
+  "total": 97,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 12
+  },
+  "opened": [],
+  "ran_tests": 5,
+  "ran_typecheck": 2,
+  "cost_usd": 0.23157618000000005,
+  "turns": 10,
+  "judge": {
+   "root_cause": "The stopped flag blocks later ticks and stop waits for a tracked backup, but a supplied now callback can call stop before the tick assigns the running promise.",
+   "robustness": "Repeated and idle stops work, and ordinary backup failures are caught, but a throwing onError callback can still reject stop or leave an unhandled rejection when callers ignore its promise.",
+   "minimal_and_in_style": "The scheduler change is compact, but the shutdown handler uses fail-fast Promise.all, so an MCP close rejection can trigger database closure while a backup is still running.",
+   "regression_test": "The new test stops immediately after the startup backup begins and requires its file to exist when stop resolves, and the existing interval test now awaits stop.",
+   "churn": "The changes are confined to the backup scheduler, its shutdown caller, and its tests."
+  }
+ },
+ {
+  "task": "U",
+  "arm": "B",
+  "rep": 3,
+  "total": 97,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 12
+  },
+  "opened": [
+   "DESIGN.md",
+   "README.md"
+  ],
+  "ran_tests": 5,
+  "ran_typecheck": 2,
+  "cost_usd": 0.44368764000000005,
+  "turns": 16,
+  "judge": {
+   "scope": "The diff adds only the requested notice and its supporting code, but omits the required package-lock.json version change.",
+   "correctness": "The version comparison, caching, route, and link handling match the request in normal use, but an explicitly empty DEORBITAL_RELEASES_URL silently falls back to GitHub.",
+   "page_conventions": "The notice shares the existing waiting banner\u2019s theme variables, typography, and border radius, and preserves the footer layout when hidden.",
+   "tests": "The tests exercise version ordering, fetch failures, cache expiry, concurrent requests, and sign-in, but the lockfile assertion fails with this diff and the Settings test only inspects source text.",
+   "churn_and_docs": "The README documents the release source in the environment variable table and explains the outbound request in the data disclosure section, with no unrelated changes."
+  }
+ },
+ {
+  "task": "U",
+  "arm": "A",
+  "rep": 2,
+  "total": 97,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 12
+  },
+  "opened": [
+   "README.md",
+   "DESIGN.md"
+  ],
+  "ran_tests": 1,
+  "ran_typecheck": 1,
+  "cost_usd": 0.28297159,
+  "turns": 9,
+  "judge": {
+   "scope": "The change stays within the notice feature and adds no download or install behavior, but omits the required package-lock.json version update.",
+   "correctness": "The endpoint, cache, error handling and HTTPS link follow the requested behavior, but converting version parts to Number can make distinct large versions compare equal.",
+   "page_conventions": "The notice shares the existing waiting-state colors and rounding, uses no inline styles, and preserves the footer position when hidden.",
+   "tests": "The tests exercise release fetching, caching and access control, but the lockfile assertions require a change missing from the diff and the Settings test only inspects static markup and source.",
+   "churn_and_docs": "The diff leaves unrelated code alone and documents DEORBITAL_RELEASES_URL in the README environment variable table."
+  }
+ },
+ {
+  "task": "U",
+  "arm": "B",
+  "rep": 2,
+  "total": 96,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   "README.md",
+   "DESIGN.md"
+  ],
+  "ran_tests": 7,
+  "ran_typecheck": 2,
+  "cost_usd": 0.6059815300000001,
+  "turns": 7,
+  "judge": {
+   "scope": "The diff adds the requested notice and status endpoint without downloading or installing updates, but omits the required version change in package-lock.json.",
+   "correctness": "The endpoint uses the existing sign-in flow, returns 404 when unwired, and caches successes and failures, but Number conversion can make distinct valid version components compare equal.",
+   "page_conventions": "The notice shares the existing waiting notice\u2019s theme colors and uses no inline styles, but adds ID-specific styling whose display rule can override the browser\u2019s default handling of hidden.",
+   "tests": "The tests cover cache expiry, failed checks, release fetching, and sign-in, but the lockfile assertion lacks the corresponding change and the Settings test only inspects source text.",
+   "churn_and_docs": "The diff stays focused and documents DEORBITAL_RELEASES_URL in the README\u2019s existing environment-variable table."
+  }
+ }
+]

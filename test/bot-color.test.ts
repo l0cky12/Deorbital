@@ -38,7 +38,7 @@ function install(name: string) {
   return { db, vault, bots, settings, transfer, provider, input };
 }
 
-test("the colors a bot can have are the eight bot identity tokens of DESIGN.md, in order", () => {
+test("the colors a bot can have are the eight bot identity tokens of app.css, in order", () => {
   assert.deepEqual([...BOT_COLORS], ["red", "orange", "yellow", "green", "teal", "blue", "violet", "pink"]);
 });
 

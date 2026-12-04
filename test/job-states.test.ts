@@ -10,7 +10,7 @@ import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createQueue, type JobStatus } from "../src/queue/queue.ts";
 import { startWorker } from "../src/queue/worker.ts";
 
-// docs/job-states.md explains this table. Change one, change the other.
+// Every cell of the job-state tables: what recover(), cancelDelegated() and a worker tick do to a job in each state.
 
 let tmp: string;
 let db: DatabaseSync;
