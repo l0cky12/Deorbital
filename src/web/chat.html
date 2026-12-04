@@ -2559,7 +2559,10 @@ const resend = (row, m, text) =>
   });
 
 $("stop").addEventListener("click", async (e) => {
-  if (e.detail > 1) return; // the second click of a double-click on Send lands here, because Stop takes Send's place
+  if (e.detail > 1) {
+    holdFocus(false); // the second click of a double-click on Send lands here, because Stop takes Send's place; it must not leave Stop focused
+    return;
+  }
   if (e.detail === 0) holdFocus(true); // pressed with Space or Enter: a tap or click has a count of 1
   $("stop").disabled = true;
   const cancel = state.cancel;
@@ -2625,6 +2628,9 @@ function holdFocus(fromStop) {
   $("composer").focus({ preventScroll: true });
 }
 let sentByKey = false; // a send by Enter hands focus back to the box when the reply ends, even where a tap would not raise the keyboard
+$("send").addEventListener("click", (e) => {
+  if (e.detail === 0) sentByKey = true; // Send pressed with Space or Enter
+});
 $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
