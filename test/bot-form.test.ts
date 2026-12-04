@@ -83,6 +83,7 @@ test("an edit sends only what changed, and nothing when nothing did", () => {
   assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, name: "  Helper  " })), {}, "the server trims a name, so a padded copy of the same name is no change");
   assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, name: "Scout" })), { name: "Scout" });
   assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, providerId: "p2", model: "opus" })), { providerId: "p2", model: "opus" });
+  assert.deepEqual(local(m.botChanges(WITH_LISTS, { ...WITH_LISTS, tools: ["memory"], skills: ["triage"] })), {}, "an edit never sends tools or skills");
 });
 
 test("renaming a bot with tools and a skill, through the form's own request, changes the name and nothing else", async () => {

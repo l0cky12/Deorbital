@@ -33,6 +33,12 @@ test("the bot panel on the chat page asks for a name, a description under it, in
   assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model"]);
 });
 
+test("the panel has no tool or skill switches, and the page never asks for the tool or skill lists", () => {
+  const panel = section('<aside id="bot-panel"', "</aside>");
+  assert.doesNotMatch(panel, /type="checkbox"|role="switch"|Tools it may use|Skills it may use/);
+  assert.doesNotMatch(PAGE, /\/api\/tools|\/api\/skills/);
+});
+
 test("the description field stops at 2,000 characters and shows a live count of them, and the New bot dialog has no such field", () => {
   const field = PAGE.match(/<textarea\b[^>]*\bid="panel-description"[^>]*>/)?.[0];
   assert.ok(field, "the panel has a description field");
