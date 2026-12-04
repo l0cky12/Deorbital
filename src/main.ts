@@ -46,6 +46,7 @@ import { createMcpSignInApi } from "./web/mcp-sign-in.ts";
 import { createModelsApi } from "./web/models.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUpdatesApi } from "./web/updates.ts";
+import { applyUpdate } from "./updates/apply.ts";
 import { fetchLatestRelease, RELEASES_URL } from "./updates/updates.ts";
 import { createTriggersApi } from "./web/triggers.ts";
 import { createWatchesApi } from "./web/watches.ts";
@@ -62,6 +63,16 @@ const releasesUrl = env.DEORBITAL_RELEASES_URL || RELEASES_URL;
 
 // Sign-in is on unless DEORBITAL_NO_SIGN_IN=1, which is refused unless HOST is loopback.
 const mode = signInMode(env);
+
+// The update button stops this process and relies on systemd to start the new version. systemd sets INVOCATION_ID for its services,
+// but cannot say whether the unit restarts after a clean exit, so the unit says so with DEORBITAL_SYSTEMD_RESTART=1.
+const updateBlocked = !mode.required
+  ? "updating needs sign-in, and sign-in is off (DEORBITAL_NO_SIGN_IN=1)"
+  : !env.INVOCATION_ID
+    ? "this server is not running under systemd, so nothing would start it again after an update. Update by hand: git pull, npm ci, then restart it"
+    : env.DEORBITAL_SYSTEMD_RESTART !== "1"
+      ? "this service is not marked as restarting after an update. Give its systemd unit Restart=always and Environment=DEORBITAL_SYSTEMD_RESTART=1"
+      : undefined;
 
 // Database backups: every DEORBITAL_BACKUP_HOURS (default 24, 0 turns them off), keeping the newest DEORBITAL_BACKUP_KEEP.
 const backupHours = Number(env.DEORBITAL_BACKUP_HOURS ?? 24);
@@ -192,7 +203,10 @@ const server = createWebServer({
   updates: createUpdatesApi({
     current: appVersion,
     latest: () => fetchLatestRelease(releasesUrl),
-    onError: (message) => console.error(`Deorbital: could not check for a new version: ${message}`),
+    onError: (message) => console.error(`Deorbital: ${message}`),
+    apply: (tag) => applyUpdate({ root: resolve(import.meta.dirname, ".."), tag }),
+    blocked: updateBlocked,
+    restart: () => process.kill(process.pid, "SIGTERM"),
   }),
   mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, publicUrl, onSignedIn: mcpServersApi.reconnect }),
   schedules: createSchedulesApi({ scheduler }),

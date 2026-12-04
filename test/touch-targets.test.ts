@@ -1,27 +1,22 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir, homedir } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { browserMissing, launchChromium } from "./browser.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 
-// On a phone (under 720px) every button, text field and select on a Settings page is at least 44px tall. This needs a headless
-// browser, which the repo does not install: it uses `playwright-core` and Chromium from the verify-deorbital cache and skips
-// when they are missing. Run `.cursor/skills/verify-deorbital/scripts/setup-tools.sh` once to get them.
+// On a phone (under 720px) every button, text field and select on a Settings page is at least 44px tall. This runs in the
+// headless Chromium that test/browser.ts launches.
 
-const TOOLS = join(homedir(), ".cache", "verify-deorbital", "tools", "node_modules", "playwright-core", "index.mjs");
-const SHELLS = join(homedir(), ".cache", "ms-playwright");
-const shell = existsSync(SHELLS)
-  ? readdirSync(SHELLS).filter((d) => d.startsWith("chromium_headless_shell-")).sort().map((d) => join(SHELLS, d, "chrome-headless-shell-linux64", "chrome-headless-shell")).filter(existsSync).at(-1)
-  : undefined;
 const SECTIONS = ["appearance", "providers", "fallback", "servers"];
 const MIN = 44;
 
-test("on a phone every control in Settings is at least 44px tall", { skip: !existsSync(TOOLS) || !shell, timeout: 120_000 }, async () => {
+test("on a phone every control in Settings is at least 44px tall", { skip: browserMissing(), timeout: 120_000 }, async () => {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-touch-"));
   const db = openDb(join(tmp, "app.db"));
   createVault(db, loadMasterKey(join(tmp, "vault.key"))).add(LOCAL_OWNER, { name: "OpenRouter", kind: "openrouter", apiKey: "test-key" });
@@ -40,8 +35,7 @@ test("on a phone every control in Settings is at least 44px tall", { skip: !exis
       });
       app.on("exit", (code) => reject(new Error(`the app exited (${code}): ${out}`)));
     });
-    const { chromium } = (await import(TOOLS)) as { chromium: { launch(o: object): Promise<any> } };
-    const browser = await chromium.launch({ executablePath: shell });
+    const browser = await launchChromium();
     try {
       const page = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
       const short: string[] = [];

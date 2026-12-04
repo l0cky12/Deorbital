@@ -1,0 +1,394 @@
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import type { Browser, Page } from "playwright";
+import { openDb } from "../src/db/open.ts";
+import { LOCAL_OWNER } from "../src/db/owner.ts";
+import { loadMasterKey } from "../src/vault/crypto.ts";
+import { createVault } from "../src/vault/vault.ts";
+import { countText, matchModels, railMarks, stepIndex, typedId, type PickerModel } from "../src/web/model-picker.ts";
+import { browserMissing, launchChromium } from "./browser.ts";
+
+// The model picker in a chat's header (#333). The rules first, as functions; then the popover in a real Chromium against a
+// throwaway app: its provider rail and list by keyboard, search, the states, and picking a model through PATCH. OpenRouter is
+// a stub on a local port that answers by API key, so each provider on the rail behaves differently.
+
+const models: PickerModel[] = [
+  { id: "google/gemini-hydrogen", name: "Google: Gemini Hydrogen" },
+  { id: "stepfun/step-5", name: "StepFun: Step 5" },
+  { id: "xiaomi/mimo-v2.6-flash", name: "Xiaomi: MiMo" },
+];
+
+test("a search keeps the models whose name or id has it, in their order, and an empty search keeps all", () => {
+  assert.deepEqual(matchModels(models, "").map((m) => m.id), models.map((m) => m.id));
+  assert.deepEqual(matchModels(models, "  MIMO ").map((m) => m.id), ["xiaomi/mimo-v2.6-flash"]);
+  assert.deepEqual(matchModels(models, "google").map((m) => m.id), ["google/gemini-hydrogen"], "by name");
+  assert.deepEqual(matchModels(models, "stepfun/").map((m) => m.id), ["stepfun/step-5"], "by id, which the name does not hold");
+  assert.deepEqual(matchModels(models, "nothing"), []);
+});
+
+test("a typed id that is not in the list can be picked, and a sentence or a listed id cannot", () => {
+  assert.equal(typedId(models, "acme/new-model"), "acme/new-model");
+  assert.equal(typedId(models, " acme/new-model "), "acme/new-model");
+  assert.equal(typedId(models, "stepfun/step-5"), null, "it is in the list");
+  assert.equal(typedId(models, "two words"), null);
+  assert.equal(typedId(models, "  "), null);
+});
+
+test("arrow keys stop at either end and never wrap; Home and End jump", () => {
+  assert.equal(stepIndex(3, 0, "ArrowUp"), 0);
+  assert.equal(stepIndex(3, 0, "ArrowDown"), 1);
+  assert.equal(stepIndex(3, 2, "ArrowDown"), 2);
+  assert.equal(stepIndex(3, 1, "Home"), 0);
+  assert.equal(stepIndex(3, 1, "End"), 2);
+  assert.equal(stepIndex(0, 0, "ArrowDown"), -1);
+});
+
+test("the rail marks the bot's own provider with a dot and numbers the second and later one of a kind", () => {
+  const list = [
+    { id: "a", name: "main", kind: "openrouter" },
+    { id: "b", name: "claude", kind: "claude_cli" },
+    { id: "c", name: "work", kind: "openrouter" },
+    { id: "d", name: "play", kind: "openrouter" },
+  ];
+  assert.deepEqual(railMarks(list, "c"), [
+    { dot: false, number: null },
+    { dot: false, number: null },
+    { dot: true, number: 2 },
+    { dot: false, number: 3 },
+  ]);
+  assert.deepEqual(railMarks(list, null).map((m) => m.dot), [false, false, false, false]);
+});
+
+test("the count line says how many models there are, or how many a search keeps", () => {
+  assert.equal(countText(3, 3, false), "3 models");
+  assert.equal(countText(1, 1, false), "1 model");
+  assert.equal(countText(2, 40, true), "2 of 40 models");
+});
+
+const FIXTURE = readFileSync(join(import.meta.dirname, "fixtures", "openrouter-models.json"), "utf8");
+const BIG = 600;
+const LONG_NAME = "Vendor: A model whose name runs on and on and on and on and on and on and on and on and on until it needs more than two lines";
+const bigList = JSON.stringify({
+  data: [
+    { id: "vendor/long-one", name: LONG_NAME, context_length: 8000 },
+    ...Array.from({ length: BIG - 1 }, (_, i) => ({ id: `vendor/model-${i}`, name: `Vendor: Model ${i}`, context_length: 8000 })),
+  ],
+});
+
+describe("the model picker in a browser", { skip: browserMissing(), timeout: 240_000 }, () => {
+  let tmp = "";
+  let stub: Server;
+  let app: ChildProcess;
+  let browser: Browser;
+  let base = "";
+  let botId = "";
+  const providerIds: Record<string, string> = {};
+  const asked: { key: string; model: string }[] = [];
+
+  const json = async (path: string, init?: RequestInit) => {
+    const res = await fetch(base + path, { ...init, headers: { "Content-Type": "application/json" } });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  const bot = async () => (await json(`/api/bots/${botId}`)).body as { providerId: string; model: string };
+  const reset = () => json(`/api/bots/${botId}`, { method: "PATCH", body: JSON.stringify({ providerId: providerIds.alpha, model: "stepfun/step-5" }) });
+
+  before(async () => {
+    tmp = mkdtempSync(join(tmpdir(), "deorbital-model-picker-"));
+    stub = createServer((req, res) => {
+      const key = String(req.headers.authorization ?? "").replace("Bearer ", "");
+      const reply = (status: number, body: string, after = 0) => setTimeout(() => res.writeHead(status, { "Content-Type": "application/json" }).end(body), after);
+      if (req.method === "POST") {
+        let raw = "";
+        req.on("data", (d) => (raw += d));
+        req.on("end", () => {
+          asked.push({ key, model: JSON.parse(raw).model });
+          reply(200, JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+        });
+      } else if (key === "big") reply(200, bigList);
+      else if (key === "bad") reply(200, JSON.stringify({ nope: true }));
+      else if (key === "empty") reply(200, JSON.stringify({ data: [] }));
+      else if (key === "slow") reply(200, FIXTURE, 1500);
+      else reply(200, FIXTURE);
+    });
+    await new Promise<void>((r) => stub.listen(0, "127.0.0.1", r));
+    const db = openDb(join(tmp, "app.db"));
+    const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+    for (const [name, key] of [["alpha", "alpha"], ["beta", "big"], ["delta", "bad"], ["eps", "empty"], ["slow", "slow"]] as const) {
+      providerIds[name] = vault.add(LOCAL_OWNER, { name, kind: "openrouter", apiKey: key }).id;
+    }
+    providerIds.gamma = vault.add(LOCAL_OWNER, { name: "gamma", kind: "claude_cli" }).id;
+    db.close();
+    app = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
+      env: { ...process.env, DEORBITAL_DATA_DIR: tmp, HOST: "127.0.0.1", DEORBITAL_NO_SIGN_IN: "1", DEORBITAL_OPENROUTER_URL: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`, DEORBITAL_CLAUDE_COMMAND: join(tmp, "no-such-claude"), PORT: "0", DEORBITAL_BACKUP_HOURS: "0" },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    base = await new Promise<string>((resolve, reject) => {
+      let out = "";
+      app.stdout!.on("data", (d) => {
+        out += d;
+        const m = /running at (http:\/\/[^\s]+)/.exec(out);
+        if (m) resolve(m[1]!);
+      });
+      app.on("exit", (code) => reject(new Error(`the app exited (${code}): ${out}`)));
+    });
+    const made = await json("/api/bots", { method: "POST", body: JSON.stringify({ name: "Helper", instructions: "Help.", providerId: providerIds.alpha, model: "stepfun/step-5", tools: [], skills: [] }) });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    botId = made.body.id;
+    browser = await launchChromium();
+  });
+
+  after(async () => {
+    await browser?.close();
+    app?.kill();
+    await new Promise<void>((r) => (stub ? stub.close(() => r()) : r()));
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const phone = { viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true };
+  async function visit(context: object = { viewport: { width: 1280, height: 800 } }): Promise<Page> {
+    await reset();
+    const page = await (await browser.newContext(context)).newPage();
+    await page.goto(base);
+    return page;
+  }
+  async function openPicker(page: Page): Promise<void> {
+    await page.locator("#model-trigger").click();
+    await page.locator(".mp-row").first().waitFor();
+  }
+  const tab = (page: Page, name: string) => page.locator(`.mp-tab[title^="${name} ("]`);
+  const tabNames = (page: Page) => page.locator(".mp-tab").evaluateAll((tabs) => tabs.map((t) => (t as HTMLElement).title.split(" (")[0]!));
+  const selectedTab = (page: Page) => page.locator('.mp-tab[aria-selected="true"]').evaluate((t) => (t as HTMLElement).title.split(" (")[0]!);
+  const focused = (page: Page) => page.evaluate(() => document.activeElement?.className + "|" + ((document.activeElement as HTMLElement | null)?.title ?? ""));
+
+  test("the header's model is a button that opens a 360px popover: a rail with one icon per provider, then the provider's name, search, count and rows", async () => {
+    const page = await visit();
+    assert.equal(await page.locator("#model-trigger").getAttribute("aria-expanded"), "false");
+    assert.equal(await page.locator("#model-trigger code").textContent(), "stepfun/step-5", "the trigger shows the bot's model, where #chat-meta showed it before");
+    await openPicker(page);
+    assert.equal(await page.locator("#model-trigger").getAttribute("aria-expanded"), "true");
+    const box = (await page.locator("#model-picker").boundingBox())!;
+    assert.equal(Math.round(box.width), 360);
+    assert.equal(Math.round((await page.locator(".mp-rail").boundingBox())!.width), 52);
+    assert.equal(await page.locator(".mp-rail").getAttribute("role"), "tablist");
+    assert.equal(await page.locator(".mp-rail").getAttribute("aria-orientation"), "vertical");
+    assert.equal(await page.locator("select").evaluateAll((s) => s.filter((e) => e.closest("#model-picker")).length), 0, "the rail is never a select");
+    assert.equal(await page.locator(".mp-tab").count(), 6, "one icon per provider");
+    assert.equal(await page.locator(".mp-dot").count(), 1, "a dot on the bot's own provider only");
+    assert.equal(await tab(page, "alpha").locator(".mp-dot").count(), 1);
+    assert.equal(await page.locator(".mp-name-head").textContent(), "alpha");
+    assert.equal(await page.locator(".mp-runtime").textContent(), "OpenRouter");
+    assert.equal(await page.locator(".mp-count").textContent(), "3 models");
+    assert.equal(await page.locator(".mp-row").count(), 3);
+    assert.equal(await page.locator(".mp-tag").count(), 0, "no default tag where no provider reports a default");
+    assert.deepEqual(await page.locator(".mp-row").evaluateAll((rows) => rows.map((r) => [r.getAttribute("aria-checked"), (r as HTMLElement).title])), [
+      ["false", "~google/gemini-hydrogen-latest"],
+      ["true", "stepfun/step-5"],
+      ["false", "xiaomi/mimo-v2.6-flash-mopd"],
+    ]);
+    assert.equal(Math.round((await page.locator(".mp-row").first().boundingBox())!.height), 40);
+    assert.equal(await page.locator(".mp-row .mp-label").first().textContent(), "Google: Gemini Hydrogen Latest", "a row shows the name only");
+  });
+
+  test("the rail is one tab stop: Arrow Up and Down move and select, Home and End jump, and neither wraps", async () => {
+    const page = await visit();
+    await openPicker(page);
+    const names = await tabNames(page);
+    assert.equal(await page.locator('.mp-tab[tabindex="0"]').count(), 1, "one tab stop");
+    await tab(page, "alpha").focus();
+    await tab(page, "alpha").press("Home");
+    assert.equal(await selectedTab(page), names[0]);
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await selectedTab(page), names[0], "Arrow Up at the top stays");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await selectedTab(page), names[1], "Arrow Down moves and selects");
+    assert.equal(await page.locator(".mp-name-head").textContent(), names[1], "the pane follows");
+    assert.equal(await page.locator('.mp-tab[tabindex="0"]').count(), 1);
+    assert.equal(await page.locator(".mp-tab:focus").getAttribute("aria-selected"), "true", "focus is on the selected tab");
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await selectedTab(page), names[0]);
+    await page.keyboard.press("End");
+    assert.equal(await selectedTab(page), names.at(-1));
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await selectedTab(page), names.at(-1), "Arrow Down at the bottom stays: no wrap");
+    await page.keyboard.press("Home");
+    assert.equal(await selectedTab(page), names[0]);
+  });
+
+  test("Tab goes from the rail to the search field to the buttons of a state, and the arrows move through the list", async () => {
+    const page = await visit();
+    await openPicker(page);
+    await tab(page, "gamma").click();
+    await page.getByText("gamma is not installed on this machine.").waitFor();
+    await tab(page, "gamma").focus();
+    await page.keyboard.press("Tab");
+    assert.match(await focused(page), /^mp-search/, "after the rail comes the search field");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Check again", "then the state's button");
+
+    await tab(page, "alpha").click();
+    await page.locator(".mp-row").first().waitFor();
+    await page.locator(".mp-search").focus();
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).title), "stepfun/step-5", "from the search, Arrow Down lands on the checked row");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).title), "xiaomi/mimo-v2.6-flash-mopd");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).title), "xiaomi/mimo-v2.6-flash-mopd", "the list does not wrap");
+    await page.keyboard.press("Home");
+    assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).title), "~google/gemini-hydrogen-latest");
+    await page.keyboard.press("End");
+    assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).title), "xiaomi/mimo-v2.6-flash-mopd");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowUp");
+    assert.match(await focused(page), /^mp-search/, "Arrow Up from the first row returns to the search field");
+    assert.equal(await page.locator('.mp-row[tabindex="0"]').count(), 0, "rows are not tab stops");
+  });
+
+  test("Escape closes the popover and puts focus back on the model", async () => {
+    const page = await visit();
+    await openPicker(page);
+    await page.locator(".mp-search").focus();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#model-picker").isHidden(), true);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "model-trigger");
+    assert.equal(await page.locator("#model-trigger").getAttribute("aria-expanded"), "false");
+    await page.locator("#model-trigger").click();
+    await page.locator(".mp-row").first().waitFor();
+    await tab(page, "beta").focus();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#model-picker").isHidden(), true, "from the rail too");
+  });
+
+  test("search matches a model's name and its id, shows how many are kept, and offers an id that is not in the list", async () => {
+    const page = await visit();
+    await openPicker(page);
+    const search = page.locator(".mp-search");
+    const ids = () => page.locator(".mp-row").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).title));
+    await search.fill("google");
+    assert.deepEqual(await ids(), ["~google/gemini-hydrogen-latest"], "by name, and a search that matches is not offered as an id");
+    assert.equal(await page.locator(".mp-count").textContent(), "1 of 3 models");
+    await search.fill("xiaomi/mimo");
+    assert.deepEqual(await ids(), ["xiaomi/mimo-v2.6-flash-mopd"], "by id");
+    await search.fill("step-5");
+    assert.deepEqual(await ids(), ["stepfun/step-5"], "a listed id is not offered twice");
+    await search.fill("acme/new-model");
+    assert.deepEqual(await ids(), ["acme/new-model"], "an id nobody listed can still be picked");
+    assert.equal(await page.locator(".mp-row").textContent(), "Use acme/new-model");
+    await search.fill("no such thing");
+    assert.equal(await page.locator(".mp-row").count(), 0);
+    await page.getByText("No model matches “no such thing”.").waitFor();
+    await search.fill("acme/new-model");
+    await search.press("Enter");
+    await page.waitForFunction(() => document.querySelector("#model-trigger code")?.textContent === "acme/new-model");
+    assert.equal((await bot()).model, "acme/new-model", "Enter picks the first row and saves it through the bot update");
+    assert.equal(await page.locator("#model-picker").isHidden(), true);
+  });
+
+  test("the states: loading, failed, not installed and no models, each with its way forward", async () => {
+    const page = await visit();
+    await openPicker(page);
+    await tab(page, "slow").click();
+    await page.getByText("Loading models…").waitFor();
+    await page.locator(".mp-row").first().waitFor();
+    await tab(page, "delta").click();
+    await page.getByText("Could not load the models: OpenRouter models response has no data list").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Try again" }).count(), 1);
+    await tab(page, "gamma").click();
+    await page.getByText("gamma is not installed on this machine.").waitFor();
+    assert.equal(await page.locator(".mp-runtime").textContent(), "Claude CLI · not installed");
+    assert.equal(await page.getByRole("button", { name: "Check again" }).count(), 1);
+    await tab(page, "eps").click();
+    await page.getByText("This provider shows no models.").waitFor();
+    assert.equal(await page.getByRole("link", { name: "Open Providers" }).getAttribute("href"), "/settings#/settings/providers");
+    assert.equal(await page.locator(".mp-count").textContent(), "0 models");
+    await page.locator(".mp-search").fill("acme/typed");
+    assert.equal(await page.locator(".mp-row").textContent(), "Use acme/typed", "a typed id can be picked when the list is empty");
+  });
+
+  test("a pick from another provider on the rail saves through PATCH, shows in the header, and the next reply uses it", async () => {
+    const page = await visit();
+    await openPicker(page);
+    await tab(page, "beta").click();
+    await page.locator(".mp-row").nth(5).waitFor();
+    assert.equal(await tab(page, "beta").locator(".mp-num").count(), 1, "a second OpenRouter provider carries a number");
+    assert.equal(await tab(page, "beta").locator(".mp-num").textContent(), "2");
+    const saves: object[] = [];
+    page.on("request", (r) => r.method() === "PATCH" && saves.push(JSON.parse(r.postData() ?? "{}")));
+    await page.locator('.mp-row[title="vendor/model-7"]').click();
+    await page.waitForFunction(() => document.querySelector("#model-trigger code")?.textContent === "vendor/model-7");
+    assert.deepEqual(saves, [{ providerId: providerIds.beta, model: "vendor/model-7" }]);
+    assert.deepEqual(await bot(), { ...(await bot()), providerId: providerIds.beta, model: "vendor/model-7" });
+    assert.equal(await page.locator("#model-picker").isHidden(), true);
+
+    await page.locator("#model-trigger").click();
+    await page.locator(".mp-row").first().waitFor();
+    assert.equal(await page.locator(".mp-name-head").textContent(), "beta", "it opens on the bot's provider now");
+    assert.equal(await page.locator('.mp-row[title="vendor/model-7"]').getAttribute("aria-checked"), "true");
+
+    const conversation = (await json(`/api/bots/${botId}/conversations`, { method: "POST", body: "{}" })).body.id as string;
+    asked.length = 0;
+    await (await fetch(`${base}/api/conversations/${conversation}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "hi" }) })).text();
+    assert.deepEqual(asked.at(-1), { key: "big", model: "vendor/model-7" }, "the reply went to the new provider and model");
+  });
+
+  test("a long name wraps to two lines and is cut, and the list shows eight whole rows at rest", async () => {
+    const page = await visit();
+    await openPicker(page);
+    await tab(page, "beta").click();
+    await page.locator(".mp-row").nth(10).waitFor();
+    const long = page.locator('.mp-row[title="vendor/long-one"]');
+    assert.equal(Math.round((await long.boundingBox())!.height), 40);
+    assert.equal(await long.locator(".mp-label").evaluate((e) => e.scrollHeight > e.clientHeight), true, "the third line is cut");
+    assert.equal(await page.locator(".mp-list").evaluate((e) => Math.round(e.getBoundingClientRect().height)), 320, "eight rows of 40px");
+    assert.equal(await page.locator(".mp-list").evaluate((e) => e.scrollHeight > e.clientHeight), true, "the rest scrolls");
+  });
+
+  test("opening on a long list and typing in the search stay fast", async () => {
+    const page = await visit();
+    await openPicker(page);
+    const began = Date.now();
+    await tab(page, "beta").click();
+    await page.waitForFunction((n) => document.querySelectorAll(".mp-row").length === n, BIG);
+    const opened = Date.now() - began;
+    const typed = await page.evaluate(async () => {
+      const input = document.querySelector<HTMLInputElement>(".mp-search")!;
+      const started = performance.now();
+      for (const q of ["m", "mo", "mod", "mode", "model", "model-", "model-4", "model-42"]) {
+        input.value = q;
+        input.dispatchEvent(new Event("input"));
+      }
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      return { ms: performance.now() - started, rows: document.querySelectorAll(".mp-row").length };
+    });
+    assert.ok(opened < 2000, `opening on ${BIG} models took ${opened}ms`);
+    assert.ok(typed.ms < 500, `typing in the search over ${BIG} models took ${Math.round(typed.ms)}ms`);
+    console.log(`model picker, ${BIG} models: provider tab to ${BIG} rows ${opened}ms; 8 keystrokes of search ${Math.round(typed.ms)}ms`);
+    assert.equal(typed.rows, 11, "model-42 and model-420 to model-429");
+  });
+
+  test("on a phone the popover is a full-width sheet with a 56px rail and 44px rows, and every control in it is 44px", async () => {
+    const page = await visit(phone);
+    await page.locator("#model-trigger").tap();
+    await page.locator(".mp-row").first().waitFor();
+    const box = (await page.locator("#model-picker").boundingBox())!;
+    assert.equal(Math.round(box.width), 390);
+    assert.equal(Math.round((await page.locator(".mp-rail").boundingBox())!.width), 56);
+    assert.equal(Math.round((await page.locator(".mp-row").first().boundingBox())!.height), 44);
+    const small = await page.evaluate(() =>
+      [...document.querySelectorAll("#model-picker .mp-tab, #model-picker input, #model-picker button, #model-picker a")]
+        .filter((e) => e.getBoundingClientRect().width > 1)
+        .map((e) => [e.className, Math.round(e.getBoundingClientRect().height)] as const)
+        .filter(([, h]) => h < 44),
+    );
+    assert.deepEqual(small, []);
+    await tab(page, "beta").tap();
+    await page.locator(".mp-row").nth(10).waitFor();
+    assert.equal(await page.locator(".mp-list").evaluate((e) => Math.round(e.getBoundingClientRect().height)), 352, "eight rows of 44px");
+  });
+});

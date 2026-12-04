@@ -161,10 +161,42 @@ All are optional.
 | `DEORBITAL_PUBLIC_URL` | the address of the request | The address your browser reaches Deorbital at, such as `https://deorbital.example.com`. Signing in to a remote MCP server sends your browser back to `<this address>/api/mcp/sign-in/callback`. Set it behind a proxy or on HTTPS. Only the scheme, host and port are used. |
 | `DEORBITAL_SEARCH_URL` | built in | A SearXNG-compatible search address, such as `https://searx.example/search`, used in place of the built-in DuckDuckGo search. |
 | `DEORBITAL_OPENROUTER_URL` | OpenRouter | Base URL for OpenRouter calls. The [stand-in provider](#try-it-with-no-api-key) uses it. |
-| `DEORBITAL_RELEASES_URL` | the project's releases | Where Settings looks for a newer release, for the "New version available" link. |
+| `DEORBITAL_SYSTEMD_RESTART` | off | Set to `1` in a systemd unit that has `Restart=always`, to turn on the [update button](#updating). |
+| `DEORBITAL_RELEASES_URL` | the project's releases | Where Settings looks for a newer release, for the "New version available" link and the [update button](#updating). |
 | `DEORBITAL_CLAUDE_COMMAND`, `DEORBITAL_CODEX_COMMAND` | `claude`, `codex` | The command for each CLI provider. |
 
-**Working on Deorbital.** Run `npm install` once, then `npm test` and `npm run typecheck`.
+**Working on Deorbital.** Run `npm install` once, then `npx playwright install chromium` (the browser tests use the Chromium that the locked Playwright version pins; it is a test dependency only), then `npm test` and `npm run typecheck`. CI installs the same browser in `.github/workflows/ci.yml`, and a missing browser there fails the tests instead of skipping them. A local checkout without the browser skips them.
+
+## Updating
+
+When GitHub has a newer published release than the one you run, Settings shows "New version available: 1.2.3" with a link to the release notes. Under it, **Update to 1.2.3** installs that release on this server.
+
+- **Two clicks, never silent.** The first click asks you to click again. Nothing updates on a timer, on a page load or from a plain `GET`. The request is `POST /api/update` with `{"confirm": true, "version": "1.2.3"}`, needs your session, and is refused if the release has changed since the page loaded.
+- **What it installs.** Exactly the release Settings named. Deorbital fetches that tag and `main` from `origin` and checks that the tag's `package.json` has the same version and that the tagged commit is on `origin`'s `main`. It runs `npm ci` in a side folder, built from the tag's own `package.json`, lock file and `.npmrc`, so a failed install changes nothing. Only then does it fast-forward with `git merge --ff-only` (never overwriting an ignored file such as your own settings) and swap in the new `node_modules`. If the swap fails, `main` goes back. Then it shuts down the way it does on SIGTERM and exits with status 0, so systemd starts the new version. Queued jobs run again after the restart, and an approval still waiting is closed as unanswered, as with any restart. The update runs code from that release, so keep `origin` pointed at a repository you trust.
+- **When it refuses.** The server keeps running on the old version, and Settings shows the reason. It refuses when the folder is not its own git checkout, is not on `main`, has uncommitted changes to tracked files (untracked files are ignored), has commits the release does not contain, cannot fetch the tag, or has a tag that fails the checks above. A failed `npm ci` leaves the old commit and the old `node_modules` as they were. It also refuses a release that uses npm workspaces, and `npm ci` runs with `--ignore-scripts`. If the process is killed in the moment between the fast-forward and the `node_modules` swap, run `npm ci` in the checkout by hand.
+- **What it needs.** A checkout made as in the [quickstart](#self-host-quickstart), sign-in on, and a service that systemd restarts when the process exits. A server started any other way (a terminal, Docker, another process manager), or a systemd service without `DEORBITAL_SYSTEMD_RESTART=1`, cannot use the button. It answers before changing any file and says why, and for a host without systemd it says to update by hand: `git pull`, `npm ci`, then restart. Deorbital tells systemd from other hosts by the `INVOCATION_ID` variable that systemd sets for its services. It cannot read the unit's restart policy, so `DEORBITAL_SYSTEMD_RESTART=1` is you saying the unit has `Restart=always`.
+
+A unit file that fits this. Change `User`, `WorkingDirectory` and the data folder. The user must own the checkout, because the update writes to it. Under a Node you installed yourself (nvm and similar), add an `Environment=PATH=...` line that includes `node` and `npm`.
+
+```
+[Unit]
+Description=Deorbital
+After=network.target
+
+[Service]
+User=deorbital
+WorkingDirectory=/opt/Deorbital
+Environment=DEORBITAL_DATA_DIR=/var/lib/deorbital
+Environment=DEORBITAL_SYSTEMD_RESTART=1
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning src/main.ts
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`Restart=always` is the part that matters: an update ends with a clean exit, and `Restart=on-failure` would not start it again. Stopping the service yourself with `systemctl stop` still stops it.
 
 ## Sign-in
 
@@ -198,6 +230,8 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 ## What v1 includes
 
 **Providers.** OpenRouter (with an API key), Claude CLI, and Codex CLI. The two CLIs run as provider drivers and keep their own safety model.
+
+**Effort.** `PUT /api/bots/<bot id>/effort` with `{"effort": "high", "seq": 0}` sets how hard the bot's model thinks, and `{"effort": null, ...}` goes back to the model's own default. The level must be one the model lists (`GET /api/providers/<id>/models` shows them). For Claude, the levels are the ones the installed `claude --help` names for `--effort`. If the CLI later refuses a saved level, the reply fails with the CLI's message until you change the effort. Deorbital does not retry the reply without the effort. `seq` is the `effortSeq` you last read from `GET /api/bots/<bot id>`. If the bot changed since, nothing is saved and the answer is 409 with `expect`, the count to read again. Changing the bot's model clears its effort. Claude and Codex bots use it from the next message. OpenRouter models list no levels, so they take none. A fallback model uses its own default. Settings and the chat page have no control for it yet.
 
 **Tools.** A bot can search and browse the web, make HTTP and API calls, read and write files in its own workspace, save notes (Memory), ask you questions, hand tasks to other bots, and use the tools of MCP servers. Every bot gets all of them. Skills come on top of these (see [Skills](#skills-v3)).
 

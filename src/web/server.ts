@@ -38,7 +38,7 @@ export type WebDeps = {
   models?: ModelsApi;
   /** The remote MCP servers an owner adds from Settings. Without it the routes are not served. */
   mcpServers?: McpServersApi;
-  /** Whether a newer release than the running one exists. Without it GET /api/update is not served. */
+  /** Whether a newer release than the running one exists, and installing it. Without it /api/update is not served. */
   updates?: UpdatesApi;
   /** Signing in to remote MCP servers. Without it the sign-in routes are not served. */
   mcpSignIn?: McpSignInApi;
@@ -238,6 +238,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.getBot(owner, m[1] as BotId));
     } else if ((m = at("PATCH", `/api/bots/${ID}`))) {
       json(res, 200, await settings.updateBot(owner, m[1] as BotId, await readJson(req), abortOnClose(res)));
+    } else if ((m = at("PUT", `/api/bots/${ID}/effort`))) {
+      json(res, 200, await settings.setBotEffort(owner, m[1] as BotId, await readJson(req), abortOnClose(res)));
     } else if ((m = at("DELETE", `/api/bots/${ID}`))) {
       json(res, 200, settings.removeBot(owner, m[1] as BotId));
     } else if (at("GET", "/api/search")) {
@@ -256,6 +258,11 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.setDefaultProvider(owner, await readJson(req)));
     } else if (at("GET", "/api/update")) {
       json(res, 200, await updatesApi().status());
+    } else if (at("POST", "/api/update")) {
+      const done = await updatesApi().apply(await readJson(req));
+      if (res.closed) done.restart();
+      else res.once("close", done.restart);
+      json(res, 200, { updated: done.updated, restarting: true });
     } else if (at("GET", "/api/mcp-servers")) {
       json(res, 200, mcpServersApi().list(owner));
     } else if (at("POST", "/api/mcp-servers")) {
@@ -275,6 +282,10 @@ export function createWebServer(deps: WebDeps): Server {
     } else if ((m = at("DELETE", `/api/providers/${ID}`))) {
       settings.removeProvider(owner, m[1] as ProviderId);
       json(res, 200, { removed: m[1] });
+    } else if ((m = at("PUT", `/api/providers/${ID}/default-model`))) {
+      json(res, 200, settings.setDefaultModel(owner, m[1] as ProviderId, await readJson(req)));
+    } else if ((m = at("DELETE", `/api/providers/${ID}/default-model`))) {
+      json(res, 200, settings.setDefaultModel(owner, m[1] as ProviderId, { model: null }));
     } else if ((m = at("GET", `/api/providers/${ID}/models`))) {
       json(res, 200, await modelsApi().models(owner, m[1] as ProviderId, listRequest(url, res)));
     } else if ((m = at("GET", `/api/providers/${ID}/catalog`))) {

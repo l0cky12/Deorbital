@@ -8,6 +8,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { createAuth } from "../src/auth/auth.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
+import { UpdateRefused } from "../src/updates/apply.ts";
 import { compareVersions, fetchLatestRelease, InvalidVersion, RELEASES_PAGE, type Release } from "../src/updates/updates.ts";
 import { createAuthApi } from "../src/web/auth.ts";
 import { createWebServer, type WebDeps } from "../src/web/server.ts";
@@ -160,5 +161,164 @@ test("the Settings page keeps the notice hidden until the server reports a newer
   const page = readFileSync(join(import.meta.dirname, "..", "src", "web", "settings.html"), "utf8");
   assert.match(page, /<a id="update" class="update"[^>]* rel="noopener noreferrer" hidden>/);
   assert.match(page, /if \(!update\.available\) return;/);
+  assert.match(page, /<div id="update-box" class="update-box" hidden>/);
+  assert.match(page, /\$\("update-box"\)\.hidden = false;/);
   assert.doesNotMatch(page, /\.update \+ \.side-foot/, "a hidden notice must not pull the footer up under the nav");
+});
+
+// Installing the release (#133). The runner is a stub here: these tests are about when the server will and will not run it.
+
+const NEWER: Release = { version: "v0.2.0", url: RELEASES_PAGE };
+const post = (base: string, body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) =>
+  fetch(`${base}/api/update`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal });
+
+async function updater(over: { apply?: (tag: string) => Promise<unknown>; blocked?: string; latest?: () => Promise<Release> } = {}) {
+  const db = openDb(join(tmp, "app.db"));
+  closers.push(() => db.close());
+  const seen = { applied: [] as string[], restarts: 0, errors: [] as string[] };
+  let restarted!: () => void;
+  const restartedOnce = new Promise<void>((r) => (restarted = r));
+  let server!: Server;
+  const updates = createUpdatesApi({
+    current: "0.1.0",
+    latest: over.latest ?? (async () => NEWER),
+    onError: (m) => seen.errors.push(m),
+    apply: over.apply ?? (async (tag) => void seen.applied.push(tag)),
+    blocked: over.blocked,
+    // What main.ts's shutdown does: stop the listener and cut every connection.
+    restart: () => (seen.restarts++, server.closeAllConnections(), restarted()),
+  });
+  server = createWebServer({ owner: LOCAL_OWNER, assets: {}, allowedHosts: ["127.0.0.1"], auth: noSignIn(db), updates } as unknown as WebDeps);
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  closers.push(() => new Promise((r) => (server.closeAllConnections(), server.close(r))));
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen, restartedOnce, db };
+}
+
+test("a GET never installs anything, however many times Settings asks", async () => {
+  const { base, seen } = await updater();
+  for (let i = 0; i < 3; i++) assert.equal((await fetch(`${base}/api/update`)).status, 200);
+  assert.equal((await fetch(`${base}/api/update?confirm=true&version=0.2.0`)).status, 200);
+  assert.deepEqual(seen, { applied: [], restarts: 0, errors: [] });
+});
+
+test("an update without the confirmation, or for a version the page did not show, changes nothing", async () => {
+  const { base, seen } = await updater();
+  for (const body of [{}, { version: "0.2.0" }, { confirm: "yes", version: "0.2.0" }, { confirm: false, version: "0.2.0" }, [true]]) {
+    assert.equal((await post(base, body)).status, 400, JSON.stringify(body));
+  }
+  const stale = await post(base, { confirm: true, version: "0.1.9" });
+  assert.equal(stale.status, 409);
+  assert.match(((await stale.json()) as { error: string }).error, /newest release is 0\.2\.0, not 0\.1\.9/);
+  assert.equal((await post(base, { confirm: true })).status, 409);
+  assert.deepEqual(seen, { applied: [], restarts: 0, errors: [] });
+});
+
+test("an update needs a session and an origin the app trusts", async () => {
+  const db = openDb(join(tmp, "app.db"));
+  closers.push(() => db.close());
+  const seen = { applied: 0 };
+  const updates = createUpdatesApi({ current: "0.1.0", latest: async () => NEWER, apply: async () => void seen.applied++, restart: () => {} });
+  const signedOut = await web({ auth: createAuthApi({ auth: createAuth(db, { required: true }), owner: LOCAL_OWNER }), updates });
+  assert.equal((await post(signedOut, { confirm: true, version: "0.2.0" })).status, 401);
+
+  const open = await web({ auth: noSignIn(db), updates });
+  const hostile: Record<string, string>[] = [{ "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }, { origin: "https://evil.example" }];
+  for (const headers of hostile) {
+    assert.equal((await post(open, { confirm: true, version: "0.2.0" }, headers)).status, 403, JSON.stringify(headers));
+  }
+  assert.equal(seen.applied, 0);
+});
+
+test("a host that cannot restart itself is refused up front with the reason, and nothing runs", async () => {
+  const { base, seen } = await updater({ blocked: "this server is not running under systemd" });
+  const res = await post(base, { confirm: true, version: "0.2.0" });
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: "this server is not running under systemd" });
+  assert.deepEqual(seen, { applied: [], restarts: 0, errors: [] });
+});
+
+test("a refused update answers with the reason, does not restart, and the server keeps working", async () => {
+  const { base, seen } = await updater({
+    apply: async () => {
+      throw new UpdateRefused("this checkout has changes that are not committed, so it was left alone");
+    },
+  });
+  const res = await post(base, { confirm: true, version: "0.2.0" });
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: "this checkout has changes that are not committed, so it was left alone" });
+  assert.equal((await fetch(`${base}/api/update`)).status, 200, "the old version is still serving");
+  assert.equal(seen.restarts, 0);
+  const again = await post(base, { confirm: true, version: "0.2.0" });
+  assert.equal(again.status, 409, "a refusal does not lock the button");
+});
+
+test("an unexpected failure answers 500 without the detail, logs it, and does not restart", async () => {
+  const { base, seen } = await updater({
+    apply: async () => {
+      throw new Error("EACCES: /srv/deorbital/node_modules");
+    },
+  });
+  const res = await post(base, { confirm: true, version: "0.2.0" });
+  assert.equal(res.status, 500);
+  assert.doesNotMatch(JSON.stringify(await res.json()), /EACCES|srv/);
+  assert.match(seen.errors.join("\n"), /update to v0\.2\.0 failed: EACCES/);
+  assert.equal(seen.restarts, 0);
+});
+
+test("a confirmed update installs the tag the notice named, answers, and only then restarts", async () => {
+  const { base, seen, restartedOnce } = await updater();
+  const res = await post(base, { confirm: true, version: "0.2.0" });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { updated: "0.2.0", restarting: true });
+  assert.deepEqual(seen.applied, ["v0.2.0"]);
+  await restartedOnce;
+  assert.equal(seen.restarts, 1);
+  const second = await post(base, { confirm: true, version: "0.2.0" });
+  assert.equal(second.status, 409, "once installed, a second click does not install again");
+  assert.deepEqual(seen.applied, ["v0.2.0"]);
+});
+
+test("two clicks at once run one update", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const { base, seen } = await updater({ apply: async (tag) => (seen.applied.push(tag), gate) });
+  const first = post(base, { confirm: true, version: "0.2.0" });
+  while (seen.applied.length === 0) await new Promise((r) => setTimeout(r, 5));
+  const second = await post(base, { confirm: true, version: "0.2.0" });
+  assert.equal(second.status, 409);
+  assert.match(((await second.json()) as { error: string }).error, /already running/);
+  release();
+  assert.equal((await first).status, 200);
+  assert.deepEqual(seen.applied, ["v0.2.0"]);
+});
+
+test("two confirmations that arrive while the release lookup is still running install once", async () => {
+  let answer!: (r: Release) => void;
+  const lookup = new Promise<Release>((r) => (answer = r));
+  const { base, seen } = await updater({ latest: () => lookup });
+  const first = post(base, { confirm: true, version: "0.2.0" });
+  const second = post(base, { confirm: true, version: "0.2.0" });
+  const results = [] as number[];
+  const done = [first, second].map((p) => p.then((r) => results.push(r.status)));
+  while (results.length === 0) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(results, [409], "the second click is turned away while the first still waits");
+  answer(NEWER);
+  await Promise.all(done);
+  assert.deepEqual(results.sort(), [200, 409]);
+  assert.deepEqual(seen.applied, ["v0.2.0"]);
+});
+
+test("the restart still happens when the browser drops the connection during the install", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const { base, seen, restartedOnce } = await updater({ apply: async (tag) => (seen.applied.push(tag), gate) });
+  const abort = new AbortController();
+  const request = post(base, { confirm: true, version: "0.2.0" }, {}, abort.signal).catch(() => {});
+  while (seen.applied.length === 0) await new Promise((r) => setTimeout(r, 5));
+  abort.abort();
+  await request;
+  await new Promise((r) => setTimeout(r, 50));
+  release();
+  await restartedOnce;
+  assert.equal(seen.restarts, 1, "an installed update is not left waiting for a restart nobody asked for");
 });

@@ -1,22 +1,16 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { browserMissing, launchChromium } from "./browser.ts";
 import { startHttpFixture } from "./fixtures/mcp-http-server.ts";
 
 // An open Settings tab reads the MCP servers again when the person comes back to it (#312), without wiping a typed client
-// id or a Delete waiting for its second click. Uses the headless browser from the verify-deorbital cache, as
-// touch-targets.test.ts does, and skips without it. Headless Chromium never hides a page, so the test hides and shows it.
+// id or a Delete waiting for its second click. Runs in the headless Chromium that test/browser.ts launches. Headless Chromium never hides a page, so the test hides and shows it.
 
-const TOOLS = join(homedir(), ".cache", "verify-deorbital", "tools", "node_modules", "playwright-core", "index.mjs");
-const SHELLS = join(homedir(), ".cache", "ms-playwright");
-const shell = existsSync(SHELLS)
-  ? readdirSync(SHELLS).filter((d) => d.startsWith("chromium_headless_shell-")).sort().map((d) => join(SHELLS, d, "chrome-headless-shell-linux64", "chrome-headless-shell")).filter(existsSync).at(-1)
-  : undefined;
-
-test("Settings reads the servers again when the tab comes back or the section opens, and keeps what the person is doing", { skip: !existsSync(TOOLS) || !shell, timeout: 120_000 }, async () => {
+test("Settings reads the servers again when the tab comes back or the section opens, and keeps what the person is doing", { skip: browserMissing(), timeout: 120_000 }, async () => {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-srv-refresh-"));
   const remote = await startHttpFixture();
   const app: ChildProcess = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
@@ -40,8 +34,7 @@ test("Settings reads the servers again when the tab comes back or the section op
       return res.json() as Promise<{ id: string }>;
     };
 
-    const { chromium } = (await import(TOOLS)) as { chromium: { launch(o: object): Promise<any> } };
-    const browser = await chromium.launch({ executablePath: shell });
+    const browser = await launchChromium();
     try {
       const page = await (await browser.newContext()).newPage();
       const list = page.locator("#srv-list");

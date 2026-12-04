@@ -577,6 +577,44 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     #panel-edge { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { #bot-panel, body.panel-open #bot-panel { transition: none; } }
+  /* The model picker: a rail of provider icons and a pane of radio rows, in a 360px popover under the model in the header. Rows are 40px, the rail 52px; a finger gets 44px and 56px. */
+  .title-block { position: relative; }
+  .model-trigger { position: relative; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; }
+  .model-trigger code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model-trigger .i { flex: none; width: 16px; height: 16px; }
+  .model-trigger:hover:not(:disabled) { border-color: transparent; color: var(--text); }
+  #model-picker { position: absolute; z-index: 30; top: 100%; left: 0; display: flex; width: 360px; max-width: calc(100vw - 32px); margin-top: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; color: var(--text); white-space: normal; }
+  .mp-rail { flex: none; display: flex; flex-direction: column; gap: 4px; width: 52px; padding: 8px; overflow-y: auto; border-right: 1px solid var(--line); }
+  .mp-tab { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; }
+  .mp-tab[aria-selected="true"] { background: var(--tint); }
+  .mp-tab:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
+  .mp-tab[aria-selected="true"]:hover { background: var(--tint); }
+  .mp-tab:focus-visible, .mp-row:focus-visible { outline-offset: -2px; }
+  .mp-mark { display: grid; place-items: center; width: 24px; height: 24px; font-size: 13px; line-height: 16px; font-weight: 600; text-transform: uppercase; }
+  .mp-mark > img { width: 100%; height: 100%; object-fit: contain; }
+  .mp-dot { position: absolute; top: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+  .mp-num { position: absolute; right: 0; bottom: 0; padding: 0 2px; border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 16px; font-weight: 600; }
+  .mp-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+  .mp-name-head { margin: 0; font-size: 16px; line-height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mp-runtime, .mp-count { margin: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .mp-runtime { margin-top: -8px; }
+  .mp-runtime:empty, .mp-count:empty { display: none; }
+  .mp-search { width: 100%; min-height: 36px; }
+  .mp-body { min-height: 0; }
+  .mp-list { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
+  .mp-row { display: flex; align-items: center; gap: 8px; height: 40px; padding: 4px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 16px; }
+  .mp-row:hover { background: var(--hover); }
+  .mp-label { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .mp-radio { flex: none; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--muted); }
+  .mp-row[aria-checked="true"] .mp-radio { background: var(--text); box-shadow: inset 0 0 0 1px var(--text), inset 0 0 0 4px var(--surface); }
+  .mp-tag { flex: none; color: var(--muted); font-size: 13px; line-height: 16px; }
+  .mp-state { padding: 8px 0; font-size: 13px; line-height: 20px; }
+  .mp-state p { margin: 0 0 8px; }
+  .mp-action { display: inline-flex; align-items: center; min-height: 36px; color: inherit; }
+  a.mp-action { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; }
+  .mp-error { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); font-size: 13px; line-height: 20px; }
+  @media (max-width: 719.98px) { #model-picker { position: fixed; top: 56px; left: 0; right: 0; width: auto; max-width: none; margin-top: 0; border-radius: 0 0 12px 12px; } }
+  @media (forced-colors: active) { .mp-radio { border: 1px solid CanvasText; box-shadow: none; } .mp-row[aria-checked="true"] .mp-radio { background: Highlight; border-color: Highlight; box-shadow: none; } .mp-tab[aria-selected="true"] { outline: 2px solid Highlight; } }
   /* A finger needs 44px. Last, so it wins over every size above. */
   @media (pointer: coarse) {
     #composer { --btn: 44px; }
@@ -589,6 +627,13 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     #bot-form :is(input, select, button), #panel-form :is(input:not([type="checkbox"]), select, button) { min-height: 44px; }
     .swatch .chip { min-width: 44px; height: 44px; }
     .pv .swatches { --chip: 44px; }
+    .model-trigger::after { content: ""; position: absolute; inset: -12px -8px; }
+    .mp-rail { width: 56px; padding: 6px; }
+    .mp-tab { width: 44px; height: 44px; }
+    .mp-row { height: 44px; }
+    .mp-list { max-height: 352px; }
+    .mp-search { min-height: 44px; }
+    .mp-action { min-height: 44px; }
   }
 </style>
 </head>
@@ -652,6 +697,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
       <div class="title-block">
         <h1 id="chat-title"><span id="chat-name"><span class="sk"></span></span></h1>
         <p id="chat-meta"><span class="sk"></span></p>
+        <div id="model-picker" hidden></div>
       </div>
       <button id="panel-toggle" class="icon-btn" type="button" aria-label="Bot panel" title="Bot panel" aria-controls="bot-panel" aria-expanded="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path class="pane" d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4Z"/></svg></button>
     </div>
@@ -1874,9 +1920,46 @@ function renderHead() {
   const b = botOf(state.botId);
   $("head-avatar").replaceChildren(...(b ? [avatar(b.id)] : []));
   $("chat-name").textContent = b?.name ?? "";
-  $("chat-meta").replaceChildren(...(b ? [el("code", { textContent: b.model })] : []));
+  const trigger = $("model-trigger");
+  if (!b) $("chat-meta").replaceChildren();
+  else if (!trigger) {
+    const button = el("button", { id: "model-trigger", type: "button", className: "model-trigger", title: "Choose a model" }, el("code", { textContent: b.model }), icon("down"));
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", "model-picker");
+    $("chat-meta").replaceChildren(button);
+  } else trigger.querySelector("code").textContent = b.model;
+  modelPicker.sync();
   setPlaceholder(b);
 }
+
+/*MODEL_PICKER*/
+const modelPicker = mountModelPicker({
+  anchor: $("chat-meta"),
+  popover: $("model-picker"),
+  shownBot: () => botOf(state.botId),
+  loadBot: async () => (await api("/api/bots/" + state.botId)).json(),
+  loadProviders: async () => (await api("/api/providers")).json(),
+  /** A failed list comes back with a code and what the probe learned, which `api` drops, so this reads the answer itself. */
+  async loadCatalog(providerId, fresh) {
+    const res = await fetch("/api/providers/" + providerId + "/catalog" + (fresh ? "?fresh=1" : ""), { cache: "no-store" });
+    if (res.status === 401) location.assign("/login");
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(body.error || res.statusText), { code: body.code, runtime: body.runtime ?? null });
+    return { runtime: body.runtime, models: body.models.filter((m) => m.shown) };
+  },
+  /** The next message uses the new model; a reply already running keeps the one it started with. */
+  async save(providerId, model) {
+    const bot = await (await patchJson("/api/bots/" + state.botId, { providerId, model })).json();
+    Object.assign(botOf(bot.id) ?? {}, { model: bot.model });
+    renderBots(true);
+    renderHead();
+    if (panelBot?.id === bot.id && $("panel-save").disabled && !$("panel-fields").disabled) loadPanel(); // an open panel with no edits shows the new model
+  },
+  kindLabel: (kind) => PROVIDER_LABEL[kind] || kind,
+  iconFor: (kind) => (PROVIDER_LABEL[kind] ? "/icons/" + kind + ".png" : null),
+  settingsHref: "/settings#/settings/providers",
+});
 
 /** A small dialog for the two things that need a second step: a new name, and a yes before deleting. */
 function ask({ title, text, value, ok, danger }) {
@@ -1963,9 +2046,11 @@ function setStatus(f, text, kind) {
   f.status.className = kind ?? "";
   f.status.replaceChildren(...(Array.isArray(text) ? text : [text]));
 }
-async function loadBotModels(f) {
+/** `prefill` (the new-bot dialog) puts the provider's default model in the field before the list arrives, or empties it when the provider has none. */
+async function loadBotModels(f, prefill) {
   const mine = ++f.asked;
   const providerId = f.provider.value;
+  if (prefill) f.model.value = f.defaults.get(providerId) ?? "";
   f.models.replaceChildren();
   f.hint.textContent = providerId ? "Loading models…" : "";
   if (!providerId) return;
@@ -2073,12 +2158,13 @@ async function openBotForm() {
     if (opening !== botFormOpening) return; // Cancel and reopen: the newer opening fills the form
     const providers = all.filter((p) => p.enabled); // a provider turned off in Settings is not offered to a new bot
     fillForm(dialogForm, providers);
+    dialogForm.defaults = new Map(providers.map((p) => [p.id, p.defaultModel]));
     const start = providers.find((p) => p.isDefault);
     if (start) dialogForm.provider.value = start.id;
     $("bot-submit").disabled = providers.length === 0;
     if (all.length === 0) setStatus(dialogForm, ["Add a provider first, then you can create a bot. ", el("a", { href: "/settings#provider-form", textContent: "Add a provider" })]);
     else if (providers.length === 0) setStatus(dialogForm, ["Every provider is turned off. Turn one on, then you can create a bot. ", el("a", { href: "/settings#/settings/providers", textContent: "Open Providers" })]);
-    loadBotModels(dialogForm);
+    loadBotModels(dialogForm, true);
   } catch (err) {
     if (opening !== botFormOpening) return;
     dialogForm.hint.textContent = "";
@@ -2093,7 +2179,7 @@ $("bot-action").addEventListener("click", (e) => {
 });
 $("bot-close").addEventListener("click", () => $("bot-dialog").close());
 $("bot-cancel").addEventListener("click", () => $("bot-dialog").close());
-for (const f of [dialogForm, panelForm]) f.provider.addEventListener("change", () => loadBotModels(f));
+for (const f of [dialogForm, panelForm]) f.provider.addEventListener("change", () => loadBotModels(f, f === dialogForm));
 backupForm.provider.addEventListener("change", () => {
   backupForm.model.value = ""; // the last provider's model means nothing to this one
   showBackupModel(backupForm);

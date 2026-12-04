@@ -1,26 +1,21 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { browserMissing, launchChromium } from "./browser.ts";
 
 // Settings > Providers has an Add provider button that opens a dialog and posts to /api/providers (#176). The page runs in the
-// headless browser from the verify-deorbital cache, as touch-targets.test.ts does, and skips without it. OpenRouter is a stub
+// headless Chromium that test/browser.ts launches. OpenRouter is a stub
 // on a local port, and the keys are made up.
-
-const TOOLS = join(homedir(), ".cache", "verify-deorbital", "tools", "node_modules", "playwright-core", "index.mjs");
-const SHELLS = join(homedir(), ".cache", "ms-playwright");
-const shell = existsSync(SHELLS)
-  ? readdirSync(SHELLS).filter((d) => d.startsWith("chromium_headless_shell-")).sort().map((d) => join(SHELLS, d, "chrome-headless-shell-linux64", "chrome-headless-shell")).filter(existsSync).at(-1)
-  : undefined;
 
 const GOOD_KEY = "sk-or-v1-GOOD-KEY-MARKER-0123456789abcdef";
 const BAD_KEY = "sk-or-v1-BAD-KEY-MARKER-fedcba9876543210";
 
-test("Add provider opens a dialog, shows key and name errors at their fields, and adds a provider that is on and default only when first", { skip: !existsSync(TOOLS) || !shell, timeout: 120_000 }, async () => {
+test("Add provider opens a dialog, shows key and name errors at their fields, and adds a provider that is on and default only when first", { skip: browserMissing(), timeout: 120_000 }, async () => {
   const tmp = mkdtempSync(join(tmpdir(), "deorbital-add-provider-"));
   const keysChecked: (string | undefined)[] = [];
   const stub: Server = createServer((req, res) => {
@@ -49,8 +44,7 @@ test("Add provider opens a dialog, shows key and name errors at their fields, an
     });
     const stored = async () => (await (await fetch(`${base}/api/providers`)).text());
 
-    const { chromium } = (await import(TOOLS)) as { chromium: { launch(o: object): Promise<any> } };
-    const browser = await chromium.launch({ executablePath: shell });
+    const browser = await launchChromium();
     try {
       const page = await (await browser.newContext({ viewport: { width: 1000, height: 800 } })).newPage();
       await page.goto(`${base}/settings#/settings/providers`);
