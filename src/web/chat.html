@@ -521,7 +521,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pv .swatches { --chip: 32px; display: grid; grid-template-columns: repeat(auto-fill, var(--chip)); margin-top: 8px; }
   .pv .swatch.none { grid-column: 1 / -1; justify-self: start; }
   /* Who the bot is: its face, and its name, which is edited where it stands. */
-  .panel-who { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0 24px; }
+  .panel-who { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0 16px; }
   .panel-face { display: grid; width: 64px; height: 64px; }
   .panel-face .avatar { width: 72px; height: 72px; margin: -4px; }
   #panel-name { width: 100%; max-width: 100%; min-height: 36px; padding: 5px 12px; border-color: transparent; background: transparent; text-align: center; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 600; }
@@ -531,7 +531,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (hover: none) { #panel-name { border-color: var(--line); } }
   /* The settings, in groups: a row names one, shows what it is set to, and opens it. */
   .pg-label { margin: 0 0 8px; padding: 0 4px; font-size: 13px; line-height: 20px; font-weight: 400; color: var(--muted); }
-  .pg + .pg-label { margin-top: 20px; }
+  .pg + .pg-label { margin-top: 16px; }
   .pg { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
   .pg > li + li { border-top: 1px solid var(--line); }
   .prow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; }
@@ -546,7 +546,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #panel-instructions-value, #panel-description-value { display: block; text-align: right; }
   .prow-value .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
   /* A setting that is not built yet: greyed and marked Soon. Its reason is its tooltip, is read out with it, and shows when it is pressed. */
-  .prow[aria-disabled="true"] { color: var(--muted); cursor: default; }
+  .prow[aria-disabled="true"] { flex-wrap: wrap; color: var(--muted); cursor: default; }
+  /* The reason is read out with the row; pressing the row shows it under the name, where a finger or a key can get it too. */
+  .why { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .prow.asked .why { position: static; order: 1; flex-basis: 100%; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; padding-left: 28px; font-size: 13px; line-height: 20px; }
   .prow[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
   .prow .soon { margin-left: auto; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; line-height: 18px; }
   /* One bar under the pages: what is going on (unsaved, saving, saved, an error) and Save. With nothing to say it folds away. */
@@ -693,14 +696,14 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             </ul>
             <h3 class="pg-label" id="pg-knows">Knows</h3>
             <ul class="pg" aria-labelledby="pg-knows">
-              <li title="Not available yet: what Files does is still to be decided."><button id="panel-files" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="prow-name">Files</span><span class="sr">Not available yet: what Files does is still to be decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
-              <li title="Not available yet: it is not defined."><button id="panel-tables" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-table"/></svg><span class="prow-name">Tables</span><span class="sr">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet: what Files does is still to be decided."><button id="panel-files" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="prow-name">Files</span><span class="why">Not available yet: what Files does is still to be decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet: it is not defined."><button id="panel-tables" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-table"/></svg><span class="prow-name">Tables</span><span class="why">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
             </ul>
             <h3 class="pg-label" id="pg-does">Does</h3>
             <ul class="pg" aria-labelledby="pg-does">
-              <li title="Not available yet. What Apps does has not been decided."><button class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span class="prow-name">Apps</span><span class="sr">Not available yet. What Apps does has not been decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
-              <li title="Not yet. It needs a privacy review first."><button id="panel-publish" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span class="prow-name">Publish agent</span><span class="sr">Not yet. It needs a privacy review first.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
-              <li title="Not available yet: it is not defined."><button id="panel-notify" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="prow-name">Notify me</span><span class="sr">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet. What Apps does has not been decided."><button class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span class="prow-name">Apps</span><span class="why">Not available yet. What Apps does has not been decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not yet. It needs a privacy review first."><button id="panel-publish" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span class="prow-name">Publish agent</span><span class="why">Not yet. It needs a privacy review first.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
+              <li title="Not available yet: it is not defined."><button id="panel-notify" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="prow-name">Notify me</span><span class="why">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
             </ul>
           </div>
           <div class="pv" data-pv="description" hidden>
@@ -2170,7 +2173,7 @@ function panelSay(text, kind) {
 /** Save shows with the first edit and goes again when the fields match the bot. The rows and the face follow the fields as they change. */
 const syncPanelSave = () => {
   const changed = !!panelBot && Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length > 0;
-  $("panel-save").disabled = !changed;
+  $("panel-save").disabled = !changed || !!panelSave;
   $("panel-save").hidden = !changed && !panelSave;
   const text = panelNote.text || (changed ? "Unsaved changes" : "");
   const kind = panelNote.text ? panelNote.kind : "";
@@ -2185,13 +2188,14 @@ function showPanelSummary() {
   const backup = backupForm.provider.value && backupForm.model.value.trim();
   const line = (text) => text.trim().replace(/\s+/g, " ");
   const full = { model: model || "None", backup: backup || "None", instructions: line(panelForm.instructions.value) || "Empty", description: line(panelForm.description.value) || "Empty" };
+  const clip = (text) => (text.length > 80 ? text.slice(0, 80) + "…" : text); // a row is read out by its text, so a long text is cut, not only hidden
   const values = !panelBot
     ? { model: "", backup: "", instructions: "", description: "", color: "" }
     : {
         model: full.model.split("/").at(-1), // the part after the vendor tells models apart; the whole id is the row's tooltip
         backup: full.backup.split("/").at(-1),
-        instructions: full.instructions,
-        description: full.description,
+        instructions: clip(full.instructions),
+        description: clip(full.description),
         color: color.value ? color.closest(".swatch").title : "None",
       };
   for (const [key, text] of Object.entries(values)) $("panel-" + key + "-value").textContent = text;
@@ -2223,8 +2227,9 @@ function focusPanel() {
   const target = panelPage() === "home"
     ? (panelOpener && page.contains(panelOpener) ? panelOpener : page.querySelector(".prow[data-open]"))
     : ["input:checked", "select", "textarea", "input"].map((x) => page.querySelector(x)).find(Boolean);
-  target?.focus({ preventScroll: true });
-  if (panelPage() === "home") target?.scrollIntoView({ block: "nearest" });
+  if (!target || target.matches(":disabled")) return $("panel-close").focus(); // while the bot loads its fields are locked
+  target.focus({ preventScroll: true });
+  if (panelPage() === "home") target.scrollIntoView({ block: "nearest" });
 }
 for (const row of $("panel-form").querySelectorAll(".prow[data-open]")) {
   row.addEventListener("click", () => {
@@ -2233,9 +2238,9 @@ for (const row of $("panel-form").querySelectorAll(".prow[data-open]")) {
   });
 }
 $("panel-back").addEventListener("click", () => showPanelPage("home", true));
-/** A row for something not built yet says why when it is pressed, so a tap or a key gets the reason a pointer gets from its tooltip. */
+/** A row for something not built yet shows why under its name when it is pressed, so a tap or a key gets the reason a pointer gets from its tooltip. */
 for (const row of $("panel-form").querySelectorAll('.prow[aria-disabled="true"]')) {
-  row.addEventListener("click", () => toast(row.querySelector(".prow-name").textContent + ". " + row.querySelector(".sr").textContent));
+  row.addEventListener("click", () => row.classList.toggle("asked"));
 }
 /** Save checks the fields before the browser does, so a field it would flag on a page not shown is shown first. */
 $("panel-save").addEventListener("click", () => {
@@ -2249,6 +2254,7 @@ async function loadPanel() {
   $("panel-form").reset(); // the last bot's values do not stay up while this one loads
   panelForm.name.value = botOf(state.botId)?.name ?? ""; // the list already knows the name, so the head does not blink empty
   listScroll = 0;
+  for (const row of $("panel-form").querySelectorAll(".prow.asked")) row.classList.remove("asked");
   showPanelPage("home", false);
   panelOpener = null;
   showDescriptionCount();
@@ -2285,6 +2291,7 @@ $("panel-form").addEventListener("input", () => (panelNote.text === "Saved." || 
 panelForm.description.addEventListener("input", showDescriptionCount);
 $("panel-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (panelSave) return; // one save at a time: Enter in a field submits even while Save is disabled
   const stored = panelBot;
   const changes = stored && botChanges(stored, fieldsOf(panelForm));
   if (!changes || Object.keys(changes).length === 0) return;

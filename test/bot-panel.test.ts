@@ -119,7 +119,7 @@ for (const [name, id] of [["Files", "panel-files"], ["Tables", "panel-tables"], 
     assert.ok(row.text.split(/\s+/).length >= 5, "the reason is a reason, not only the state");
     assert.equal(row.title, row.text.slice(name.length + 1), "and the tooltip gives the same reason");
     if (id) assert.equal(PAGE.split(id).length - 1, 1, "only its markup mentions it: no style or script reads, stores or sends anything for it");
-    assert.match(PAGE, /for \(const row of \$\("panel-form"\)\.querySelectorAll\('\.prow\[aria-disabled="true"\]'\)\) \{\n  row\.addEventListener\("click", \(\) => toast\([^\n]*\)\);\n\}/, "pressing it only shows the reason");
+    assert.match(PAGE, /for \(const row of \$\("panel-form"\)\.querySelectorAll\('\.prow\[aria-disabled="true"\]'\)\) \{\n  row\.addEventListener\("click", \(\) => row\.classList\.toggle\("asked"\)\);\n\}/, "pressing it only shows the reason under its name");
   });
 }
 
@@ -137,6 +137,11 @@ test("each setting on the list opens its own page in the panel, Back and Escape 
   assert.deepEqual([...opens].sort(), pages.filter((p) => p !== "home").sort(), "every page has a row that opens it");
   assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color" \};/);
   assert.match(PAGE, /e\.key === "Escape" && panelPage\(\) !== "home"/, "Escape goes back to the list before it closes the drawer");
+});
+
+test("Save cannot send a second request while one is on its way", () => {
+  assert.match(PAGE, /\$\("panel-save"\)\.disabled = !changed \|\| !!panelSave;/);
+  assert.match(PAGE, /e\.preventDefault\(\);\n  if \(panelSave\) return;/);
 });
 
 test("Save shows only once a field differs from the bot, beside one status line, and a field the browser would flag on a hidden page is shown first", () => {
