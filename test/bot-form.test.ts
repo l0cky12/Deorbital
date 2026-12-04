@@ -49,6 +49,21 @@ test("the form asks for a name, a chat color, instructions, provider and model, 
   assert.deepEqual([...new Set(fields)], ["bot-name", "bot-color", "bot-instructions", "bot-provider", "bot-model"]);
 });
 
+test("the dialog grows to the window and scrolls only its middle, with no bordered box inside it", () => {
+  assert.match(PAGE, /#bot-dialog \{[^}]*max-height: calc\(100dvh - 32px\)/);
+  const scroll = PAGE.match(/(^|\n)\s*([^{}\n]*#bot-scroll[^{}\n]*)\{([^}]*)\}/);
+  assert.ok(scroll, "the dialog has a scroll area");
+  assert.doesNotMatch(scroll[2]!, /#panel-scroll/, "the panel's bordered box is its own rule");
+  assert.doesNotMatch(scroll[3]!, /border/);
+  assert.match(scroll[3]!, /overflow-y: auto/);
+});
+
+test("the dialog's field rule leaves padding alone, so Provider and Model keep the room their chevron needs", () => {
+  const rule = PAGE.match(/\.nb-field :is\(input, select, textarea\) \{([^}]*)\}/)?.[1];
+  assert.ok(rule, "the dialog sizes its fields");
+  assert.doesNotMatch(rule, /padding/);
+});
+
 test("a new bot is sent with those fields and starts with no tools and no skills", () => {
   assert.deepEqual(local(m.botBody(FIELDS)), { ...FIELDS, tools: [], skills: [] });
 });
