@@ -111,9 +111,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* One row: attach, the message, send. The row grows with the message and the two buttons stay on its last line. */
   #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
   .composer-row { display: flex; align-items: flex-end; gap: 4px; }
-  #input { display: block; flex: 1; min-width: 0; resize: none; max-height: min(40vh, calc(12lh + var(--btn) - 24px)); min-height: var(--btn); padding: calc((var(--btn) - 24px) / 2) 8px; overscroll-behavior: contain; scrollbar-width: none; }
+  #input { display: block; flex: 1; min-width: 0; resize: none; max-height: 40vh; max-height: min(40vh, calc(12lh + var(--btn) - 24px)); min-height: var(--btn); padding: calc((var(--btn) - 24px) / 2) 8px; overscroll-behavior: contain; scrollbar-width: none; }
   #input::-webkit-scrollbar { display: none; }
-  #input:placeholder-shown { white-space: nowrap; overflow: hidden; }
+  #input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .composer-row > .icon-btn { width: var(--btn); min-height: var(--btn); }
   #input.scrolled { box-shadow: inset 0 1px 0 var(--muted); }
   #input.more { box-shadow: inset 0 -1px 0 var(--muted); }
@@ -324,8 +324,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #input { border: 0; border-radius: 0; background: transparent; }
   #input::placeholder, #search::placeholder { color: var(--muted); opacity: 1; }
   @supports selector(:has(a)) {
-    #input:focus-visible { outline: none; }
-    #composer:has(#input:focus-visible) { border-color: var(--text); }
+    #input:focus-visible, #composer:focus-visible { outline: none; }
+    #composer:is(:focus-visible, :has(#input:focus-visible)) { border-color: var(--text); }
   }
   .bf-switches input { appearance: none; position: relative; flex: none; width: 28px; height: 16px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
   .bf-switches input::before { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); transition: transform .15s ease; }
@@ -459,7 +459,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
-  @media (forced-colors: active) { #composer:has(#input:focus-visible) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #input.scrolled { border-top: 1px solid CanvasText; } #input.more { border-bottom: 1px solid CanvasText; } }
+  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #input.scrolled { border-top: 1px solid CanvasText; } #input.more { border-bottom: 1px solid CanvasText; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
@@ -568,7 +568,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     </div>
     <div id="dock">
       <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
-      <form id="composer">
+      <form id="composer" tabindex="-1">
         <ul id="files" aria-label="Files to send" hidden></ul>
         <div class="composer-row">
           <input id="picker" type="file" multiple hidden>
@@ -1235,7 +1235,7 @@ function fileChip(name, size, onRemove) {
 /** One short line: a long bot name or a narrow screen would wrap it, and the one-row box shows only the top of a second line. */
 function setPlaceholder(bot) {
   const name = bot?.name ?? "";
-  $("input").placeholder = state.files.length > 0 ? "Add a message" : name && name.length <= 12 ? "Message " + name : "Message";
+  $("input").placeholder = state.files.length > 0 ? "Add a message" : name && name.length <= 24 ? "Message " + name : "Message";
 }
 
 function renderFiles() {
@@ -2475,7 +2475,7 @@ async function run(path, body, prepare) {
   $("send").hidden = true;
   $("stop").hidden = false;
   $("stop").disabled = false;
-  if (keyboardInComposer) $("stop").focus();
+  if (keyboardInComposer) $("composer").focus({ preventScroll: true }); // not Stop: the next Space or Enter would cancel the reply
   let failure = null;
   try {
     if (!state.conversationId) {
@@ -2511,7 +2511,6 @@ async function run(path, body, prepare) {
     state.cancel = null;
     state.turn = false;
     renderBots();
-    const stopHadFocus = document.activeElement === $("stop");
     $("send").hidden = false;
     $("stop").hidden = true;
     const partial = reply.body.textContent;
@@ -2523,8 +2522,7 @@ async function run(path, body, prepare) {
       addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
     }
     setBusy(false);
-    if (stopHadFocus) $("input").focus();
-    else focusInput();
+    focusInput();
   }
 }
 
@@ -2548,9 +2546,6 @@ const resend = (row, m, text) =>
     addMessage("user", text);
   });
 
-$("stop").addEventListener("keydown", (e) => {
-  if (e.repeat) e.preventDefault(); // Enter held down to send would otherwise carry on and press Stop
-});
 $("stop").addEventListener("click", async () => {
   $("stop").disabled = true;
   const cancel = state.cancel;
@@ -2582,7 +2577,7 @@ let inputWidth = 0;
 new ResizeObserver(([entry]) => {
   if (entry.contentRect.width === inputWidth) return;
   inputWidth = entry.contentRect.width;
-  autosize(); // a narrower box wraps the draft onto more lines, so its height is worked out again
+  requestAnimationFrame(autosize); // a narrower box wraps the draft onto more lines, so its height is worked out again; after the callback, so the observer does not see its own resize
 }).observe($("input"));
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
