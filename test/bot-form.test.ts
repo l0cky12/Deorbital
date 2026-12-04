@@ -124,7 +124,9 @@ test("a create answers only the opening of the dialog that sent it, so a late an
   assert.match(create, /if \(opening === botFormOpening\) \{\s*\$\("bot-dialog"\)\.close\(\);\s*state\.botId = bot\.id;/, "only the same opening closes and moves to the new bot");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
   assert.match(submit, /const opening = botFormOpening;[\s\S]*await createBot\(fields, opening\);/);
-  assert.match(submit, /catch \(err\) \{\s*if \(opening !== botFormOpening \|\| !\$\("bot-dialog"\)\.open\) return toast\(/, "a failure for a draft that is gone is a toast, not an error in the new one");
+  assert.match(submit, /catch \(err\) \{\s*if \(opening !== botFormOpening \|\| !\$\("bot-dialog"\)\.open\) return tellCreate\("Could not create " \+ fields\.name/, "a failure for a draft that is gone names the bot it was for");
+  assert.match(create, /tellCreate\("Created " \+ bot\.name/, "so does a success");
+  assert.match(PAGE, /const tellCreate = \(text, kind\) => \(\$\("bot-dialog"\)\.open \? setStatus\(dialogForm, text, kind\) : toast\(text\)\);/, "while a draft is open the dialog covers the toast, so the message goes in its status line");
 });
 
 test("the model hint keeps two lines of room, so the dialog does not move when the model list arrives", () => {

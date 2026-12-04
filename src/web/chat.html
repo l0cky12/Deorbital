@@ -2109,6 +2109,8 @@ for (const icon of document.querySelectorAll(".combo > .i")) {
     try { input.showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
   });
 }
+/** Says how a create went: in the dialog's status line while a new draft is open, since the dialog covers the toast, else as a toast. */
+const tellCreate = (text, kind) => ($("bot-dialog").open ? setStatus(dialogForm, text, kind) : toast(text));
 /** Which opening of the new-bot dialog is showing. A create answers only the opening that sent it, not a new draft opened since. */
 let botFormOpening = 0;
 async function createBot(fields, opening) {
@@ -2119,7 +2121,7 @@ async function createBot(fields, opening) {
     state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
   }
   await start();
-  toast("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".");
+  tellCreate("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".");
 }
 $("bot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2131,7 +2133,7 @@ $("bot-form").addEventListener("submit", async (e) => {
   try {
     await createBot(fields, opening);
   } catch (err) {
-    if (opening !== botFormOpening || !$("bot-dialog").open) return toast("Could not create " + fields.name + ": " + err.message);
+    if (opening !== botFormOpening || !$("bot-dialog").open) return tellCreate("Could not create " + fields.name + ": " + err.message, "error");
     $("bot-fields").disabled = false;
     setStatus(dialogForm, err.message, "error");
     $("bot-submit").disabled = false;
