@@ -69,7 +69,8 @@ test("the dialog grows to the window and scrolls only its middle, with no border
 test("the preview is the face the sidebar will deal the new bot: the same drawing, at the list's length, read fresh", () => {
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
   assert.match(PAGE, /function avatar\(botId\) \{[^}]*return face\(/, "the sidebar draws with face()");
-  assert.match(PAGE, /const placeNewFace = \(n\) => \{[^}]*\$\("bot-face"\)\.replaceChildren\(face\(newBotAt, /, "the preview draws with face() at newBotAt");
+  assert.match(PAGE, /const placeNewFace = \(n\) => \{[^}]*\$\("bot-face"\)\.replaceChildren\(face\(newBotAt, pickedColor\(\)\)\)/, "the preview draws with face() at newBotAt, in the picked color");
+  assert.match(PAGE, /\$\("bot-color"\)\.addEventListener\("change", \(\) => \$\("bot-face"\)\.firstChild\.style\.setProperty\("--c", "var\(" \+ avatarToken\(pickedColor\(\), newBotAt\) \+ "\)"\)\);/, "and recolors as you pick, with the token the sidebar will use");
   assert.match(open, /readBots\(\)/, "opening reads the list fresh");
   assert.match(open, /\$\("bot-scroll"\)\.scrollTop = 0;/, "it opens at the top, whatever scroll Cancel left");
   assert.match(PAGE, /const readBots = newestWins\(async \(\) => \(await api\("\/api\/bots"\)\)\.json\(\), \(bots\) => \{\s*newestBots = bots;\s*if \(\$\("bot-dialog"\)\.open\) placeNewFace\(newestBots\.length\);/, "a read of the list is kept, and moves an open preview");
