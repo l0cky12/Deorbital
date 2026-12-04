@@ -465,7 +465,8 @@ function dialog(providers: Provider[], catalogs: Record<string, Promise<ModelRow
     },
     readBots: () => Promise.resolve([]), placeNewFace() {},
   };
-  const api = runInNewContext(`${slice("function setStatus")}\n${slice("async function loadBotModels")}\n${slice("function fillForm")}\n${slice("async function openBotForm")}\n({ openBotForm, loadBotModels })`, ctx) as { openBotForm(): Promise<void>; loadBotModels(f: typeof form): Promise<void> };
+  const providerOption = PAGE.match(/^const providerOption = .*$/m)?.[0] ?? "";
+  const api = runInNewContext(`${slice("function setStatus")}\n${slice("async function loadBotModels")}\n${providerOption}\n${slice("function fillForm")}\n${slice("async function openBotForm")}\n({ openBotForm, loadBotModels })`, ctx) as { openBotForm(): Promise<void>; loadBotModels(f: typeof form): Promise<void> };
   return { ...api, form, els, asked, shownModels: () => models.children.map((o) => o.value) };
 }
 const P = (id: string, over: Partial<Provider> = {}): Provider => ({ id, name: id.toUpperCase(), kind: "openrouter", enabled: true, isDefault: false, ...over });
