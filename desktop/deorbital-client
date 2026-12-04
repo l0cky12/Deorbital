@@ -1,0 +1,61 @@
+#!/bin/sh
+# Runs the Deorbital laptop client from the repo that install-all.sh recorded.
+# install-all.sh copies this file to ~/.local/bin/deorbital-client.
+#   deorbital-client pair <server URL> <pairing code> [--name <laptop name>]
+#   deorbital-client run
+#   deorbital-client --hold run   (waits for Enter before closing, for the launcher's terminal)
+set -eu
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/deorbital/client-repo"
+
+usage() {
+  echo "Usage:
+  deorbital-client pair <server URL> <pairing code> [--name <laptop name>]
+  deorbital-client run
+The client runs from $1."
+}
+
+hold=
+if [ "${1:-}" = "--hold" ]; then
+  hold=1
+  shift
+fi
+
+run_client() {
+  if [ ! -r "$conf" ]; then
+    echo "deorbital-client: $conf is missing. Run desktop/install-all.sh from the Deorbital repo again." >&2
+    return 1
+  fi
+  repo=
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      '' | '#'*) continue ;;
+    esac
+    repo=$line
+    break
+  done < "$conf"
+  if [ -z "$repo" ] || [ ! -f "$repo/client/main.ts" ]; then
+    echo "deorbital-client: no Deorbital repo at '$repo' (from $conf). Run desktop/install-all.sh from the repo again." >&2
+    return 1
+  fi
+  if ! command -v node >/dev/null; then
+    echo "deorbital-client: node is not on PATH. The client needs Node 22.18 or newer." >&2
+    return 1
+  fi
+  case "${1:-}" in
+    -h | --help | help)
+      usage "$repo"
+      return 0
+      ;;
+  esac
+  node "$repo/client/main.ts" "$@"
+}
+
+if [ -z "$hold" ]; then
+  run_client "$@"
+  exit
+fi
+status=0
+run_client "$@" || status=$?
+printf '\nThe client stopped (exit %s). Press Enter to close.' "$status"
+read -r _ || true
+exit "$status"

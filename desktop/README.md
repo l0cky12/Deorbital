@@ -6,7 +6,63 @@ It does not start, bundle or proxy the server, and it opens no network port. It 
 
 When a bot asks for an approval or asks you a question, it shows a desktop notification, and clicking it brings the window forward (see [Notifications](#notifications)).
 
-This is part 2 of 3 (#171).
+This is part 3 of 3 (#183): one install and one uninstall for the window and the laptop client together.
+
+## Install the window and the laptop client together
+
+Build the window first (see [Build](#build)). Then, from this folder:
+
+```sh
+./install-all.sh
+```
+
+It runs [`install.sh`](install.sh) for the window (see [Install](#install)) and then sets up the laptop client next to it, for your user only and without sudo:
+
+- the command `~/.local/bin/deorbital-client`, which runs `node <repo>/client/main.ts` with whatever you pass it
+- the launcher `~/.local/share/applications/io.github.l0cky12.Deorbital.Client.desktop`, named "Deorbital laptop client". It opens a terminal, runs `deorbital-client run`, and waits for Enter after the client stops so you can read why.
+- one config line, the repo's path, in `~/.config/deorbital/client-repo` (or `$XDG_CONFIG_HOME/deorbital/client-repo`). The command reads it each time, so if you move the repo, run `./install-all.sh` again from the new place. With a wrong path, `deorbital-client` prints which path and which file and stops.
+
+The window and the client are separate programs. The install starts neither. Running it again is safe: it copies the same files over the old ones.
+
+It refuses an install path or repo path that holds `"`, `` ` ``, `$`, `\` or `%`, the same as `install.sh`. A space is fine.
+
+The client needs Node 22.18 or newer as `node` on the `PATH` the launcher sees. If you installed Node with nvm, a launcher may not see it. Run `deorbital-client run` from a terminal in that case.
+
+### Pair the laptop once
+
+The install never pairs the laptop. It only prints how. Make a pairing code on Deorbital's Devices page, then run this once yourself:
+
+```sh
+deorbital-client pair <server URL> <pairing code>
+```
+
+That is the same as `node client/main.ts pair <server URL> <pairing code>` from the repo. The pairing is saved in `~/.config/deorbital-client/`.
+
+### X11 and Hyprland
+
+On X11, the client runs. The window does not: it is Wayland only for now (see [Wayland only](#wayland-only)).
+
+On Hyprland (Wayland), the window runs and the install sets up the client too. The client itself still refuses to start on Wayland: its start-up check (`client/preflight.ts`) says to pick an X11 session. That stays so until the Hyprland client work (#155, #156, #157) merges. The install prints a note about this when it runs in a Wayland session.
+
+### Uninstall
+
+```sh
+./uninstall-all.sh
+```
+
+It removes exactly what `install-all.sh` put in place: the window's program, launcher and icons, the client's command and launcher, and the `client-repo` config line. Then it removes those folders only if they are empty. If other icons are still in `~/.local/share/icons/hicolor/`, it rebuilds that folder's `icon-theme.cache` without Deorbital's icons and leaves the file there, because it cannot tell whether you had one before. It keeps the laptop's pairing, the window's address file and the window's sign-in.
+
+```sh
+./uninstall-all.sh --purge
+```
+
+does the same and then also deletes, after one printed line that lists the ones it found:
+
+- the laptop's pairing and never-capture list: `~/.config/deorbital-client/` (or `$DEORBITAL_CLIENT_HOME`)
+- the window's address file: `~/.config/deorbital/desktop-url`
+- the window's sign-in, cookies and page cache: `~/.local/share/io.github.l0cky12.Deorbital/` (or under `$XDG_DATA_HOME`), where Tauri keeps the webview's data on Linux
+
+The server still lists the laptop after a purge. Revoke it on the Devices page.
 
 ## Build
 
