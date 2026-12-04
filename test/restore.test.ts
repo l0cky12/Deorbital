@@ -8,10 +8,10 @@ import { DatabaseSync } from "node:sqlite";
 import { createBots } from "../src/bots/bots.ts";
 import { backupNow } from "../src/db/backup.ts";
 import { openDb } from "../src/db/open.ts";
-import { createDevices } from "../src/devices/devices.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
+import { laptopRows, storeLaptopRows } from "./fixtures/laptop-rows.ts";
 
 const NODE = [process.execPath, "--disable-warning=ExperimentalWarning"];
 const RESTORE = join(import.meta.dirname, "..", "src", "db", "restore.ts");
@@ -255,14 +255,12 @@ test("a missing backup is refused with the reason, and the current database is u
   assert.ok(readFileSync(live).equals(bytes));
 });
 
-test("sign-in sessions, pairing codes and paired laptops in a backup are ended on restore, but the password is kept", async () => {
+test("sign-in sessions in a backup are ended on restore, the password is kept, and old laptop records come back as they were", async () => {
   const app = openApp();
-  const devices = createDevices(app.db, { key: loadMasterKey(join(dataDir, "vault.key")) });
-  const claimed = devices.claim({ code: devices.startPairing(LOCAL_OWNER).code, name: "Work laptop", platform: "Linux" });
-  assert.ok(claimed !== "invalid");
-  const { code } = devices.startPairing(LOCAL_OWNER);
   const provider = app.vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
-  assert.ok(provider);
+  const bot = app.bots.create(LOCAL_OWNER, { name: "Driver", instructions: "", selection: { providerId: provider.id, model: "sonnet" }, tools: [] });
+  storeLaptopRows(app.db, LOCAL_OWNER, bot.id);
+  const stored = laptopRows(app.db);
   app.db.prepare("INSERT INTO owner_passwords (owner_id, hash) VALUES (?, 'scrypt$kept')").run(LOCAL_OWNER);
   app.db.prepare("INSERT INTO sessions (token_hash, owner_id, created_at, expires_at) VALUES ('t', ?, '2026-12-01T00:00:00Z', '2099-01-01T00:00:00Z')").run(LOCAL_OWNER);
   await backupNow(app.db, backups);
@@ -273,13 +271,8 @@ test("sign-in sessions, pairing codes and paired laptops in a backup are ended o
   try {
     assert.equal((db.prepare("SELECT count(*) AS n FROM sessions").get() as { n: number }).n, 0);
     assert.equal((db.prepare("SELECT hash FROM owner_passwords").get() as { hash: string }).hash, "scrypt$kept");
+    assert.deepEqual(laptopRows(db), stored);
   } finally {
     db.close();
   }
-  const restored = openApp();
-  const after = createDevices(restored.db, { key: loadMasterKey(join(dataDir, "vault.key")) });
-  assert.equal(after.credentials(claimed.device.id), undefined, "a laptop revoked after the backup is not let back in");
-  assert.equal(after.list(LOCAL_OWNER)[0]?.status, "revoked");
-  assert.equal(after.claim({ code, name: "Other laptop", platform: "Linux" }), "invalid", "a code from before the backup does not pair");
-  restored.db.close();
 });

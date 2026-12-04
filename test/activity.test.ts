@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
-import { listActivity, recordAction, recordApproval, recordOwnerAction } from "../src/activity/log.ts";
+import { listActivity, recordAction, recordApproval } from "../src/activity/log.ts";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
@@ -92,10 +92,10 @@ test("the database refuses rows that break the log's rules", () => {
   assert.equal(listActivity(db, { ownerId, botId: "b1" }).length, 0);
 });
 
-test("the owner's own actions are kept, with no bot, and never show in any bot's activity", () => {
+test("an owner's own action stored with no bot, such as an old laptop pairing, is kept and never shows in any bot's activity", () => {
   const db = openDb(join(tmp, "app.db"));
   recordAction(db, { ownerId, botId: "b1", action: "bot did it" });
-  recordOwnerAction(db, { ownerId, action: "owner did it", detail: { n: 1 } });
+  db.prepare("INSERT INTO activity_log (owner_id, bot_id, kind, action, detail) VALUES (?, NULL, 'action', 'owner did it', ?)").run(ownerId, '{"n":1}');
 
   assert.deepEqual(listActivity(db, { ownerId, botId: "b1" }).map((e) => e.action), ["bot did it"]);
   const row = db.prepare("SELECT bot_id, kind, detail FROM activity_log WHERE action = 'owner did it'").get();

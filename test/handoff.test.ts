@@ -124,8 +124,6 @@ test("a helper never gets the delegate tool, even when its bot is granted it", a
   assert.equal(JSON.parse(await helperTools.call("delegate", { bot: "Boss", task: "again" })).reason, "unknown_tool");
   assert.equal(s.jobs(s.owner).length, 0, "no second handoff was created");
 
-  const asHelper = s.toolbox.forBot(LOCAL_OWNER, { ...s.helper, tools: ["delegate"] }, undefined, { source: "handoff" });
-  assert.ok(!asHelper!.definitions.some((d) => d.name === "delegate"), "a helper stored with only delegate still cannot delegate");
 });
 
 test("every tool a helper keeps goes through approval, even one set to allow", async () => {

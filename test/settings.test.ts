@@ -107,7 +107,7 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     settings,
     models: createModelsApi({ vault: stack.vault, providers: stack.providers, prefs: createModelPrefs(stack.db) }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ ...stack }),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },
@@ -318,7 +318,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const made = await api(base, "POST", "/api/bots", { name: " Coder ", instructions: "Be careful.", providerId: provider.id, model: "sonnet", tools: ["workspace_files", "web_search", "web_search"] });
 
   assert.equal(made.status, 201);
-  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "computer", "createdAt", "description", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
+  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "createdAt", "description", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
   assert.deepEqual([made.json.name, made.json.instructions, made.json.model, made.json.tools], ["Coder", "Be careful.", "sonnet", ["web_search", "workspace_files"]]);
   assert.equal(made.json.workspacePath, join(tmp, "workspaces", made.json.id));
   assert.ok(statSync(made.json.workspacePath).isDirectory());
@@ -694,7 +694,7 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
     search: createSearch(stack.db),
     settings: createSettingsApi(stack),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ ...stack }),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: loadAssets(),
@@ -807,15 +807,18 @@ test("Settings has no Your data page, so #/settings/data is an unknown address a
   assert.doesNotMatch(html, /Your data|\/api\/export|\/api\/import|import-file|export-json/, "the page offers no export or import");
 });
 
-test("Settings has no Schedules, Watches, Triggers or Memories page, so their old addresses open About me", () => {
+test("Settings has no Schedules, Watches, Triggers, Memories or Devices page, so their old addresses open About me", () => {
   const html = String(loadAssets()["/settings"]!.body);
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["about", "appearance", "account", "devices", "providers", "fallback", "servers"]);
-  for (const slug of ["schedules", "watches", "triggers", "memories"]) {
+  assert.deepEqual(rows, ["about", "appearance", "account", "providers", "fallback", "servers"]);
+  for (const slug of ["schedules", "watches", "triggers", "memories", "devices"]) {
     assert.ok(!rows.includes(slug), `no row opens #/settings/${slug}`);
     assert.doesNotMatch(html, new RegExp(`data-slug="${slug}"|settings/${slug}`), `no section or link answers #/settings/${slug}`);
   }
   assert.doesNotMatch(html, /id="(sched|allsched|watch|trig|mem)-|id="g-memory"/, "no field, list or group of the removed pages is left");
+  assert.doesNotMatch(html, /id="(dev|sec)-|\$\("(dev|sec)-|#(dev|sec)-|\/api\/devices|\/api\/computer-secrets|Pair a laptop|Secrets a bot can type/, "nothing of the Devices page is left");
+  const chat = String(loadAssets()["/"]!.body);
+  assert.doesNotMatch(chat, /\/api\/devices|\/api\/screenshots|panel-computer|panel-tools|Use a laptop's screen|Stop everything/, "the chat page has no Computer controls or laptop calls");
 });
 
 test("Settings has no Bots section, and no page links to Settings to create or edit a bot", () => {

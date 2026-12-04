@@ -3,7 +3,7 @@ import type { OwnerId } from "../db/owner.ts";
 
 export type Decision = "approved" | "denied";
 
-/** How a tool call ended. The toolbox writes one of these as `outcome` in an action's detail. `refused`: outside the bot's allowed apps, or otherwise refused by the laptop or the tool before anyone was asked. */
+/** How a tool call ended. The toolbox writes one of these as `outcome` in an action's detail. `refused`: a laptop action refused before anyone was asked, kept in older entries. */
 export const OUTCOMES = ["ran", "failed", "blocked", "denied", "timed_out", "refused"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
@@ -38,11 +38,6 @@ type Target = OwnerTarget & { botId: string };
 /** Record that a bot took an action. Returns the new entry's id. */
 export function recordAction(db: DatabaseSync, e: Target): number {
   return insert(db, e, "action", null);
-}
-
-/** Record something the owner did outside any bot, such as pairing a laptop. It never shows in a bot's activity. */
-export function recordOwnerAction(db: DatabaseSync, e: OwnerTarget): number {
-  return insert(db, { ...e, botId: null }, "action", null);
 }
 
 /** Record the decision on an approval request for `action`. Returns the new entry's id. */

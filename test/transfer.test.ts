@@ -290,7 +290,7 @@ async function serve(a: Install): Promise<string> {
     chat: a.chat,
     settings: createSettingsApi({ vault: a.vault, bots: a.bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler }),
-    approvals: createApprovalsApi({ db: a.db, bots: a.bots, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ db: a.db, bots: a.bots }),
     search: createSearch(a.db),
     memories: createMemoriesApi({ memories: createMemories(a.db), bots: a.bots }),
     aboutMe: createAboutMe(a.db),
@@ -383,4 +383,18 @@ test("a description that is not text rejects the file, and one over 2,000 charac
   const report = b.transfer.import(LOCAL_OWNER, file("x".repeat(2001)));
   assert.equal(report.created.bots, 0);
   assert.match(report.skipped.join("\n"), /Bot "B" was not imported: .*description is at most 2000 characters/);
+});
+
+test("an export from a version with laptops imports: the computer tool and its rule are dropped, and the bot comes in", () => {
+  const a = install("a");
+  populate(a);
+  const older = JSON.parse(JSON.stringify(a.transfer.export(LOCAL_OWNER))) as { bots: { name: string; tools: string[]; toolRules: Record<string, string> }[] };
+  const helper = older.bots.find((x) => x.name === "Helper")!;
+  helper.tools.push("computer");
+  helper.toolRules.computer = "approval";
+
+  const b = install("b");
+  const report = b.transfer.import(LOCAL_OWNER, older);
+  assert.deepEqual(report.skipped, []);
+  assert.deepEqual(b.bots.list(LOCAL_OWNER).find((x) => x.name === "Helper")!.tools, ["web_search", "workspace_files"]);
 });

@@ -64,7 +64,7 @@ async function serve(stack: Stack): Promise<void> {
     search: createSearch(stack.db),
     settings,
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ db: stack.db, bots: stack.bots, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ db: stack.db, bots: stack.bots }),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: { "/": { type: "text/html; charset=utf-8", body: PAGE } },

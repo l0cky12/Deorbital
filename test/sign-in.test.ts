@@ -12,8 +12,6 @@ import { createBots, type Bot } from "../src/bots/bots.ts";
 import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
-import { createDevices, type Devices } from "../src/devices/devices.ts";
-import { createLink } from "../src/devices/link.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
@@ -26,8 +24,6 @@ import { createVault } from "../src/vault/vault.ts";
 import { createApprovalsApi } from "../src/web/approvals.ts";
 import { loadAssets } from "../src/web/assets.ts";
 import { createAuthApi, SESSION_COOKIE } from "../src/web/auth.ts";
-import { createDevicesApi } from "../src/web/devices.ts";
-import { createLinkApi } from "../src/web/link.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { createWebServer } from "../src/web/server.ts";
@@ -53,7 +49,6 @@ let limiterMs: number;
 let signInCalls: number;
 let auth: Auth;
 let triggers: ReturnType<typeof createTriggers>;
-let devices: Devices;
 
 async function serve(required: boolean, limiter: ReturnType<typeof createLimiter> = createLimiter({ now: () => limiterMs })): Promise<void> {
   const real = createAuth(db, { required, now: () => clock });
@@ -69,8 +64,6 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
   const chat = createChat(db, bots, { run: unused });
   const queue = createQueue(db);
   triggers = createTriggers(db, { key: loadMasterKey(join(tmp, "vault.key")), queue, bots });
-  devices = createDevices(db, { key: loadMasterKey(join(tmp, "vault.key")) });
-  const link = createLink(db, { devices });
   server = createWebServer({
     owner: LOCAL_OWNER,
     auth: createAuthApi({ auth, owner: LOCAL_OWNER, setupCode: SETUP_CODE, limiter }),
@@ -78,15 +71,13 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
     chat,
     settings: createSettingsApi({ vault, bots, providers }),
     schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
-    approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ db, bots }),
     search: createSearch(db),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
     aboutMe: createAboutMe(db),
     transfer: createTransfer({ db, vault, bots, providers }),
     wake: createWakeApi({ secret: SECRET, db, bots, chat, queue }),
     triggers: createTriggersApi({ triggers }),
-    devices: createDevicesApi({ devices, link, secrets: { names: () => [], set() {}, remove: () => false }, limiter: createLimiter({ now: () => limiterMs }) }),
-    link: createLinkApi({ db, devices, link }),
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],
   });
@@ -151,7 +142,7 @@ function routesFromSource(): Route[] {
   return [...pages, ...routes];
 }
 
-const PUBLIC = new Set(["GET /login", "GET /app.css", "GET /api/auth/status", "POST /api/auth/login", "POST /api/auth/setup", `POST /api/bots/${UUID}/wake`, `POST /api/triggers/${UUID}/event`, "POST /api/devices/claim", `GET /api/devices/${UUID}/link`, `POST /api/devices/${UUID}/link`]);
+const PUBLIC = new Set(["GET /login", "GET /app.css", "GET /api/auth/status", "POST /api/auth/login", "POST /api/auth/setup", `POST /api/bots/${UUID}/wake`, `POST /api/triggers/${UUID}/event`]);
 
 test("with no session every route except the public ones answers 401, and with one none does", async () => {
   await serve(true);
@@ -237,56 +228,27 @@ test("a trigger's event route works with its own signature and no session, and i
   }
 });
 
-test("a laptop claims its pairing code with no session, and every other device route needs one", async () => {
+test("the laptop routes are gone: none is public any more, and with a session each one is not found", async () => {
   await serve(true);
   await auth.setPassword(LOCAL_OWNER, PASSWORD);
-  for (const [method, path] of [["GET", "/api/devices"], ["POST", "/api/devices/pairing-code"], ["PATCH", `/api/devices/${UUID}`], ["POST", `/api/devices/${UUID}/revoke`]] as const) {
-    const res = await send(method, path, { body: method === "GET" ? undefined : {} });
-    assert.equal(res.status, 401, `${method} ${path}`);
-    assert.deepEqual(await res.json(), { error: "sign in required" });
-  }
-
+  const gone = [
+    ["GET", "/api/devices"],
+    ["POST", "/api/devices/pairing-code"],
+    ["POST", "/api/devices/claim"],
+    ["PATCH", `/api/devices/${UUID}`],
+    ["POST", `/api/devices/${UUID}/revoke`],
+    ["POST", `/api/devices/${UUID}/ping`],
+    ["GET", `/api/devices/${UUID}/link`],
+    ["POST", `/api/devices/${UUID}/link`],
+    ["POST", "/api/devices/stop"],
+    ["GET", "/api/computer-secrets"],
+    ["POST", "/api/computer-secrets"],
+    ["DELETE", "/api/computer-secrets/bank"],
+    ["GET", "/api/screenshots/1"],
+  ] as const;
+  for (const [method, path] of gone) assert.equal((await send(method, path, { body: method === "GET" || method === "DELETE" ? undefined : {} })).status, 401, `${method} ${path} without a session`);
   const cookie = await signIn();
-  const started = await send("POST", "/api/devices/pairing-code", { cookie });
-  assert.equal(started.status, 201);
-  const { code } = (await started.json()) as { code: string };
-
-  const claimed = await send("POST", "/api/devices/claim", { body: { code, name: "Work laptop", platform: "macOS 15.2" } });
-  assert.equal(claimed.status, 201, await claimed.clone().text());
-  const { device, secret } = (await claimed.json()) as { device: { id: string; status: string }; secret: string };
-  assert.equal(device.status, "active");
-  assert.equal(devices.credentials(device.id)?.secret, secret);
-  assert.equal((await send("POST", "/api/devices/claim", { body: { code, name: "Work laptop", platform: "macOS 15.2" } })).status, 401, "the code works once");
-
-  const listed = await (await send("GET", "/api/devices", { cookie })).text();
-  assert.match(listed, /"name":"Work laptop"/);
-  assert.equal(listed.includes(secret), false, "the list never holds the key");
-  const renamed = await send("PATCH", `/api/devices/${device.id}`, { cookie, body: { name: "Home laptop" } });
-  assert.equal(((await renamed.json()) as { name: string }).name, "Home laptop");
-  const revoked = await send("POST", `/api/devices/${device.id}/revoke`, { cookie });
-  assert.equal(((await revoked.json()) as { status: string }).status, "revoked");
-  assert.equal(devices.credentials(device.id), undefined);
-  assert.equal((await send("POST", `/api/devices/${UUID}/revoke`, { cookie })).status, 404);
-});
-
-test("wrong pairing codes hold the address back, and do not slow the owner's sign-in", async () => {
-  await serve(true);
-  await auth.setPassword(LOCAL_OWNER, PASSWORD);
-  const { code } = devices.startPairing(LOCAL_OWNER);
-  const claim = (c: string, name = "Laptop") => send("POST", "/api/devices/claim", { body: { code: c, name, platform: "Linux" } });
-
-  for (const blank of ["", "  "]) assert.equal((await claim("BBBB-BBBB", blank)).status, 400, "a bad name is not a guess");
-  const wrong = await claim("BBBB-BBBB");
-  assert.equal(wrong.status, 401);
-  assert.deepEqual(await wrong.json(), { error: "wrong or expired pairing code" });
-  const held = await claim(code);
-  assert.equal(held.status, 429, "even the right code waits");
-  assert.equal(held.headers.get("retry-after"), "1");
-  await signIn();
-
-  limiterMs += 1000;
-  assert.equal((await claim(code)).status, 201);
-  assert.equal((await claim("BBBB-BBBB")).status, 401, "the right code cleared the wait");
+  for (const [method, path] of gone) assert.equal((await send(method, path, { cookie, body: method === "GET" || method === "DELETE" ? undefined : {} })).status, 404, `${method} ${path}`);
 });
 
 test("a wrong password is refused, then the address waits without any hashing, and success clears it", async () => {

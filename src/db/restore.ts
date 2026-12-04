@@ -49,17 +49,14 @@ function list(): void {
 }
 
 /**
- * End every way in that the backup still holds: sign-in sessions, unused pairing codes, and paired laptops, which are
- * revoked and must pair again. A session or laptop ended after the backup was taken must not come back with it. A
- * backup older than a table has nothing in it to end.
+ * End every way in that the backup still holds: its sign-in sessions. A session ended after the backup was taken must
+ * not come back with it. A backup older than the table has nothing in it to end.
  */
 function endAccess(file: string): void {
   const db = new DatabaseSync(file);
   const has = (table: string) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
   try {
     if (has("sessions")) db.exec("DELETE FROM sessions");
-    if (has("pairing_codes")) db.exec("DELETE FROM pairing_codes");
-    if (has("devices")) db.prepare("UPDATE devices SET status = 'revoked', revoked_at = ? WHERE status = 'active'").run(new Date().toISOString());
   } finally {
     db.close();
   }

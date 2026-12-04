@@ -56,7 +56,7 @@ async function serve(owner: OwnerId): Promise<string> {
     search: createSearch(stack.db),
     settings: createSettingsApi({ ...stack, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ ...stack }),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: {},
@@ -178,7 +178,6 @@ test("rules: every tool starts on its default, a rule can be set, changed and cl
     { tool: "memory", rule: null },
     { tool: "delegate", rule: null },
     { tool: "mcp", rule: null },
-    { tool: "computer", rule: null },
   ]);
   assert.equal(verdict("web_browse"), "pending"); // the default for an internet tool is to ask
 

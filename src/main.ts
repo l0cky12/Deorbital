@@ -10,10 +10,6 @@ import { DEFAULT_EXTENSIONS } from "./chat/attachments.ts";
 import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
-import { createDevices } from "./devices/devices.ts";
-import { createLink } from "./devices/link.ts";
-import { DEFAULT_SCREENSHOT_DAYS, startScreenshotSweep } from "./devices/screenshots.ts";
-import { createComputerSecrets } from "./devices/secrets.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
 import { createMcpClients, findMcpClient, forgetMcpClient } from "./mcp/clients.ts";
 import { loadMcpConfig, startMcp } from "./mcp/mcp.ts";
@@ -41,8 +37,6 @@ import { createMcpTokens, tokenUrl } from "./vault/mcp-tokens.ts";
 import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
 import { createAuthApi, newSetupCode } from "./web/auth.ts";
-import { createDevicesApi } from "./web/devices.ts";
-import { createLinkApi } from "./web/link.ts";
 import { loadAssets } from "./web/assets.ts";
 import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
@@ -89,9 +83,6 @@ if (!(attachmentMaxMb > 0 && attachmentMaxMb <= 100)) throw new Error(`DEORBITAL
 const attachmentTypes = env.DEORBITAL_ATTACHMENT_TYPES
   ? env.DEORBITAL_ATTACHMENT_TYPES.split(",").map((t) => `.${t.trim().replace(/^\./, "").toLowerCase()}`).filter((t) => t !== ".")
   : DEFAULT_EXTENSIONS;
-
-const screenshotDays = Number(env.DEORBITAL_SCREENSHOT_DAYS ?? DEFAULT_SCREENSHOT_DAYS);
-if (!Number.isInteger(screenshotDays) || screenshotDays < 1 || screenshotDays > 365) throw new Error(`DEORBITAL_SCREENSHOT_DAYS must be a whole number from 1 to 365, got "${env.DEORBITAL_SCREENSHOT_DAYS}"`);
 
 mkdirSync(dataDir, { recursive: true });
 const db = openDb(join(dataDir, "app.db"));
@@ -161,15 +152,7 @@ const handoffs = createHandoffs(db, {
   providers,
   toolsFor: (owner, helper, signal) => toolbox.forBot(owner, helper, signal, { source: "handoff" }),
 });
-const devices = createDevices(db, { key: vaultKey });
-const link = createLink(db, { devices });
-const computerSecrets = createComputerSecrets(db, vaultKey);
-const stopScreenshotSweep = startScreenshotSweep(db, {
-  days: screenshotDays,
-  onError: (err) => console.error(`Deorbital: deleting old screenshots failed: ${err.message}`),
-});
 const toolbox = createToolbox(db, {
-  computer: { link, devices, key: vaultKey, secrets: computerSecrets },
   mcp,
   memories,
   skills,
@@ -216,9 +199,7 @@ const server = createWebServer({
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),
-  devices: createDevicesApi({ devices, link, secrets: computerSecrets }),
-  link: createLinkApi({ db, devices, link }),
-  approvals: createApprovalsApi({ db, bots, key: vaultKey }),
+  approvals: createApprovalsApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),
   aboutMe: createAboutMe(db),
   transfer: createTransfer({ db, vault, bots, providers }),
@@ -247,7 +228,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stopScheduler();
     stopWatches();
     stopWorker();
-    stopScreenshotSweep();
     backups?.stop();
     const mcpClosed = Promise.resolve(mcp.close());
     server.close(() => {

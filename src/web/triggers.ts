@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { BotId } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
-import { signaturesMatch } from "../devices/link-signature.ts";
+import { signaturesMatch } from "./signature.ts";
 import { isRecord } from "../providers/types.ts";
 import { GITHUB_NAME } from "../triggers/filter.ts";
 import { InvalidTrigger, type Trigger, type TriggerId, type Triggers } from "../triggers/triggers.ts";
