@@ -70,7 +70,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .title-block { flex: 1; min-width: 0; }
   #chat-title, #chat-meta { margin: 0; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #open-nav { display: none; }
-  #bell { position: relative; }
   #log { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; display: flex; flex-direction: column; gap: 4px; padding: 24px 16px 8px; }
   #log > * { flex: none; width: 100%; max-width: var(--col); margin-inline: auto; }
   .msg { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 32px; }
@@ -122,11 +121,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .menu { display: flex; flex-direction: column; min-width: 176px; }
   .menu > button, .menu > a { display: flex; align-items: center; gap: 12px; padding: 4px 8px; text-align: left; }
   .menu hr { width: 100%; margin: 4px 0; }
-  #notes-panel { width: min(380px, calc(100vw - 32px)); padding: 12px; }
-  #notes-panel h2 { margin: 0 0 8px; padding: 0 4px; }
-  #notes { list-style: none; margin: 0; padding: 0; }
-  #notes .note { display: flex; flex-direction: column; width: 100%; padding: 8px 4px; text-align: left; overflow-wrap: anywhere; }
-  #notes .none { margin: 0; padding: 0 4px 4px; }
   #toast { position: fixed; z-index: 40; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 8px 12px; }
 
   dialog { padding: 0; width: min(520px, calc(100vw - 32px)); max-height: min(80vh, 640px); }
@@ -189,9 +183,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .badge { font-size: 13px; line-height: 16px; font-weight: 600; }
   .primary { font-weight: 600; }
   #chat-title { font-size: 16px; line-height: 24px; }
-  #chat-meta, .msg .note, #memory-toggle, #approval-note, #toast, #activity-note, #activity-about, .act-head, #palette-hint, #results small, #notes small, #notes .none, #notes-panel h2 { font-size: 13px; line-height: 20px; }
-  #notes-panel h2 { font-weight: 400; }
-  #notes b { font-weight: 600; }
+  #chat-meta, .msg .note, #memory-toggle, #approval-note, #toast, #activity-note, #activity-about, .act-head, #palette-hint, #results small { font-size: 13px; line-height: 20px; }
   .start h2, dialog h2 { font-size: 18px; line-height: 24px; }
   .menu { font-size: 16px; }
   .welcome-main h1 { font-size: 24px; line-height: 32px; letter-spacing: -0.01em; text-wrap: balance; }
@@ -206,8 +198,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
      primary action, a request waiting on the person, and focus. Muted text never sits on a fill. */
   #sidebar, #welcome { background: var(--bg); }
   #thread { background: var(--surface); }
-  small, time, .group-label, #bots .none, #chat-meta, .msg .note, #memory-toggle, #palette-hint, #results .none, #notes .none,
-  #notes-panel h2, .start p, #setup-progress, .fine, .sample h2, .step-status, .quiet-link, .palette-field > .i, .tool,
+  small, time, .group-label, #bots .none, #chat-meta, .msg .note, #memory-toggle, #palette-hint, #results .none,
+  .start p, #setup-progress, .fine, .sample h2, .step-status, .quiet-link, .palette-field > .i, .tool,
   .marks, .round { color: var(--muted); }
   /* A preview is muted text that also sits on the hover and open-row fills, where plain muted drops under 4.5:1
      in light. This mix keeps 4.9:1 or more on all three in both schemes, so a row's text never changes colour. */
@@ -218,17 +210,14 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .avatar .eye { fill: var(--bot-eye); }
   a { color: var(--accent); }
   .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
-  .danger, #activity-note, #notes b.job_failed, #notes b.provider_error, #notes b.cap_reached, #notes b.watch_off { color: var(--error-text); }
+  .danger, #activity-note { color: var(--error-text); }
   #activity-about, .act-head time { color: var(--muted); }
   .act-result { font-weight: 600; }
-  #notes b.needs_approval, #notes b.question { color: var(--accent); }
-  #notes b.job_done { color: var(--ok-text); }
   .msg.user .body { background: var(--tint); }
   .msg.error .body, #approval-note, #toast, .problem p { background: var(--error-bg); color: var(--error-text); }
   .approval { background: var(--accent-soft); border: 1px solid var(--accent); }
   .approval small { color: var(--text); font-weight: 600; }
   .approval code { font-weight: 400; }
-  #bell .count { background: var(--accent); color: var(--accent-text); }
   mark { background: var(--accent-soft); color: inherit; }
   .pop, dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow); }
   dialog::backdrop, #scrim { background: var(--scrim); }
@@ -291,8 +280,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bots, #log, #approvals, #results, #activity-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 
   #thread.scrolled .bar { border-bottom-color: var(--line); }
-  #bell { grid-auto-flow: column; gap: 4px; width: auto; min-width: 32px; padding: 0 8px; }
-  #bell .count { min-width: 20px; padding: 0 4px; border-radius: 999px; font-size: 13px; line-height: 20px; font-weight: 600; text-align: center; }
   .msg.user .body, .msg.error .body { border-radius: 14px; }
   .msg.error .body { padding: 8px 12px; }
   .msg.found .body { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
@@ -471,6 +458,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
   #panel-edge:is(:hover, .dragging)::after { background: var(--muted); }
   #panel-toggle[aria-expanded="true"] { background: var(--tint); }
+  /* The right pane of the icon fills while the panel is open, so the icon shows the state as well as the tint. */
+  #panel-toggle[aria-expanded="true"] .pane { fill: currentColor; }
   @media (min-width: 1000px) { body.panel-collapsed #bot-panel { display: none; } }
   @media (max-width: 999.98px) {
     #bot-panel { position: fixed; z-index: 20; inset: 0 0 0 auto; width: min(var(--panel-w, 360px), 88vw); max-width: none; visibility: hidden; transform: translateX(100%); box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
@@ -500,7 +489,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 8 2 8H4s2-2 2-8M10 21h4"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
-  <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.3-8.3a3.7 3.7 0 0 1 5.2 5.2l-8.3 8.3a1.8 1.8 0 0 1-2.6-2.6L15 6.6"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16v4M14 6l4 4"/></symbol>
@@ -541,8 +529,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         <h1 id="chat-title"><span id="chat-name"><span class="sk"></span></span></h1>
         <p id="chat-meta"><span class="sk"></span></p>
       </div>
-      <button id="bell" class="icon-btn" type="button" aria-label="Notifications" title="Notifications" aria-expanded="false" aria-controls="notes-panel"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="count" hidden></span></button>
-      <button id="panel-toggle" class="icon-btn" type="button" aria-label="Bot panel" title="Bot panel" aria-controls="bot-panel" aria-expanded="true"><svg class="i" aria-hidden="true"><use href="#i-panel-right"/></svg></button>
+      <button id="panel-toggle" class="icon-btn" type="button" aria-label="Bot panel" title="Bot panel" aria-controls="bot-panel" aria-expanded="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path class="pane" d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4Z"/></svg></button>
     </div>
     <div id="log" role="log" aria-live="polite" aria-label="Messages">
       <div class="sk-msg me" aria-hidden="true"><span class="sk"></span></div>
@@ -695,10 +682,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 </div>
 
 <div id="bot-menu" class="pop menu" role="menu" aria-label="Bot actions" hidden></div>
-<div id="notes-panel" class="pop" role="region" aria-label="Notifications" hidden>
-  <h2>Notifications</h2>
-  <ul id="notes"></ul>
-</div>
 <div id="toast" role="alert" hidden></div>
 <p id="said" class="sr" role="status"></p>
 
@@ -1046,83 +1029,35 @@ async function answerWaiting(cardKey, path, body) {
 }
 
 /**
- * The bell and the tab title. Approvals and questions count while they wait on you. Finished jobs and failures
- * count until you open the list. The server keeps no read state for them, so this browser remembers the last
- * time you looked.
+ * The tab title and the badges on the bot rows. Approvals and questions count while they wait on you. Finished
+ * jobs and failures count until you open their bot. The server keeps no read state for them, so this browser
+ * remembers the last time you opened each bot.
  */
-const KIND_LABEL = {
-  needs_approval: "Needs your approval",
-  question: "Has a question",
-  job_done: "Job done",
-  job_failed: "Job failed",
-  provider_error: "Model call failed",
-  cap_reached: "Daily cap reached",
-  watch_off: "Watch turned off",
-};
 /** Everything but what still waits on you is history, which counts until seen. */
 const isHistory = (n) => n.kind !== "needs_approval" && n.kind !== "question";
 let notes = [];
-function seenAt() {
-  try { return localStorage.getItem("deorbital.notificationsSeenAt") || ""; } catch { return ""; }
-}
-function markSeen() {
-  const newest = notes.filter(isHistory).map((n) => n.at).sort().pop();
-  if (!newest || newest <= seenAt()) return; // an older poll's list never moves it back
-  try { localStorage.setItem("deorbital.notificationsSeenAt", newest); } catch {}
-}
 /**
- * Opening a bot counts as seeing its finished jobs, whose replies are in its chats, so its row stops counting
- * them. Not its failures: those count until you open the list. Remembered per bot.
+ * Opening a bot counts as seeing its finished jobs and failures, so its row stops counting them. Remembered per bot.
  */
 function botSeen() {
   try { return JSON.parse(localStorage.getItem("deorbital.botSeenAt") || "{}"); } catch { return {}; }
 }
 function markBotSeen(id) {
-  const newest = notes.filter((n) => n.botId === id && n.kind === "job_done").map((n) => n.at).sort().pop();
+  const newest = notes.filter((n) => n.botId === id && isHistory(n)).map((n) => n.at).sort().pop();
   const seen = botSeen();
   if (!newest || (seen[id] ?? "") >= newest) return false;
   seen[id] = newest;
   try { localStorage.setItem("deorbital.botSeenAt", JSON.stringify(seen)); } catch {}
   return true;
 }
-const isUnseen = (n) => {
-  if (!isHistory(n)) return true;
-  return n.at > seenAt() && (n.kind !== "job_done" || n.at > (botSeen()[n.botId] ?? ""));
-};
+/** History of a bot that is gone has no row to open, so it never counts. */
+const isUnseen = (n) => (isHistory(n) ? !!botOf(n.botId) && n.at > (botSeen()[n.botId] ?? "") : true);
 
-let shownNotes = null;
 function renderNotifications() {
-  const open = !$("notes-panel").hidden;
   const visible = document.visibilityState === "visible"; // a hidden tab has seen nothing
-  if (open && visible) markSeen(); // a list you are looking at has been seen
-  if (state.botId && visible && markBotSeen(state.botId)) renderBots(); // the open bot's finished jobs stop counting
+  if (state.botId && visible && markBotSeen(state.botId)) renderBots(); // the open bot's finished jobs and failures stop counting
   const unseen = notes.filter(isUnseen).length;
-  const count = $("bell").querySelector(".count");
-  count.hidden = unseen === 0;
-  count.textContent = String(unseen);
-  $("bell").setAttribute("aria-label", unseen > 0 ? "Notifications, " + unseen + " new" : "Notifications");
   document.title = unseen > 0 ? "(" + unseen + ") Deorbital" : "Deorbital";
-  const key = open ? JSON.stringify(notes) + state.bots.length + state.botId + state.conversationId : null;
-  if (key === null || key === shownNotes) return (shownNotes = key); // unchanged: keep rows steady under the pointer
-  shownNotes = key;
-  if (notes.length === 0) {
-    return $("notes").replaceChildren(el("li", { className: "none", textContent: "Nothing yet. Approvals, questions, finished jobs and failures show up here." }));
-  }
-  $("notes").replaceChildren(...notes.map((n) => {
-    const kind = el("b", { className: n.kind, textContent: KIND_LABEL[n.kind] });
-    const meta = el("small", {}, kind, " · " + botName(n.botId) + " · " + stamp(n.at));
-    const text = el("span", { textContent: n.text });
-    // A finished job opens the chat it ran in, where its result is. Anything else opens its bot.
-    const here = n.botId === state.botId && (!n.conversationId || n.conversationId === state.conversationId);
-    if (here || !botOf(n.botId)) return el("li", {}, el("div", { className: "note" }, text, meta));
-    const go = el("button", { type: "button", className: "note go", title: n.conversationId ? "Open the chat it ran in" : "Go to " + botName(n.botId) }, text, meta);
-    go.addEventListener("click", () => {
-      if (state.sending) return;
-      closePop();
-      selectBot(n.botId, n.conversationId).catch((err) => showProblem(err.message));
-    });
-    return el("li", {}, go);
-  }));
 }
 
 let notesKey = null;
@@ -1153,12 +1088,6 @@ async function refreshNotifications() {
   // A job that just finished in the chat you are looking at: show its reply without a reload.
   if (state.conversationId && fresh.some((n) => n.conversationId === state.conversationId && !known.has(n.key))) loadMessages().catch(() => {});
 }
-
-$("bell").addEventListener("click", () => {
-  showPop($("notes-panel"), $("bell"), "right");
-  if (!$("notes-panel").hidden) markSeen();
-  renderNotifications();
-});
 
 function syncSend() {
   $("send").disabled = state.sending || state.botId === null || $("input").value.trim() === "";
@@ -1538,7 +1467,7 @@ function changePrefs(change) {
 }
 addEventListener("storage", (e) => {
   if (e.key === PREFS_KEY || e.key === null) prefs = storedPrefs() ?? prefs;
-  if ([PREFS_KEY, "deorbital.botSeenAt", "deorbital.notificationsSeenAt", null].includes(e.key)) renderBots();
+  if ([PREFS_KEY, "deorbital.botSeenAt", null].includes(e.key)) renderBots();
 });
 const remembered = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 function remember(key, value) {
