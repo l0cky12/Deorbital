@@ -440,7 +440,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .bf-switches > label:hover .bf-help { color: var(--text); }
   @media (prefers-reduced-motion: reduce) { :is(#memory, .bf-switches input)::before { transition: none; } }
   #bot-form-status, #bot-form-earlier, #panel-status { flex: none; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
-  #bot-form-status:empty, #bot-form-earlier:empty, #panel-status:empty { display: none; }
+  #bot-form-status:empty, #panel-status:empty { display: none; }
   #bot-form-status.error, #bot-form-earlier.error, #panel-status.error { padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); }
   #bot-form-status a { color: var(--text); }
   :is(#bot-form, #panel-form) .bf-help a { color: var(--text); }
@@ -449,7 +449,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
   #bot-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #bot-form .dialog-head { flex: none; margin: 0; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); }
-  #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px; scroll-padding-top: 24px; }
+  #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px; scroll-padding-block: 24px; }
   /* Inside the scroll area, not around it: a fieldset does not hand a flexed height on to what it holds, so wrapped around the scroll area
      it would let the fields run under the buttons on a short window. */
   #bot-fields { display: flex; flex-direction: column; gap: 24px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -468,6 +468,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* The status lines head the scroll area, over the fields they are about, so a long error scrolls with them instead of pushing the
      dialog past the window. */
   #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 0 24px; overflow-wrap: anywhere; }
+  /* Nothing focuses a late result, so its live region stays in the accessibility tree while empty, or its first words can go unsaid. */
+  #bot-form-earlier:empty { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
   /* A late create result's line can be scrolled away, so a short copy sits by the buttons, which stay put. Screen readers have the line. */
   #bot-form-note { flex: 1 1 0; min-width: 0; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--muted); }
   #bot-form-note.error { color: var(--error-text); }
@@ -475,7 +477,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-form .dialog-actions { flex: none; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
   @media (max-width: 479.98px) {
     #bot-form .dialog-head { padding-left: 16px; }
-    #bot-scroll { padding: 16px; scroll-padding-top: 16px; }
+    #bot-scroll { padding: 16px; scroll-padding-block: 16px; }
     #bot-fields { gap: 16px; }
     .nb-pair { row-gap: 16px; }
     #bot-model-hint { min-height: 0; }
@@ -483,6 +485,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     #bot-face .avatar { width: 64px; height: 64px; }
     #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 0 16px; }
     #bot-form .dialog-actions { padding: 12px 16px; }
+    #bot-form-note { flex-basis: 100%; } /* too narrow to share the row with the buttons */
   }
   @media (prefers-reduced-motion: reduce) { #bot-face .body { transition: none; } }
   /* The chat color picker in the bot panel and the new-bot dialog: None, then the eight bot identity colors. The checked one has a ring in
@@ -2137,16 +2140,17 @@ function tellCreate(text, short, kind) {
   if (!$("bot-dialog").open) return toast(text);
   setStatus({ status: $("bot-form-earlier") }, text, kind);
   setStatus({ status: $("bot-form-note") }, short, kind);
+  if ($("bot-scroll").contains(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" }); // on a phone the note's row shortens the middle
 }
 /** Which opening of the new-bot dialog is showing. A create answers only the opening that sent it, not a new draft opened since. */
 let botFormOpening = 0;
 async function createBot(fields, opening) {
   const bot = await (await postJson("/api/bots", botBody(fields))).json();
-  if (opening === botFormOpening && $("bot-dialog").open) { // after Cancel you may be somewhere else by now: the toast says it is made
+  if (opening === botFormOpening && $("bot-dialog").open) {
     $("bot-dialog").close();
     state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
-  }
-  await start();
+    await start();
+  } else await (listReady ? reloadBots() : start()); // after Cancel you may be mid-reply or mid-edit somewhere else: only the list changes
   tellCreate("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".", "Created " + bot.name + ".");
 }
 $("bot-form").addEventListener("submit", async (e) => {
