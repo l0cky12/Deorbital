@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { createWriteStream, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, extname, join, relative } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 export type Attachment = { name: string; path: string; size: number };
-export type AttachmentInput = { name: string; data: Buffer };
 
 export type AttachmentLimits = {
   maxFiles: number;
@@ -25,10 +24,6 @@ export const DEFAULT_LIMITS: AttachmentLimits = { maxFiles: 5, maxBytes: 5 * 102
 
 export const ATTACHMENTS_DIR = "attachments";
 
-/** The most a request carrying attachments can weigh: every file at its limit as base64, plus room for the message. */
-export const requestBytes = (limits: AttachmentLimits): number =>
-  Math.ceil((limits.maxFiles * limits.maxBytes * 4) / 3) + 64 * 1024;
-
 /** A name that is safe as one path segment. What the browser sent is a hint, never a path. */
 export function safeName(raw: string): string {
   const cleaned = basename(raw.replace(/\\/g, "/"))
@@ -37,41 +32,6 @@ export function safeName(raw: string): string {
     .trim()
     .slice(-100);
   return cleaned === "" ? "file" : cleaned;
-}
-
-/** Returns the reason a file is refused, or undefined if it may be saved. */
-export function refusal(file: AttachmentInput, limits: AttachmentLimits): string | undefined {
-  const name = safeName(file.name);
-  if (!limits.extensions.includes(extname(name).toLowerCase())) {
-    return `${name} is not an allowed file type (allowed: ${limits.extensions.join(" ")})`;
-  }
-  if (file.data.length === 0) return `${name} is empty`;
-  if (file.data.length > limits.maxBytes) return `${name} is larger than ${limits.maxBytes} bytes`;
-  return undefined;
-}
-
-/**
- * Save files under `<workspace>/attachments/<random>/`. Each file is created new and not executable. Throws if
- * the folder is not a real directory inside the workspace, and removes what it wrote if a later file fails.
- */
-export function saveAttachments(workspace: string, files: AttachmentInput[]): Attachment[] {
-  const real = attachmentsRoot(workspace);
-  const folder = randomUUID().slice(0, 8);
-  const dir = join(real, folder);
-  const saved: Attachment[] = [];
-  const taken = new Set<string>();
-  try {
-    mkdirSync(dir);
-    for (const file of files) {
-      const name = uniqueName(safeName(file.name), taken);
-      writeFileSync(join(dir, name), file.data, { flag: "wx", mode: 0o644 });
-      saved.push({ name, path: [ATTACHMENTS_DIR, folder, name].join("/"), size: file.data.length });
-    }
-  } catch (err) {
-    rmSync(dir, { recursive: true, force: true });
-    throw err;
-  }
-  return saved;
 }
 
 /** Why a streamed file was refused. The message is shown to the user. */
@@ -123,15 +83,6 @@ function attachmentsRoot(workspace: string): string {
     throw new Error("the workspace attachments folder is not a plain folder inside the workspace");
   }
   return real;
-}
-
-function uniqueName(name: string, taken: Set<string>): string {
-  const ext = extname(name);
-  const stem = name.slice(0, name.length - ext.length);
-  let candidate = name;
-  for (let n = 2; taken.has(candidate); n++) candidate = `${stem}-${n}${ext}`;
-  taken.add(candidate);
-  return candidate;
 }
 
 export function removeAttachments(workspace: string, saved: Attachment[]): void {

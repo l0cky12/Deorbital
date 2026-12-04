@@ -9,14 +9,11 @@ import { spentBefore } from "../providers/types.ts";
 import type { Toolbox } from "../tools/toolbox.ts";
 import {
   DEFAULT_LIMITS,
-  refusal,
   RefusedFile,
   removeAttachments,
-  saveAttachments,
   saveStream,
   withAttachments,
   type Attachment,
-  type AttachmentInput,
   type AttachmentLimits,
 } from "./attachments.ts";
 import { recordUsage } from "../usage/usage.ts";
@@ -336,35 +333,28 @@ export function createChat(
     },
 
     /**
-     * Attached files are checked first, saved in the bot's workspace, and named in the prompt.
      * Store the user's message, run the bot, store its reply. `onText` gets the reply as it arrives. If the bot
      * fails the user's message stays and no reply is stored. One conversation answers one message at a time.
+     * `attachments` are paths from `stage`; they are named in the prompt and are no longer waiting once the message is stored.
      */
     async send(
       owner: OwnerId,
       id: ConversationId,
       content: string,
-      opts: RunOpts & { attachments?: AttachmentInput[] } = {},
+      opts: RunOpts & { attachments?: string[] } = {},
     ): Promise<Reply> {
       const text = validText(content);
-      const files = opts.attachments ?? [];
-      if (files.length > limits.maxFiles) throw new ChatError("invalid", `attach at most ${limits.maxFiles} files to a message`);
-      for (const file of files) {
-        const reason = refusal(file, limits);
-        if (reason) throw new ChatError("invalid", reason);
-      }
-      const { botId } = conversation(owner, id);
-      const bot = bots.get(owner, botId);
-      if (!bot) throw new ChatError("not_found", "no such bot");
+      conversation(owner, id);
+      const files = [...new Set(opts.attachments ?? [])].map((path) => {
+        const file = staged.get(id)?.get(path);
+        if (!file) throw new ChatError("invalid", "an attached file is no longer there; attach it again");
+        return file;
+      });
       return turn(owner, id, opts, () => {
         const history = messages(owner, id);
-        const saved = saveAttachments(bot.workspacePath, files);
-        try {
-          return { history, user: inTransaction(db, () => append(owner, id, "user", text, { attachments: saved })) };
-        } catch (err) {
-          removeAttachments(bot.workspacePath, saved);
-          throw err;
-        }
+        const user = inTransaction(db, () => append(owner, id, "user", text, { attachments: files }));
+        for (const file of files) staged.get(id)?.delete(file.path);
+        return { history, user };
       });
     },
 

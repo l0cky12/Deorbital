@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { BotId, Bots } from "../bots/bots.ts";
-import { requestBytes, type AttachmentInput } from "../chat/attachments.ts";
 import { ChatError, type Chat, type ConversationId, type Message } from "../chat/chat.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
@@ -90,16 +89,11 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-/** Files arrive as `{ name, data }` with `data` in base64. Their size and type are checked by the chat. */
-function parseAttachments(value: unknown): AttachmentInput[] {
+/** The paths `POST .../attachments` answered with. The chat checks that each one is waiting for this conversation. */
+function parseAttachments(value: unknown): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new HttpError(400, "attachments must be a list");
-  return value.map((a) => {
-    if (!isRecord(a) || typeof a.name !== "string" || typeof a.data !== "string") {
-      throw new HttpError(400, "each attachment needs a name and base64 data");
-    }
-    return { name: a.name, data: Buffer.from(a.data, "base64") };
-  });
+  if (!Array.isArray(value) || !value.every((a) => typeof a === "string")) throw new HttpError(400, "attachments must be a list of file paths");
+  return value;
 }
 
 /** An abort signal that fires if the browser goes away before the response is finished. */
@@ -188,8 +182,8 @@ export function createWebServer(deps: WebDeps): Server {
     }
   }
 
-  async function messageBody(req: IncomingMessage, withFiles = false): Promise<{ content: string; attachments: AttachmentInput[] }> {
-    const body = await readJson(req, withFiles ? requestBytes(chat.limits) : undefined);
+  async function messageBody(req: IncomingMessage, withFiles = false): Promise<{ content: string; attachments: string[] }> {
+    const body = await readJson(req);
     if (!isRecord(body) || typeof body.content !== "string") throw new HttpError(400, "content must be a string");
     return { content: body.content, attachments: withFiles ? parseAttachments(body.attachments) : [] };
   }
@@ -406,7 +400,15 @@ export function createWebServer(deps: WebDeps): Server {
         res.setHeader("Connection", "close"); // do not read the rest of a file that is already too big
         throw new HttpError(413, `the file is larger than ${chat.limits.maxBytes} bytes`);
       }
-      json(res, 201, await chat.stage(owner, m[1] as ConversationId, uploadName(req), req));
+      const id = m[1] as ConversationId;
+      const saved = await chat.stage(owner, id, uploadName(req), req);
+      // A file the browser never heard about cannot be sent or removed, so it must not stay waiting.
+      const drop = (): void => void chat.unstage(owner, id, saved.path);
+      if (res.destroyed) return drop();
+      res.once("close", () => {
+        if (!res.writableFinished) drop();
+      });
+      json(res, 201, saved);
     } else if ((m = at("DELETE", `/api/conversations/${ID}/attachments`))) {
       const removed = chat.unstage(owner, m[1] as ConversationId, url.searchParams.get("path") ?? "");
       if (!removed) throw new HttpError(404, "no such attached file");
