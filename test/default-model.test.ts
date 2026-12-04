@@ -55,10 +55,10 @@ class Option {
 /** The new-bot dialog's opening and model loading, run as the page has them. */
 function dialog(providers: Provider[]) {
   const els: Record<string, any> = {};
-  const fake = (id: string) => (els[id] ??= { textContent: "", value: "", children: [] as unknown[], disabled: false, className: "", scrollTop: 0, reset() {}, showModal() {}, focus() {}, replaceChildren(...c: unknown[]) { this.children = c; } });
+  const fake = (id: string) => (els[id] ??= { textContent: "", value: "", children: [] as unknown[], disabled: false, hidden: false, className: "", scrollTop: 0, reset() {}, setAttribute() {}, showModal() {}, focus() {}, replaceChildren(...c: unknown[]) { this.children = c; } });
   const form = { name: fake("bot-name"), provider: fakeSelect(), model: fake("bot-model"), models: { replaceChildren() {} }, hint: fake("bot-model-hint"), status: fake("bot-form-status"), asked: 0 };
   const ctx = {
-    botFormOpening: 0, newestBots: [], PROVIDER_LABEL: { openrouter: "OpenRouter" }, dialogForm: form, $: fake, Option,
+    botFormOpening: 0, newestBots: [], newPick: null, newPicker: { say() {} }, PROVIDER_LABEL: { openrouter: "OpenRouter" }, dialogForm: form, $: fake, Option,
     el: (tag: string, props: Record<string, string>) => ({ tag, ...props }),
     api: async (path: string) => ({ json: async () => (path === "/api/providers" ? providers : ([] as ModelRow[])) }),
     readBots: () => Promise.resolve([]), placeNewFace() {},

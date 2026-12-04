@@ -17,6 +17,10 @@
   /* Bot identity: each bot's avatar takes one body colour from its id. Bright enough to read on either scheme, so one set serves both. */
   --bot-1: #e5484d; --bot-2: #f76b15; --bot-3: #f2c200; --bot-4: #30a46c;
   --bot-5: #12a594; --bot-6: #3e8ce0; --bot-7: #8e4ec6; --bot-8: #e93d82; --bot-eye: #171717;
+  /* The twelve colours a person can give a bot's picture, apart from its chat colour. Red to pink are the bot colours above. */
+  --bot-mark-white: #fafafa; --bot-mark-brown: #9a6b4b; --bot-mark-red: var(--bot-1); --bot-mark-orange: var(--bot-2);
+  --bot-mark-amber: #ffb224; --bot-mark-yellow: var(--bot-3); --bot-mark-green: var(--bot-4); --bot-mark-teal: var(--bot-5);
+  --bot-mark-blue: var(--bot-6); --bot-mark-violet: var(--bot-7); --bot-mark-pink: var(--bot-8); --bot-mark-grey: #8b8d98;
 }
 :root[data-theme="dark"], .theme-dark {
   color-scheme: dark;

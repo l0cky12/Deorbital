@@ -155,7 +155,7 @@ const mcpServersApi = createMcpServersApi({
     return hadTokens || hadClient;
   },
 });
-const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces") });
+const bots = createBots(db, vault, { workspacesRoot: join(dataDir, "workspaces"), picturesRoot: join(dataDir, "bot-pictures") });
 const handoffs = createHandoffs(db, {
   queue,
   bots,

@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { mkdirSync, renameSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { inTransaction } from "../db/transaction.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ModelSelection } from "../providers/types.ts";
 import type { ProviderId, Vault } from "../vault/vault.ts";
 import { SKILL_NAME } from "../skills/skills.ts";
+import { checkPicture, PICTURE_COLORS, PICTURE_SHAPES, type PictureColor, type PicturePreset, type PictureShape, type PictureType } from "./picture.ts";
 import { TOOLS, type ToolName } from "./tools.ts";
 
 export type BotId = string & { readonly __brand: "BotId" };
@@ -14,6 +15,9 @@ export type BotId = string & { readonly __brand: "BotId" };
 /** The chat colors, in the order of the `--bot-1` to `--bot-8` tokens of app.css. Migration 0023 checks the same list. */
 export const BOT_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "violet", "pink"] as const;
 export type BotColor = (typeof BOT_COLORS)[number];
+
+/** A bot's own mark: a preset the page draws, or the name of a picture file in the pictures folder. A bot with neither (null) gets the mark the page deals it. */
+export type BotPicture = ({ kind: "preset" } & PicturePreset) | { kind: "upload"; file: string };
 
 export type Bot = {
   id: BotId;
@@ -36,6 +40,8 @@ export type Bot = {
   effortSeq: number;
   /** The person's pick for the bot's mark and chat header. None (null) leaves the color the page deals from the bot's place in the list. */
   color: BotColor | null;
+  /** The person's pick for the bot's mark, apart from `color`. None (null) leaves the mark the page deals. */
+  picture: BotPicture | null;
   createdAt: string;
 };
 
@@ -48,6 +54,8 @@ export type NewBot = Pick<Bot, "name" | "instructions" | "selection"> & {
   backup?: ModelSelection | null;
   /** Left out, a new bot has none and an update keeps what the bot had. */
   color?: BotColor | null;
+  /** Left out, a new bot has none and an update keeps what the bot had. Null clears it, and deletes an uploaded file. */
+  picture?: PicturePreset | null;
 };
 export type BotPatch = Partial<NewBot>;
 
@@ -71,8 +79,14 @@ type BotRow = {
   created_at: string;
 };
 
-export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoot: string }) {
+/** The name of a stored picture: a UUID and the extension of its type. Checked again before a file is read or removed. */
+const PICTURE_FILE = /^[0-9a-f-]{36}\.(png|webp)$/;
+
+/** `picturesRoot` holds uploaded pictures and defaults to `bot-pictures` beside the workspaces folder. It is never inside a bot's workspace. */
+export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoot: string; picturesRoot?: string }) {
   if (!isAbsolute(opts.workspacesRoot)) throw new Error("workspacesRoot must be an absolute path");
+  const picturesRoot = opts.picturesRoot ?? join(dirname(opts.workspacesRoot), "bot-pictures");
+  if (!isAbsolute(picturesRoot)) throw new Error("picturesRoot must be an absolute path");
 
   /** Check a full bot definition. Throws InvalidBot; the database is untouched. A bot keeps a name that was saved before the length limit, until it is renamed. */
   function validate(owner: OwnerId, bot: NewBot, own?: Pick<Bot, "id" | "name">): { tools: ToolName[]; skills: string[]; name: string } {
@@ -89,6 +103,10 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     const unknown = bot.tools.filter((t) => !TOOLS.includes(t));
     if (unknown.length > 0) throw new InvalidBot(`unknown tool: ${unknown.join(", ")}`);
     if (bot.color != null && !BOT_COLORS.includes(bot.color)) throw new InvalidBot(`color must be one of ${BOT_COLORS.join(", ")}, or none`);
+    if (bot.picture != null) {
+      if (!PICTURE_SHAPES.includes(bot.picture.shape)) throw new InvalidBot(`picture shape must be one of ${PICTURE_SHAPES.join(", ")}, or none`);
+      if (!PICTURE_COLORS.includes(bot.picture.color)) throw new InvalidBot(`picture color must be one of ${PICTURE_COLORS.join(", ")}`);
+    }
     const badSkill = (bot.skills ?? []).find((s) => !SKILL_NAME.test(s));
     if (badSkill !== undefined) throw new InvalidBot(`not a skill name: ${badSkill}`);
     const taken = db.prepare("SELECT id FROM bots WHERE owner_id = ? AND name = ?").get(owner, name) as { id: string } | undefined;
@@ -119,7 +137,42 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     for (const skill of skills) insert.run(owner, id, skill);
   }
 
+  const pictureFile = (name: string): string => {
+    if (!PICTURE_FILE.test(name)) throw new Error(`not a picture file name: ${name}`);
+    return join(picturesRoot, name);
+  };
+
+  function storedFile(owner: OwnerId, id: BotId): string | undefined {
+    const row = db.prepare("SELECT file FROM bot_pictures WHERE owner_id = ? AND bot_id = ?").get(owner, id) as { file: string | null } | undefined;
+    return row?.file ?? undefined;
+  }
+
+  /** Removes a picture file that no row points to any more. A file that is already gone is not an error. */
+  const dropFile = (name: string | undefined): void => {
+    if (name !== undefined) rmSync(pictureFile(name), { force: true });
+  };
+
+  /** Writes the row for a preset, or removes the row for none. Returns the file the bot had, for the caller to delete once the change is kept. */
+  function setPreset(owner: OwnerId, id: BotId, picture: PicturePreset | null): string | undefined {
+    const old = storedFile(owner, id);
+    if (picture === null) {
+      db.prepare("DELETE FROM bot_pictures WHERE owner_id = ? AND bot_id = ?").run(owner, id);
+      return old;
+    }
+    db.prepare(
+      `INSERT INTO bot_pictures (owner_id, bot_id, shape, mark_color, file) VALUES (?, ?, ?, ?, NULL)
+       ON CONFLICT (bot_id) DO UPDATE SET shape = excluded.shape, mark_color = excluded.mark_color, file = NULL`,
+    ).run(owner, id, picture.shape, picture.color);
+    return old;
+  }
+
   function toBots(owner: OwnerId, rows: BotRow[]): Bot[] {
+    const pictureRows = db.prepare("SELECT bot_id, shape, mark_color, file FROM bot_pictures WHERE owner_id = ?").all(owner) as {
+      bot_id: string;
+      shape: string | null;
+      mark_color: string | null;
+      file: string | null;
+    }[];
     const toolRows = db.prepare("SELECT bot_id, tool FROM bot_tools WHERE owner_id = ?").all(owner) as { bot_id: string; tool: string }[];
     const skillRows = db.prepare("SELECT bot_id, skill FROM bot_skills WHERE owner_id = ? ORDER BY skill").all(owner) as { bot_id: string; skill: string }[];
     const backupRows = db.prepare("SELECT bot_id, provider_id, model FROM bot_backups WHERE owner_id = ?").all(owner) as {
@@ -130,6 +183,12 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
     return rows.map((r) => {
       const backup = backupRows.find((b) => b.bot_id === r.id);
       const granted = toolRows.filter((t) => t.bot_id === r.id).map((t) => t.tool);
+      const pic = pictureRows.find((p) => p.bot_id === r.id);
+      const picture: BotPicture | null = !pic
+        ? null
+        : pic.file !== null
+          ? { kind: "upload", file: pic.file }
+          : { kind: "preset", shape: pic.shape as PictureShape, color: pic.mark_color as PictureColor };
       return {
         id: r.id as BotId,
         name: r.name,
@@ -141,6 +200,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         skills: skillRows.filter((k) => k.bot_id === r.id).map((k) => k.skill),
         workspacePath: r.workspace_path,
         color: r.color as BotColor | null,
+        picture,
         effort: r.effort,
         effortSeq: r.effort_seq,
         createdAt: r.created_at,
@@ -174,6 +234,7 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
         if (input.backup) setBackup(owner, id, input.backup);
+        if (input.picture) setPreset(owner, id, input.picture);
         mkdirSync(workspacePath, { recursive: true });
         return get(owner, id)!;
       });
@@ -184,10 +245,11 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
      * `selection`. The workspace cannot change. Returns undefined if `owner` has no such bot.
      */
     update(owner: OwnerId, id: BotId, patch: BotPatch): Bot | undefined {
-      return inTransaction(db, () => {
+      let replaced: string | undefined;
+      const bot = inTransaction(db, () => {
         const current = get(owner, id);
         if (!current) return undefined;
-        const next: NewBot = { ...current, ...patch };
+        const next: NewBot = { ...current, picture: undefined, ...patch };
         const { name, tools, skills } = validate(owner, next, current);
         const model = next.selection.model.trim();
         const switched = next.selection.providerId !== current.selection.providerId || model !== current.selection.model;
@@ -199,8 +261,54 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
         if (patch.backup !== undefined) setBackup(owner, id, patch.backup);
+        if (patch.picture !== undefined) replaced = setPreset(owner, id, patch.picture);
         return get(owner, id);
       });
+      dropFile(replaced); // after the commit: a failed save keeps the file its row still names
+      return bot;
+    },
+
+    /**
+     * Keep an uploaded picture for the bot, in place of its preset or the picture it had. The bytes are checked first (see `checkPicture`) and
+     * stored under a new name, so a page that still shows the old picture never gets half of the new one. Throws InvalidPicture for a file that
+     * fails the check. Returns undefined if `owner` has no such bot.
+     */
+    setPictureUpload(owner: OwnerId, id: BotId, bytes: Buffer): Bot | undefined {
+      const type = checkPicture(bytes);
+      let old: string | undefined;
+      const bot = inTransaction(db, () => {
+        if (!get(owner, id)) return undefined;
+        const name = `${randomUUID()}.${type.ext}`;
+        mkdirSync(picturesRoot, { recursive: true });
+        const temp = `${pictureFile(name)}.partial`;
+        writeFileSync(temp, bytes, { mode: 0o600 });
+        renameSync(temp, pictureFile(name));
+        try {
+          old = storedFile(owner, id);
+          db.prepare(
+            `INSERT INTO bot_pictures (owner_id, bot_id, shape, mark_color, file) VALUES (?, ?, NULL, NULL, ?)
+             ON CONFLICT (bot_id) DO UPDATE SET shape = NULL, mark_color = NULL, file = excluded.file`,
+          ).run(owner, id, name);
+          return get(owner, id)!;
+        } catch (err) {
+          dropFile(name);
+          throw err;
+        }
+      });
+      dropFile(old);
+      return bot;
+    },
+
+    /** The bot's uploaded picture exactly as stored, with its type, or undefined if the bot has none (or `owner` has no such bot). */
+    readPicture(owner: OwnerId, id: BotId): { type: PictureType["mime"]; bytes: Buffer } | undefined {
+      const name = storedFile(owner, id);
+      if (name === undefined) return undefined;
+      try {
+        return { type: name.endsWith(".webp") ? "image/webp" : "image/png", bytes: readFileSync(pictureFile(name)) };
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined; // the file is gone, as after a restore from a backup, which holds no pictures
+        throw err;
+      }
     },
 
     /**
@@ -222,11 +330,13 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
      * and deleting files cannot be undone. Returns the bot that was removed, or undefined.
      */
     remove(owner: OwnerId, id: BotId): Bot | undefined {
-      return inTransaction(db, () => {
-        const bot = get(owner, id);
-        if (bot) db.prepare("DELETE FROM bots WHERE owner_id = ? AND id = ?").run(owner, id);
-        return bot;
+      const bot = inTransaction(db, () => {
+        const found = get(owner, id);
+        if (found) db.prepare("DELETE FROM bots WHERE owner_id = ? AND id = ?").run(owner, id);
+        return found;
       });
+      if (bot?.picture?.kind === "upload") dropFile(bot.picture.file);
+      return bot;
     },
   };
 }

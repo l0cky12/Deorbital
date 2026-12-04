@@ -232,6 +232,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .round { background: transparent; }
   .avatar .body { fill: var(--c); stroke: var(--c); }
   .avatar .eye { fill: var(--bot-eye); }
+  /* An uploaded picture is a circle inside the same 48-unit box a shape is drawn in, so it takes every size the shapes do. */
+  .avatar .pic { clip-path: circle(50%); }
+  /* A pale mark (white, grey) would vanish on a light page, so a preset mark gets a hairline in the text color. */
+  .avatar.mark { filter: drop-shadow(0 0 .5px color-mix(in srgb, var(--text) 55%, transparent)); }
   a { color: var(--accent); }
   .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
   .danger, #activity-note { color: var(--error-text); }
@@ -444,7 +448,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-fields { display: flex; flex-direction: column; gap: 24px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .nb-who { display: flex; align-items: start; gap: 16px; }
   .nb-who > .nb-field { flex: 1 1 auto; }
-  #bot-face { flex: none; }
+  #bot-face { flex: none; display: block; width: 88px; height: 88px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+  #bot-face:disabled { cursor: default; }
+  #bot-face:focus-visible, .panel-face:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #bot-face .avatar { width: 96px; height: 96px; margin: -4px; }
   #bot-face .body { transition: fill .2s ease-out, stroke .2s ease-out; }
   .nb-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
@@ -469,6 +475,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     .nb-pair { row-gap: 16px; }
     #bot-model-hint { min-height: 0; }
     .nb-who { gap: 12px; }
+    #bot-face { width: 56px; height: 56px; }
     #bot-face .avatar { width: 64px; height: 64px; }
     #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 0 16px; }
     #bot-form .dialog-actions { padding: 12px 16px; }
@@ -498,6 +505,22 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   @media (forced-colors: active) { .prow[aria-disabled="true"] { color: GrayText; } .prow:hover:not([aria-disabled="true"], :disabled) { outline: 1px solid Highlight; outline-offset: -1px; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:not(.none) .chip { box-shadow: inset 0 0 0 1px CanvasText; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
+  /* The picture picker, in the New bot dialog and on the panel's Picture page: a grid of shapes, then the mark colors (the .swatch chips above), then
+     Upload and Remove. A shape is drawn in the color picked, so the grid shows the mark that Save would keep. */
+  .pick { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .pick-label { margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); }
+  .pick-shapes { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .pick-shape { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; cursor: pointer; }
+  .pick-shape .avatar { width: 44px; height: 44px; }
+  .pick-shape input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+  .pick-shape:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+  .pick-shape:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
+  .pick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pick-status { min-height: 20px; margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+  .pick-status.error { color: var(--error-text); }
+  #bot-picture:not([hidden]) { padding-top: 4px; }
+  .pv .pick .swatches { margin-top: 0; }
+  @media (forced-colors: active) { .pick-shape:has(input:checked) { box-shadow: none; outline: 3px solid Highlight; outline-offset: 2px; } }
   /* The bot panel: the open bot's fields, in the rows above. It sits on the right of the thread, a drag on its
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
@@ -526,7 +549,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pv .swatch.none { grid-column: 1 / -1; justify-self: start; }
   /* Who the bot is: its face, and its name, which is edited where it stands. */
   .panel-who { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0 12px; }
-  .panel-face { display: grid; width: 64px; height: 64px; }
+  .panel-face { display: grid; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+  .panel-face:disabled { cursor: default; }
   .panel-face .avatar { width: 72px; height: 72px; margin: -4px; }
   #panel-name { width: 100%; max-width: 100%; min-height: 36px; padding: 5px 12px; border-color: var(--line); background: transparent; text-align: center; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 600; }
   #panel-name:hover:not(:disabled) { border-color: var(--muted); }
@@ -745,7 +769,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         <div id="panel-scroll">
           <div class="pv" data-pv="home">
             <div class="panel-who">
-              <span id="panel-face" class="panel-face" aria-hidden="true"></span>
+              <button id="panel-face" class="panel-face" type="button" data-open="picture" aria-label="Change the bot's picture" title="Change picture"></button>
               <label class="sr" for="panel-name">Name</label>
               <input id="panel-name" required maxlength="80" spellcheck="false">
             </div>
@@ -807,6 +831,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
               <datalist id="panel-backup-models"></datalist>
               <p id="panel-backup-model-hint" class="bf-help"></p>
             </div>
+          </div>
+          <div class="pv" data-pv="picture" hidden>
+            <div id="panel-picture"></div>
           </div>
           <div class="pv" data-pv="color" hidden>
             <span id="panel-color-label" class="sr">Chat color</span>
@@ -936,12 +963,13 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
       <p id="bot-form-status" role="status" tabindex="-1"></p>
       <fieldset id="bot-fields">
         <div class="nb-who">
-          <div id="bot-face" aria-hidden="true"></div>
+          <button id="bot-face" type="button" aria-label="Choose a picture" aria-expanded="false" aria-controls="bot-picture" title="Choose a picture"></button>
           <div class="nb-field">
             <div class="bf-name"><label for="bot-name">Name</label><p id="bot-name-help" class="bf-help">A workspace folder is created for the bot automatically.</p></div>
             <input id="bot-name" required maxlength="80" aria-describedby="bot-name-help">
           </div>
         </div>
+        <div id="bot-picture" class="nb-field" hidden></div>
         <div class="nb-field">
           <div class="bf-name"><span id="bot-color-label">Chat color</span><p id="bot-color-help" class="bf-help">Shows on the bot's mark in the sidebar and in its chat header. None picks one for you.</p></div>
           <fieldset id="bot-color" class="swatches" role="radiogroup" aria-labelledby="bot-color-label" aria-describedby="bot-color-help">
@@ -1466,13 +1494,23 @@ function stickToBottom() {
  * would repeat a face among eight bots about four times in ten. Shapes are drawn on a 48-unit grid with their eyes.
  */
 const SHAPES = [
-  { eyes: [22, 21], draw: [["circle", { cx: 24, cy: 25, r: 19 }]] },
-  { eyes: [22, 21], draw: [["rect", { x: 6, y: 7, width: 36, height: 36, rx: 12 }]] },
-  { eyes: [22, 21], draw: [["polygon", { points: "24,8 38.7,16.5 38.7,33.5 24,42 9.3,33.5 9.3,16.5", "stroke-width": 6, "stroke-linejoin": "round" }]] },
-  { eyes: [22, 22], draw: [["polygon", { points: "24,9 40.2,20.8 34,39.8 14,39.8 7.8,20.8", "stroke-width": 6, "stroke-linejoin": "round" }]] },
-  { eyes: [24, 19], draw: [["path", { d: "M27 5C37 7 43 17 42 28c-1 9-8 15-18 15S6 37 6 27C6 15 15 3 27 5z" }]] },
-  { eyes: [22, 22], draw: [["circle", { cx: 24, cy: 14, r: 10 }], ["circle", { cx: 34, cy: 25, r: 10 }], ["circle", { cx: 24, cy: 35, r: 10 }], ["circle", { cx: 14, cy: 25, r: 10 }], ["circle", { cx: 24, cy: 25, r: 10 }]] },
-  { eyes: [24, 22], draw: [["rect", { x: 4, y: 11, width: 40, height: 28, rx: 14 }]] },
+  { name: "round", eyes: [22, 21], draw: [["circle", { cx: 24, cy: 25, r: 19 }]] },
+  { name: "square", eyes: [22, 21], draw: [["rect", { x: 6, y: 7, width: 36, height: 36, rx: 12 }]] },
+  { name: "hexagon", eyes: [22, 21], draw: [["polygon", { points: "24,8 38.7,16.5 38.7,33.5 24,42 9.3,33.5 9.3,16.5", "stroke-width": 6, "stroke-linejoin": "round" }]] },
+  { name: "pentagon", eyes: [22, 22], draw: [["polygon", { points: "24,9 40.2,20.8 34,39.8 14,39.8 7.8,20.8", "stroke-width": 6, "stroke-linejoin": "round" }]] },
+  { name: "drop", eyes: [24, 19], draw: [["path", { d: "M27 5C37 7 43 17 42 28c-1 9-8 15-18 15S6 37 6 27C6 15 15 3 27 5z" }]] },
+  { name: "flower", eyes: [22, 22], draw: [["circle", { cx: 24, cy: 14, r: 10 }], ["circle", { cx: 34, cy: 25, r: 10 }], ["circle", { cx: 24, cy: 35, r: 10 }], ["circle", { cx: 14, cy: 25, r: 10 }], ["circle", { cx: 24, cy: 25, r: 10 }]] },
+  { name: "pill", eyes: [24, 22], draw: [["rect", { x: 4, y: 11, width: 40, height: 28, rx: 14 }]] },
+];
+/** The marks a person can pick besides the seven above. They are never dealt: the auto-dealt face steps through SHAPES alone. */
+const PICKED_SHAPES = [
+  { name: "cloud", eyes: [22, 25], draw: [["circle", { cx: 15, cy: 27, r: 9 }], ["circle", { cx: 33, cy: 27, r: 9 }], ["circle", { cx: 24, cy: 20, r: 12 }], ["rect", { x: 8, y: 26, width: 32, height: 10 }]] },
+  { name: "star", eyes: [20.5, 23], draw: [["polygon", { points: "24,4 31,17 44,24 31,31 24,44 17,31 4,24 17,17", "stroke-width": 4, "stroke-linejoin": "round" }]] },
+  { name: "triangle", eyes: [22, 28], draw: [["polygon", { points: "24,8 41,38 7,38", "stroke-width": 6, "stroke-linejoin": "round" }]] },
+  { name: "diamond", eyes: [22, 22], draw: [["polygon", { points: "24,6 41,24 24,42 7,24", "stroke-width": 6, "stroke-linejoin": "round" }]] },
+  { name: "heart", eyes: [22, 20], draw: [["path", { d: "M24 41C10 31 5 24 5 16C5 9 10 5 16 5C20 5 23 7 24 11C25 7 28 5 32 5C38 5 43 9 43 16C43 24 38 31 24 41z" }]] },
+  { name: "octagon", eyes: [22, 22], draw: [["polygon", { points: "17,6 31,6 42,17 42,31 31,42 17,42 6,31 6,17", "stroke-width": 4, "stroke-linejoin": "round" }]] },
+  { name: "shield", eyes: [22, 21], draw: [["path", { d: "M24 6L40 12V24C40 33 33 40 24 43C15 40 8 33 8 24V12z", "stroke-width": 4, "stroke-linejoin": "round" }]] },
 ];
 function hashOf(text) {
   let h = 2166136261;
@@ -1485,25 +1523,70 @@ const BOT_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "violet"
 /** The token an avatar fills with: the person's pick, or for None the one dealt from the bot's place `n` in the list. */
 const avatarToken = (color, n) => "--bot-" + (BOT_COLORS.includes(color) ? 1 + BOT_COLORS.indexOf(color) : 1 + ((n * 3) % 8));
 // bot color model: end
+// bot picture model: start. Functions of their arguments only, so the tests run this block as the page has it.
+/** The picture marks a person can pick, by name, and their colors. The server takes the same lists (src/bots/picture.ts). */
+const PICTURE_SHAPES = ["round", "square", "hexagon", "pentagon", "drop", "flower", "pill", "cloud", "star", "triangle", "diamond", "heart", "octagon", "shield"];
+const PICTURE_COLORS = ["white", "brown", "red", "orange", "amber", "yellow", "green", "teal", "blue", "violet", "pink", "grey"];
+/** The token a preset mark fills with. These are not the chat colors. */
+const markToken = (color) => "--bot-mark-" + color;
+/** What the server sends for a bot's picture, checked again here: a preset the page can draw, or the address of an uploaded file. Anything else is no picture. */
+const PICTURE_URL = /^\/api\/bots\/[0-9a-f-]{36}\/picture\?v=[0-9a-f-]{36}$/;
+const pictureOf = (value) =>
+  value?.kind === "preset" && PICTURE_SHAPES.includes(value.shape) && PICTURE_COLORS.includes(value.color)
+    ? { kind: "preset", shape: value.shape, color: value.color }
+    : value?.kind === "upload" && PICTURE_URL.test(value.url ?? "")
+      ? { kind: "upload", url: value.url }
+      : null;
+/** The color a first pick starts in, so choosing a shape alone does not change how the bot looks: the chat color, or the one dealt to place `n`. */
+const startMarkColor = (color, n) => (BOT_COLORS.includes(color) ? color : BOT_COLORS[(n * 3) % 8]);
+/** The most an upload may be before the page crops it, and the side it is cropped to. The server takes 256 or smaller. */
+const PICTURE_PICK_BYTES = 5 * 1024 * 1024;
+const PICTURE_SIDE = 256;
+const PICTURE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+// bot picture model: end
+const svgNode = (tag, attrs) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  return node;
+};
 function avatar(botId) {
   const i = state.bots.findIndex((b) => b.id === botId);
-  return face(i >= 0 ? i : hashOf(botId), botOf(botId)?.color);
+  const bot = botOf(botId);
+  return face(i >= 0 ? i : hashOf(botId), bot?.color, bot?.picture);
 }
-/** The face dealt to place `n` in the list, in `color`, or for None in the colour dealt with it. */
-function face(n, color) {
-  const ns = "http://www.w3.org/2000/svg";
-  const make = (tag, attrs) => {
-    const node = document.createElementNS(ns, tag);
-    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
-    return node;
-  };
-  const shape = SHAPES[(n * 2) % SHAPES.length];
-  const svg = make("svg", { class: "avatar", viewBox: "0 0 48 48", "aria-hidden": "true" });
-  svg.style.setProperty("--c", "var(" + avatarToken(color, n) + ")");
-  for (const [tag, attrs] of shape.draw) svg.append(make(tag, { class: "body", "stroke-width": 0, ...attrs }));
+/** A body shape with its eyes, filled from the CSS token `token`. */
+function drawShape(shape, token) {
+  const svg = svgNode("svg", { class: "avatar", viewBox: "0 0 48 48", "aria-hidden": "true" });
+  svg.style.setProperty("--c", "var(" + token + ")");
+  for (const [tag, attrs] of shape.draw) svg.append(svgNode(tag, { class: "body", "stroke-width": 0, ...attrs }));
   const [x, y] = shape.eyes;
-  for (const dx of [-1, 8]) svg.append(make("ellipse", { class: "eye", cx: x + dx, cy: y, rx: 2.6, ry: 4.4, transform: "rotate(-12 " + (x + dx) + " " + y + ")" }));
+  for (const dx of [-1, 8]) svg.append(svgNode("ellipse", { class: "eye", cx: x + dx, cy: y, rx: 2.6, ry: 4.4, transform: "rotate(-12 " + (x + dx) + " " + y + ")" }));
   return svg;
+}
+const shapeNamed = (name) => [...SHAPES, ...PICKED_SHAPES].find((s) => s.name === name);
+/**
+ * The mark for the bot at place `n` in the list with chat color `color`: its picture if it has one (an uploaded file, or a preset shape in
+ * its own mark color), otherwise the face dealt to that place, in the chat color or for None the one dealt with it.
+ */
+function face(n, color, picture) {
+  const pic = pictureOf(picture);
+  if (pic?.kind === "upload") {
+    const svg = svgNode("svg", { class: "avatar", viewBox: "0 0 48 48", "aria-hidden": "true" });
+    const image = svgNode("image", { class: "pic", href: pic.url, x: 4, y: 4, width: 40, height: 40, preserveAspectRatio: "xMidYMid slice" });
+    image.addEventListener("error", () => {
+      const dealt = drawShape(SHAPES[(n * 2) % SHAPES.length], avatarToken(color, n)); // the file is gone, as after a restore from a backup
+      svg.style.setProperty("--c", dealt.style.getPropertyValue("--c"));
+      svg.replaceChildren(...dealt.childNodes);
+    });
+    svg.append(image);
+    return svg;
+  }
+  if (pic) {
+    const svg = drawShape(shapeNamed(pic.shape), markToken(pic.color));
+    svg.classList.add("mark");
+    return svg;
+  }
+  return drawShape(SHAPES[(n * 2) % SHAPES.length], avatarToken(color, n));
 }
 function avatarWith(botId, unread) {
   const wrap = el("span", { className: "avatar-wrap" }, avatar(botId));
@@ -1889,7 +1972,7 @@ function renderBots(now) {
   const fresh = botGroups({ bots: state.bots, prefs, waiting: waitingCount, lastAt, showHidden });
   const groups = !now && pointerOnList && shown.groups ? keepOrder(shown.groups, fresh) : fresh;
   const hiddenCount = state.bots.filter((b) => flagged("hidden", b.id)).length;
-  const rowKey = (b) => [b.id, b.name, b.color, previewOf(b), unreadOf(b.id), flagged("pinned", b.id), flagged("muted", b.id)];
+  const rowKey = (b) => [b.id, b.name, b.color, b.picture ?? null, previewOf(b), unreadOf(b.id), flagged("pinned", b.id), flagged("muted", b.id)];
   const key = JSON.stringify([groups.map((g) => [g.label, g.bots.map(rowKey)]), hiddenCount, showHidden, state.botId, state.sending]);
   if (key === shown.key) return;
   shown = { groups: groups.map((g) => ({ label: g.label, ids: g.bots.map((b) => b.id) })), key };
@@ -2012,7 +2095,7 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 
 // bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** What the server takes for a new bot. Every bot has every tool and skill. */
-const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), tools: [], skills: [] });
+const botBody = (f, picture) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), ...(picture?.kind === "preset" && { picture: { shape: picture.shape, color: picture.color } }), tools: [], skills: [] });
 /**
  * What an edit sends: only the fields that differ from the bot as it was when the form opened. A field you did not touch
  * is never in the request, so a change made elsewhere meanwhile is kept.
@@ -2116,13 +2199,173 @@ function fillForm(f, providers, stored) {
   }
   f.provider.disabled = providers.length === 0;
 }
-/** The new bot's place in the list: it gets the face dealt to that place, in the colour picked so far. */
+/** Turns the file a person picked into the one small square the server keeps: cropped from the middle, 256 px, WebP. A GIF gives its first frame. */
+async function squareOf(file) {
+  if (!PICTURE_TYPES.includes(file.type)) throw new Error("Pick a PNG, JPEG, WebP or GIF picture.");
+  if (file.size > PICTURE_PICK_BYTES) throw new Error("That picture is over 5 MB. Pick a smaller one.");
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error("That file is not a picture this browser can read.");
+  }
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = el("canvas", { width: PICTURE_SIDE, height: PICTURE_SIDE });
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, PICTURE_SIDE, PICTURE_SIDE);
+  bitmap.close();
+  const blob = await new Promise((done) => canvas.toBlob(done, "image/webp", 0.9));
+  if (!blob) throw new Error("This browser could not shrink that picture.");
+  return { canvas, blob };
+}
+/** The mark for a picture that is picked but not kept yet, drawn from the cropped canvas. A canvas needs no image permission, so the page's image rule stays as it is. */
+function localFace(source) {
+  const canvas = el("canvas", { className: "avatar", width: 192, height: 192 });
+  const ctx = canvas.getContext("2d");
+  ctx.beginPath();
+  ctx.arc(96, 96, 80, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.drawImage(source, 16, 16, 160, 160);
+  return canvas;
+}
+const putPicture = async (id, blob) => (await api("/api/bots/" + id + "/picture", { method: "PUT", headers: { "Content-Type": blob.type }, body: blob })).json();
+const titleCase = (word) => word[0].toUpperCase() + word.slice(1);
+/**
+ * Builds the picture picker into `host`: the shapes, the mark colors, Upload and Remove. `on` says what each does:
+ * `preset({ shape, color })`, `file({ canvas, blob })` and `remove()`, each of which may be async and throw, and `revert()`, which puts the
+ * picker back to what is kept when one fails. Returns `sync(picture, startColor, has)`, which shows `picture` (a preset checks its shape and
+ * color), draws the shapes in the preset's color or in `startColor`, and enables Remove when `has`; and `say(text, kind)`.
+ */
+function buildPicker(host, key, on) {
+  let busy = false;
+  let again = false; // a shape or color picked while a save was running: it is saved next, and the radios keep showing it meanwhile
+  let has = false;
+  let startColor = PICTURE_COLORS[0];
+  const status = el("p", { className: "pick-status", role: "status" });
+  const say = (text, kind) => {
+    status.className = "pick-status" + (kind ? " " + kind : "");
+    status.textContent = text;
+  };
+  const shapes = el("fieldset", { className: "pick-shapes", role: "radiogroup" });
+  shapes.setAttribute("aria-label", "Shape");
+  const shapeLabels = PICTURE_SHAPES.map((name) => {
+    const input = el("input", { type: "radio", name: key + "-shape", value: name });
+    input.setAttribute("aria-label", titleCase(name));
+    const label = el("label", { className: "pick-shape", title: titleCase(name) }, input);
+    shapes.append(label);
+    return label;
+  });
+  const colors = el("fieldset", { className: "swatches", role: "radiogroup" });
+  colors.setAttribute("aria-label", "Mark color");
+  for (const name of PICTURE_COLORS) {
+    const input = el("input", { type: "radio", name: key + "-color", value: name });
+    input.setAttribute("aria-label", titleCase(name));
+    const chip = el("span", { className: "chip" });
+    chip.style.setProperty("--c", "var(" + markToken(name) + ")");
+    colors.append(el("label", { className: "swatch", title: titleCase(name) }, input, chip));
+  }
+  const file = el("input", { type: "file", accept: PICTURE_TYPES.join(","), hidden: true });
+  const upload = el("button", { type: "button", textContent: "Upload a picture" });
+  const remove = el("button", { type: "button", textContent: "Remove picture" });
+  host.replaceChildren(
+    el("div", { className: "pick" },
+      el("p", { className: "pick-label", textContent: "Shape" }), shapes,
+      el("p", { className: "pick-label", textContent: "Color" }), colors,
+      el("div", { className: "pick-actions" }, upload, remove, file),
+      status),
+  );
+  const lock = () => {
+    upload.disabled = busy;
+    remove.disabled = busy || !has;
+  };
+  async function run(task) {
+    say("");
+    busy = true;
+    lock();
+    try {
+      await task();
+    } catch (err) {
+      say(err.message, "error");
+      again = false;
+      on.revert();
+    } finally {
+      busy = false;
+      lock();
+      if (again) {
+        again = false;
+        choose();
+      }
+    }
+  }
+  const checked = (group) => group.querySelector("input:checked")?.value;
+  const choose = () => {
+    if (busy) again = true;
+    else run(() => on.preset({ shape: checked(shapes) ?? "drop", color: checked(colors) ?? startColor }));
+  };
+  shapes.addEventListener("change", choose);
+  colors.addEventListener("change", choose);
+  upload.addEventListener("click", () => file.click());
+  file.addEventListener("change", () => {
+    const picked = file.files[0];
+    file.value = "";
+    if (picked) run(async () => on.file(await squareOf(picked)));
+  });
+  remove.addEventListener("click", () => run(() => on.remove()));
+  return {
+    say,
+    sync(picture, color, keeps) {
+      const preset = picture?.kind === "preset" ? picture : null;
+      startColor = color;
+      has = keeps;
+      if (!again) {
+        for (const input of host.querySelectorAll('input[type="radio"]')) {
+          input.checked = input.name.endsWith("-shape") ? input.value === preset?.shape : input.value === preset?.color;
+        }
+      }
+      const shown = again ? checked(colors) ?? preset?.color ?? color : preset?.color ?? color;
+      shapeLabels.forEach((label, i) => {
+        const svg = drawShape(shapeNamed(PICTURE_SHAPES[i]), markToken(shown));
+        svg.classList.add("mark");
+        label.replaceChildren(label.firstChild, svg);
+      });
+      lock();
+    },
+  };
+}
+/** The new bot's place in the list: with no picture it gets the face dealt to that place, in the colour picked so far. */
 let newBotAt = 0;
+/** The picture picked for the new bot, kept when it is created: null, a preset, or a cropped upload that is sent once the bot exists. */
+let newPick = null;
 const pickedColor = () => dialogForm.colors.querySelector("input:checked").value;
+const newPicker = buildPicker($("bot-picture"), "bot-pic", {
+  preset(preset) {
+    newPick = { kind: "preset", ...preset };
+    showNewFace();
+  },
+  file({ canvas, blob }) {
+    newPick = { kind: "local", canvas, blob };
+    showNewFace();
+  },
+  remove() {
+    newPick = null;
+    showNewFace();
+  },
+  revert() {},
+});
+function showNewFace() {
+  $("bot-face").replaceChildren(newPick?.kind === "local" ? localFace(newPick.canvas) : face(newBotAt, pickedColor() || null, newPick));
+  newPicker.sync(newPick?.kind === "preset" ? newPick : null, startMarkColor(pickedColor() || null, newBotAt), newPick !== null);
+}
 const placeNewFace = (n) => {
   newBotAt = n;
-  $("bot-face").replaceChildren(face(newBotAt, pickedColor()));
+  showNewFace();
 };
+$("bot-face").addEventListener("click", () => {
+  const open = $("bot-picture").hidden;
+  $("bot-picture").hidden = !open;
+  $("bot-face").setAttribute("aria-expanded", String(open));
+});
 // bot list reads: start
 /** Reads can come back in any order. Each answer goes to `use` unless a read started after it has already been used, and every
  *  caller gets the newest answer used so far, so a slow older read cannot put back a list a newer one replaced. */
@@ -2150,12 +2393,16 @@ const readBots = newestWins(async () => (await api("/api/bots")).json(), (bots) 
   if ($("bot-dialog").open && !$("bot-fields").disabled) placeNewFace(newestBots.length); // while it creates, the preview is the bot being made
 });
 $("bot-form-status").addEventListener("blur", () => $("bot-form-status").removeAttribute("aria-live"));
-$("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.setProperty("--c", "var(" + avatarToken(pickedColor(), newBotAt) + ")"));
+$("bot-color").addEventListener("change", showNewFace);
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
 async function openBotForm() {
   const opening = ++botFormOpening;
   $("bot-form").reset();
   $("bot-fields").disabled = false;
+  newPick = null;
+  newPicker.say("");
+  $("bot-picture").hidden = true;
+  $("bot-face").setAttribute("aria-expanded", "false");
   placeNewFace(newestBots.length);
   readBots().catch(() => {}); // another tab may have made a bot since this one last read the list
   // "Loading…" goes in the model hint, which keeps two lines of room, not the status line, which would grow the centred dialog and
@@ -2223,9 +2470,13 @@ function tellCreate(text, short, kind) {
 }
 /** Which opening of the new-bot dialog is showing. A create answers only the opening that sent it, not a new draft opened since. */
 let botFormOpening = 0;
-async function createBot(fields, opening) {
-  const bot = await (await postJson("/api/bots", botBody(fields))).json();
+async function createBot(fields, opening, pick) {
+  const bot = await (await postJson("/api/bots", botBody(fields, pick))).json();
   let made = "Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".";
+  if (pick?.kind === "local") {
+    // The bot exists now, so a picture that fails to save is said, not undone: it can be added again from the bot's settings.
+    await putPicture(bot.id, pick.blob).catch((err) => (made += " Its picture was not saved (" + err.message + "). Add it again from the bot's settings."));
+  }
   if (opening === botFormOpening && $("bot-dialog").open) {
     $("bot-dialog").close();
     state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
@@ -2242,6 +2493,7 @@ $("bot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const opening = botFormOpening;
   const fields = fieldsOf(dialogForm);
+  const pick = newPick;
   // The wait shows on the button: a line in the status would grow the centred dialog and move it under the pointer.
   setStatus(dialogForm, "");
   $("bot-submit").textContent = "Creating…";
@@ -2249,7 +2501,7 @@ $("bot-form").addEventListener("submit", async (e) => {
   $("bot-submit").disabled = true;
   $("bot-fields").disabled = true; // an edit made while this creates would not be in the bot, though the preview would show it
   try {
-    await createBot(fields, opening);
+    await createBot(fields, opening, pick);
   } catch (err) {
     if (opening !== botFormOpening || !$("bot-dialog").open) return tellCreate("Could not create " + fields.name + ": " + err.message, "Could not create " + fields.name + ".", "error");
     $("bot-fields").disabled = false;
@@ -2324,10 +2576,42 @@ function showPanelSummary() {
   $("panel-color-dot").hidden = !panelBot || !color.value;
   if (color.value) $("panel-color-dot").style.setProperty("--c", "var(" + avatarToken(color.value, 0) + ")");
   const at = state.bots.findIndex((b) => b.id === state.botId);
-  $("panel-face").replaceChildren(...(!state.botId ? [] : panelBot ? [face(at >= 0 ? at : hashOf(state.botId), color.value || null)] : [avatar(state.botId)]));
+  $("panel-face").replaceChildren(...(!state.botId ? [] : panelBot ? [face(at >= 0 ? at : hashOf(state.botId), color.value || null, panelBot.picture)] : [avatar(state.botId)]));
 }
+/** Keeps a picture change the person made on the Picture page. Each change is saved as it is made, apart from Save, which keeps the fields. */
+async function savePicture(request) {
+  const id = panelBot?.id;
+  if (!id) throw new Error("This bot is still loading.");
+  const bot = await (await request(id)).json();
+  const known = botOf(id);
+  if (known) known.picture = bot.picture;
+  renderBots(true);
+  renderHead();
+  if (panelBot?.id === id) {
+    panelBot.picture = bot.picture;
+    showPanelPicker();
+    showPanelSummary();
+  }
+}
+const panelPicker = buildPicker($("panel-picture"), "panel-pic", {
+  preset: (preset) => savePicture((id) => sendJson("PUT", "/api/bots/" + id + "/picture", preset)),
+  file: ({ blob }) => savePicture((id) => api("/api/bots/" + id + "/picture", { method: "PUT", headers: { "Content-Type": blob.type }, body: blob })),
+  remove: () => savePicture((id) => api("/api/bots/" + id + "/picture", { method: "DELETE" })),
+  revert: () => showPanelPicker(),
+});
+/** Shows the open bot's picture on the Picture page. A new pick starts in the chat color, so choosing a shape alone does not recolor the bot. */
+function showPanelPicker() {
+  const at = state.bots.findIndex((b) => b.id === state.botId);
+  const picture = panelBot ? pictureOf(panelBot.picture) : null;
+  panelPicker.sync(picture, startMarkColor(panelForm.colors.querySelector("input:checked").value || null, at >= 0 ? at : hashOf(state.botId ?? "")), picture !== null);
+}
+$("panel-face").addEventListener("click", () => {
+  panelOpener = $("panel-face");
+  showPanelPage($("panel-face").dataset.open, true);
+});
+panelForm.colors.addEventListener("change", showPanelPicker);
 /** The panel shows its list of settings, or one setting opened from a row of it. Back, or Escape, returns to the row. */
-const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color" };
+const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture" };
 let panelOpener = null;
 let listScroll = 0; // where the list was scrolled when a row opened its page, so Back lands there
 const panelPage = () => $("panel-form").dataset.view;
@@ -2338,6 +2622,10 @@ function showPanelPage(page, focus) {
   for (const pv of $("panel-form").querySelectorAll(".pv")) pv.hidden = pv.dataset.pv !== $("panel-form").dataset.view;
   $("panel-title").textContent = home ? "Bot settings" : PANEL_PAGES[page];
   $("panel-back").hidden = home;
+  if (page === "picture") {
+    panelPicker.say("");
+    showPanelPicker();
+  }
   $("panel-scroll").scrollTop = home ? listScroll : 0;
   if (home) showPanelSummary(); // a value the list could not measure while hidden gets its tooltip now
   if (focus) focusPanel();
@@ -2417,6 +2705,7 @@ async function loadPanel() {
     fillForm(panelForm, providers, stored);
     fillBackup(backupForm, providers, stored);
     panelBot = stored;
+    showPanelPicker();
     showDescriptionCount();
     syncPanelSave();
     $("panel-fields").disabled = false;
@@ -2445,7 +2734,7 @@ $("panel-form").addEventListener("submit", async (e) => {
   panelSay("Saving…");
   try {
     const bot = await (await patchJson("/api/bots/" + stored.id, changes)).json();
-    Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model, color: bot.color });
+    Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model, color: bot.color, picture: bot.picture });
     renderBots(true);
     renderHead();
     if (panelBot !== stored) return; // another bot was picked while this saved; its panel is its own
@@ -2459,6 +2748,7 @@ $("panel-form").addEventListener("submit", async (e) => {
     panelForm.provider.value = bot.providerId;
     panelForm.model.value = bot.model;
     showColor(panelForm, bot.color);
+    showPanelPicker();
     const shownBackup = backupForm.provider.value;
     const backupId = bot.backupProviderId ?? "";
     backupForm.provider.value = backupId;
