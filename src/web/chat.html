@@ -2772,6 +2772,20 @@ async function run(path, body, prepare) {
   $("stop").disabled = false;
   if (keyboardInComposer) $("composer").focus({ preventScroll: true }); // not Stop: the next Space or Enter would cancel the reply
   let failure = null;
+  let queued = [];
+  let frame = 0;
+  /** Text events within one frame go in together: the scroll check below forces a layout of the whole log, and it ran once per event. */
+  const flushText = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (queued.length === 0) return;
+    const log = $("log");
+    const follow = queued.length > 1 && log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+    reply.body.textContent += queued.join("");
+    queued = [];
+    if (follow) log.scrollTop = log.scrollHeight;
+    else stickToBottom();
+  };
   try {
     if (!state.conversationId) {
       const conversation = await (await postJson("/api/bots/" + state.botId + "/conversations")).json();
@@ -2792,9 +2806,11 @@ async function run(path, body, prepare) {
         if (!line.startsWith("data:")) continue;
         const event = JSON.parse(line.slice(5));
         if (event.type === "text") {
+          const first = reply.classList.contains("pending");
           reply.classList.remove("pending");
-          reply.body.textContent += event.text;
-          stickToBottom();
+          queued.push(event.text);
+          if (first) flushText(); // the first words show at once; the rest wait for the next frame
+          else frame ||= requestAnimationFrame(flushText);
         } else if (event.type === "error") {
           failure = event.message;
         }
@@ -2803,6 +2819,7 @@ async function run(path, body, prepare) {
   } catch (err) {
     if (err.name !== "AbortError") failure = err.message;
   } finally {
+    flushText();
     state.cancel = null;
     state.turn = false;
     renderBots();
