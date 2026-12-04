@@ -7,7 +7,7 @@ mod address;
 use std::path::PathBuf;
 
 use tauri::webview::NewWindowResponse;
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// `$XDG_CONFIG_HOME/deorbital/desktop-url`, or `~/.config/deorbital/desktop-url`.
 fn config_path() -> Option<PathBuf> {
@@ -60,7 +60,7 @@ fn main() {
         }
     };
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(move |app| {
             let allowed = server.clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(server.clone()))
@@ -84,6 +84,23 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running the Deorbital window");
+        .build(tauri::generate_context!())
+        .expect("error while starting the Deorbital window");
+
+    // The first Ready is the start. Each later one is the launcher picked again while the window
+    // is open: GTK hands that second start over to this process and quits it, so bring the
+    // window forward instead of doing nothing.
+    let mut started = false;
+    app.run(move |handle, event| {
+        if let tauri::RunEvent::Ready = event {
+            if started {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            started = true;
+        }
+    });
 }
