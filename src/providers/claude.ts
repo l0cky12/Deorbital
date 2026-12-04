@@ -1,5 +1,5 @@
 import { claudeModels } from "./claude-models.ts";
-import { envWith, runProcess } from "./process.ts";
+import { envWith, ProcessFailed, runProcess } from "./process.ts";
 import { isRecord, type Driver, type RunResult, type Usage } from "./types.ts";
 
 /** The CLI reports the run's cost in dollars and its tokens in `usage`. Cached input tokens count as input. */
@@ -66,6 +66,18 @@ function parseResult(stdout: string): RunResult {
   return { text: out.result, usage: claudeUsage(out) };
 }
 
+/** The CLI exits non-zero for some errors, such as a refused key, and says what it was in its JSON result. Use that text, else the exit message. */
+function reportedError(err: unknown): unknown {
+  if (!(err instanceof ProcessFailed)) return err;
+  try {
+    const out: unknown = JSON.parse(err.stdout);
+    if (isRecord(out) && out.is_error === true && typeof out.result === "string") return new Error(`claude reported an error: ${out.result}`);
+  } catch {
+    // not JSON: the exit message is all there is
+  }
+  return err;
+}
+
 /**
  * Runs `claude -p`. Only the model, its effort and the output format are set. Permissions, tools and sandboxing stay
  * entirely with the CLI and the user's own Claude Code settings. With an `apiKey` the CLI gets it as `ANTHROPIC_API_KEY`,
@@ -77,7 +89,9 @@ export function claudeDriver(command = "claude", helpTimeoutMs = 2000, apiKey?: 
     listModels: async (signal) => claudeModels(effortLevels(await readHelp(command, helpTimeoutMs, signal))),
     async run({ model, effort, prompt, cwd, signal, onText }) {
       const args = ["-p", "--output-format", "json", "--model", model, ...(effort ? ["--effort", effort] : [])];
-      const { stdout } = await runProcess(command, args, { stdin: prompt, cwd, signal, env: envWith("ANTHROPIC_API_KEY", apiKey) });
+      const { stdout } = await runProcess(command, args, { stdin: prompt, cwd, signal, env: envWith("ANTHROPIC_API_KEY", apiKey) }).catch((err: unknown) => {
+        throw reportedError(err);
+      });
       const result = parseResult(stdout);
       onText?.(result.text);
       return result;
