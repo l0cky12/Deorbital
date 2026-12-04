@@ -67,13 +67,14 @@ fn start_notifications(handle: &AppHandle) {
 /// Every `WATCH_EVERY`, reads what the page's poll last saw and notifies when something is new.
 fn watch_loop(handle: &AppHandle, notifier: &notify::Notifier) {
     let mut tracker = watch::Tracker::default();
-    let (answers, answer) = mpsc::channel::<String>();
     loop {
         std::thread::sleep(WATCH_EVERY);
         let Some(window) = handle.get_webview_window("main") else {
             continue;
         };
-        let reply = answers.clone();
+        // A channel per round: an answer that comes after the timeout goes nowhere, so a round
+        // never reads the round before's answer.
+        let (reply, answer) = mpsc::channel::<String>();
         if window
             .eval_with_callback(watch::READ, move |json| {
                 let _ = reply.send(json);
@@ -82,7 +83,6 @@ fn watch_loop(handle: &AppHandle, notifier: &notify::Notifier) {
         {
             continue;
         }
-        // A late answer is read on the next round. The tracker only moves forward, so that is fine.
         let Ok(json) = answer.recv_timeout(Duration::from_secs(10)) else {
             continue;
         };
