@@ -73,8 +73,8 @@ test("the preview is the face the sidebar will deal the new bot: the same drawin
   assert.match(PAGE, /\$\("bot-color"\)\.addEventListener\("change", \(\) => \$\("bot-face"\)\.firstChild\.style\.setProperty\("--c", "var\(" \+ avatarToken\(pickedColor\(\), newBotAt\) \+ "\)"\)\);/, "and recolors as you pick, with the token the sidebar will use");
   assert.match(open, /readBots\(\)/, "opening reads the list fresh");
   assert.match(open, /\$\("bot-scroll"\)\.scrollTop = 0;/, "it opens at the top, whatever scroll Cancel left");
-  assert.match(PAGE, /const readBots = newestWins\(async \(\) => \(await api\("\/api\/bots"\)\)\.json\(\), \(bots\) => \{\s*newestBots = bots;\s*if \(\$\("bot-dialog"\)\.open\) placeNewFace\(newestBots\.length\);/, "a read of the list is kept, and moves an open preview");
-  assert.deepEqual([...PAGE.matchAll(/placeNewFace\(([^)]*)\)/g)].map((m) => m[1]), ["newestBots.length", "newestBots.length"], "the preview is only ever placed from the newest list read, so reopening after Cancel cannot go back to an older one");
+  assert.match(PAGE, /const readBots = newestWins\(async \(\) => \(await api\("\/api\/bots"\)\)\.json\(\), \(bots\) => \{\s*newestBots = bots;\s*if \(\$\("bot-dialog"\)\.open && !\$\("bot-fields"\)\.disabled\) placeNewFace\(newestBots\.length\);/, "a read of the list is kept, and moves an open preview");
+  assert.deepEqual([...PAGE.matchAll(/placeNewFace\(([^)]*)\)/g)].map((m) => m[1]), ["newestBots.length", "newestBots.length", "newestBots.length"], "the preview is only ever placed from the newest list read, so reopening after Cancel cannot go back to an older one");
   const reads = [...PAGE.matchAll(/(.{0,12})"\/api\/bots"/g)].map((m) => m[1]!).filter((before) => !/POST", $|postJson\($/.test(before));
   assert.equal(reads.length, 1, "the list is read only in readBots, so the first-run check, the tab return, a copy and the dialog all go through it");
   assert.match(PAGE, /Promise\.all\(\[[^\]]*readBots\(\)\]\)/, "the first-run check reads through readBots");
@@ -109,7 +109,67 @@ test("of two reads of the bot list, the one started last decides the preview, wh
   assert.deepEqual(used, [2], "a failed read leaves the newest list that did come back");
 });
 
+test("of two start() runs, the one begun last decides what shows, whichever reads come back first", async () => {
+  const start = PAGE.indexOf("// start runs: start");
+  const end = PAGE.indexOf("// start runs: end");
+  assert.ok(start > 0 && end > start, "the page marks its start() runs");
+  type Bot = { id: string };
+  const later = <T,>() => { let settle!: (v: T) => void; let fail!: (e: Error) => void; const p = new Promise<T>((s, f) => { settle = s; fail = f; }); return { p, settle, fail }; };
+  const run = (reads: { limits: Promise<unknown>; bots: Promise<Bot[]> }[]) => {
+    const seen = { views: [] as string[], selected: [] as string[], problems: [] as string[], welcome: [] as (() => boolean)[] };
+    const state = { botId: null as string | null, conversationId: null, limits: null, bots: [] as Bot[] };
+    const queue = [...reads];
+    const answers: (typeof reads)[number][] = [];
+    const ctx = {
+      state, polling: 1, listReady: false, prefs: {}, location: { search: "" }, URLSearchParams,
+      setBusy() {}, changePrefs() {}, renderBots() {}, renderHead() {}, remembered: () => null, keepBots: (p: unknown) => p,
+      $: () => ({ replaceChildren() {} }),
+      api: async () => { const next = queue.shift()!; answers.push(next); return { json: () => next.limits }; },
+      readBots: () => answers.at(-1)!.bots,
+      botOf: (id: string) => state.bots.find((b) => b.id === id),
+      selectBot: async (id: string) => { seen.selected.push(id); },
+      refreshNotifications: async () => {}, refreshSummaries: async () => {},
+      showWelcome: async (current: () => boolean) => { seen.welcome.push(current); if (current()) seen.views.push("welcome"); },
+      setView: (v: string) => seen.views.push(v),
+      showProblem: (m: string) => seen.problems.push(m),
+    };
+    const startFn = runInNewContext(`${PAGE.slice(start, end)}\nstart`, ctx) as () => Promise<Error | undefined>;
+    return { start: startFn, seen, state };
+  };
+  { // the welcome screen's start() is slow; a create since starts again and finds the new bot
+    const older = later<unknown>();
+    const page = run([{ limits: older.p, bots: Promise.resolve([]) }, { limits: Promise.resolve({ extensions: [] }), bots: Promise.resolve([{ id: "scout" }]) }]);
+    const first = page.start();
+    await page.start();
+    assert.deepEqual(page.seen.selected, ["scout"]);
+    older.settle({ extensions: [] });
+    await first;
+    assert.deepEqual(page.seen.views, ["chat"], "the older run does not put the welcome screen back");
+    assert.deepEqual(page.state.bots, [{ id: "scout" }], "nor its empty list");
+  }
+  { // the older run reached the welcome screen's own read before the newer one began
+    const page = run([{ limits: Promise.resolve({ extensions: [] }), bots: Promise.resolve([]) }, { limits: Promise.resolve({ extensions: [] }), bots: Promise.resolve([{ id: "scout" }]) }]);
+    await page.start();
+    assert.equal(page.seen.welcome.length, 1);
+    await page.start();
+    assert.equal(page.seen.welcome[0]!(), false, "an older welcome screen is no longer current once a newer run begins");
+  }
+  { // failures: an older one is dropped, the current one is shown and returned
+    const older = later<unknown>();
+    const page = run([{ limits: older.p, bots: Promise.resolve([]) }, { limits: Promise.reject(new Error("offline")), bots: Promise.resolve([]) }]);
+    const first = page.start();
+    const failed = await page.start();
+    assert.equal(failed?.message, "offline", "a caller with its own message to give gets the error");
+    older.fail(new Error("late"));
+    assert.equal(await first, undefined);
+    assert.deepEqual(page.seen.problems, ["Could not load: offline"], "the older failure does not show over the newer one");
+  }
+  assert.match(PAGE, /async function showWelcome\(current\) \{[\s\S]*?catch \(err\) \{\s*problem = err\.message;\s*\}\s*if \(!current\(\)\) return;/, "the welcome screen checks it is still current after its own read");
+});
+
 test("while a bot is being created its fields are locked, as the panel's are while it saves, so the preview cannot show a color the bot will not get", () => {
+  assert.match(PAGE, /if \(\$\("bot-dialog"\)\.open && !\$\("bot-fields"\)\.disabled\) placeNewFace/, "a list read that lands while it creates, with the new bot in it, does not move the preview to the next face");
+  assert.match(PAGE, /\$\("bot-fields"\)\.disabled = false;\s*placeNewFace\(newestBots\.length\);/, "a failed create redraws the preview from the newest list");
   assert.match(PAGE, /<form id="bot-form"[^>]*>[\s\S]*?<div id="bot-scroll">[\s\S]*?<fieldset id="bot-fields">[\s\S]*?id="bot-color"[\s\S]*?id="bot-model"[\s\S]*?<\/fieldset>\s*<\/div>\s*<p id="bot-form-busy" class="sr"/, "every field sits in one fieldset, inside the scroll area; the buttons do not");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
   assert.match(submit, /const fields = fieldsOf\(dialogForm\);[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*await createBot\(fields, opening\);/, "the fields are read, then locked, then sent");
@@ -131,7 +191,7 @@ test("a create answers only the opening of the dialog that sent it, so a late an
   assert.match(open, /catch \(err\) \{\s*if \(opening !== botFormOpening\) return;/, "nor put its error in it");
   assert.match(open, /dialogForm\.asked\+\+;[^\n]*\n\s*fillForm\(dialogForm, \[\]\);\s*dialogForm\.models\.replaceChildren\(\);/, "nor does a model list read, and the last opening's providers and models are cleared");
   const create = PAGE.slice(PAGE.indexOf("async function createBot"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function createBot")));
-  assert.match(create, /if \(opening === botFormOpening && \$\("bot-dialog"\)\.open\) \{[^\n]*\n\s*\$\("bot-dialog"\)\.close\(\);\s*state\.botId = bot\.id;[^\n]*\n\s*await start\(\);\s*\} else \{\s*\/\/[^\n]*\n\s*await \(document\.body\.dataset\.view === "welcome" \? start\(\) : reloadBots\(\)\)\.catch\(\(err\) => \(made \+= " The bot list did not refresh: " \+ err\.message\)\);/, "only the same opening, still open, closes and moves to the new bot; after Cancel you may be mid-reply or mid-edit somewhere else, so only the list is read again, unless there was no bot to be in");
+  assert.match(create, /if \(opening === botFormOpening && \$\("bot-dialog"\)\.open\) \{[^\n]*\n\s*\$\("bot-dialog"\)\.close\(\);\s*state\.botId = bot\.id;[^\n]*\n\s*await start\(\);\s*\} else \{\s*\/\/[^\n]*\n\s*const failed = await \(document\.body\.dataset\.view === "welcome" \? start\(\) : reloadBots\(\)\.then\(\(\) => null, \(err\) => err\)\);\s*if \(failed\) made \+= " The bot list did not refresh: " \+ failed\.message;/, "only the same opening, still open, closes and moves to the new bot; after Cancel you may be mid-reply or mid-edit somewhere else, so only the list is read again, unless there was no bot to be in");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
   assert.match(submit, /const opening = botFormOpening;[\s\S]*await createBot\(fields, opening\);/);
   assert.match(submit, /catch \(err\) \{\s*if \(opening !== botFormOpening \|\| !\$\("bot-dialog"\)\.open\) return tellCreate\("Could not create " \+ fields\.name/, "a failure for a draft that is gone names the bot it was for");

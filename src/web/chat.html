@@ -2080,7 +2080,7 @@ let newestBots = [];
 /** Every read of the bot list goes through here. */
 const readBots = newestWins(async () => (await api("/api/bots")).json(), (bots) => {
   newestBots = bots;
-  if ($("bot-dialog").open) placeNewFace(newestBots.length);
+  if ($("bot-dialog").open && !$("bot-fields").disabled) placeNewFace(newestBots.length); // while it creates, the preview is the bot being made
 });
 $("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.setProperty("--c", "var(" + avatarToken(pickedColor(), newBotAt) + ")"));
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
@@ -2154,7 +2154,8 @@ async function createBot(fields, opening) {
     await start();
   } else {
     // After Cancel you may be mid-reply or mid-edit somewhere else: only the list changes. The bot is made even if that read fails.
-    await (document.body.dataset.view === "welcome" ? start() : reloadBots()).catch((err) => (made += " The bot list did not refresh: " + err.message));
+    const failed = await (document.body.dataset.view === "welcome" ? start() : reloadBots().then(() => null, (err) => err));
+    if (failed) made += " The bot list did not refresh: " + failed.message;
   }
   tellCreate(made, "Created " + bot.name + ".");
 }
@@ -2173,6 +2174,7 @@ $("bot-form").addEventListener("submit", async (e) => {
   } catch (err) {
     if (opening !== botFormOpening || !$("bot-dialog").open) return tellCreate("Could not create " + fields.name + ": " + err.message, "Could not create " + fields.name + ".", "error");
     $("bot-fields").disabled = false;
+    placeNewFace(newestBots.length);
     $("bot-form-busy").textContent = "";
     setStatus(dialogForm, err.message, "error");
     $("bot-submit").textContent = "Create bot";
@@ -2863,7 +2865,7 @@ function setStep(name, stepState, status, href, label, primary) {
     action.setAttribute("role", "link");
   }
 }
-async function showWelcome() {
+async function showWelcome(current) {
   let providers = [];
   let problem = null;
   try {
@@ -2871,6 +2873,7 @@ async function showWelcome() {
   } catch (err) {
     problem = err.message;
   }
+  if (!current()) return;
   const names = providers.slice(0, 2).map((p) => p.name).join(", ") + (providers.length > 2 ? " and " + (providers.length - 2) + " more" : "");
   if (problem) setStep("provider", "todo", "Could not check your providers: " + problem, "/settings#provider-form", "Add a provider", true);
   else if (providers.length === 0) setStep("provider", "todo", "Not added yet", "/settings#provider-form", "Add a provider", true);
@@ -2882,14 +2885,20 @@ async function showWelcome() {
 }
 
 let polling = null;
+// start runs: start
+/** A start() begun since has newer answers, so an older one stops before it shows its own. A failed start() shows the problem
+ *  and also returns it, for a caller with its own message to give. */
+let starts = 0;
 async function start() {
+  const run = ++starts;
   setBusy(true);
   try {
     const [limits, bots] = await Promise.all([api("/api/attachment-limits").then((r) => r.json()), readBots()]);
+    if (run !== starts) return;
     state.limits = limits;
     $("picker").accept = limits.extensions.join(",");
     state.bots = bots;
-    if (bots.length === 0) return await showWelcome();
+    if (bots.length === 0) return await showWelcome(() => run === starts);
     // Choices about bots deleted since (in another tab or another browser) are dropped.
     const live = new Set(bots.map((b) => b.id));
     if (JSON.stringify(keepBots(prefs, (id) => live.has(id))) !== JSON.stringify(prefs)) changePrefs((p) => keepBots(p, (id) => live.has(id)));
@@ -2899,6 +2908,7 @@ async function start() {
     // Only a bot with no selection yet opens its newest saved chat.
     const selection = open === state.botId ? state.conversationId : undefined;
     await Promise.all([selectBot(open, selection), refreshNotifications(), refreshSummaries(bots.filter((b) => b.id !== open).map((b) => b.id))]);
+    if (run !== starts) return;
     listReady = true;
     renderBots(true);
     setView("chat");
@@ -2907,12 +2917,15 @@ async function start() {
       refreshNotifications();
     }, 1500);
   } catch (err) {
+    if (run !== starts) return;
     showProblem("Could not load: " + err.message);
     $("bots").replaceChildren();
     renderHead();
     setView("chat");
+    return err;
   }
 }
+// start runs: end
 // Coming back from Settings with the back button can show this page as it was. Ask again what exists now.
 addEventListener("pageshow", (e) => {
   if (e.persisted && !state.turn) start();
