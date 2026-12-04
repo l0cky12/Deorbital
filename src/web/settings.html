@@ -106,9 +106,12 @@
 
   /* Providers: a grouped list that opens one page per provider. A provider shows its official icon, or its first letter when there is none. */
   #provider-search, #model-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: 12px; background: var(--surface); }
-  #providers-view .find { margin-top: 24px; }
+  .find-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 12px; margin-top: 24px; }
+  .find-row > .find { flex: 1 1 12rem; }
+  .find-row > button { flex: none; }
   #models-find { margin: 0 16px 12px; }
   #providers > .card-label:first-child { margin-top: 24px; }
+  #providers > .card:first-child { margin-top: 16px; }
   .prov-list > li { padding: 0; }
   .prov-row { flex: 1 1 auto; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 16px; color: var(--text); text-decoration: none; }
   .prov-row:hover { background: var(--hover); }
@@ -120,6 +123,26 @@
   .mark.lg { width: 40px; height: 40px; font-size: 18px; }
   .mark.icon { background: none; }
   .mark > img { width: 100%; height: 100%; object-fit: contain; }
+  /* Add provider: a dialog over the list. The head and the buttons stay put, and only the fields scroll when the window is short. */
+  #add-provider { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  #add-provider[open] { display: flex; flex-direction: column; }
+  #add-provider::backdrop { background: var(--scrim); }
+  .pf { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .pf-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); }
+  .pf-head h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
+  .pf-fields { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 24px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
+  .pf-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pf-field > :is(input, .pf-type) { width: 100%; }
+  .pf-field > .field-error, .pf-fields > :is(.help, .status) { margin: 0; overflow-wrap: anywhere; }
+  .pf-fields > .status:empty { display: none; }
+  .pf-type { display: flex; align-items: center; gap: 12px; }
+  .pf-type > .select { flex: 1 1 auto; }
+  .pf-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
+  @media (max-width: 479.98px) {
+    .pf-head { padding-left: 16px; }
+    .pf-fields { gap: 16px; padding: 16px; }
+    .pf-actions { padding: 12px 16px; }
+  }
   .back-row { margin-top: 0; }
   .prov-head { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
   .prov-head > div { min-width: 0; }
@@ -361,9 +384,12 @@
    <div id="providers-view">
     <h1 id="providers-title" tabindex="-1">Providers</h1>
     <p class="intro">Where your bots get their models. Turn a provider off to hide it from the model picker and the new-bot form; bots already on it keep running. The Claude and Codex command-line tools use their own login.</p>
-    <div class="find" role="search">
-      <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
-      <input id="provider-search" type="search" placeholder="Search providers" aria-label="Search providers" autocomplete="off" spellcheck="false">
+    <div class="find-row">
+      <div class="find" role="search">
+        <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="provider-search" type="search" placeholder="Search providers" aria-label="Search providers" autocomplete="off" spellcheck="false">
+      </div>
+      <button id="provider-add-open" class="primary" type="button" aria-haspopup="dialog">Add provider</button>
     </div>
     <div id="providers"><div class="card"><ul class="rows"><li class="empty-note">Loading…</li></ul></div></div>
     <p id="providers-list-status" class="status" role="status"></p>
@@ -455,6 +481,42 @@
 
 </main>
 </div>
+<dialog id="add-provider" aria-labelledby="add-provider-title">
+  <form id="add-provider-form" class="pf" autocomplete="off">
+    <div class="pf-head">
+      <h2 id="add-provider-title">Add provider</h2>
+      <button id="provider-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="pf-fields">
+      <div class="pf-field">
+        <label for="provider-name">Name</label>
+        <input id="provider-name" required maxlength="80" placeholder="For example: My OpenRouter" autofocus>
+      </div>
+      <div class="pf-field">
+        <label for="provider-kind">Type</label>
+        <div class="pf-type">
+          <span id="provider-kind-mark" class="mark" aria-hidden="true"></span>
+          <span class="select"><select id="provider-kind">
+            <option value="openrouter">OpenRouter (API key)</option>
+            <option value="claude_cli">Claude CLI</option>
+            <option value="codex_cli">Codex CLI</option>
+          </select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+        </div>
+      </div>
+      <div class="pf-field" id="provider-key-field">
+        <label for="provider-key">API key</label>
+        <input id="provider-key" type="password" required autocomplete="off" spellcheck="false" placeholder="sk-or-…" aria-describedby="provider-key-help">
+        <p class="help" id="provider-key-help">Checked with OpenRouter, then stored encrypted. It is never shown again.</p>
+      </div>
+      <p class="help" id="provider-cli-note" hidden>This one uses the login already on this machine, so there is no key to enter.</p>
+      <p id="provider-status" class="status" role="status"></p>
+    </div>
+    <div class="pf-actions">
+      <button id="provider-cancel" type="button">Cancel</button>
+      <button id="provider-submit" class="primary" type="submit">Add provider</button>
+    </div>
+  </form>
+</dialog>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -466,7 +528,7 @@ async function api(path, init) {
   if (res.status === 401) location.assign("/login"); // signed out, perhaps in another tab
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || res.statusText);
+    throw Object.assign(new Error(body.error || res.statusText), { status: res.status });
   }
   return res;
 }
@@ -850,6 +912,77 @@ async function loadProviders() {
   if (currentProvider) providersChanged();
   loadFallback().catch((err) => say($("fallback-status"), "Could not load the fallback: " + err.message, "error"));
 }
+
+// ---------- add a provider
+
+const addDialog = $("add-provider");
+const addForm = $("add-provider-form");
+let adding = false;
+
+/** The other kinds sign in on their own, so their key field goes and its value with it. */
+function syncKeyField() {
+  const kind = $("provider-kind").value;
+  const needsKey = kind === "openrouter";
+  $("provider-key-field").hidden = !needsKey;
+  $("provider-cli-note").hidden = needsKey;
+  $("provider-key").required = needsKey;
+  if (!needsKey) { clearFieldError($("provider-key")); $("provider-key").value = ""; }
+  fillMark($("provider-kind-mark"), { kind, name: KIND_LABEL[kind] });
+}
+
+/** The key never outlives the dialog: closing it, by any route, empties the form and drops any error. */
+function resetAddForm() {
+  addForm.reset();
+  for (const field of addForm.querySelectorAll("[aria-invalid]")) clearFieldError(field);
+  say($("provider-status"), "");
+  syncKeyField();
+}
+
+function setAdding(on) {
+  adding = on;
+  for (const id of ["provider-submit", "provider-cancel", "provider-close"]) $(id).disabled = on;
+}
+
+/** The field a failed add is about, or null for an error that shows under the fields. */
+function failedField(err, kind) {
+  if (err.status === 409 || /^(a provider needs a name|name )/i.test(err.message)) return $("provider-name");
+  return kind === "openrouter" && /key/i.test(err.message) ? $("provider-key") : null;
+}
+
+$("provider-add-open").addEventListener("click", () => {
+  resetAddForm();
+  addDialog.showModal();
+});
+$("provider-kind").addEventListener("change", syncKeyField);
+$("provider-close").addEventListener("click", () => addDialog.close());
+$("provider-cancel").addEventListener("click", () => addDialog.close());
+addDialog.addEventListener("cancel", (e) => { if (adding) e.preventDefault(); }); // Escape waits for the answer, so a late error has a place to show
+addDialog.addEventListener("close", resetAddForm);
+addForm.addEventListener("input", (e) => { if (e.target.getAttribute("aria-invalid")) clearFieldError(e.target); });
+
+addForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const kind = $("provider-kind").value;
+  const body = { name: $("provider-name").value, kind };
+  if (kind === "openrouter") body.apiKey = $("provider-key").value;
+  for (const field of addForm.querySelectorAll("[aria-invalid]")) clearFieldError(field);
+  setAdding(true);
+  say($("provider-status"), kind === "openrouter" ? "Checking the key with OpenRouter…" : "Adding…");
+  let added;
+  try {
+    added = await (await send("POST", "/api/providers", body)).json();
+  } catch (err) {
+    if (addDialog.open) fieldError(failedField(err, kind), $("provider-status"), err.message);
+    else say($("providers-list-status"), "Could not add " + body.name.trim() + ": " + err.message, "error"); // the dialog was closed while the answer was on its way
+    return;
+  } finally {
+    setAdding(false);
+  }
+  addDialog.close();
+  $("provider-search").value = ""; // a search that hides the new provider would make it look like nothing happened
+  say($("providers-list-status"), "Added " + added.name + "." + (added.starterBot ? " " + added.starterBot + " is ready to chat." : ""), "ok");
+  loadProviders().catch((err) => say($("providers-list-status"), "Added " + added.name + ", but could not read the list again: " + err.message, "error"));
+});
 
 // ---------- one provider's page
 

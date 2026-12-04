@@ -45,20 +45,26 @@ test("on a phone every control in Settings is at least 44px tall", { skip: !exis
     try {
       const page = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
       const short: string[] = [];
+      const tooShort = (where: string) =>
+        page.evaluate(
+          ([min, at]: [number, string]) =>
+            [...document.querySelectorAll("button, select, input")]
+              .filter((e) => !(e instanceof HTMLInputElement && ["checkbox", "radio", "hidden"].includes(e.type)))
+              .filter((e) => (e as HTMLElement).offsetParent !== null && e.getBoundingClientRect().width > 1)
+              .filter((e) => e.getBoundingClientRect().height < min - 0.5)
+              .map((e) => `${at}: <${e.tagName.toLowerCase()}> "${(e.textContent || (e as HTMLInputElement).placeholder || e.id).trim().slice(0, 30)}" is ${Math.round(e.getBoundingClientRect().height)}px`),
+          [MIN, where] as [number, string],
+        );
       for (const slug of SECTIONS) {
         await page.goto(`${base}/settings#/settings/${slug}`);
         await page.waitForTimeout(400);
-        short.push(
-          ...(await page.evaluate(
-            ([min, where]: [number, string]) =>
-              [...document.querySelectorAll("button, select, input")]
-                .filter((e) => !(e instanceof HTMLInputElement && ["checkbox", "radio", "hidden"].includes(e.type)))
-                .filter((e) => (e as HTMLElement).offsetParent !== null && e.getBoundingClientRect().width > 1)
-                .filter((e) => e.getBoundingClientRect().height < min - 0.5)
-                .map((e) => `${where}: <${e.tagName.toLowerCase()}> "${(e.textContent || (e as HTMLInputElement).placeholder || e.id).trim().slice(0, 30)}" is ${Math.round(e.getBoundingClientRect().height)}px`),
-            [MIN, slug] as [number, string],
-          )),
-        );
+        short.push(...(await tooShort(slug)));
+      }
+      await page.goto(`${base}/settings#/settings/providers`);
+      await page.locator("#provider-add-open").click();
+      for (const type of ["openrouter", "claude_cli"]) {
+        await page.locator("#provider-kind").selectOption(type);
+        short.push(...(await tooShort(`the Add provider dialog (${type})`)));
       }
       assert.deepEqual(short, []);
     } finally {
