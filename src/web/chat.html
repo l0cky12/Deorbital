@@ -1915,7 +1915,7 @@ const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId
  * is never in the request, so a change made elsewhere meanwhile is kept.
  */
 const botChanges = (stored, f) => {
-  const was = { ...stored, description: stored.description?.replace(/\r\n?/g, "\n") }; // a textarea shows a line break as \n, so a stored CRLF is no edit
+  const was = { ...stored, description: stored.description?.replace(/\r\n?/g, "\n"), instructions: stored.instructions?.replace(/\r\n?/g, "\n") }; // a textarea shows a line break as \n, so a stored CRLF is no edit
   const now = { name: f.name.trim(), description: f.description, instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color };
   if (f.backupProviderId !== undefined) Object.assign(now, { backupProviderId: f.backupProviderId, backupModel: f.backupModel === null ? null : f.backupModel.trim() });
   const changes = Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== was[key]));
@@ -2209,7 +2209,11 @@ function showPanelSummary() {
   for (const [key, text] of Object.entries(values)) $("panel-" + key + "-value").textContent = text;
   $("panel-model-value").classList.toggle("id", !!model);
   $("panel-backup-value").classList.toggle("id", !!backup);
-  for (const key of Object.keys(full)) $("panel-" + key + "-value").closest(".prow").title = panelBot && full[key] !== values[key] ? full[key].slice(0, 300) : ""; // only what the row cuts
+  for (const key of Object.keys(full)) {
+    const shown = $("panel-" + key + "-value");
+    const cut = full[key] !== values[key] || shown.scrollWidth > shown.clientWidth; // cut by the script, or by the row's width
+    shown.closest(".prow").title = panelBot && cut ? full[key].slice(0, 300) : "";
+  }
   $("panel-color-dot").hidden = !panelBot || !color.value;
   if (color.value) $("panel-color-dot").style.setProperty("--c", "var(" + avatarToken(color.value, 0) + ")");
   const at = state.bots.findIndex((b) => b.id === state.botId);
@@ -2228,6 +2232,7 @@ function showPanelPage(page, focus) {
   $("panel-title").textContent = home ? "Bot settings" : PANEL_PAGES[page];
   $("panel-back").hidden = home;
   $("panel-scroll").scrollTop = home ? listScroll : 0;
+  if (home) showPanelSummary(); // a value the list could not measure while hidden gets its tooltip now
   if (focus) focusPanel();
 }
 /** Focus goes to what the page is for: on the list, the row just come back from or the first row (not the name, which would raise
@@ -2282,6 +2287,7 @@ async function loadPanel() {
   panelForm.name.value = botOf(state.botId)?.name ?? ""; // the list already knows the name, so the head does not blink empty
   listScroll = 0;
   for (const row of $("panel-form").querySelectorAll(".prow.asked")) row.classList.remove("asked");
+  for (const field of $("panel-form").querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
   showPanelPage("home", false);
   panelOpener = null;
   showDescriptionCount();
