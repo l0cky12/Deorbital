@@ -1448,7 +1448,7 @@ function serverView(s, row) {
   if (row.phase === "failed") notes.push({ text: "Sign-in did not finish: " + row.message, tone: "error" });
   else if (row.phase === "signed-in" && s.state === "connected") notes.push({ text: "Signed in. Its tools are ready for the next run.", tone: "ok" });
   else if (row.phase === "signed-in") notes.push({ text: "Signed in, but the server still says: " + (s.message || "not connected"), tone: "error" });
-  else if (s.state !== "connected" && s.message) notes.push({ text: s.message, tone: s.state === "failed" ? "error" : "" });
+  else if (s.message) notes.push({ text: s.message, tone: s.state === "needs-sign-in" ? "" : "error" });
   const action = s.state === "connected" && row.phase !== "failed" ? null : row.phase === "connecting" ? "connecting" : "connect";
   const disconnect = row.phase === "disconnecting" ? "disconnecting" : s.state === "connected" ? "disconnect" : null;
   return { badge: { text, tone }, tools: s.state === "connected" ? s.tools : null, notes, action, disconnect, clientIdNeeded: Boolean(row.clientIdNeeded) && action !== null };
