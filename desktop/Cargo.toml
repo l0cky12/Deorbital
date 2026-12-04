@@ -1,0 +1,19 @@
+[package]
+name = "deorbital-desktop"
+version = "0.1.0"
+description = "Deorbital in its own window on a Wayland desktop"
+license = "Apache-2.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[[bin]]
+name = "deorbital-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+url = "2"

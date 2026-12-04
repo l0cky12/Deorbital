@@ -12,6 +12,8 @@ Deorbital runs. You can start it, sign in, add a provider, create bots, chat wit
 
 The original v1 plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), which is now closed. Open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
 
+On a Wayland desktop, [`desktop/`](desktop/README.md) opens Deorbital in its own window, with a launcher entry, instead of a browser tab.
+
 ## How Deorbital works
 
 You make **bots** and talk to them in a **chat**. A bot is a saved assistant: a name, instructions, a model from one of your providers, a list of tools it may use, and its own workspace folder. A provider is where the models come from: an OpenRouter key, or the Claude or Codex command-line tool already signed in on your machine. Bots can also work while you are away. They run on a **schedule**, when a **watched** web page changes, or when another bot **hands** them a task. When a bot wants to do something risky, it stops and asks you. That is an **approval**.

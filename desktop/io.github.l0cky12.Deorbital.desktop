@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Deorbital
+Comment=Your Deorbital bots in their own window
+Exec=deorbital-desktop
+Icon=io.github.l0cky12.Deorbital
+Terminal=false
+Categories=Network;Chat;
+StartupWMClass=io.github.l0cky12.Deorbital
