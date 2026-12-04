@@ -11,7 +11,7 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
-import { countText, matchModels, railMarks, stepIndex, typedId, type PickerModel } from "../src/web/model-picker.ts";
+import { countText, matchModels, railMarks, railProviders, stepIndex, typedId, type PickerModel } from "../src/web/model-picker.ts";
 import { browserMissing, launchChromium } from "./browser.ts";
 
 // The model picker in a chat's header (#333). The rules first, as functions; then the popover in a real Chromium against a
@@ -71,6 +71,18 @@ test("the count line says how many models there are, or how many a search keeps"
   assert.equal(countText(2, 40, true), "2 of 40 models");
 });
 
+test("the rail lists the providers that are on, and the bot's own even when it is off", () => {
+  const list = [
+    { id: "a", name: "main", kind: "openrouter" },
+    { id: "b", name: "old", kind: "openrouter", enabled: false },
+    { id: "c", name: "work", kind: "openrouter", enabled: true },
+    { id: "d", name: "idle", kind: "codex_cli", enabled: false },
+  ];
+  assert.deepEqual(railProviders(list, "a").map((p) => p.id), ["a", "c"], "a missing flag counts as on");
+  assert.deepEqual(railProviders(list, "b").map((p) => p.id), ["a", "b", "c"], "the bot's own provider stays, off or not");
+  assert.deepEqual(railProviders(list, null).map((p) => p.id), ["a", "c"]);
+});
+
 const FIXTURE = readFileSync(join(import.meta.dirname, "fixtures", "openrouter-models.json"), "utf8");
 const BIG = 600;
 const LONG_NAME = "Vendor: A model whose name runs on and on and on and on and on and on and on and on and on until it needs more than two lines";
@@ -123,6 +135,7 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
       providerIds[name] = vault.add(LOCAL_OWNER, { name, kind: "openrouter", apiKey: key }).id;
     }
     providerIds.gamma = vault.add(LOCAL_OWNER, { name: "gamma", kind: "claude_cli" }).id;
+    for (const name of ["hid", "allhid", "offp"]) providerIds[name] = vault.add(LOCAL_OWNER, { name, kind: "openrouter", apiKey: name }).id;
     db.close();
     app = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
       env: { ...process.env, DEORBITAL_DATA_DIR: tmp, HOST: "127.0.0.1", DEORBITAL_NO_SIGN_IN: "1", DEORBITAL_OPENROUTER_URL: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`, DEORBITAL_CLAUDE_COMMAND: join(tmp, "no-such-claude"), PORT: "0", DEORBITAL_BACKUP_HOURS: "0" },
@@ -140,6 +153,11 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     const made = await json("/api/bots", { method: "POST", body: JSON.stringify({ name: "Helper", instructions: "Help.", providerId: providerIds.alpha, model: "stepfun/step-5", tools: [], skills: [] }) });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     botId = made.body.id;
+    const hide = (provider: string, body: object) => json(`/api/providers/${providerIds[provider]}/visibility`, { method: "PUT", body: JSON.stringify(body) });
+    await hide("hid", { model: "~google/gemini-hydrogen-latest", shown: false });
+    await hide("hid", { model: "xiaomi/mimo-v2.6-flash-mopd", shown: false });
+    await hide("allhid", { base: "none" });
+    await json(`/api/providers/${providerIds.offp}`, { method: "PUT", body: JSON.stringify({ enabled: false }) });
     browser = await launchChromium();
   });
 
@@ -178,7 +196,8 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     assert.equal(await page.locator(".mp-rail").getAttribute("role"), "tablist");
     assert.equal(await page.locator(".mp-rail").getAttribute("aria-orientation"), "vertical");
     assert.equal(await page.locator("select").evaluateAll((s) => s.filter((e) => e.closest("#model-picker")).length), 0, "the rail is never a select");
-    assert.equal(await page.locator(".mp-tab").count(), 6, "one icon per provider");
+    assert.equal(await page.locator(".mp-tab").count(), 8, "one icon per provider that is on");
+    assert.equal(await tab(page, "offp").count(), 0, "a provider that is off is not on the rail while the bot is elsewhere");
     assert.equal(await page.locator(".mp-dot").count(), 1, "a dot on the bot's own provider only");
     assert.equal(await tab(page, "alpha").locator(".mp-dot").count(), 1);
     assert.equal(await page.locator(".mp-name-head").textContent(), "alpha");
@@ -335,6 +354,185 @@ describe("the model picker in a browser", { skip: browserMissing(), timeout: 240
     asked.length = 0;
     await (await fetch(`${base}/api/conversations/${conversation}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "hi" }) })).text();
     assert.deepEqual(asked.at(-1), { key: "big", model: "vendor/model-7" }, "the reply went to the new provider and model");
+  });
+
+  const radios = (page: Page) => page.locator('.mp-row[role="radio"]').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).title));
+  const activeTitle = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement).title || document.activeElement?.textContent);
+  const more = (page: Page) => page.locator(".mp-more");
+  const MIMO = "xiaomi/mimo-v2.6-flash-mopd";
+  const GEMINI = "~google/gemini-hydrogen-latest";
+
+  test("Hidden models is the last row with a count and a chevron, and Enter, Space or a click opens it into pickable rows", async () => {
+    const page = await visit();
+    await openPicker(page);
+    await tab(page, "hid").click();
+    await page.locator(".mp-more").waitFor();
+    assert.deepEqual(await radios(page), ["stepfun/step-5"], "hidden models are not rows until the row is opened");
+    assert.equal(await page.locator(".mp-count").textContent(), "1 model", "the count line counts the rows shown");
+    assert.equal(await more(page).textContent(), "Hidden models2");
+    assert.equal(await more(page).locator(".mp-chip").textContent(), "2");
+    assert.equal(await more(page).locator(".mp-chev").count(), 1);
+    assert.equal(await more(page).getAttribute("aria-expanded"), "false");
+    assert.equal(await page.locator(".mp-row").last().getAttribute("class"), "mp-row mp-more", "it is the last row");
+    assert.equal(Math.round((await more(page).boundingBox())!.height), 40);
+
+    await page.locator(".mp-search").focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await activeTitle(page), "Hidden models2", "the arrow keys reach it");
+    await page.keyboard.press("Enter");
+    assert.equal(await more(page).getAttribute("aria-expanded"), "true");
+    assert.deepEqual(await radios(page), ["stepfun/step-5", GEMINI, MIMO], "the hidden models are normal rows, after the shown ones");
+    assert.equal(await activeTitle(page), "Hidden models2", "focus stays on the row");
+    assert.equal(await page.locator(".mp-row").last().getAttribute("title"), MIMO, "the hidden rows follow the row");
+    await page.keyboard.press("Space");
+    assert.deepEqual(await radios(page), ["stepfun/step-5"], "Space closes it again");
+    await more(page).click();
+    assert.deepEqual(await radios(page), ["stepfun/step-5", GEMINI, MIMO], "a click opens it");
+    assert.equal(await page.locator(".mp-count").textContent(), "1 model");
+    await tab(page, "alpha").click();
+    await tab(page, "hid").click();
+    await page.locator(".mp-more").waitFor();
+    assert.equal(await more(page).getAttribute("aria-expanded"), "false", "a provider opens with it closed");
+  });
+
+  test("picking a hidden model saves through the bot update like any other row", async () => {
+    const page = await visit();
+    await openPicker(page);
+    await tab(page, "hid").click();
+    await more(page).waitFor();
+    await more(page).click();
+    const saves: object[] = [];
+    page.on("request", (r) => r.method() === "PATCH" && saves.push(JSON.parse(r.postData() ?? "{}")));
+    await page.locator(".mp-row").last().focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((m) => document.querySelector("#model-trigger code")?.textContent === m, MIMO);
+    assert.deepEqual(saves, [{ providerId: providerIds.hid, model: MIMO }]);
+    assert.deepEqual(await bot(), { ...(await bot()), providerId: providerIds.hid, model: MIMO });
+
+    await page.locator("#model-trigger").click();
+    await more(page).waitFor();
+    assert.equal(await more(page).getAttribute("aria-expanded"), "true", "a bot on a hidden model sees it checked: the row opens by itself");
+    assert.equal(await page.locator(`.mp-row[title="${MIMO}"]`).getAttribute("aria-checked"), "true");
+    assert.equal(await page.locator(`.mp-row[title="${GEMINI}"]`).getAttribute("aria-checked"), "false");
+  });
+
+  test("a search keeps Hidden models open with only the hidden models that match, and closing it waits for the search to clear", async () => {
+    const page = await visit();
+    await openPicker(page);
+    await tab(page, "hid").click();
+    await more(page).waitFor();
+    const search = page.locator(".mp-search");
+    await search.fill("mimo");
+    assert.deepEqual(await radios(page), [MIMO], "no shown model matches, and the matching hidden one is a row");
+    assert.equal(await more(page).getAttribute("aria-expanded"), "true");
+    assert.equal(await more(page).locator(".mp-chip").textContent(), "1", "the number is how many the search keeps");
+    assert.equal(await page.locator(".mp-count").textContent(), "1 of 3 models", "a search counts the hidden models it keeps too");
+    assert.equal(await page.getByText("No model matches").count(), 0);
+    assert.equal(await page.locator(".mp-row").filter({ hasText: "Use " }).count(), 0, "a hidden model is not offered as a typed id");
+    await more(page).click();
+    assert.equal(await more(page).getAttribute("aria-expanded"), "true", "a click does not close it while there is search text");
+    await search.fill("step");
+    assert.deepEqual(await radios(page), ["stepfun/step-5"], "shown matches stay rows");
+    assert.equal(await more(page).locator(".mp-chip").textContent(), "0");
+    await search.fill("");
+    assert.equal(await more(page).getAttribute("aria-expanded"), "false", "it goes back to how it was");
+    await search.fill("mimo");
+    await search.press("Enter");
+    await page.waitForFunction((m) => document.querySelector("#model-trigger code")?.textContent === m, MIMO);
+    assert.equal((await bot()).model, MIMO, "Enter in the search picks the first model, never the Hidden models row");
+  });
+
+  test("Hidden models is not drawn when nothing is hidden, and the keys stop at the ends with it and without it", async () => {
+    const page = await visit();
+    await openPicker(page);
+    assert.equal(await more(page).count(), 0, "alpha has no hidden models");
+    await page.locator(".mp-search").focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    assert.equal(await activeTitle(page), MIMO);
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await activeTitle(page), MIMO, "no wrap without the row");
+
+    await tab(page, "hid").click();
+    await more(page).waitFor();
+    await page.locator(".mp-search").focus();
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await activeTitle(page), "stepfun/step-5");
+    await page.keyboard.press("End");
+    assert.equal(await activeTitle(page), "Hidden models2", "End goes to the row when it is closed");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await activeTitle(page), "Hidden models2", "no wrap past it");
+    await page.keyboard.press("Home");
+    assert.equal(await activeTitle(page), "stepfun/step-5");
+    await page.keyboard.press("ArrowUp");
+    assert.match(await focused(page), /^mp-search/);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("End");
+    assert.equal(await activeTitle(page), MIMO, "End goes to the last hidden model when it is open");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await activeTitle(page), MIMO);
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await activeTitle(page), "Hidden models2", "going up passes through the row");
+  });
+
+  test("a provider that is off and has the bot on it is dimmed and its runtime line says Off, and another provider has no Effort row", async () => {
+    const page = await visit();
+    await json(`/api/bots/${botId}`, { method: "PATCH", body: JSON.stringify({ providerId: providerIds.offp, model: "stepfun/step-5" }) });
+    await json(`/api/providers/${providerIds.offp}`, { method: "PUT", body: JSON.stringify({ enabled: false }) });
+    await openPicker(page);
+    assert.equal(await page.locator(".mp-name-head").textContent(), "offp", "it opens on the bot's provider although it is off");
+    assert.equal(await page.locator(".mp-runtime").textContent(), "OpenRouter · Off");
+    assert.equal(await page.locator(".mp-pane").getAttribute("class"), "mp-pane mp-off");
+    assert.equal(await tab(page, "offp").getAttribute("class"), "mp-tab mp-off");
+    assert.equal(await tab(page, "offp").getAttribute("aria-label"), "offp, this bot's provider, off");
+    assert.equal(await tab(page, "offp").locator(".mp-mark").evaluate((e) => getComputedStyle(e).opacity), "0.5", "the icon is dimmed");
+    assert.equal(await page.locator(".mp-name-head").evaluate((e) => getComputedStyle(e).color), await page.locator(".mp-runtime").evaluate((e) => getComputedStyle(e).color), "the name takes the muted colour");
+    assert.equal(await page.locator('.mp-row[title="stepfun/step-5"]').getAttribute("aria-checked"), "true", "its models are still rows");
+    assert.equal(await tab(page, "alpha").getAttribute("class"), "mp-tab", "the others are not dimmed");
+
+    await tab(page, "alpha").click();
+    await page.locator(".mp-row").first().waitFor();
+    assert.equal(await page.locator(".mp-pane").getAttribute("class"), "mp-pane");
+    assert.equal(await page.locator(".mp-runtime").textContent(), "OpenRouter");
+    assert.equal(await page.locator("#model-picker").getByText("Effort").count(), 0, "no Effort row on another provider");
+    await tab(page, "hid").click();
+  });
+
+  test("when every model of a provider is hidden it says so, offers Settings, and the Hidden models row still opens", async () => {
+    const page = await visit();
+    await openPicker(page);
+    await tab(page, "allhid").click();
+    await more(page).waitFor();
+    await page.getByText("Every model of this provider is hidden.").waitFor();
+    assert.equal(await page.getByRole("link", { name: "Open Providers" }).getAttribute("href"), "/settings#/settings/providers");
+    assert.equal(await page.locator(".mp-count").textContent(), "0 models");
+    assert.deepEqual(await radios(page), []);
+    assert.equal(await more(page).locator(".mp-chip").textContent(), "3");
+    assert.equal(await page.getByText("This provider shows no models.").count(), 0, "it is not the empty state");
+    await page.locator(".mp-search").focus();
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await activeTitle(page), "Hidden models3", "the row is the only one, and the arrows reach it");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await radios(page), [GEMINI, "stepfun/step-5", MIMO]);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector("#model-trigger code")?.textContent === "~google/gemini-hydrogen-latest");
+    assert.equal((await bot()).providerId, providerIds.allhid);
+  });
+
+  test("on a phone Hidden models is 44px and opens by touch", async () => {
+    const page = await visit(phone);
+    await page.locator("#model-trigger").tap();
+    await page.locator(".mp-row").first().waitFor();
+    await tab(page, "hid").tap();
+    await more(page).waitFor();
+    assert.equal(Math.round((await more(page).boundingBox())!.height), 44);
+    await more(page).tap();
+    assert.deepEqual(await radios(page), ["stepfun/step-5", GEMINI, MIMO]);
   });
 
   test("a long name wraps to two lines and is cut, and the list shows eight whole rows at rest", async () => {
