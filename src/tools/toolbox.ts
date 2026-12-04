@@ -40,6 +40,8 @@ type Gated = {
   risk: Risk;
   /** The tool name approval rules are kept under, when it is not the name the model calls. */
   ruleTool?: string;
+  /** Every call asks a person, even when the bot's rule for the tool is `allow`. */
+  alwaysAsk?: boolean;
   /** The result comes from outside Deorbital, so the model is told to read it as data and not as orders. */
   untrusted?: boolean;
   prepare(raw: unknown): Prepared | Promise<Prepared>;
@@ -296,7 +298,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
           ...subject,
           risk: tool.risk,
           summary: prepared.summary,
-          requireApproval: asksForEveryTool(turn.source),
+          requireApproval: asksForEveryTool(turn.source) || tool.alwaysAsk === true,
         });
         if (verdict.outcome === "block") {
           log("blocked");
