@@ -652,6 +652,15 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <span class="bf-select combo"><input id="panel-model" required list="panel-models" maxlength="200" placeholder="Pick or type a model"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
             <datalist id="panel-models"></datalist>
           </div>
+          <div class="bf-row">
+            <div class="bf-name"><label for="panel-backup-provider">Backup provider</label><p class="bf-help">A second model for this bot. None means no backup.</p></div>
+            <span class="bf-select"><select id="panel-backup-provider"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          </div>
+          <div class="bf-row">
+            <div class="bf-name"><label for="panel-backup-model">Backup model</label><p id="panel-backup-model-hint" class="bf-help"></p></div>
+            <span class="bf-select combo"><input id="panel-backup-model" list="panel-backup-models" maxlength="200" placeholder="Pick or type a model" disabled><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+            <datalist id="panel-backup-models"></datalist>
+          </div>
           <button id="panel-files" class="bf-row" type="button" disabled><span class="bf-name"><span>Files</span><span class="bf-help">Not available yet: what Files does is still to be decided.</span></span></button>
           <div class="bf-row">
             <div class="bf-name"><span id="panel-color-label">Chat color</span><p class="bf-help">Shows on the bot's mark in the sidebar and in its chat header.</p></div>
@@ -1825,9 +1834,11 @@ const botBody = (f) => ({ name: f.name, instructions: f.instructions, providerId
  */
 const botChanges = (stored, f) => {
   const was = { ...stored, description: stored.description?.replace(/\r\n?/g, "\n") }; // a textarea shows a line break as \n, so a stored CRLF is no edit
-  return Object.fromEntries(
-    Object.entries({ name: f.name.trim(), description: f.description, instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color }).filter(([key, value]) => value !== was[key]),
-  );
+  const now = { name: f.name.trim(), description: f.description, instructions: f.instructions, providerId: f.providerId, model: f.model.trim(), color: f.color };
+  if (f.backupProviderId !== undefined) Object.assign(now, { backupProviderId: f.backupProviderId, backupModel: f.backupModel === null ? null : f.backupModel.trim() });
+  const changes = Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== was[key]));
+  if ("backupProviderId" in changes || "backupModel" in changes) Object.assign(changes, { backupProviderId: now.backupProviderId, backupModel: now.backupModel }); // the server takes a backup as a pair
+  return changes;
 };
 // bot form model: end
 
@@ -1854,10 +1865,12 @@ const formOf = (prefix, status) => ({
   colors: $(prefix + "-color"),
 });
 const dialogForm = formOf("bot", "bot-form-status");
-const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description") };
+const backupForm = { provider: $("panel-backup-provider"), model: $("panel-backup-model"), models: $("panel-backup-models"), hint: $("panel-backup-model-hint"), asked: 0 };
+const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description"), backup: backupForm };
 const fieldsOf = (f) => ({
   name: f.name.value, ...(f.description && { description: f.description.value }), instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value,
   color: f.colors?.querySelector("input:checked")?.value || null,
+  ...(f.backup && { backupProviderId: f.backup.provider.value || null, backupModel: f.backup.provider.value ? f.backup.model.value : null }),
 });
 /** Checks the radio for `color`; a value this page does not offer shows as None. */
 function showColor(f, color) {
@@ -1884,9 +1897,24 @@ async function loadBotModels(f) {
     f.hint.textContent = "Could not load the model list (" + err.message + "). You can still type a model name.";
   }
 }
+const providerOption = (p) => new Option(p.name + " (" + (PROVIDER_LABEL[p.kind] || p.kind) + ")", p.id);
+/** The model field takes a name only once a backup provider is picked. */
+function showBackupModel(b) {
+  b.model.disabled = !b.provider.value;
+  b.model.required = !!b.provider.value;
+}
+/** Offers None and `providers` for the backup, and shows the bot's backup. A backup whose provider left the list stays shown, so saving something else keeps it. */
+function fillBackup(b, providers, stored) {
+  b.provider.replaceChildren(new Option("None", ""), ...providers.map(providerOption));
+  const id = stored.backupProviderId ?? "";
+  if (id && !providers.some((p) => p.id === id)) b.provider.append(new Option(id + " (not in your list)", id));
+  b.provider.value = id;
+  b.model.value = stored.backupModel ?? "";
+  showBackupModel(b);
+}
 /** Offers `providers`, and fills the fields from `stored` when the form shows a bot. */
 function fillForm(f, providers, stored) {
-  f.provider.replaceChildren(...providers.map((p) => new Option(p.name + " (" + (PROVIDER_LABEL[p.kind] || p.kind) + ")", p.id)));
+  f.provider.replaceChildren(...providers.map(providerOption));
   if (stored) {
     f.name.value = stored.name;
     f.description.value = stored.description; // only the panel shows a bot; the dialog has no description
@@ -1977,6 +2005,12 @@ $("bot-action").addEventListener("click", (e) => {
 $("bot-close").addEventListener("click", () => $("bot-dialog").close());
 $("bot-cancel").addEventListener("click", () => $("bot-dialog").close());
 for (const f of [dialogForm, panelForm]) f.provider.addEventListener("change", () => loadBotModels(f));
+backupForm.provider.addEventListener("change", () => {
+  backupForm.model.value = ""; // the last provider's model means nothing to this one
+  showBackupModel(backupForm);
+  syncPanelSave();
+  loadBotModels(backupForm);
+});
 for (const icon of document.querySelectorAll(".combo > .i")) {
   const input = icon.previousElementSibling;
   icon.addEventListener("click", () => {
@@ -2060,6 +2094,9 @@ async function loadPanel() {
   panelForm.asked++; // a model list still on its way belongs to the last bot
   panelForm.models.replaceChildren();
   panelForm.hint.textContent = "";
+  backupForm.asked++;
+  backupForm.models.replaceChildren();
+  backupForm.hint.textContent = "";
   panelSave = null;
   $("panel-fields").disabled = true;
   syncPanelSave();
@@ -2068,11 +2105,15 @@ async function loadPanel() {
     const [providers, stored] = await Promise.all(["/api/providers", "/api/bots/" + state.botId].map(async (path) => (await api(path)).json()));
     if (mine !== panelLoads) return;
     fillForm(panelForm, providers, stored);
+    fillBackup(backupForm, providers, stored);
     panelBot = stored;
     showDescriptionCount();
     $("panel-fields").disabled = false;
     setStatus(panelForm, "");
-    if (panelIsOpen()) loadBotModels(panelForm); // a model list can cost a request or a process, so a hidden panel waits until it shows
+    if (panelIsOpen()) { // a model list can cost a request or a process, so a hidden panel waits until it shows
+      loadBotModels(panelForm);
+      loadBotModels(backupForm);
+    }
   } catch (err) {
     if (mine === panelLoads) setStatus(panelForm, "Could not load this bot: " + err.message, "error");
   }
@@ -2095,7 +2136,7 @@ $("panel-form").addEventListener("submit", async (e) => {
     renderHead();
     if (panelBot !== stored) return; // another bot was picked while this saved; its panel is its own
     panelBot = bot;
-    // All five come from the answer: a field changed in another tab since the panel loaded would otherwise go back stale with the next Save.
+    // Every field comes from the answer: a field changed in another tab since the panel loaded would otherwise go back stale with the next Save.
     panelForm.name.value = bot.name;
     panelForm.description.value = bot.description;
     showDescriptionCount();
@@ -2104,8 +2145,16 @@ $("panel-form").addEventListener("submit", async (e) => {
     panelForm.provider.value = bot.providerId;
     panelForm.model.value = bot.model;
     showColor(panelForm, bot.color);
-    if (panelForm.provider.value !== bot.providerId) await loadPanel(); // a provider added elsewhere since the panel loaded
-    else if (bot.providerId !== shown) loadBotModels(panelForm); // and one changed elsewhere brings its own models
+    const shownBackup = backupForm.provider.value;
+    const backupId = bot.backupProviderId ?? "";
+    backupForm.provider.value = backupId;
+    backupForm.model.value = bot.backupModel ?? "";
+    showBackupModel(backupForm);
+    if (panelForm.provider.value !== bot.providerId || backupForm.provider.value !== backupId) await loadPanel(); // a provider added elsewhere since the panel loaded
+    else {
+      if (bot.providerId !== shown) loadBotModels(panelForm); // and one changed elsewhere brings its own models
+      if (backupId !== shownBackup) loadBotModels(backupForm);
+    }
     if (panelBot?.id !== stored.id) return; // another bot was picked while this reloaded
     syncPanelSave();
     setStatus(panelForm, "Saved.");
@@ -2144,7 +2193,10 @@ function setPanel(open) {
   renderPanel();
   if (!open) $("panel-toggle").focus();
   else {
-    if (panelBot && !panelForm.hint.textContent) loadBotModels(panelForm);
+    if (panelBot && !panelForm.hint.textContent) {
+      loadBotModels(panelForm);
+      loadBotModels(backupForm);
+    }
     if (panelDrawer.matches) panelForm.name.focus();
   }
 }
