@@ -171,7 +171,7 @@ async function decideNext(db: Db, decision: "approved" | "denied") {
 
 const parse = (s: string) => JSON.parse(s) as { ok: boolean; reason?: string; message?: string; [k: string]: unknown };
 
-test("every bot is offered every tool but the computer, whatever it stored, and nothing else is callable", async () => {
+test("every bot is offered every tool, whatever it stored, and nothing else is callable", async () => {
   const { toolbox, bot } = toolboxFor(["workspace_files"]);
   const set = toolbox.forBot(LOCAL_OWNER, bot, undefined, { source: "chat" })!;
   // No handoffs, memories or MCP servers are wired here, so delegate, memory and MCP tools are not offered.
@@ -300,7 +300,7 @@ async function app(openRouterBase: string, tools: ToolName[], http: { allowPriva
   const chat = createChat(db, bots, providers, toolbox);
   const settings = createSettingsApi({ vault, bots, providers });
   const base = await listen(
-    createWebServer({ owner: LOCAL_OWNER, auth: noSignIn(db), bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }), search: createSearch(db), memories: createMemoriesApi({ memories: createMemories(db), bots }), aboutMe: createAboutMe(db), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
+    createWebServer({ owner: LOCAL_OWNER, auth: noSignIn(db), bots, chat, settings, schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }), approvals: createApprovalsApi({ db, bots }), search: createSearch(db), memories: createMemoriesApi({ memories: createMemories(db), bots }), aboutMe: createAboutMe(db), assets: { "/": { type: "text/html", body: CHAT_PAGE } }, allowedHosts: ["127.0.0.1"] }),
   );
   return { db, bot, chat, base };
 }

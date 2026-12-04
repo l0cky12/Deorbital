@@ -107,7 +107,7 @@ async function serve(owner: OwnerId, settings = createSettingsApi(stack)): Promi
     settings,
     models: createModelsApi({ vault: stack.vault, providers: stack.providers, prefs: createModelPrefs(stack.db) }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },
@@ -318,7 +318,7 @@ test("a bot is created with its own workspace folder, and read back in full or a
   const made = await api(base, "POST", "/api/bots", { name: " Coder ", instructions: "Be careful.", providerId: provider.id, model: "sonnet", tools: ["workspace_files", "web_search", "web_search"] });
 
   assert.equal(made.status, 201);
-  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "computer", "createdAt", "description", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
+  assert.deepEqual(Object.keys(made.json).sort(), ["backupModel", "backupProviderId", "color", "createdAt", "description", "id", "instructions", "model", "name", "providerId", "skills", "tools", "workspacePath"]);
   assert.deepEqual([made.json.name, made.json.instructions, made.json.model, made.json.tools], ["Coder", "Be careful.", "sonnet", ["web_search", "workspace_files"]]);
   assert.equal(made.json.workspacePath, join(tmp, "workspaces", made.json.id));
   assert.ok(statSync(made.json.workspacePath).isDirectory());
@@ -694,7 +694,7 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
     search: createSearch(stack.db),
     settings: createSettingsApi(stack),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     aboutMe: createAboutMe(stack.db),
     assets: loadAssets(),

@@ -85,7 +85,7 @@ function setup(tools: ToolName[] = ["memory"], openRouterBase = "http://127.0.0.
   return { db, vault, bots, mk, memories, toolbox, chat, providers };
 }
 
-/** What every bot is offered here: every tool but the computer, less delegate and MCP, which this file wires no handoffs or servers for. */
+/** What every bot is offered here: every tool, less delegate and MCP, which this file wires no handoffs or servers for. */
 const EVERY_TOOL = ["web_search", "web_browse", "http_request", "workspace_files", "ask_user", "memory"];
 
 test("memories are per bot, searchable, newest first, and capped per entry and per bot", () => {
@@ -238,7 +238,7 @@ test("end to end over HTTP: the bot remembers in one chat, the owner edits and f
       chat: s.chat,
       settings,
       schedules: createSchedulesApi({ scheduler: createScheduler(s.db, createQueue(s.db), s.bots) }),
-      approvals: createApprovalsApi({ db: s.db, bots: s.bots, key: Buffer.alloc(32) }),
+      approvals: createApprovalsApi({ db: s.db, bots: s.bots }),
       memories: createMemoriesApi({ memories: s.memories, bots: s.bots }),
       search: createSearch(s.db),
       aboutMe: createAboutMe(s.db),

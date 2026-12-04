@@ -1,8 +1,0 @@
-[
-  { "run": "runA", "inputTokens": 25159, "outputTokens": 932, "costUsd": 0.0029123410000000006, "at": "2026-12-03T00:09:09.713Z" },
-  { "run": "runB1", "inputTokens": 3093, "outputTokens": 426, "costUsd": 0.000302773, "at": "2026-12-03T00:10:02.127Z" },
-  { "run": "runB2", "inputTokens": 5548, "outputTokens": 181, "costUsd": 0.00028334, "at": "2026-12-03T00:10:18.184Z" },
-  { "run": "runC", "inputTokens": 16654, "outputTokens": 1382, "costUsd": 0.0015760849999999999, "at": "2026-12-03T00:10:48.827Z" },
-  { "run": "runD", "inputTokens": 181955, "outputTokens": 1891, "costUsd": 0.011614439999999997, "at": "2026-12-03T00:12:27.480Z" },
-  { "run": "runE", "inputTokens": 16109, "outputTokens": 1008, "costUsd": 0.0011563349999999999, "at": "2026-12-03T00:13:46.296Z" }
-]

@@ -392,9 +392,6 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.notifications(owner));
     } else if ((m = at("GET", `/api/bots/${ID}/activity`))) {
       json(res, 200, approvals.activity(owner, m[1] as BotId, url.searchParams));
-    } else if ((m = at("GET", "/api/screenshots/([0-9]+)"))) {
-      const shot = approvals.screenshot(owner, Number(m[1]));
-      res.writeHead(200, { "Content-Type": shot.mime, "Content-Length": shot.data.length, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }).end(shot.data);
     } else if ((m = at("GET", `/api/bots/${ID}/rules`))) {
       json(res, 200, approvals.rules(owner, m[1] as BotId));
     } else if ((m = at("PUT", `/api/bots/${ID}/rules/([a-z_]+)`))) {

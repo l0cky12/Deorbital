@@ -228,7 +228,6 @@ test("#299 done means: an OpenRouter bot with no stored tools or skills searches
 
   const offered = seen[0]!.tools!.map((t) => t.function.name);
   assert.ok(offered.includes("web_search") && offered.includes("use_skill"), `offered: ${offered.join(", ")}`);
-  assert.ok(!offered.includes("computer"), "the computer tool stays off");
   assert.equal(assistant.content, "Answer in the form TIDE:<title>. | High tide 06:12");
   assert.deepEqual(listActivity(db, { ownerId: LOCAL_OWNER, botId: bot.id }).map((e) => [e.action, (e.detail as { outcome: string }).outcome]).reverse(), [["web_search", "ran"], ["use_skill", "ran"]]);
 });

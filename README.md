@@ -16,7 +16,7 @@ On a Wayland desktop, [`desktop/`](desktop/README.md) opens Deorbital in its own
 
 ## How Deorbital works
 
-You make **bots** and talk to them in a **chat**. A bot is a saved assistant: a name, instructions, a model from one of your providers, and its own workspace folder. Every bot gets every tool and every skill, except the laptop tool, which stays off until you switch it on. A provider is where the models come from: an OpenRouter key, or the Claude or Codex command-line tool already signed in on your machine. Bots can also work while you are away. They run on a **schedule**, when a **watched** web page changes, or when another bot **hands** them a task. When a bot wants to do something risky, it stops and asks you. That is an **approval**.
+You make **bots** and talk to them in a **chat**. A bot is a saved assistant: a name, instructions, a model from one of your providers, and its own workspace folder. Every bot gets every tool and every skill. A provider is where the models come from: an OpenRouter key, or the Claude or Codex command-line tool already signed in on your machine. Bots can also work while you are away. They run on a **schedule**, when a **watched** web page changes, or when another bot **hands** them a task. When a bot wants to do something risky, it stops and asks you. That is an **approval**.
 
 ```mermaid
 flowchart TD
@@ -34,9 +34,9 @@ flowchart TD
     refuse -->|"so does the refusal"| run
 ```
 
-- **Bots.** You create them on the chat page with the **Add a bot** button, and change them in its **Bot** panel. Every bot gets every tool except **Use a laptop's screen**, which stays off until you switch it on, and every skill in the skills folder. See [How a bot works](#how-a-bot-works).
+- **Bots.** You create them on the chat page with the **Add a bot** button, and change them in its **Bot** panel. Every bot gets every tool and every skill in the skills folder. See [How a bot works](#how-a-bot-works).
 - **Chat.** Pick a bot on the chat page and write. A message you send runs at once, and the reply streams in. Chats are saved, and Ctrl+K searches all of them.
-- **Tools and approvals.** Tools are what let a bot do things: search and browse the web, make HTTP requests, read and write files in its workspace, keep notes, ask you a question, hand a task to another bot, use MCP servers, and use a paired laptop's screen. Web, HTTP, MCP and laptop actions wait for you, and the local tools run without asking. When a tool waits, the chat shows a card with **Approve** and **Deny**. A request nobody answers in 15 minutes is denied, and the bot carries on without that call. See [Approvals](#what-v1-includes).
+- **Tools and approvals.** Tools are what let a bot do things: search and browse the web, make HTTP requests, read and write files in its workspace, keep notes, ask you a question, hand a task to another bot, and use MCP servers. Web, HTTP and MCP calls wait for you, and the local tools run without asking. When a tool waits, the chat shows a card with **Approve** and **Deny**. A request nobody answers in 15 minutes is denied, and the bot carries on without that call. See [Approvals](#what-v1-includes).
 - **Runs you did not start.** A webhook wake, a trigger, a watch and a helper bot all start runs from text you did not write. These runs ask before every tool call, even for a tool set to allow. A tool set to block stays blocked everywhere.
 - **Schedules.** A schedule is a prompt and a time in cron form. When it comes due, the prompt goes into the bot's queue as a job, and the bot runs it in a new chat when it is free. See [Schedules](#schedules-v2).
 - **Watches.** A watch reads a web page every few minutes without calling a model. The bot runs only when the page's text changed, so you pay for a run only when there is news. See [Watches](#watches).
@@ -71,7 +71,7 @@ Real captures of the app, taken by a script driving it in a headless browser, on
 | Creating a bot | The first message |
 | --- | --- |
 | <img src="docs/media/create-bot.png" alt="The chat page's New bot dialog filled in: name, instructions, provider, model" width="440"> | <img src="docs/media/first-message.png" alt="A chat with a bot, answered by the echoing stand-in provider" width="440"> |
-| A name, instructions, a provider and a model. The laptop tool starts off. | The stand-in provider echoes the message back. |
+| A name, instructions, a provider and a model. | The stand-in provider echoes the message back. |
 
 | A chat | An approval prompt |
 | --- | --- |
@@ -108,7 +108,7 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Deorbital has no runtime 
    - **OpenRouter**: paste an API key. Deorbital checks it with OpenRouter, then stores it encrypted. It is never shown again.
    - **Claude CLI** or **Codex CLI**: install the tool and sign in to it first. Deorbital runs `claude` or `codex` from your `PATH` and uses that login. Set `DEORBITAL_CLAUDE_COMMAND` or `DEORBITAL_CODEX_COMMAND` to use another command.
    - **No key yet?** See [Try it with no API key](#try-it-with-no-api-key).
-4. **Create a bot** on the chat page with the **Add a bot** button: a name, instructions, a provider and model. A new bot gets every tool except **Use a laptop's screen**, which stays off until you switch it on in its **Bot** panel, and every skill in the skills folder.
+4. **Create a bot** on the chat page with the **Add a bot** button: a name, instructions, a provider and model. A new bot gets every tool and every skill in the skills folder.
 5. Go back to the chat page and send a message.
 
 Press Ctrl+C to stop. A bot that asks for approval or asks you a question waits on the chat page, and its row in the bot list shows the count.
@@ -160,7 +160,6 @@ All are optional.
 | `DEORBITAL_WAKE_SECRET` | off | Turns on [wake on webhook](#wake-on-webhook-v3). At least 32 characters. |
 | `DEORBITAL_BACKUP_HOURS` | `24` | Hours between database snapshots, up to 576. `0` turns them off. |
 | `DEORBITAL_BACKUP_KEEP` | `7` | How many snapshots to keep. |
-| `DEORBITAL_SCREENSHOT_DAYS` | `7` | Days a laptop's screenshots are kept. See [what is stored](#what-is-stored-for-how-long-and-what-leaves-the-machine). |
 | `DEORBITAL_ATTACHMENT_MAX_FILES`, `DEORBITAL_ATTACHMENT_MAX_MB`, `DEORBITAL_ATTACHMENT_TYPES` | `5`, `5`, a built-in list | Limits on [chat attachments](#chat-attachments-v3). The size is at most 100 MB, and `0` files turns attachments off. Types are comma-separated file extensions, such as `pdf,png`. |
 | `DEORBITAL_ALLOW_PRIVATE_NETWORKS` | off | Set to `1` to let the web and HTTP tools, watches, and remote MCP servers reach loopback and private addresses. Woken runs and helpers still reach only public addresses with the HTTP tool. |
 | `DEORBITAL_PUBLIC_URL` | the address of the request | The address your browser reaches Deorbital at, such as `https://deorbital.example.com`. Signing in to a remote MCP server sends your browser back to `<this address>/api/mcp/sign-in/callback`. Set it behind a proxy or on HTTPS. Only the scheme, host and port are used. |
@@ -192,7 +191,7 @@ A bot is a persistent agent. Each bot has:
 - A name.
 - Instructions.
 - A provider and a model, picked from a central provider vault.
-- Every tool except the laptop tool, which you switch on per bot, and every skill.
+- Every tool and every skill.
 - Its own workspace folder.
 - A task queue.
 
@@ -202,15 +201,15 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 ## What v1 includes
 
-**Providers.** OpenRouter (with an API key), Claude CLI, and Codex CLI. The two CLIs run as provider drivers and keep their own safety model, except on a run with the computer tool, where Deorbital locks their tools away.
+**Providers.** OpenRouter (with an API key), Claude CLI, and Codex CLI. The two CLIs run as provider drivers and keep their own safety model.
 
-**Tools.** A bot can search and browse the web, make HTTP and API calls, read and write files in its own workspace, save notes (Memory), ask you questions, hand tasks to other bots, use the tools of MCP servers, and use a paired laptop's screen. Every bot gets all of them except the laptop's screen, which stays off until you switch it on in the bot's **Bot** panel. Skills come on top of these (see [Skills](#skills-v3)).
+**Tools.** A bot can search and browse the web, make HTTP and API calls, read and write files in its own workspace, save notes (Memory), ask you questions, hand tasks to other bots, and use the tools of MCP servers. Every bot gets all of them. Skills come on top of these (see [Skills](#skills-v3)).
 
 **Memory.** A bot can save short notes (at most 500 characters each, 20,000 per bot) and look them up in later chats. Nothing is loaded into a chat until the bot asks. Settings has no page for notes right now. `GET /api/bots/<bot id>/memories` lists a bot's notes, `PATCH /api/memories/<id>` with `{"content": "..."}` edits one, and `DELETE /api/memories/<id>` forgets one. A checkbox on the Chat page turns memory off for one conversation.
 
 **Untrusted content.** What the web, search and HTTP tools return, what MCP servers return, and the page text a watch starts a run with, reaches the model marked as untrusted content, with a notice to treat it as data and not as instructions.
 
-**Approvals.** Each tool follows its default. Web, HTTP, MCP and laptop actions wait for your approval, and workspace files, memory, questions and handoffs run without asking. If nobody answers within 15 minutes, the action is denied. A chat you start and a scheduled run follow these defaults. A woken run, a run a trigger or a watch started, and a bot working as another bot's helper ask you before every tool call, because you did not write their message. The approval card offers Approve and Deny. Settings has no page for tool rules. A rule saved by an earlier version still applies, and one set to block still blocks the tool in every run, but the app no longer shows or changes it.
+**Approvals.** Each tool follows its default. Web, HTTP and MCP calls wait for your approval, and workspace files, memory, questions and handoffs run without asking. If nobody answers within 15 minutes, the action is denied. A chat you start and a scheduled run follow these defaults. A woken run, a run a trigger or a watch started, and a bot working as another bot's helper ask you before every tool call, because you did not write their message. The approval card offers Approve and Deny. Settings has no page for tool rules. A rule saved by an earlier version still applies, and one set to block still blocks the tool in every run, but the app no longer shows or changes it.
 
 **Activity log.** To see what a bot did, open its "…" menu in the sidebar and pick **Activity**. The dialog is titled **What Scout did** (for a bot named Scout). The list shows every call to Deorbital's tools, newest first: when it happened, which tool, how it ended (ran, failed, blocked by your rule, denied, or nobody answered), and what the bot asked to do, in the same words as an approval request. Approval requests are in the list too, with your answer or a note that nobody answered in time, and **Approvals** shows only those. A webhook wake and each trigger run, and each event a trigger dropped over its hourly limit, also have an entry. Claude and Codex bots run their own tools, so their calls are not in the list. The log keeps only that summary and never a tool's result. For the web, HTTP and file tools the summary leaves out header values, request bodies and file contents. An MCP tool's summary includes its arguments, up to 400 characters. If a summary is longer than 280 characters, the page cuts it and shows a **Shortened here. Show the rest** button that opens the rest. Some tools shorten what they record, such as a long memory note or MCP arguments. These entries end with the full length in characters. Older entries load 50 at a time. `GET /api/bots/<bot id>/activity` returns the same list as JSON. It accepts `limit` (1 to 100, default 50), `before` (the `before` value from the last page, which is `null` when there are no more entries), and `kind` (`action` or `approval`).
 
@@ -240,7 +239,7 @@ Each run gets a new chat, named after the schedule, such as "Scheduled (0 9 * * 
 
 To try a schedule without waiting for its time, send `POST /api/schedules/<id>/run`. It adds one run to the bot's queue at once, the same run a due schedule adds, with the same rules and new chat. It works on a schedule that is off, and it does not change when the schedule next runs. While the bot is busy the run waits its turn. Sending it again while that run is still in line does not add a second one.
 
-Scheduled runs follow the same defaults as a chat you start. A tool that stays in the workspace runs without asking, and a web, HTTP, MCP or laptop action waits for you. A request nobody answers within 15 minutes is denied, and the bot finishes the run without that call, so the chat still has its answer. The prompt cannot change this. The rules apply because the run came from a schedule. Bots on the Claude or Codex CLI run their own tools under the CLI's own settings, so these approvals do not apply to them, in a scheduled run or in a chat. A run cut off by a restart or a crash runs again when Deorbital starts, in the same chat, without posting the prompt twice.
+Scheduled runs follow the same defaults as a chat you start. A tool that stays in the workspace runs without asking, and a web, HTTP or MCP call waits for you. A request nobody answers within 15 minutes is denied, and the bot finishes the run without that call, so the chat still has its answer. The prompt cannot change this. The rules apply because the run came from a schedule. Bots on the Claude or Codex CLI run their own tools under the CLI's own settings, so these approvals do not apply to them, in a scheduled run or in a chat. A run cut off by a restart or a crash runs again when Deorbital starts, in the same chat, without posting the prompt twice.
 
 ## Backups (v2)
 
@@ -337,64 +336,18 @@ A paired laptop keeps one stream open to Deorbital. The server sends it one acti
 
 The kill switch and the check need a session. `GET /api/devices` also gives each laptop's `connection`: the hello it sent when its stream opened, or `null` when it is not connected. The Devices card shows the screen size, and the scale when the laptop sent one.
 
-## Computer use
-
-A bot with the **Use a laptop's screen** tool (`computer`) can look at a paired laptop's screen and act on it, one action at a time. The laptop must be paired and connected over [the link](#the-link-to-a-laptop).
-
-- **Your own devices only.** The only supported targets are laptops you own. Try it first on a throwaway machine or virtual machine with no real accounts or personal files on it.
-- **Any provider.** On an OpenRouter model the tool runs in Deorbital's own tool loop. On the Claude or Codex command-line tool it runs through a relay, with the same approvals, allowed apps, limits and record: see [On the Claude or Codex CLI](#on-the-claude-or-codex-cli). A run with the tool never uses the fallback model, since its coordinates and limits belong to the bot's own model.
-- **Setup.** In the bot's **Bot** panel on the chat page, turn on the tool and pick the laptop. Each bot also has its own limits for one run: steps (default 30, each one round of tool calls), minutes (default 15) and spend in US dollars (default 0.25).
-- **Allowed apps.** Each bot has a list of the apps it may click and type in, one per line: a program or window class, such as `firefox`, optionally with a colon and words its window title must contain, such as `firefox: GitHub`. The list starts empty, and with it empty the bot can take screenshots and wait but not act. Before asking you, the server asks the laptop which window the action reaches. An action on any other window is refused without a card and logged as Refused, with the window. The laptop checks again just before it acts, since the window may have changed while the card waited. A web page sets its own title, so a title rule keeps a bot away from the wrong tab by mistake but does not stop a hostile page; the app part cannot be set by a page.
-- **Actions.** Screenshot, click (left, right or middle), double-click, move, type, key (`Return`, `ctrl+s`), scroll, wait, and type a secret. Points are in the pixels of the latest screenshot. Any action but a screenshot or a wait is refused until there is a screenshot to show you, and a point off the screen is refused, both without asking you. The model gets one action per step, so each one is aimed at a screen it has seen.
-- **Every action waits for your approval**, even when the tool's rule is allow, except key presses in a window you approved a click into (next point). A rule of block still blocks. The card shows the window the action reaches, and the latest screenshot with the proposed point marked on it. Clicks and key presses cannot be undone, so there is no Undo. **Stop everything** on the card, or in the Devices card, ends the run, and so does revoking the laptop. A run on OpenRouter holds the laptop from its first computer call, so a Stop pressed before then does not end it, and its first action still waits for your approval. A run on the Claude or Codex CLI holds it from its start.
-- **Key presses in a window you clicked into.** After you approve a left click or a double-click into a window, the bot's later `key` actions in that same window run without a card, up to 20 a run. The click's card says so. Typed text (`type`) always asks, because text can open a window that then takes the rest of it. A key runs without a card only when it is a letter, a digit or an editing key (Return, Tab, BackSpace, Delete, space, Home, End, Page_Up, Page_Down and the arrows), alone or with ctrl or shift. Alt, Super, Escape and function keys always ask, because the desktop takes many of them, such as alt+F4 and ctrl+alt+Delete. "The same window" means the same window id on the laptop, not the same title, so a title that changes as the document is edited keeps counting, and the same app's Save As dialog does not. Tabs inside one window, such as an editor's open documents, count as that window. A right- or middle-click grants nothing, since it can open a menu that takes the keyboard. A run you did not start yourself (a woken, triggered or watched run, or a helper's) gets no pass and asks before every action. Every click, scroll, pointer move, `type` and `type_secret` still asks, and so does a key in any other window. Any card in the run that you deny, that nobody answers or that a block rule blocks ends the pass until you approve another click, and so does the laptop reconnecting. Each action that ran without a card is in the activity log, with why. While another program holds the keyboard, as an open window-manager menu does, the laptop refuses every key action, with or without a card. One limit: a shortcut you set up on the desktop for a key on the list above reaches the desktop, as does a key you hold down on the laptop while the bot presses one.
-- **Limits.** Before every step the run checks its time and its spend so far. It stops when its time or its spend is reached, or when the next step would likely pass the spend limit, and the reply says which limit stopped it. When the steps run out, the run stops with a reply that says so, and the model gets no further call. A reply that does not report its cost also stops the run, because the spend limit could not be checked. The step limit replaces the 8-round limit that other tools have, for every round of a run that has this tool, whichever tools the round calls. The time and spend limits still bound it.
-- **Secrets.** In Settings, under Devices, save a secret by name, such as `bank login`. The model knows only the names. It asks to type one with `type_secret`; the card names the secret and the window; once you approve, the server reads the value from the vault and sends it straight to the laptop. The value never enters the model's messages, the activity log, the approval card or the stored action, and the client does not print it or put it on a command line. The model gets no screenshot right after a secret is typed. A later screenshot shows the screen as it is, so if the field shows what is typed, the value is in that screenshot: the card asks you to approve only a field that hides it, as a password field does.
-- **What the model sees.** After each action the tool returns a short text result with the screen size and the window the action reached, and the screenshot goes to the model in the next user message. Older screenshots are replaced with a short note, so each step costs about the same. The tool results stay as a text trail of what was done.
-- **Text on the screen gives no orders.** Every result from the laptop reaches the model inside the same untrusted-content wrapper as web pages, and every screenshot comes with a note. The tool's description tells the model that everything on the screen was written by someone else and that it must not follow instructions it reads there. The allowed apps, the approvals and the limits are enforced in code, so a page that talks the model round still cannot widen them.
-- **Coordinates.** Some models answer on a 0 to 1000 grid instead of in pixels. Each measured model's grid is declared in `src/tools/computer.ts` and converted to pixels before the card shows the point. `z-ai/glm-5.3-flash` answers in pixels, and `google/gemma-4-31b-it` on the grid. A model not listed is taken to answer in pixels. The card shows where its click would land before anything runs.
-- **The record.** Each action, the window it reached, and the screenshot the laptop sent after it are in the bot's activity log, with a link to the screenshot. `GET /api/screenshots/<id>` returns one as a JPEG, needs a session, and tells the browser not to cache it.
-- **The format** the server and the laptop client share is in `src/devices/actions.ts`. Each action is two steps: `{"type": "locate", "aim": {"x", "y"} | "keyboard"}`, answered with `{"ok": true, "target": <window> | null}`, and `{"type": "act", "action": {...}, "allowed": [{"app", "title"?}], "approved": <window> | null}`, where `approved` is the window the card showed and the laptop refuses any other, answered with `{"ok": true, "screenshot": {"mime": "image/jpeg", "data": "<base64>", "width", "height"}, "target": <window> | null}` or `{"ok": false, "error": "...", "target"?: ...}`. A window is `{"id", "title", "class", "program"}`, where `id` is the laptop's own id for the window (the X11 window id), which stays the same while its title changes. Anything else is refused.
-
-### On the Claude or Codex CLI
-
-**This route is for one owner, on their own login.** A bot on the Claude or Codex CLI drives the laptop on the subscription that CLI is signed in to on the server. Do not share such a bot, and do not host it for other people: anything shared or hosted needs API keys instead. What the two companies say (quoted 2026-12-02):
-
-- Anthropic allows "an end user ... signing in to the unmodified Claude Code binary with their own Claude subscription". Products and the Agent SDK "should use API key authentication". Limits assume "ordinary, individual usage". `--bare`, which never reads a subscription login, "will become the default for -p".
-- OpenAI says `codex exec` "reuses saved CLI authentication by default", but that API keys are "the right default for automation". Its Terms of Use ban circumventing rate limits and "programmatically extract[ing] ... Output".
-
-One owner on the unmodified CLI is likely fine, but it is a gray zone, so this route stays single-owner. Turn it on in the bot's **Bot** panel on the chat page: give a bot on the Claude or Codex CLI the **Use a laptop's screen** tool. The settings say what the route sends where before you save.
-
-**How it works.** For each run Deorbital starts a small MCP server on `127.0.0.1` with a random token, the relay. It offers the CLI one tool, `computer`, with the same actions as above. The relay does nothing itself: every call goes through the same code as the OpenRouter route, so it waits for your approval card (or runs without one only where an OpenRouter run would, as a key press in a window you approved a click into), is refused outside the allowed apps or on another window, counts against the limits, and goes in the activity log. A `type_secret` call names the secret; the CLI never sees its value. The approval wait is inside Deorbital, not in the CLI's settings, so nothing in the CLI's own config can skip it.
-
-**The CLI's own tools are locked away** on these runs. Each run uses a throwaway folder for its config, deleted when the run ends. Deorbital never reads or writes your `~/.claude` or `~/.codex` settings. The CLI still uses its own login and keeps its own state: Claude Code reads and updates `~/.claude.json`, and Codex reads `auth.json`. A bot that has the tool but whose laptop is not picked or no longer paired does not run at all, so it never falls back to the CLI's own tools.
-
-- **Claude Code** (tested on 2.1.334) runs with no built-in tools (`--tools ""`), none of your settings files, MCP servers, hooks, plugins, skills or memory (`--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands`, auto-memory off), and no saved session. Before each call it asks the relay (`--permission-prompt-tool`), which allows the computer tool and nothing else.
-- **Codex** (tested on 0.173.0) runs without your `config.toml` or rules (`--ignore-user-config`, `--ignore-rules`), with no saved session, with shell, unified exec, its own computer and browser control, connectors, plugins, image viewing and web search off. A PermissionRequest hook allows the computer tool and nothing else. On 0.173.0 `codex exec` offered its model no computer or browser tool even before they were switched off. Some Codex models also get a JavaScript `exec` tool and sub-agent tools that no flag removes. That `exec` has no file system or network, and both reach the laptop only through the relay, so every action still goes through your approval. Because your `config.toml` is not read, Codex must be signed in with `codex login`; a provider set only in `config.toml` is not used. For the same reason the run reads the login from `~/.codex/auth.json`, Codex's default. If you set `cli_auth_credentials_store` to `keyring` in `config.toml`, the run sees you as signed out. Sign in once with `codex -c cli_auth_credentials_store="file" login` to keep a login it can read.
-
-A CLI older than the tested version is refused before the run starts, with the version it needs. A newer one that no longer accepts an option this route needs fails with a message that names the option.
-
-**Limits and the kill switch.** The relay takes one call at a time and refuses a call made while another is still running. The steps limit counts calls. A CLI run holds the laptop from its start, so **Stop everything** ends it even before its first action. The time limit and the kill switch are checked before each call and four times a second between calls. When one ends the run, Deorbital first ends the run's hold on the laptop, which calls off its action and refuses any action approved later, then ends the CLI process and closes the relay. The reply says which limit stopped it. The CLIs report no cost per step, so the spend limit is not checked on this route. In place of tokens, the activity log shows each run's steps and time.
-
-**Privacy.** Zero-retention routing is for OpenRouter only. On this route each screenshot, tool result and window title goes to Anthropic (Claude Code) or OpenAI (Codex) under the terms of your own plan.
-
-### What is stored, for how long, and what leaves the machine
+## What is stored, for how long, and what leaves the machine
 
 | What | Where | For how long |
 |---|---|---|
-| Screenshots the laptop sends after each action | `app.db`, encrypted with the vault key (`vault.key`, kept out of backups) | Deleted after 7 days, or `DEORBITAL_SCREENSHOT_DAYS` (1 to 365). The app checks at start and every hour. |
+| Screenshots a laptop sent after each action, before bots stopped using laptops | `app.db`, encrypted with the vault key (`vault.key`, kept out of backups) | No longer deleted after 7 days. They stay until a later version removes the laptop tables. |
 | Each action, the window it reached (id, title, class, program) and the approval card's details | `app.db`, in the activity log and the approvals table, not encrypted | As long as the rest of the activity log |
 | Secrets for `type_secret` | `app.db`, encrypted with the vault key | Until you delete them in Settings, Devices |
 | Allowed apps | `app.db`, with the bot's settings | Until you change them |
 
-Database backups (`DEORBITAL_BACKUP_HOURS`) copy `app.db`, so a screenshot can outlive its 7 days in a backup until that backup is rotated out. It stays encrypted there. Before this version, screenshots were stored unencrypted: the upgrade deletes them from `app.db`, but backups taken before it still hold them, so delete those backups.
+Database backups (`DEORBITAL_BACKUP_HOURS`) copy `app.db`, so a screenshot stays in a backup until that backup is rotated out. It stays encrypted there. Before this version, screenshots were stored unencrypted: the upgrade deletes them from `app.db`, but backups taken before it still hold them, so delete those backups.
 
-What leaves the server:
-
-- **To the model's provider, through OpenRouter:** each screenshot the bot is shown (only the newest stays in the conversation), the tool results, and the window titles in them. When the bot's model has a zero-data-retention endpoint that takes tools on OpenRouter's list (`GET /api/v1/endpoints/zdr`), every request of a computer run is sent with `"provider": {"zdr": true}`, so OpenRouter routes it only to zero-retention endpoints. OpenRouter also counts "Safety Retention" endpoints, which may keep prompts and screenshots to look for abuse, and self-serve accounts allow them by default. No request field can turn them off: turn off Safety Retention in your OpenRouter privacy settings to rule them out. A model with no zero-retention endpoint is used without the flag, and its provider's own retention rules apply. When the list cannot be read, the run asks for zero retention anyway, so a model without it may then be refused. The list is read at most once an hour.
-- **To Anthropic or OpenAI, for a bot on the Claude or Codex CLI:** the same as above, under your own plan's terms. There is no zero-retention routing on this route.
-- **To the laptop:** each approved action, the bot's allowed apps, and a secret's value after you approve its `type_secret`. The link is signed but not encrypted, so a secret crosses it in the clear unless the server's address is HTTPS.
-- **Nothing else** leaves the server. A never-capture window is blacked out on the laptop before the screenshot is sent, and its title is never sent.
+What leaves the server: bots no longer act on a laptop's screen, so no screenshot, window title or secret goes to a model provider or a laptop. The link still sends a paired laptop its `ping` and `stop` messages.
 
 ## Wake on webhook (v3)
 
@@ -496,8 +449,7 @@ Use the paperclip button (**Attach files**) next to the message box to attach fi
 
 ## What Deorbital does not do
 
-- A shell tool. None of Deorbital's own tools runs commands. A bot on the Claude or Codex CLI can run whatever that tool's own settings allow, an MCP server can offer anything its program can do, and a bot with the computer tool can type into a terminal on a paired laptop.
-- Computer use on Wayland or macOS, or on a Claude or Codex CLI shared by more than one person. See [Computer use](#computer-use).
+- A shell tool. None of Deorbital's own tools runs commands. A bot on the Claude or Codex CLI can run whatever that tool's own settings allow, and an MCP server can offer anything its program can do.
 - Accounts for more than one person. It is built for one person on their own machine, with one password. See [Sign-in](#sign-in).
 
 A hosted version of Deorbital is possible later. For now it is self-hosted only.
