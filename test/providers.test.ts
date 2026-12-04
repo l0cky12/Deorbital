@@ -78,6 +78,7 @@ const fakeCodex = () =>
     "codex",
     `if (argv[0] === "--version") { console.log("codex-cli 0.173.0"); process.exit(0); }
 if (argv[0] === "debug") { process.stdout.write(${JSON.stringify(fixture("codex-models.json"))}); process.exit(0); }
+if (argv[0] === "exec" && !argv.includes("--skip-git-repo-check")) { process.stderr.write("Not inside a trusted directory and --skip-git-repo-check was not specified."); process.exit(1); }
 fs.writeFileSync(argv[argv.indexOf("-o") + 1], "codex says: " + argv[argv.indexOf("-m") + 1]);`,
   );
 
@@ -281,7 +282,7 @@ test("Codex CLI: the real catalog keeps the models Codex hides, marked, with eac
   assert.throws(() => parseCodexModels({ nope: 1 }), /no models list/);
 });
 
-test("Codex CLI: run passes the model, prompt and workspace, returns the final message, and sets no safety flag", async () => {
+test("Codex CLI: run works in a plain workspace folder, passes the model, prompt and workspace, and sets no sandbox or approval flag", async () => {
   const codex = fakeCodex();
   const p = setup({ codex: codex.path });
   const workspace = join(tmp, "workspace");
@@ -296,7 +297,8 @@ test("Codex CLI: run passes the model, prompt and workspace, returns the final m
   for (const c of calls) {
     assert.equal(c.stdin, "fix the bug");
     assert.equal(c.cwd, realpathSync(workspace));
-    assert.ok(!c.argv.some((a) => SAFETY_FLAGS.test(a)), `unexpected flag in ${c.argv.join(" ")}`);
+    assert.ok(c.argv.includes("--skip-git-repo-check"));
+    assert.ok(!c.argv.some((a) => a !== "--skip-git-repo-check" && SAFETY_FLAGS.test(a)), `unexpected flag in ${c.argv.join(" ")}`);
   }
 });
 
