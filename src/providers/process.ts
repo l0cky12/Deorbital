@@ -3,6 +3,15 @@ import { spawn } from "node:child_process";
 /** The command is not on this machine. Its message names the command. */
 export class CommandNotFound extends Error {}
 
+/** A CLI exited non-zero. `stdout` is what it printed first: Claude reports its own errors there as JSON. */
+export class ProcessFailed extends Error {
+  stdout: string;
+  constructor(message: string, stdout: string) {
+    super(message);
+    this.stdout = stdout;
+  }
+}
+
 /** How long a CLI told to stop by `signal` has before it is killed outright. */
 const KILL_AFTER_MS = 5000;
 
@@ -52,7 +61,7 @@ export function runProcess(
       settle(() => reject(err.code === "ENOENT" ? new CommandNotFound(`"${command}" was not found. Is it installed and on PATH?`) : err)),
     );
     child.on("close", (code) =>
-      settle(() => (code === 0 ? resolve({ stdout, stderr }) : reject(new Error(`${command} exited with code ${code}: ${stderr.trim().slice(-500)}`)))),
+      settle(() => (code === 0 ? resolve({ stdout, stderr }) : reject(new ProcessFailed(`${command} exited with code ${code}: ${stderr.trim().slice(-500)}`, stdout)))),
     );
     if (signal?.aborted) abort();
     else signal?.addEventListener("abort", abort, { once: true });

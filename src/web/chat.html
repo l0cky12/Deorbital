@@ -24,6 +24,27 @@
 // Before the first paint: a browser that last saw the first-run screen gets that screen's loading state, not the chat one.
 try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentElement.setAttribute("data-first-run", ""); } catch {}
 </script>
+<script>
+// sidebar layout model: start. Functions of their arguments only, so the tests run this block as the page has it.
+/** The sidebar's width in px: it starts at `start`, and a drag or a key stays between `min` and `max`. */
+const SIDE_WIDTH = { min: 240, max: 480, start: 320 };
+const SIDE_KEY = "deorbital.sidebarLayout";
+const clampSideWidth = (width) => (Number.isFinite(width) ? Math.min(SIDE_WIDTH.max, Math.max(SIDE_WIDTH.min, Math.round(width))) : SIDE_WIDTH.start);
+/** What the browser remembered about the sidebar. A damaged or out-of-range value is pulled back, so it never hides the list. */
+function readSideLayout(raw) {
+  let stored = null;
+  try { stored = JSON.parse(raw ?? "null"); } catch { /* damaged: the defaults */ }
+  return { collapsed: stored?.collapsed === true, width: clampSideWidth(typeof stored?.width === "number" ? stored.width : NaN) };
+}
+// sidebar layout model: end
+/** Draws a layout on the page. The width stays in the layout while the rail shows, so expanding brings it back. */
+function drawSideLayout(layout) {
+  document.documentElement.style.setProperty("--side-w", layout.width + "px");
+  document.documentElement.toggleAttribute("data-side-collapsed", layout.collapsed);
+}
+// Before the first paint, so a reload does not flash the wide sidebar before the rail.
+try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { drawSideLayout(readSideLayout(null)); }
+</script>
 <style>
   /* 1. Structure: where things sit and how far apart. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
   :root { --col: 44rem; --side: 320px; }
@@ -77,6 +98,40 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .brand-link { flex: 1; min-width: 0; min-height: 40px; padding: 0 8px; border-radius: 12px; color: var(--text); text-decoration: none; }
   .brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .brand-link .i.go { width: 16px; height: 16px; margin-left: -4px; color: var(--muted); transition: translate .15s ease-out, color .15s ease-out; }
+
+  /* Beside the thread (720px and up) the sidebar is dragged by its right edge, between 240 and 480px, or folded to a 64px rail of
+     marks. Under 720px it is the drawer and keeps its width. The change is instant: animating the width would lay the thread out
+     on every frame, and a reply may be streaming into it. The width never takes more than the thread can spare. */
+  #side-toggle, #side-edge { display: none; }
+  #side-toggle { margin-right: auto; }
+  #side-toggle[aria-expanded="true"] .pane { fill: currentColor; }
+  .quiet-link .q-icon { display: none; }
+  #side-tip { position: fixed; z-index: 30; max-width: 240px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; pointer-events: none; }
+  body.side-dragging { cursor: col-resize; user-select: none; }
+  @media (min-width: 720px) {
+    #sidebar { --rail: 64px; position: relative; width: min(var(--side-w, var(--side)), max(var(--side), 100vw - 480px)); }
+    #side-toggle { display: inline-grid; }
+    #side-edge { display: block; position: absolute; top: 0; bottom: 0; right: -6px; z-index: 1; width: 8px; cursor: col-resize; touch-action: none; }
+    #side-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 1px; width: 2px; }
+    #side-edge:is(:hover, .dragging)::after { background: var(--muted); }
+    #side-edge:focus-visible { outline: none; }
+    #side-edge:focus-visible::after { background: var(--accent); }
+    @media (forced-colors: active) { #side-edge:is(:hover, .dragging, :focus-visible)::after { background: Highlight; } }
+    html[data-side-collapsed] #sidebar { width: var(--rail); }
+    html[data-side-collapsed] #side-edge { display: none; }
+    html[data-side-collapsed] .side-top { flex-direction: column; align-items: center; gap: 4px; padding: 0 0 4px; }
+    html[data-side-collapsed] #side-toggle { margin-right: 0; }
+    html[data-side-collapsed] #bots { scrollbar-width: none; }
+    html[data-side-collapsed] .bot-row .bot-open { justify-content: center; gap: 0; padding: 4px 0; }
+    html[data-side-collapsed] .sk-bot { justify-content: center; padding: 0; }
+    html[data-side-collapsed] :is(.bot-text, .marks, .bot-more, .sk-lines, .brand-name, .brand-link .go) { display: none; }
+    html[data-side-collapsed] :is(.group-label, #bots .none, .q-text) { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    html[data-side-collapsed] .group + .group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+    html[data-side-collapsed] #bots > .quiet-link { display: grid; place-items: center; width: 100%; min-height: 40px; margin-top: 8px; padding: 0; }
+    html[data-side-collapsed] .quiet-link .q-icon { display: block; }
+    html[data-side-collapsed] .side-foot { flex-direction: column; gap: 4px; }
+    html[data-side-collapsed] .brand-link { flex: none; justify-content: center; width: 40px; padding: 0; }
+  }
 
   /* The open chat's title is the way to the bot's other chats. */
   .head-avatar { flex: none; display: grid; }
@@ -454,8 +509,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-face .avatar { width: 96px; height: 96px; margin: -4px; }
   #bot-face .body { transition: fill .2s ease-out, stroke .2s ease-out; }
   .nb-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-  .nb-field :is(input, select, textarea) { width: 100%; min-height: 40px; }
-  .nb-field textarea { min-height: calc(4lh + 16px); resize: vertical; overflow-x: hidden; }
+  .nb-field :is(input, select) { width: 100%; min-height: 40px; }
   .nb-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px 16px; align-items: start; }
   /* The dialog is as tall as its fields and sits in the middle of the window, so a hint that grew from "Loading models…" to the two-line
      count would move the whole dialog. On a phone the dialog already fills the window, so nothing moves. */
@@ -516,6 +570,12 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .pick-shape:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
   .pick-shape:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   .pick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pick-gen { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pick-gen[hidden] { display: none; }
+  .pick-note { margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+  .pick-preview { display: flex; }
+  .pick-preview:empty { display: none; }
+  .pick-preview .avatar { width: 96px; height: 96px; }
   .pick-status { min-height: 20px; margin: 0; font-size: 13px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
   .pick-status.error { color: var(--error-text); }
   #bot-picture:not([hidden]) { padding-top: 4px; }
@@ -713,6 +773,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 <div id="app">
   <aside id="sidebar">
     <div class="side-top">
+      <button id="side-toggle" class="icon-btn round" type="button" aria-label="Bot list" title="Collapse the bot list" aria-controls="sidebar" aria-expanded="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path class="pane" d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4Z"/></svg></button>
       <button id="open-search" class="icon-btn round" type="button" aria-label="Search every chat" title="Search every chat (Ctrl+K)" disabled><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
       <button id="new" class="icon-btn round" type="button" aria-label="Add a bot" title="Add a bot" aria-haspopup="dialog" disabled><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
     </div>
@@ -728,7 +789,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
       <a class="brand brand-link" href="/settings" aria-label="Deorbital settings" title="Settings"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg><span class="brand-name">Deorbital</span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></a>
       <button id="marketplace" class="icon-btn round soon" type="button" aria-disabled="true" aria-label="Marketplace, coming soon" title="Marketplace, coming soon"><svg class="i" aria-hidden="true"><use href="#i-store"/></svg></button>
     </div>
+    <div id="side-edge" role="separator" aria-orientation="vertical" aria-label="Resize the bot list" aria-valuemin="240" aria-valuemax="480" tabindex="0"></div>
   </aside>
+  <div id="side-tip" role="tooltip" hidden></div>
   <div id="scrim" hidden></div>
   <main id="thread">
     <div class="bar">
@@ -892,7 +955,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
           <span class="step-mark" aria-hidden="true"><span class="num">2</span><svg class="i"><use href="#i-check"/></svg></span>
           <div class="step-body">
             <h2>Create a bot</h2>
-            <p>Give it a name, instructions and a model. Each bot gets its own workspace folder.</p>
+            <p>Give it a name and a model. Each bot gets its own workspace folder.</p>
             <p class="step-foot"><a class="step-action" id="bot-action" role="link" aria-disabled="true">Create a bot</a><span class="step-status" id="bot-status">Checking</span></p>
           </div>
         </li>
@@ -992,10 +1055,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <label class="swatch" title="Violet"><input type="radio" name="bot-color" value="violet" aria-label="Violet"><span class="chip"></span></label>
             <label class="swatch" title="Pink"><input type="radio" name="bot-color" value="pink" aria-label="Pink"><span class="chip"></span></label>
           </fieldset>
-        </div>
-        <div class="nb-field">
-          <div class="bf-name"><label for="bot-instructions">Instructions</label><p id="bot-instructions-help" class="bf-help">This bot reads these before every reply.</p></div>
-          <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer." aria-describedby="bot-instructions-help"></textarea>
         </div>
         <div class="nb-pair">
           <div class="nb-field">
@@ -1155,6 +1214,16 @@ function setNav(open) {
   if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a, button:not(:disabled)")).focus();
   else if (wasOpen) $("open-nav").focus();
 }
+// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. Settings opens beside it instead.
+// The desktop window allows no second window, so there the link says to wait.
+document.addEventListener("click", (e) => {
+  const link = e.target instanceof Element ? e.target.closest('a[href^="/settings"]') : null;
+  if (!link || !state.turn || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  const opened = window.open(link.href, "_blank");
+  if (opened) opened.opener = null;
+  else toast("This window cannot open Settings beside a reply. Open it when the reply ends, or press Stop.");
+});
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => {
   setNav(false);
@@ -1321,8 +1390,11 @@ function setBusy(busy) {
   $("attach").disabled = !ready || state.limits.maxFiles === 0;
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
   for (const b of document.querySelectorAll("#log button, #bots button")) b.disabled = busy;
-  $("open-search").disabled = !ready;
-  $("new").disabled = busy;
+  // A reply locks the composer and what would swap the chat under it. New bot and search do not touch that chat, so they stay open.
+  const locked = busy && !state.turn;
+  $("open-search").disabled = state.botId === null || locked;
+  $("new").disabled = locked;
+  $("palette-hint").firstElementChild.textContent = state.turn ? "A reply is being written: results open when it ends" : "Searches every bot's chats";
 }
 
 /** A chat with nothing in it yet offers the first message. The offers only fill the message box. */
@@ -1657,6 +1729,23 @@ const startMarkColor = (color, n) => (BOT_COLORS.includes(color) ? color : BOT_C
 const PICTURE_PICK_BYTES = 5 * 1024 * 1024;
 const PICTURE_SIDE = 256;
 const PICTURE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+/** What a generated picture may arrive as, and the longest description the server takes (src/web/picture-ai.ts). */
+const GENERATED_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const PICTURE_PROMPT_MAX = 500;
+/** The description the generate box starts with: the bot's name, and its description when the page has one. The person may change it. */
+const pictureIdea = (name, description) => {
+  const who = name.trim() === "" ? "a bot" : "a bot called \"" + name.trim() + "\"";
+  const idea = "A simple, friendly picture for " + who + ".";
+  return (description.trim() === "" ? idea : idea + " " + description.trim()).slice(0, PICTURE_PROMPT_MAX);
+};
+const dollars = (usd) => {
+  const [whole, part = ""] = String(Number(usd.toFixed(4))).split(".");
+  return "$" + whole + "." + part.padEnd(2, "0");
+};
+/** What the generate box says about where the description goes. */
+const generateNote = (cap) => "Sends this description to OpenRouter, which makes the picture with " + cap.model + ".";
+/** The price line: only when OpenRouter lists a price per picture. Otherwise there is no number to show. */
+const generateCost = (cap) => (typeof cap.costUsd === "number" && cap.costUsd > 0 ? "About " + dollars(cap.costUsd) + " per picture, billed to your OpenRouter account." : "");
 // bot picture model: end
 const svgNode = (tag, attrs) => {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -2062,6 +2151,7 @@ function botRow(b) {
   open.setAttribute("aria-label", b.name + about + (preview ? ". " + preview : ""));
   if (current) open.setAttribute("aria-current", "true");
   open.dataset.bot = b.id;
+  open.dataset.tip = b.name + about;
   open.addEventListener("click", () => openBot(b.id));
   open.disabled = state.sending;
   const more = botMenuButton(b);
@@ -2099,8 +2189,12 @@ function renderBots(now) {
   });
   if (groups.length === 0) parts.push(el("p", { className: "none", textContent: "Every bot is hidden." }));
   if (hiddenCount > 0) {
-    const toggle = el("button", { type: "button", className: "quiet-link", textContent: showHidden ? "Collapse hidden bots" : "Show " + hiddenCount + " hidden " + (hiddenCount === 1 ? "bot" : "bots") });
+    const label = showHidden ? "Collapse hidden bots" : "Show " + hiddenCount + " hidden " + (hiddenCount === 1 ? "bot" : "bots");
+    const dots = icon("dots");
+    dots.classList.add("q-icon");
+    const toggle = el("button", { type: "button", className: "quiet-link" }, el("span", { className: "q-text", textContent: label }), dots);
     toggle.dataset.bot = "";
+    toggle.dataset.tip = label;
     toggle.addEventListener("click", () => {
       showHidden = !showHidden;
       renderBots(true);
@@ -2108,6 +2202,7 @@ function renderBots(now) {
     parts.push(toggle);
   }
   $("bots").replaceChildren(...parts);
+  hideSideTip();
   if (focused) $("bots").querySelector("." + focused.classList[0] + '[data-bot="' + focused.dataset.bot + '"]')?.focus();
   markMoreBelow();
 }
@@ -2209,7 +2304,7 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 
 // bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** What the server takes for a new bot. Every bot has every tool and skill. */
-const botBody = (f, picture) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), ...(picture?.kind === "preset" && { picture: { shape: picture.shape, color: picture.color } }), tools: [], skills: [] });
+const botBody = (f, picture) => ({ name: f.name, instructions: "", providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), ...(picture?.kind === "preset" && { picture: { shape: picture.shape, color: picture.color } }), tools: [], skills: [] });
 /** Plain names for the tools the server offers, in the server's order. A test keeps this list in step with the server's, so no tool shows under its code word. */
 const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", mcp: "MCP servers" };
 /** A bot's tool scope as the panel compares it: no scope (null) and a list that names every tool are the same setting, so switching them all back on is no edit. */
@@ -2258,7 +2353,7 @@ const dialogForm = formOf("bot", "bot-form-status");
 const backupForm = { provider: $("panel-backup-provider"), model: $("panel-backup-model"), models: $("panel-backup-models"), hint: $("panel-backup-model-hint"), asked: 0 };
 const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description"), toolList: $("panel-tools"), backup: backupForm };
 const fieldsOf = (f) => ({
-  name: f.name.value, ...(f.description && { description: f.description.value }), instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value,
+  name: f.name.value, ...(f.description && { description: f.description.value }), ...(f.instructions && { instructions: f.instructions.value }), providerId: f.provider.value, model: f.model.value,
   color: f.colors?.querySelector("input:checked")?.value || null,
   ...(f.toolList && { toolScope: normScope([...f.toolList.querySelectorAll("input:checked")].map((i) => i.value)) }),
   ...(f.backup && { backupProviderId: f.backup.provider.value || null, backupModel: f.backup.provider.value ? f.backup.model.value : null }),
@@ -2331,6 +2426,10 @@ function fillForm(f, providers, stored) {
 async function squareOf(file) {
   if (!PICTURE_TYPES.includes(file.type)) throw new Error("Pick a PNG, JPEG, WebP or GIF picture.");
   if (file.size > PICTURE_PICK_BYTES) throw new Error("That picture is over 5 MB. Pick a smaller one.");
+  return cropSquare(file);
+}
+/** The same crop for any picture blob: the middle square, 256 px, WebP. */
+async function cropSquare(file) {
   let bitmap;
   try {
     bitmap = await createImageBitmap(file);
@@ -2361,15 +2460,21 @@ const putPicture = async (id, blob) => (await api("/api/bots/" + id + "/picture"
 const titleCase = (word) => word[0].toUpperCase() + word.slice(1);
 /**
  * Builds the picture picker into `host`: the shapes, the mark colors, Upload and Remove. `on` says what each does:
- * `preset({ shape, color })`, `file({ canvas, blob })` and `remove()`, each of which may be async and throw, and `revert()`, which puts the
- * picker back to what is kept when one fails. Returns `sync(picture, startColor, has)`, which shows `picture` (a preset checks its shape and
- * color), draws the shapes in the preset's color or in `startColor`, and enables Remove when `has`; and `say(text, kind)`.
+ * `preset({ shape, color })`, `file({ canvas, blob })` and `remove()`, each of which may be async and throw, `revert()`, which puts the
+ * picker back to what is kept when one fails, and `idea()`, the description the generate box starts with. Returns `sync(picture, startColor, has)`, which shows `picture` (a preset checks its shape and
+ * color), draws the shapes in the preset's color or in `startColor`, and enables Remove when `has`; `say(text, kind)`; `offer(cap)`, which
+ * shows Generate with AI when the server says it can (`{ available: true, model, costUsd }`) and hides it otherwise; and `reset()`, which
+ * closes the generate box and drops its preview. A generate is one click and one request: a failure is said, never retried, and changes nothing kept.
  */
 function buildPicker(host, key, on) {
   let busy = false;
   let again = false; // a shape or color picked while a save was running: it is saved next, and the radios keep showing it meanwhile
   let has = false;
   let startColor = PICTURE_COLORS[0];
+  let offered = null;
+  let shown = null; // the generated picture waiting for Keep: { canvas, blob }
+  let typed = false; // the person changed the description, so opening the box again does not overwrite it
+  let epoch = 0; // a reset or a withdrawn offer while a picture is being made drops that picture when it arrives
   const status = el("p", { className: "pick-status", role: "status" });
   const say = (text, kind) => {
     status.className = "pick-status" + (kind ? " " + kind : "");
@@ -2396,16 +2501,43 @@ function buildPicker(host, key, on) {
   const file = el("input", { type: "file", accept: PICTURE_TYPES.join(","), hidden: true });
   const upload = el("button", { type: "button", textContent: "Upload a picture" });
   const remove = el("button", { type: "button", textContent: "Remove picture" });
+  const generate = el("button", { type: "button", textContent: "Generate with AI", hidden: true });
+  generate.setAttribute("aria-expanded", "false");
+  generate.setAttribute("aria-controls", key + "-gen");
+  const prompt = el("input", { id: key + "-prompt", type: "text", maxLength: PICTURE_PROMPT_MAX, autocomplete: "off" });
+  const note = el("p", { className: "pick-note" });
+  const cost = el("p", { className: "pick-note", hidden: true });
+  const preview = el("div", { className: "pick-preview" });
+  const make = el("button", { type: "button", textContent: "Generate" });
+  const keep = el("button", { type: "button", textContent: "Keep", hidden: true });
+  const gen = el("div", { id: key + "-gen", className: "pick-gen", hidden: true },
+    el("label", { className: "pick-label", htmlFor: key + "-prompt", textContent: "Describe the picture" }), prompt, note, cost, preview,
+    el("div", { className: "pick-actions" }, make, keep));
   host.replaceChildren(
     el("div", { className: "pick" },
       el("p", { className: "pick-label", textContent: "Shape" }), shapes,
       el("p", { className: "pick-label", textContent: "Color" }), colors,
-      el("div", { className: "pick-actions" }, upload, remove, file),
+      el("div", { className: "pick-actions" }, upload, generate, remove, file),
+      gen,
       status),
   );
   const lock = () => {
     upload.disabled = busy;
+    generate.disabled = busy;
+    make.disabled = busy;
+    keep.disabled = busy;
     remove.disabled = busy || !has;
+  };
+  const showGen = (open) => {
+    gen.hidden = !open;
+    generate.setAttribute("aria-expanded", String(open));
+    if (open && !typed) prompt.value = on.idea();
+  };
+  const clearPreview = () => {
+    shown = null;
+    preview.replaceChildren();
+    keep.hidden = true;
+    make.textContent = "Generate";
   };
   async function run(task) {
     say("");
@@ -2440,8 +2572,57 @@ function buildPicker(host, key, on) {
     if (picked) run(async () => on.file(await squareOf(picked)));
   });
   remove.addEventListener("click", () => run(() => on.remove()));
+  prompt.addEventListener("input", () => (typed = true));
+  generate.addEventListener("click", () => showGen(gen.hidden));
+  make.addEventListener("click", () => {
+    const mine = epoch;
+    run(async () => {
+      say("Making a picture. This can take a few seconds.");
+      const made = await (await postJson("/api/picture-generator", { prompt: prompt.value })).json();
+      if (!GENERATED_TYPES.includes(made.mediaType)) throw new Error("OpenRouter sent a picture this page cannot show.");
+      const square = await cropSquare(new Blob([Uint8Array.from(atob(made.data), (c) => c.charCodeAt(0))], { type: made.mediaType }));
+      if (mine !== epoch) return;
+      shown = square;
+      const face = localFace(square.canvas);
+      face.setAttribute("role", "img");
+      face.setAttribute("aria-label", "Preview of the generated picture");
+      preview.replaceChildren(face);
+      keep.hidden = false;
+      make.textContent = "Try again";
+      say("");
+    });
+  });
+  keep.addEventListener("click", () => {
+    const picked = shown;
+    if (!picked) return;
+    run(async () => {
+      await on.file(picked);
+      clearPreview();
+      showGen(false);
+    });
+  });
   return {
     say,
+    offer(cap) {
+      offered = cap?.available === true ? cap : null;
+      generate.hidden = !offered;
+      if (!offered) {
+        epoch++;
+        clearPreview();
+        showGen(false);
+        return;
+      }
+      note.textContent = generateNote(offered);
+      cost.textContent = generateCost(offered);
+      cost.hidden = cost.textContent === "";
+    },
+    reset() {
+      epoch++;
+      typed = false;
+      prompt.value = "";
+      clearPreview();
+      showGen(false);
+    },
     sync(picture, color, keeps) {
       const preset = picture?.kind === "preset" ? picture : null;
       startColor = color;
@@ -2480,6 +2661,7 @@ const newPicker = buildPicker($("bot-picture"), "bot-pic", {
     showNewFace();
   },
   revert() {},
+  idea: () => pictureIdea(dialogForm.name.value, ""), // the dialog has no description
 });
 function showNewFace() {
   $("bot-face").replaceChildren(newPick?.kind === "local" ? localFace(newPick.canvas) : face(newBotAt, pickedColor() || null, newPick));
@@ -2491,6 +2673,7 @@ const placeNewFace = (n) => {
 };
 $("bot-face").addEventListener("click", () => {
   const open = $("bot-picture").hidden;
+  if (open) refreshPictureAi();
   $("bot-picture").hidden = !open;
   $("bot-face").setAttribute("aria-expanded", String(open));
 });
@@ -2529,6 +2712,7 @@ async function openBotForm() {
   $("bot-fields").disabled = false;
   newPick = null;
   newPicker.say("");
+  newPicker.reset();
   $("bot-picture").hidden = true;
   $("bot-face").setAttribute("aria-expanded", "false");
   placeNewFace(newestBots.length);
@@ -2605,12 +2789,13 @@ async function createBot(fields, opening, pick) {
     // The bot exists now, so a picture that fails to save is said, not undone: it can be added again from the bot's settings.
     await putPicture(bot.id, pick.blob).catch((err) => (made += " Its picture was not saved (" + err.message + "). Add it again from the bot's settings."));
   }
-  if (opening === botFormOpening && $("bot-dialog").open) {
-    $("bot-dialog").close();
+  const here = opening === botFormOpening && $("bot-dialog").open;
+  if (here) $("bot-dialog").close();
+  if (here && !state.turn) {
     state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
     await start();
   } else {
-    // After Cancel you may be mid-reply or mid-edit somewhere else: only the list changes, and the welcome screen opens the new bot.
+    // After Cancel, or while a reply is being written, the chat on screen stays: only the list changes, and the welcome screen opens the new bot.
     // If the list cannot be read, the screen stays as it was and still works; the bot is made all the same.
     const failed = await reloadBots().then(() => (document.body.dataset.view === "welcome" ? start() : null), (err) => err);
     if (failed) made += " The bot list did not refresh: " + failed.message;
@@ -2728,7 +2913,14 @@ const panelPicker = buildPicker($("panel-picture"), "panel-pic", {
   file: ({ blob }) => savePicture((id) => api("/api/bots/" + id + "/picture", { method: "PUT", headers: { "Content-Type": blob.type }, body: blob })),
   remove: () => savePicture((id) => api("/api/bots/" + id + "/picture", { method: "DELETE" })),
   revert: () => showPanelPicker(),
+  idea: () => pictureIdea(panelForm.name.value, panelForm.description.value),
 });
+/** Asks whether a picture can be made with AI, and shows or hides the option in both pickers. Not being able to ask is the same as no. */
+async function refreshPictureAi() {
+  const cap = await api("/api/picture-generator").then((res) => res.json(), () => null);
+  newPicker.offer(cap);
+  panelPicker.offer(cap);
+}
 /** Shows the open bot's picture on the Picture page. A new pick starts in the chat color, so choosing a shape alone does not recolor the bot. */
 function showPanelPicker() {
   const at = state.bots.findIndex((b) => b.id === state.botId);
@@ -2754,6 +2946,8 @@ function showPanelPage(page, focus) {
   $("panel-back").hidden = home;
   if (page === "picture") {
     panelPicker.say("");
+    panelPicker.reset();
+    refreshPictureAi();
     showPanelPicker();
   }
   $("panel-scroll").scrollTop = home ? listScroll : 0;
@@ -2982,6 +3176,119 @@ $("panel-edge").addEventListener("keydown", (e) => {
 });
 $("panel-edge").addEventListener("focus", renderPanel);
 renderPanel();
+
+/**
+ * The sidebar beside the thread: dragged by its right edge, or folded to a rail of marks. The page head already drew the saved
+ * layout. A drag writes one custom property a frame and saves when it ends; nothing in the thread is redrawn. Under 720px the sidebar
+ * is the drawer, and the handle and the toggle are not shown.
+ */
+let side = readSideLayout(remembered(SIDE_KEY));
+const sideWide = matchMedia("(min-width: 720px)");
+const sideEdge = $("side-edge");
+const sideTip = $("side-tip");
+const sideWidthNow = () => $("sidebar").getBoundingClientRect().width;
+function renderSide() {
+  drawSideLayout(side);
+  $("side-toggle").setAttribute("aria-expanded", String(!side.collapsed));
+  $("side-toggle").title = side.collapsed ? "Expand the bot list" : "Collapse the bot list";
+  if (!side.collapsed && sideWide.matches) sideEdge.setAttribute("aria-valuenow", String(Math.round(sideWidthNow())));
+  hideSideTip();
+}
+const saveSide = () => remember(SIDE_KEY, JSON.stringify(side));
+function setSideCollapsed(collapsed) {
+  side = { ...side, collapsed };
+  saveSide();
+  renderSide();
+}
+/** Takes the width the sidebar has on screen, which a small window may cut below the one asked for, so the next key starts from what is seen. */
+function commitSideWidth(width) {
+  side = { ...side, width: clampSideWidth(width) };
+  drawSideLayout(side);
+  side = { ...side, width: clampSideWidth(sideWidthNow()) };
+  saveSide();
+  renderSide();
+}
+let sideFrame = 0;
+let sideWanted = 0;
+sideEdge.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  sideEdge.setPointerCapture(e.pointerId);
+  sideEdge.classList.add("dragging");
+  document.body.classList.add("side-dragging");
+});
+sideEdge.addEventListener("pointermove", (e) => {
+  if (!sideEdge.hasPointerCapture(e.pointerId)) return;
+  sideWanted = e.clientX;
+  sideFrame ||= requestAnimationFrame(() => {
+    sideFrame = 0;
+    side = { ...side, width: clampSideWidth(sideWanted) };
+    drawSideLayout(side);
+  });
+});
+for (const end of ["pointerup", "pointercancel"]) {
+  sideEdge.addEventListener(end, (e) => {
+    if (!sideEdge.hasPointerCapture(e.pointerId)) return;
+    cancelAnimationFrame(sideFrame);
+    sideFrame = 0;
+    sideEdge.classList.remove("dragging");
+    document.body.classList.remove("side-dragging");
+    commitSideWidth(e.type === "pointerup" ? e.clientX : sideWidthNow());
+  });
+}
+sideEdge.addEventListener("keydown", (e) => {
+  const step = (e.shiftKey ? 64 : 16) * ({ ArrowLeft: -1, ArrowRight: 1 }[e.key] ?? 0);
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    setSideCollapsed(true);
+    $("side-toggle").focus(); // the handle goes away with the list
+  } else if (step || e.key === "Home" || e.key === "End") {
+    e.preventDefault();
+    commitSideWidth(e.key === "Home" ? SIDE_WIDTH.min : e.key === "End" ? SIDE_WIDTH.max : sideWidthNow() + step);
+  }
+});
+sideEdge.addEventListener("focus", renderSide);
+$("side-toggle").addEventListener("click", () => setSideCollapsed(!side.collapsed));
+sideWide.addEventListener("change", renderSide);
+
+/** In the rail the names are gone, so a mark shows its name beside it: after a short wait for a pointer, at once for the keyboard. Touch has no hover, and the name is read out. */
+let sideTipOwner = null;
+let sideTipTimer = 0;
+function hideSideTip() {
+  clearTimeout(sideTipTimer);
+  sideTipOwner = null;
+  sideTip.hidden = true;
+}
+function showSideTip(target) {
+  if (!side.collapsed || !sideWide.matches || !target.isConnected) return;
+  sideTip.textContent = target.dataset.tip;
+  sideTip.hidden = false;
+  const box = target.getBoundingClientRect();
+  sideTip.style.left = Math.round(box.right + 8) + "px";
+  sideTip.style.top = Math.round(Math.max(8, Math.min(box.top + (box.height - sideTip.offsetHeight) / 2, innerHeight - sideTip.offsetHeight - 8))) + "px";
+}
+$("sidebar").addEventListener("pointerover", (e) => {
+  const target = e.pointerType === "touch" ? null : e.target.closest?.("[data-tip]");
+  if (!target || target === sideTipOwner) return;
+  hideSideTip();
+  sideTipOwner = target;
+  sideTipTimer = setTimeout(() => showSideTip(target), 400);
+});
+$("sidebar").addEventListener("pointerout", (e) => {
+  if (sideTipOwner && !sideTipOwner.contains(e.relatedTarget)) hideSideTip();
+});
+$("sidebar").addEventListener("focusin", (e) => {
+  const target = e.target.closest?.("[data-tip]");
+  if (!target?.matches(":focus-visible")) return;
+  hideSideTip();
+  sideTipOwner = target;
+  showSideTip(target);
+});
+$("sidebar").addEventListener("focusout", hideSideTip);
+$("sidebar").addEventListener("click", hideSideTip);
+$("bots").addEventListener("scroll", hideSideTip, { passive: true });
+addEventListener("keydown", (e) => { if (e.key === "Escape") hideSideTip(); });
+renderSide();
 /** Edit in a bot's menu: the panel opens, or expands, on that bot. */
 async function openBotPanel(b) {
   if (b.id !== state.botId) {
@@ -3187,8 +3494,8 @@ async function run(path, body, prepare) {
   sentByKey = false;
   keyboardStop = false;
   const keyboardInComposer = $("composer").contains(document.activeElement); // the box goes disabled and the button hidden below, so focus would fall to the page
+  state.turn = true; // before setBusy: it tells a reply from a chat loading
   setBusy(true);
-  state.turn = true;
   loadSeq++;
   renderBots(); // the bot's row says it is writing
   prepare();
@@ -3426,6 +3733,7 @@ function showResults(hits, problem) {
 }
 
 async function openHit(hit) {
+  if (state.turn) return; // the palette stays open and its hint says why
   $("palette").close();
   if (state.sending) return;
   setNav(false);

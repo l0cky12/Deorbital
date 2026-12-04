@@ -18,6 +18,7 @@ import type { MemoriesApi } from "./memories.ts";
 import type { McpServersApi } from "./mcp-servers.ts";
 import type { McpSignInApi } from "./mcp-sign-in.ts";
 import type { ListRequest, ModelsApi } from "./models.ts";
+import type { PictureAiApi } from "./picture-ai.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import { toPictureView, type SettingsApi } from "./settings.ts";
 import type { TriggersApi } from "./triggers.ts";
@@ -36,6 +37,8 @@ export type WebDeps = {
   settings: SettingsApi;
   /** The model lists and which models show. Without it the provider model routes are not served. */
   models?: ModelsApi;
+  /** Making a bot's picture with the owner's OpenRouter key. Without it the /api/picture-generator routes are not served. */
+  pictureAi?: PictureAiApi;
   /** The remote MCP servers an owner adds from Settings. Without it the routes are not served. */
   mcpServers?: McpServersApi;
   /** Whether a newer release than the running one exists, and installing it. Without it /api/update is not served. */
@@ -118,6 +121,10 @@ export function createWebServer(deps: WebDeps): Server {
   const triggersApi = (): TriggersApi => {
     if (!deps.triggers) throw new HttpError(404, "not found");
     return deps.triggers;
+  };
+  const pictureAi = (): PictureAiApi => {
+    if (!deps.pictureAi) throw new HttpError(404, "not found");
+    return deps.pictureAi;
   };
   const modelsApi = (): ModelsApi => {
     if (!deps.models) throw new HttpError(404, "not found");
@@ -263,6 +270,10 @@ export function createWebServer(deps: WebDeps): Server {
           "X-Content-Type-Options": "nosniff",
         })
         .end(picture.bytes);
+    } else if (at("GET", "/api/picture-generator")) {
+      json(res, 200, await pictureAi().status(owner, abortOnClose(res)));
+    } else if (at("POST", "/api/picture-generator")) {
+      json(res, 200, await pictureAi().generate(owner, await readJson(req), abortOnClose(res)));
     } else if ((m = at("PUT", `/api/bots/${ID}/effort`))) {
       json(res, 200, await settings.setBotEffort(owner, m[1] as BotId, await readJson(req), abortOnClose(res)));
     } else if ((m = at("DELETE", `/api/bots/${ID}`))) {

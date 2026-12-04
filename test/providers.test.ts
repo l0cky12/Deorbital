@@ -262,6 +262,9 @@ test("Claude CLI: an error result, a crash, bad output and a missing binary each
   let p = setup({ claude: fakeCli("claude", `console.log(JSON.stringify({ is_error: true, result: "Not logged in" }));`).path });
   await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /Not logged in/);
 
+  p = setup({ claude: fakeCli("claude-exit", `console.log(JSON.stringify({ is_error: true, result: "Invalid API key" })); process.exit(1);`).path });
+  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /claude reported an error: Invalid API key/);
+
   p = setup({ claude: fakeCli("claude2", `process.stderr.write("boom"); process.exit(3);`).path });
   await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /code 3: boom/);
 

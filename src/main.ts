@@ -43,6 +43,7 @@ import { createWakeApi, WAKE_SECRET_MIN_CHARS } from "./web/wake.ts";
 import { createMcpServersApi } from "./web/mcp-servers.ts";
 import { createMcpSignInApi } from "./web/mcp-sign-in.ts";
 import { createModelsApi } from "./web/models.ts";
+import { createPictureAiApi } from "./web/picture-ai.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUpdatesApi } from "./web/updates.ts";
 import { applyUpdate } from "./updates/apply.ts";
@@ -112,10 +113,11 @@ queue.cancelDelegated(); // a handed-over task belongs to a run that waits for i
 queue.recover(); // any other job left running was cut off, so it goes back to the front of its bot's line
 const vaultKey = loadMasterKey(join(dataDir, "vault.key"));
 const vault = createVault(db, vaultKey);
+const openRouterOptions = env.DEORBITAL_OPENROUTER_URL ? { baseUrl: env.DEORBITAL_OPENROUTER_URL } : undefined;
 const providers = createProviders(db, vault, {
   claudeCommand: env.DEORBITAL_CLAUDE_COMMAND,
   codexCommand: env.DEORBITAL_CODEX_COMMAND,
-  openRouter: env.DEORBITAL_OPENROUTER_URL ? { baseUrl: env.DEORBITAL_OPENROUTER_URL } : undefined,
+  openRouter: openRouterOptions,
   keyCheck: { anthropicBaseUrl: env.DEORBITAL_ANTHROPIC_URL, openaiBaseUrl: env.DEORBITAL_OPENAI_URL },
 });
 const privateNetworks = env.DEORBITAL_ALLOW_PRIVATE_NETWORKS === "1";
@@ -195,6 +197,7 @@ const server = createWebServer({
     starter: createStarter({ db, bots, providers, onError: (message) => console.error(`Deorbital: could not set up the starter bot: ${message}`) }),
   }),
   models: createModelsApi({ vault, providers, prefs: createModelPrefs(db) }),
+  pictureAi: createPictureAiApi({ vault, openRouter: openRouterOptions }),
   mcpServers: mcpServersApi,
   updates: createUpdatesApi({
     current: appVersion,

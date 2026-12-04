@@ -7,7 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createProviders } from "../src/providers/providers.ts";
-import { Exhausted, waitFromHeaders } from "../src/providers/retry.ts";
+import { Exhausted, Unauthorized, waitFromHeaders } from "../src/providers/retry.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 
@@ -132,10 +132,10 @@ test("a wait longer than the limit is not held: the provider is exhausted at onc
 });
 
 test("other failures are not retried, and do not use the fallback", async () => {
-  const p = setup((model) => (model === "m" ? { status: 401 } : { status: 200 }));
+  const p = setup((model) => (model === "m" ? { status: 400 } : { status: 200 }));
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "other" });
 
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }, { botId: "test-bot" }), /401.*stub 401/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "m" }, { prompt: "hi" }, { botId: "test-bot" }), /400.*stub 400/);
   assert.equal(p.seen.length, 1);
   assert.deepEqual(p.waits, []);
   assert.equal(p.alerts().length, 1);
@@ -245,25 +245,41 @@ test("backup: with every model out of retries, the caller gets the last error an
   assert.equal((p.alerts()[0]!.detail as { fallbackFailed: boolean }).fallbackFailed, true);
 });
 
-test("backup: a bad key or a bad request on the model does not move on to the backup or the fallback", async () => {
-  for (const status of [401, 400]) {
-    const p = setup((model) => (model === "primary/m" ? { status } : { status: 200 }));
-    p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
-    const backup = { providerId: p.backup.id, model: "bot-backup/m" };
-
-    await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup }), new RegExp(`${status}`));
-
-    assert.deepEqual(p.seen.map((s) => s.model), ["primary/m"]);
-    assert.equal(p.alerts().length, 1);
-  }
-});
-
-test("backup: a backup that fails with a bad key stops the chain, and the global fallback is not tried", async () => {
-  const p = setup((model) => (model === "primary/m" ? EXHAUSTED : model === "bot-backup/m" ? { status: 401 } : { status: 200 }));
+test("backup: a bad request on the model does not move on to the backup or the fallback", async () => {
+  const p = setup((model) => (model === "primary/m" ? { status: 400 } : { status: 200 }));
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
   const backup = { providerId: p.backup.id, model: "bot-backup/m" };
 
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup }), /401/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup }), /400/);
+
+  assert.deepEqual(p.seen.map((s) => s.model), ["primary/m"]);
+  assert.equal(p.alerts().length, 1);
+});
+
+test("backup: a refused key (401 or 403) is answered by the bot's backup, and by the fallback when the backup is refused too", async () => {
+  for (const status of [401, 403]) {
+    const p = setup((model) => (model === "primary/m" || model === "bot-backup/m" ? { status } : { status: 200 }));
+    p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
+    const backup = { providerId: p.backup.id, model: "bot-backup/m" };
+    const on = { providerId: p.primary.id, model: "primary/m" };
+
+    const out = await p.providers.run(LOCAL_OWNER, on, { prompt: "hi" }, { botId: "test-bot", backup });
+    assert.equal(out.text, "reply from global/m", `${status}`);
+    assert.deepEqual(p.seen.map((s) => s.model), ["primary/m", "bot-backup/m", "global/m"]);
+    assert.equal(p.waits.length, 0, "a refused key is not retried");
+
+    const lone = setup((model) => (model === "primary/m" ? { status } : { status: 200 }));
+    const err = await lone.providers.run(LOCAL_OWNER, { providerId: lone.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot" }).catch((e: unknown) => e);
+    assert.ok(err instanceof Unauthorized, "with nothing to move on to, the caller gets the refusal");
+  }
+});
+
+test("backup: a backup that fails with a bad request stops the chain, and the global fallback is not tried", async () => {
+  const p = setup((model) => (model === "primary/m" ? EXHAUSTED : model === "bot-backup/m" ? { status: 400 } : { status: 200 }));
+  p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
+  const backup = { providerId: p.backup.id, model: "bot-backup/m" };
+
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.primary.id, model: "primary/m" }, { prompt: "hi" }, { botId: "test-bot", backup }), /400/);
 
   assert.deepEqual(p.seen.map((s) => s.model), ["primary/m", "bot-backup/m"]);
 });
@@ -304,6 +320,17 @@ test("backup: a backup that names the failed model, or the global fallback, is n
   assert.deepEqual(p.seen.slice(1).map((s) => s.model), ["m", "other"]);
 });
 
+test("fallback swap: a CLI that says its key or login is refused hands over to the fallback", async () => {
+  const refusals = ["Invalid API key · Please run /login", "Not logged in", "ERROR: 401 Unauthorized: Incorrect API key provided", "authentication_error"];
+  for (const result of refusals) {
+    const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ is_error: true, result }), code: 0 });
+    const p = setup(() => ({ status: 200 }), { claudeCommand });
+    p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
+    const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }, { botId: "test-bot" });
+    assert.equal(out.text, "reply from backup/m", result);
+  }
+});
+
 test("fallback swap: a CLI that reports its usage limit hands over to the fallback", async () => {
   const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ is_error: true, result: "Claude AI usage limit reached" }), code: 0 });
   const p = setup(() => ({ status: 200 }), { claudeCommand });
@@ -325,12 +352,12 @@ test("openRouterOnly keeps a CLI call's own fallback, since the CLI already igno
   assert.deepEqual(p.alerts().map((a) => (a.detail as { model: string }).model), ["sonnet", "opus"], "the fallback was tried");
 });
 
-test("a CLI failure that is not a limit is not swapped", async () => {
-  const claudeCommand = fakeCli("claude", { stderr: "Not logged in", code: 1 });
+test("a CLI failure that is neither a limit nor a refused key is not swapped", async () => {
+  const claudeCommand = fakeCli("claude", { stderr: "unknown option --nope", code: 1 });
   const p = setup(() => ({ status: 200 }), { claudeCommand });
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
 
-  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }, { botId: "test-bot" }), /Not logged in/);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }, { botId: "test-bot" }), /unknown option/);
   assert.equal(p.seen.length, 0);
 });
 
