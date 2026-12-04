@@ -465,7 +465,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* The dialog is as tall as its fields and sits in the middle of the window, so a hint that grew from "Loading models…" to the two-line
      count would move the whole dialog. On a phone the dialog already fills the window and the hint takes one line. */
   #bot-model-hint { min-height: 2lh; }
-  #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 24px 16px; overflow-wrap: anywhere; }
+  /* The status lines head the scroll area, over the fields they are about, so a long error scrolls with them instead of pushing the
+     dialog past the window. The wait during a create is said to screen readers only: on the button it is shown, and focus has gone. */
+  #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 0 24px; overflow-wrap: anywhere; }
+  #bot-form-busy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #bot-form .dialog-actions { flex: none; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
   @media (max-width: 479.98px) {
     #bot-form .dialog-head { padding-left: 16px; }
@@ -475,7 +478,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
     #bot-model-hint { min-height: 0; }
     .nb-who { gap: 12px; }
     #bot-face .avatar { width: 64px; height: 64px; }
-    #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 16px 12px; }
+    #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 0 16px; }
     #bot-form .dialog-actions { padding: 12px 16px; }
   }
   @media (prefers-reduced-motion: reduce) { #bot-face .body { transition: none; } }
@@ -801,6 +804,8 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
       <button id="bot-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div id="bot-scroll">
+      <p id="bot-form-earlier" role="status"></p>
+      <p id="bot-form-status" role="status"></p>
       <fieldset id="bot-fields">
         <div class="nb-who">
           <div id="bot-face" aria-hidden="true"></div>
@@ -841,8 +846,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         </div>
       </fieldset>
     </div>
-    <p id="bot-form-earlier" role="status"></p>
-    <p id="bot-form-status" role="status"></p>
+    <p id="bot-form-busy" role="status"></p>
     <div class="dialog-actions">
       <button id="bot-cancel" type="button">Cancel</button>
       <button id="bot-submit" class="primary" type="submit">Create bot</button>
@@ -2087,6 +2091,7 @@ async function openBotForm() {
   dialogForm.models.replaceChildren();
   dialogForm.hint.textContent = "Loading…";
   $("bot-submit").textContent = "Create bot";
+  $("bot-form-busy").textContent = "";
   $("bot-submit").disabled = true;
   $("bot-dialog").showModal();
   $("bot-scroll").scrollTop = 0;
@@ -2143,6 +2148,7 @@ $("bot-form").addEventListener("submit", async (e) => {
   // The wait shows on the button: a line in the status would grow the centred dialog and move it under the pointer.
   setStatus(dialogForm, "");
   $("bot-submit").textContent = "Creating…";
+  $("bot-form-busy").textContent = "Creating…";
   $("bot-submit").disabled = true;
   $("bot-fields").disabled = true; // an edit made while this creates would not be in the bot, though the preview would show it
   try {
@@ -2150,10 +2156,12 @@ $("bot-form").addEventListener("submit", async (e) => {
   } catch (err) {
     if (opening !== botFormOpening || !$("bot-dialog").open) return tellCreate("Could not create " + fields.name + ": " + err.message, "error");
     $("bot-fields").disabled = false;
+    $("bot-form-busy").textContent = "";
     setStatus(dialogForm, err.message, "error");
     $("bot-submit").textContent = "Create bot";
     $("bot-submit").disabled = false;
-    had.focus();
+    if (document.activeElement === document.body) had.focus(); // unless you have moved on, to Cancel say
+    dialogForm.status.scrollIntoView({ block: "nearest" });
   }
 });
 

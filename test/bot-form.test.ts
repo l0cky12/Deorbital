@@ -57,7 +57,7 @@ test("the dialog grows to the window and scrolls only its middle, with no border
   assert.doesNotMatch(scroll[3]!, /border/);
   assert.match(scroll[3]!, /overflow-y: auto/);
   // A fieldset does not hand a flexed height on to what it holds, so around the scroll area it let the fields run under the buttons.
-  assert.match(PAGE, /<div id="bot-scroll">\s*<fieldset id="bot-fields">/, "the fields' fieldset sits inside the scroll area, not around it");
+  assert.match(PAGE, /<div id="bot-scroll">\s*<p id="bot-form-earlier" role="status"><\/p>\s*<p id="bot-form-status" role="status"><\/p>\s*<fieldset id="bot-fields">/, "the fields' fieldset sits inside the scroll area, not around it, under the status lines, so a long error scrolls instead of pushing the dialog past the window");
   assert.match(PAGE, /#bot-form :is\(#bot-form-status, #bot-form-earlier\) \{[^}]*overflow-wrap: anywhere/, "a long error wraps inside the dialog");
   const phone = PAGE.match(/@media \(max-width: 479\.98px\) \{[^@]*?#bot-fields \{ gap: (\d+px);[^@]*?\.nb-pair \{ row-gap: (\d+px); \}/);
   assert.ok(phone, "on a phone the stacked Provider and Model have their own row gap");
@@ -107,11 +107,13 @@ test("of two reads of the bot list, the one started last decides the preview, wh
 });
 
 test("while a bot is being created its fields are locked, as the panel's are while it saves, so the preview cannot show a color the bot will not get", () => {
-  assert.match(PAGE, /<form id="bot-form"[^>]*>[\s\S]*?<div id="bot-scroll">\s*<fieldset id="bot-fields">[\s\S]*?id="bot-color"[\s\S]*?id="bot-model"[\s\S]*?<\/fieldset>\s*<\/div>\s*<p id="bot-form-earlier"/, "every field sits in one fieldset, inside the scroll area; the status lines and the buttons do not");
+  assert.match(PAGE, /<form id="bot-form"[^>]*>[\s\S]*?<div id="bot-scroll">[\s\S]*?<fieldset id="bot-fields">[\s\S]*?id="bot-color"[\s\S]*?id="bot-model"[\s\S]*?<\/fieldset>\s*<\/div>\s*<p id="bot-form-busy"/, "every field sits in one fieldset, inside the scroll area; the buttons do not");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
   assert.match(submit, /const fields = fieldsOf\(dialogForm\);[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*await createBot\(fields, opening\);/, "the fields are read, then locked, then sent");
   assert.match(submit, /catch \(err\) \{[\s\S]*\$\("bot-fields"\)\.disabled = false;/, "a failed create gives them back");
-  assert.match(submit, /const had = document\.activeElement;[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*catch \(err\) \{[\s\S]*had\.focus\(\);\s*\}/, "and gives focus back where it was, so a name that is taken can be fixed from the keyboard");
+  assert.match(submit, /const had = document\.activeElement;[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*catch \(err\) \{[\s\S]*if \(document\.activeElement === document\.body\) had\.focus\(\);/, "and gives focus back where it was, so a name that is taken can be fixed from the keyboard, unless it has moved on, to Cancel say");
+  assert.match(submit, /\$\("bot-form-busy"\)\.textContent = "Creating…";/, "focus has gone and the button is disabled, so the wait is said to screen readers");
+  assert.match(submit, /catch \(err\) \{[\s\S]*dialogForm\.status\.scrollIntoView\(\{ block: "nearest" \}\);/, "and the error is scrolled into view");
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
   assert.match(open, /\$\("bot-fields"\)\.disabled = false;/, "the next opening starts unlocked, after a create that worked");
   assert.match(PAGE, /#bot-fields \{[^}]*margin: 0; padding: 0; border: 0;/, "the fieldset adds no box of its own");
