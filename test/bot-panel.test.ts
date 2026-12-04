@@ -133,9 +133,9 @@ test("each setting on the list opens its own page in the panel, Back and Escape 
   const panel = section('<aside id="bot-panel"', "</aside>");
   const opens = [...panel.matchAll(/data-open="([a-z]+)"/g)].map((m) => m[1]);
   const pages = [...panel.matchAll(/class="pv[^"]*" data-pv="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(pages, ["home", "description", "instructions", "model", "color"]);
+  assert.deepEqual(pages, ["home", "description", "instructions", "model", "backup", "color"]);
   assert.deepEqual([...opens].sort(), pages.filter((p) => p !== "home").sort(), "every page has a row that opens it");
-  assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", color: "Chat color" \};/);
+  assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color" \};/);
   assert.match(PAGE, /e\.key === "Escape" && panelPage\(\) !== "home"/, "Escape goes back to the list before it closes the drawer");
 });
 
@@ -167,8 +167,8 @@ test("the panel offers a backup provider with None, then a backup model that wai
   assert.ok(model, "and a backup model field");
   assert.match(model, /\bdisabled\b/, "off until a provider is picked");
   assert.ok(panel.indexOf('id="panel-backup-provider"') > panel.indexOf('id="panel-model"'), "both sit under Model");
-  const modelPage = panel.slice(panel.indexOf('data-pv="model"'), panel.indexOf('data-pv="color"'));
-  assert.ok(modelPage.includes('id="panel-backup-provider"') && modelPage.includes('id="panel-backup-model"'), "and they are on the Model page with it");
+  const backupPage = panel.slice(panel.indexOf('data-pv="backup"'), panel.indexOf('data-pv="color"'));
+  assert.ok(backupPage.includes('id="panel-backup-provider"') && backupPage.includes('id="panel-backup-model"'), "and they have their own page, opened from a Backup model row");
   assert.match(PAGE, /new Option\("None", ""\)/, "the select starts with None, whose value is empty");
 });
 

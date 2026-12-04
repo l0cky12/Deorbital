@@ -524,9 +524,10 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .panel-who { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0 24px; }
   .panel-face { display: grid; width: 64px; height: 64px; }
   .panel-face .avatar { width: 72px; height: 72px; margin: -4px; }
-  #panel-name { width: 100%; min-height: 36px; padding: 5px 12px; border-color: transparent; background: transparent; text-align: center; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 600; }
+  #panel-name { width: 100%; max-width: 100%; min-height: 36px; padding: 5px 12px; border-color: transparent; background: transparent; text-align: center; text-overflow: ellipsis; font-size: 18px; line-height: 24px; font-weight: 600; }
   #panel-name:hover:not(:disabled) { border-color: var(--line); }
   #panel-name:focus-visible { border-color: var(--line); background: var(--surface); outline-offset: 0; }
+  @supports (field-sizing: content) { #panel-name { width: auto; min-width: 12ch; field-sizing: content; } } /* the box hugs the name, so its edge and its hit area are the name's */
   @media (hover: none) { #panel-name { border-color: var(--line); } }
   /* The settings, in groups: a row names one, shows what it is set to, and opens it. */
   .pg-label { margin: 0 0 8px; padding: 0 4px; font-size: 13px; line-height: 20px; font-weight: 400; color: var(--muted); }
@@ -541,12 +542,13 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .prow-name { flex: none; }
   .prow-value { flex: 0 1 auto; max-width: 60%; margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; line-height: 20px; }
   #panel-model-value { display: block; text-align: right; font-family: var(--mono); }
+  #panel-backup-value { display: block; text-align: right; font-family: var(--mono); }
   #panel-instructions-value, #panel-description-value { display: block; text-align: right; }
   .prow-value .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
   /* A setting that is not built yet: greyed and marked Soon. Its reason is its tooltip, is read out with it, and shows when it is pressed. */
   .prow[aria-disabled="true"] { color: var(--muted); cursor: default; }
   .prow[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
-  .soon { margin-left: auto; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; line-height: 18px; }
+  .prow .soon { margin-left: auto; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; line-height: 18px; }
   /* One bar under the pages: what is going on (unsaved, saving, saved, an error) and Save. With nothing to say it folds away. */
   .panel-actions { flex: none; display: flex; align-items: center; gap: 12px; margin: 0 -12px; padding: 12px; border-top: 1px solid var(--line); }
   .panel-actions.idle { padding: 0; border-top-color: transparent; }
@@ -599,6 +601,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
   <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-backup" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
   <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A4.7 4.7 0 0 0 22 9.7C22 5.9 17.5 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></symbol>
@@ -680,6 +683,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <h3 class="pg-label" id="pg-brain">Brain</h3>
             <ul class="pg" aria-labelledby="pg-brain">
               <li><button class="prow" type="button" data-open="model"><svg class="i" aria-hidden="true"><use href="#i-chip"/></svg><span class="prow-name">Model</span><span id="panel-model-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
+              <li><button class="prow" type="button" data-open="backup"><svg class="i" aria-hidden="true"><use href="#i-backup"/></svg><span class="prow-name">Backup model</span><span id="panel-backup-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
               <li><button class="prow" type="button" data-open="instructions"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg><span class="prow-name">Instructions</span><span id="panel-instructions-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
             </ul>
             <h3 class="pg-label" id="pg-profile">Profile</h3>
@@ -721,10 +725,12 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
               <datalist id="panel-models"></datalist>
               <p id="panel-model-hint" class="bf-help"></p>
             </div>
+          </div>
+          <div class="pv" data-pv="backup" hidden>
+            <p id="panel-backup-help" class="bf-help">A second model for this bot. None means no backup.</p>
             <div class="pv-field">
               <label for="panel-backup-provider">Backup provider</label>
               <span class="bf-select"><select id="panel-backup-provider" aria-describedby="panel-backup-help"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-              <p id="panel-backup-help" class="bf-help">A second model for this bot. None means no backup.</p>
             </div>
             <div class="pv-field">
               <label for="panel-backup-model">Backup model</label>
@@ -2172,31 +2178,31 @@ const syncPanelSave = () => {
   $("panel-actions").classList.toggle("idle", !text && $("panel-save").hidden);
   showPanelSummary();
 };
-const wordCount = (text) => (text.trim() ? text.trim().split(/\s+/).length : 0);
 /** What each row of the panel's list says it is set to, from the fields as they are now. Blank while the bot loads, so no stale or made-up value shows. */
 function showPanelSummary() {
   const color = panelForm.colors.querySelector("input:checked");
-  const words = wordCount(panelForm.instructions.value);
   const model = panelForm.model.value.trim();
   const backup = backupForm.provider.value && backupForm.model.value.trim();
+  const line = (text) => text.trim().replace(/\s+/g, " ");
+  const full = { model: model || "None", backup: backup || "None", instructions: line(panelForm.instructions.value) || "Empty", description: line(panelForm.description.value) || "Empty" };
   const values = !panelBot
-    ? { model: "", instructions: "", description: "", color: "" }
+    ? { model: "", backup: "", instructions: "", description: "", color: "" }
     : {
-        model: model.split("/").at(-1) || "None", // the part after the vendor, which tells models apart; the whole id is the row's tooltip
-        instructions: words === 0 ? "Empty" : words.toLocaleString("en-US") + (words === 1 ? " word" : " words"),
-        description: panelForm.description.value.trim().replace(/\s+/g, " ") || "Empty",
+        model: full.model.split("/").at(-1), // the part after the vendor tells models apart; the whole id is the row's tooltip
+        backup: full.backup.split("/").at(-1),
+        instructions: full.instructions,
+        description: full.description,
         color: color.value ? color.closest(".swatch").title : "None",
       };
   for (const [key, text] of Object.entries(values)) $("panel-" + key + "-value").textContent = text;
-  $("panel-model-value").closest(".prow").title = panelBot ? "Model: " + (model || "None") + (backup ? ". Backup: " + backup : "") : "";
-  $("panel-description-value").closest(".prow").title = panelBot ? panelForm.description.value.trim().slice(0, 300) : "";
+  for (const key of Object.keys(full)) $("panel-" + key + "-value").closest(".prow").title = panelBot ? full[key].slice(0, 300) : "";
   $("panel-color-dot").hidden = !panelBot || !color.value;
   if (color.value) $("panel-color-dot").style.setProperty("--c", "var(" + avatarToken(color.value, 0) + ")");
   const at = state.bots.findIndex((b) => b.id === state.botId);
   $("panel-face").replaceChildren(...(!state.botId ? [] : panelBot ? [face(at >= 0 ? at : hashOf(state.botId), color.value || null)] : [avatar(state.botId)]));
 }
 /** The panel shows its list of settings, or one setting opened from a row of it. Back, or Escape, returns to the row. */
-const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", color: "Chat color" };
+const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color" };
 let panelOpener = null;
 let listScroll = 0; // where the list was scrolled when a row opened its page, so Back lands there
 const panelPage = () => $("panel-form").dataset.view;
@@ -2408,8 +2414,7 @@ async function openBotPanel(b) {
   setNav(false); // the sidebar drawer, when Edit was picked in it
   setPanel(true);
   await panelReady;
-  showPanelPage("home", false);
-  panelForm.name.focus();
+  showPanelPage("home", true);
 }
 
 function fillConversations(list, selectedId) {
