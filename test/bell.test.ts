@@ -110,8 +110,14 @@ async function app(owner: OwnerId = LOCAL_OWNER) {
     }),
   );
 
-  const bot = (name: string, model: string): Bot =>
-    bots.create(LOCAL_OWNER, { name, instructions: "", selection: { providerId: provider.id, model }, tools: [] });
+  const bot = (name: string, model: string, backup?: string): Bot =>
+    bots.create(LOCAL_OWNER, {
+      name,
+      instructions: "",
+      selection: { providerId: provider.id, model },
+      tools: [],
+      backup: backup ? { providerId: provider.id, model: backup } : null,
+    });
   /** Send a chat message as the owner would. Resolves when the turn ends, however it ends. */
   const say = async (b: Bot, text: string): Promise<void> => {
     await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, b.id).id, text).catch(() => undefined);
@@ -172,6 +178,17 @@ test("a provider error the fallback saved still shows, saying so, next to the jo
   const error = notes.find((n) => n.kind === "provider_error")!;
   assert.equal(error.botId, scout.id);
   assert.match(error.text, /^limited: answered 429 and asked for a 3600s wait.* The fallback model \(fine\) answered instead\.$/);
+});
+
+test("a provider error the bot's own backup saved shows, saying the backup answered, and the global fallback is left alone", async () => {
+  const a = await app();
+  const scout = a.bot("Scout", "limited", "fine");
+  a.providers.setFallback(LOCAL_OWNER, { providerId: scout.selection.providerId, model: "broken" });
+  assert.equal((await a.scheduled(scout, "Morning news")).status, "succeeded");
+
+  const errors = (await a.bell()).filter((n) => n.kind === "provider_error");
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!.text, /^limited: answered 429 and asked for a 3600s wait.* The backup model \(fine\) answered instead\.$/);
 });
 
 test("a woken run on an OpenRouter bot does not fall back to a CLI model, whose tools skip the approval every woken tool call needs", async () => {

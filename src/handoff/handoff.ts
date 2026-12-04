@@ -104,7 +104,7 @@ export function createHandoffs(db: DatabaseSync, opts: HandoffOptions) {
           cwd: helper.workspacePath,
           signal,
           tools: opts.toolsFor(owner, helper, signal),
-        }, { botId: helper.id, jobId: job.id, openRouterOnly: true });
+        }, { botId: helper.id, jobId: job.id, openRouterOnly: true, backup: helper.backup });
         recordUsage(db, { ownerId: owner, botId: helper.id, conversationId: `job-${job.id}`, usage: reply.usage });
         const text = reply.text.trim();
         if (text === "") {
