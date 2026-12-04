@@ -459,7 +459,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
-  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #input.scrolled { border-top-color: CanvasText; } #input.more { border-bottom-color: CanvasText; } }
+  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #input { border-block-color: Canvas; } #input.scrolled { border-top-color: CanvasText; } #input.more { border-bottom-color: CanvasText; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
@@ -2463,6 +2463,8 @@ $("activity-close").addEventListener("click", () => $("activity").close());
  * the buttons match what the server kept. `prepare` puts the log in the state the turn starts from.
  */
 async function run(path, body, prepare) {
+  const viaKey = sentByKey;
+  sentByKey = false;
   const keyboardInComposer = $("composer").contains(document.activeElement); // the box goes disabled and the button hidden below, so focus would fall to the page
   setBusy(true);
   state.turn = true;
@@ -2522,7 +2524,8 @@ async function run(path, body, prepare) {
       addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
     }
     setBusy(false);
-    focusInput();
+    if (viaKey && document.activeElement === $("composer")) $("input").focus();
+    else focusInput();
   }
 }
 
@@ -2568,8 +2571,9 @@ function autosize() {
 /** The scrollbar is hidden, so a hairline on the edge with more text past it says the message runs on. */
 function markScroll() {
   const box = $("input");
-  box.classList.toggle("scrolled", box.scrollTop > 0);
-  box.classList.toggle("more", box.scrollTop + box.clientHeight < box.scrollHeight - 1);
+  const pad = getComputedStyle(box); // the padding scrolls too, and is no text: only a cut-off line is "more"
+  box.classList.toggle("scrolled", box.scrollTop > parseFloat(pad.paddingTop) + 1);
+  box.classList.toggle("more", box.scrollTop + box.clientHeight < box.scrollHeight - parseFloat(pad.paddingBottom) - 1);
 }
 $("input").addEventListener("scroll", markScroll, { passive: true });
 addEventListener("resize", () => autosize()); // a shorter window lowers the cap, a taller one raises it
@@ -2582,7 +2586,10 @@ new ResizeObserver(([entry]) => {
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
-  if (!text || state.sending || !state.botId) return;
+  if (!text || state.sending || !state.botId) {
+    sentByKey = false;
+    return;
+  }
   const files = state.files;
   $("input").value = "";
   autosize();
@@ -2594,9 +2601,11 @@ $("input").addEventListener("input", () => {
   autosize();
   syncSend();
 });
+let sentByKey = false; // a send by Enter hands focus back to the box when the reply ends, even where a tap would not raise the keyboard
 $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
+    sentByKey = true;
     $("composer").requestSubmit();
   }
 });
