@@ -161,7 +161,7 @@ test("a call with a wrong, tampered or misdirected signature is refused", async 
 });
 
 test("a stale timestamp and a replayed signature are refused", async () => {
-  const old = String(Math.floor(clock.getTime() / 1000) - 3600);
+  const old = String(Math.floor(clock.getTime() / 1000) - 301); // one second past the 5-minute tolerance
   const stale = await wake({ message: "hi" }, { timestamp: old });
   assert.equal(stale.status, 401);
   assert.match(stale.json.error, /stale/);

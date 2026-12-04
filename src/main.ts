@@ -10,9 +10,6 @@ import { DEFAULT_EXTENSIONS } from "./chat/attachments.ts";
 import { createChat } from "./chat/chat.ts";
 import { startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
-import { createDevices } from "./devices/devices.ts";
-import { createLink } from "./devices/link.ts";
-import { createComputerSecrets } from "./devices/secrets.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
 import { createMcpClients, findMcpClient, forgetMcpClient } from "./mcp/clients.ts";
 import { loadMcpConfig, startMcp } from "./mcp/mcp.ts";
@@ -39,8 +36,6 @@ import { createMcpTokens, tokenUrl } from "./vault/mcp-tokens.ts";
 import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
 import { createAuthApi, newSetupCode } from "./web/auth.ts";
-import { createDevicesApi } from "./web/devices.ts";
-import { createLinkApi } from "./web/link.ts";
 import { loadAssets } from "./web/assets.ts";
 import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
@@ -156,9 +151,6 @@ const handoffs = createHandoffs(db, {
   providers,
   toolsFor: (owner, helper, signal) => toolbox.forBot(owner, helper, signal, { source: "handoff" }),
 });
-const devices = createDevices(db, { key: vaultKey });
-const link = createLink(db, { devices });
-const computerSecrets = createComputerSecrets(db, vaultKey);
 const toolbox = createToolbox(db, {
   mcp,
   memories,
@@ -206,8 +198,6 @@ const server = createWebServer({
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),
-  devices: createDevicesApi({ devices, link, secrets: computerSecrets }),
-  link: createLinkApi({ db, devices, link }),
   approvals: createApprovalsApi({ db, bots }),
   memories: createMemoriesApi({ memories, bots }),
   transfer: createTransfer({ db, vault, bots, providers }),

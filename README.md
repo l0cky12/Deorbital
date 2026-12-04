@@ -8,7 +8,7 @@ Deorbital is a self-hosted, web-first personal agent app. You run it on your own
 
 ## Status
 
-Deorbital runs. You can start it, sign in, add a provider, create bots, chat with them and attach files, run them on a schedule, when a web page changes, or when a webhook or GitHub event arrives, give them skills and MCP tools, hand tasks between bots, let a bot use a paired Linux or Windows laptop, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
+Deorbital runs. You can start it, sign in, add a provider, create bots, chat with them and attach files, run them on a schedule, when a web page changes, or when a webhook or GitHub event arrives, give them skills and MCP tools, hand tasks between bots, and approve or deny what a bot wants to do. The [Self-host quickstart](#self-host-quickstart) gets you there in a few minutes.
 
 The original v1 plan is in the [roadmap issue](https://github.com/l0cky12/Deorbital/issues/2), which is now closed. Open work is in the [issue list](https://github.com/l0cky12/Deorbital/issues).
 
@@ -78,10 +78,6 @@ Real captures of the app, taken by a script driving it in a headless browser, on
 | <img src="docs/media/chat.png" alt="A chat with two scripted replies" width="440"> | <img src="docs/media/approval.png" alt="An approval card: Checker is waiting for your approval to use http_request, GET http://127.0.0.1:4600/status, with Approve and Deny" width="440"> |
 | Replies stream in as the model writes them. | The card names the tool and the exact call. |
 
-| Devices: pairing a laptop | Devices: a paired laptop |
-| --- | --- |
-| <img src="docs/media/devices-pair.png" alt="Settings, Devices, showing a one-time pairing code to enter on the laptop" width="440"> | <img src="docs/media/devices.png" alt="Settings, Devices, listing one connected laptop with Check, Rename and Revoke, and a Stop everything button" width="440"> |
-| Press **Pair a laptop** and enter the code in the laptop client. | The laptop here is a stand-in that answers on the real link, not a real client. |
 
 ## Self-host quickstart
 
@@ -139,8 +135,8 @@ In `./data`, or the folder in `DEORBITAL_DATA_DIR`:
 
 | Path | What it is |
 | --- | --- |
-| `app.db` | Bots, chats, settings, memories, schedules, usage, the hash of your password, the sign-in sessions, and a paired laptop's [screenshots and secrets](#what-is-stored-for-how-long-and-what-leaves-the-machine). |
-| `vault.key` | The key that encrypts provider API keys, laptop screenshots and the secrets a bot can type. Not part of any backup or export. |
+| `app.db` | Bots, chats, settings, memories, schedules, usage, the hash of your password, the sign-in sessions, and any [laptop records](#what-is-stored-for-how-long-and-what-leaves-the-machine) left from earlier versions. |
+| `vault.key` | The key that encrypts provider API keys, and any laptop screenshots and typeable secrets left from earlier versions. Not part of any backup or export. |
 | `backups/` | Snapshots of `app.db`. |
 | `workspaces/` | One folder per bot, for its files. |
 | `skills/` | Your [skills](#skills-v3). |
@@ -181,8 +177,8 @@ Deorbital is for one person, and only that person can use the page and its API. 
 - **Forgot the password?** On the machine that runs Deorbital, run `npm run reset-password` (same `DEORBITAL_DATA_DIR` as the server). It asks for the new password twice, sets it and signs out every browser. It can also set the first password in place of the setup code, once Deorbital has started at least once so that `app.db` exists. It works while the server runs, and the setup code then stops working. Nothing is sent anywhere.
 - **Turning sign-in off.** Set `DEORBITAL_NO_SIGN_IN=1` to skip sign-in. Deorbital refuses to start with it unless `HOST` is `127.0.0.1` or `::1`. Then every program and every user account on this machine that can open the port acts as you: it can chat with your bots, spend your provider credits and approve what they ask to do. Sign-in is on unless you set this.
 - **Behind a proxy.** A proxy on the same machine still reaches Deorbital, so leave sign-in on even when Deorbital listens on `127.0.0.1`. Add the proxy's host name to `DEORBITAL_ALLOWED_HOSTS`, and have it send `X-Forwarded-Proto: https` so the cookie is marked `Secure`. The wrong-password wait counts per connecting address, so behind a proxy every visitor shares one count. For anything beyond your own machine, serve it over HTTPS and have the proxy set `X-Forwarded-Proto` to the real scheme (overwriting any value the client sent): over plain HTTP the setup code, your password and the session cookie cross the network in clear text. Browsers send a cookie to every port on the same host name, so run nothing you do not trust on another port of the host name you use for Deorbital.
-- **Backups and exports.** A backup of `app.db` holds the password hash, the sessions and the paired laptops. Restoring one brings back the password you had then, signs every browser out, and revokes every laptop, so each one pairs again. An export holds none of these, and no provider keys.
-- The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures. A laptop's [pairing claim](#pairing-a-laptop) needs no session either, and checks its one-time code instead. A paired laptop's [link](#the-link-to-a-laptop) needs none, and checks the laptop's own signature on every request.
+- **Backups and exports.** A backup of `app.db` holds the password hash and the sessions, and any laptop and pairing code hash from before laptops were removed. Restoring one brings back the password you had then, signs every browser out, deletes those pairing codes and marks every such laptop revoked. An export holds none of these, and no provider keys.
+- The [wake route](#wake-on-webhook-v3) and each [trigger's event address](#triggers) need no session. They check their own signatures.
 
 ## How a bot works
 
@@ -215,9 +211,9 @@ The vault holds your provider credentials and injects them for the bot, so a sec
 
 **Questions and notifications.** A bot can stop mid-run, ask you a question with a few options, and continue with the one you pick. Answer from the chat page. A question only takes an answer while the bot is still waiting. The bot list on the chat page counts what needs you (approvals, questions), recently finished jobs and recent failures on each bot's row, and the browser tab title shows the total, like "(2) Deorbital". Opening a bot clears its finished jobs and failures from the count. Question asking works with OpenRouter bots. The CLI providers run their own tools.
 
-**Handoffs.** A bot can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on, and it gets no MCP tools and no laptop. Its HTTP calls reach only public addresses, so it cannot reach Deorbital's own API to create a schedule. A busy helper finishes its current job first, and if it is still busy after 10 minutes the handoff gives up and tells the asking bot. Every tool call the helper makes waits for your approval, and its cost is recorded against the helper. The helper's run has no chat, so its approval cards show on the helper's page and count on its row. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
+**Handoffs.** A bot can pass one small task to another of your bots and read back a short summary. The bot that asked stays the owner of the task. The helper starts clean: it gets its own instructions and the task, not your chat, and only its summary (at most 2,000 characters) goes back. A helper cannot hand the task on, and it gets no MCP tools. Its HTTP calls reach only public addresses, so it cannot reach Deorbital's own API to create a schedule. A busy helper finishes its current job first, and if it is still busy after 10 minutes the handoff gives up and tells the asking bot. Every tool call the helper makes waits for your approval, and its cost is recorded against the helper. The helper's run has no chat, so its approval cards show on the helper's page and count on its row. The task shows up as a job in the helper's queue. Handoffs work with OpenRouter bots, because the CLI providers run their own tools.
 
-**Reliability.** Jobs are saved to disk and survive restarts: a job cut off by a restart runs again. An approval still waiting at a restart is closed as unanswered, and a task handed to a helper is cancelled. Failures are counted on the bot's row in the chat page, and each has the bot and the reason in `GET /api/notifications`: a failed job (scheduled, woken, watched, triggered or handed over), a model call that failed, and a watch that turned itself off. A failure inside a job shows once, as the failed job. A model call the fallback model saved still shows, and says so. API keys are hidden from the reason. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot tries that model instead. Two runs never fall back: a run that uses a laptop's screen, and an OpenRouter bot's run that asks before every tool when the fallback is a Claude or Codex model.
+**Reliability.** Jobs are saved to disk and survive restarts: a job cut off by a restart runs again. An approval still waiting at a restart is closed as unanswered, and a task handed to a helper is cancelled. Failures are counted on the bot's row in the chat page, and each has the bot and the reason in `GET /api/notifications`: a failed job (scheduled, woken, watched, triggered or handed over), a model call that failed, and a watch that turned itself off. A failure inside a job shows once, as the failed job. A model call the fallback model saved still shows, and says so. API keys are hidden from the reason. Set a fallback model in Settings under **Fallback model**. When a bot's own provider runs out of retries, the bot tries that model instead. One kind of run never falls back: an OpenRouter bot's run that asks before every tool, when the fallback is a Claude or Codex model.
 
 **Users.** Every record has an owner, so the design supports several users. v1 ships for one.
 
@@ -294,60 +290,18 @@ Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorb
 
 `GET /api/bots/<bot id>/triggers` lists a bot's triggers. `POST` to it adds one (`name`, `source` as `github` or `webhook`, `prompt`, `filter`, and `maxRunsPerHour` if wanted) and answers with the trigger and its `secret`. `PATCH /api/triggers/<id>` with `{"enabled": true}` or `false` pauses and resumes one, and `DELETE /api/triggers/<id>` removes it.
 
-## Pairing a laptop
-
-Settings has a **Devices** card that lists the laptops paired with Deorbital. To pair one, press **Pair a laptop** and enter the code it shows in the Deorbital client on that laptop.
-
-- **The code** is 8 letters, such as `BCDF-GHJK`, from the RFC 8628 alphabet (consonants only). Case, spaces and the dash do not matter. Only a hash of it is stored.
-- **Its limits.** A code works once, for 10 minutes. A new code replaces the one before it. After 5 wrong codes in all, from any address, every code still waiting stops working, even for the right letters, and you need a new one. Each address that sends a wrong code must also wait before its next try: 1 second, then 2, 4, and so on, up to 15 minutes. That wait is counted apart from sign-in's, so wrong codes never slow your own sign-in.
-- **The claim** needs no session. The laptop's client sends the code with the laptop's name and platform:
-
-  ```
-  curl -X POST https://deorbital.example/api/devices/claim \
-    -H 'Content-Type: application/json' \
-    -d '{"code": "BCDF-GHJK", "name": "Work laptop", "platform": "Ubuntu 24.04"}'
-  ```
-
-  A right code gets `201` with `{"device": {...}, "secret": "..."}`. The `secret` is the laptop's own key. It is in this answer and nowhere else, so the client must store it. A wrong, used or expired code gets `401`, and an address that must wait gets `429` with `Retry-After`. A blank or overlong name or platform gets `400` and leaves the code usable.
-- **The key** is stored encrypted with the vault key, not hashed, because the signed link to the laptop checks each message's signature with it, and that check needs the key itself. A backup holds it only in that encrypted form, and an export leaves laptops out.
-- **Revoke** refuses the laptop from that moment on. Its record stays in the list, marked revoked.
-- Pairing and revoking are written to the activity log as your actions, not a bot's.
-
-`GET /api/devices` lists the laptops, `POST /api/devices/pairing-code` makes a code, `PATCH /api/devices/<id>` with `{"name": "..."}` renames one, and `POST /api/devices/<id>/revoke` revokes one. These need a session.
-
-## The link to a laptop
-
-A paired laptop keeps one stream open to Deorbital. The server sends it one action at a time over that stream, and the laptop posts each result back. Every message, either way, is signed with the laptop's own key. Run Deorbital behind HTTPS (Tailscale Serve or Caddy) so nobody on the network can read the messages.
-
-- **The signature** is `sha256=` and the hex HMAC-SHA256, under the laptop's key, of these bytes and then the body:
-
-  ```
-  deorbital-link/1\n<direction>\n<laptop id>\n<sequence number>\n<timestamp>\n
-  ```
-
-  The direction is `to-server` or `to-laptop`, so a message cannot be sent back to its sender. The laptop id stops a message being used on another laptop. The timestamp is whole seconds since 1970 and must be within 5 minutes of the server's clock.
-- **Sequence numbers** stop replays and reordering. Each direction counts on its own, from 1. The server refuses a number that is not above the last one it accepted from that laptop, with `409` and a message that names that last number. Gaps are fine. The last numbers are kept in the database, so a replay after a restart is refused too. The laptop must check the server's numbers the same way.
-- **The stream.** `GET /api/devices/<id>/link` opens it, as server-sent events. The laptop says what it is in an `X-Deorbital-Hello` header, `{"platform": "Linux X11", "screen": {"width": 1920, "height": 1080}}`, plus `"scale": 1.5` for a laptop with a display scale (a number from 0.5 to 8, which the Windows client sends), signs that header's text as the body, and sends three more headers: `X-Deorbital-Timestamp`, `X-Deorbital-Sequence` and `X-Deorbital-Signature`. A missing or malformed hello gets `400` and leaves the sequence number unused. A laptop has one stream: opening a new one closes the old one. Each event's data is `{"seq", "timestamp", "body", "signature"}`, where `body` is JSON text, either `{"type": "action", "id": "...", "action": {...}}` or `{"type": "stop"}`. A `: ping` comment arrives every 20 seconds to keep proxies from closing the stream.
-- **A result.** `POST /api/devices/<id>/link` with the three signature headers and a JSON body, `{"id": "<action id>", "result": ...}` or `{"id": "<action id>", "error": "..."}`, up to 8 MiB. A result for an action the server is not waiting for gets `409`. A bad signature, a stale timestamp, or an unknown or revoked laptop gets `401`.
-- **When the stream drops**, the server gives up on that laptop's actions, and the laptop must stop what it is doing. On `{"type": "stop"}` it must stop too.
-- **Stop everything** in the Devices card, or `POST /api/devices/stop`, is the kill switch. It works on the first click. It ends every run's hold on the laptops, drops the actions in flight and waiting, denies every request to use the `computer` tool that waits for your approval, and tells each connected laptop to stop. It answers `{"stoppedActions", "deniedApprovals", "laptopsTold"}` and is written to the activity log.
-- **Check** in the Devices card, or `POST /api/devices/<id>/ping`, sends the laptop one `{"type": "ping"}` action and waits up to 15 seconds. It answers `{"result", "ms"}`, `409` when the laptop is not connected or answers with an error, and `504` when it does not answer in time.
-- **Revoke** rejects the laptop's actions, tells it to stop, closes its stream, and refuses its next request.
-
-The kill switch and the check need a session. `GET /api/devices` also gives each laptop's `connection`: the hello it sent when its stream opened, or `null` when it is not connected. The Devices card shows the screen size, and the scale when the laptop sent one.
-
 ## What is stored, for how long, and what leaves the machine
 
 | What | Where | For how long |
 |---|---|---|
 | Screenshots a laptop sent after each action, before bots stopped using laptops | `app.db`, encrypted with the vault key (`vault.key`, kept out of backups) | No longer deleted after 7 days. They stay until a later version removes the laptop tables. |
 | Each action, the window it reached (id, title, class, program) and the approval card's details | `app.db`, in the activity log and the approvals table, not encrypted | As long as the rest of the activity log |
-| Secrets for `type_secret` | `app.db`, encrypted with the vault key | Until you delete them in Settings, Devices |
-| Allowed apps | `app.db`, with the bot's settings | Until you change them |
+| Secrets for `type_secret` | `app.db`, encrypted with the vault key | Settings no longer lists them, so they stay until a later version removes the laptop tables. |
+| Allowed apps | `app.db`, with the bot's settings | Until you delete the bot, or a later version removes the laptop tables. |
 
-Database backups (`DEORBITAL_BACKUP_HOURS`) copy `app.db`, so a screenshot stays in a backup until that backup is rotated out. It stays encrypted there. Before this version, screenshots were stored unencrypted: the upgrade deletes them from `app.db`, but backups taken before it still hold them, so delete those backups.
+Database backups (`DEORBITAL_BACKUP_HOURS`) copy `app.db`, so a screenshot stays in a backup until that backup is rotated out. It stays encrypted there. In versions before screenshots were encrypted, they were stored unencrypted. The upgrade that started encrypting them deleted those from `app.db`, but backups taken before that upgrade still hold them, so delete those backups. Removing pairing and the link deletes no screenshots.
 
-What leaves the server: bots no longer act on a laptop's screen, so no screenshot, window title or secret goes to a model provider or a laptop. The link still sends a paired laptop its `ping` and `stop` messages.
+What leaves the server: laptop traffic has ended. Bots no longer act on a laptop's screen, and Deorbital no longer talks to laptops, so no screenshot, window title or secret goes to a model provider or a laptop. Old laptop actions stay in a bot's activity, so your signed-in browser still shows their summaries, which can name a typeable secret but never its value.
 
 ## Wake on webhook (v3)
 
@@ -374,7 +328,7 @@ The server answers `202` with `{"conversationId": "..."}` at once and adds the m
 
 There is no Settings page for this. Two routes do the work, and they need the same sign-in as the rest of the app. `GET /api/export?format=json` saves your providers (name and type only), bots, tool rules, fallback model and conversations. `GET /api/export?format=markdown` saves the same data to read. `POST /api/import` takes the JSON file.
 
-Provider API keys and the vault key are never exported. The file names a provider but cannot hold its key, so on a new install add each OpenRouter provider in Settings with the same name, then import. Importing only adds what is missing and leaves what is already there as it is, so it is safe to run twice. Bots are matched by name, and a conversation keeps its id. Memories, schedules, watches, triggers, each bot's stored skill list, paired laptops and workspace files are not in the export.
+Provider API keys and the vault key are never exported. The file names a provider but cannot hold its key, so on a new install add each OpenRouter provider in Settings with the same name, then import. Importing only adds what is missing and leaves what is already there as it is, so it is safe to run twice. Bots are matched by name, and a conversation keeps its id. Memories, schedules, watches, triggers, each bot's stored skill list and workspace files are not in the export.
 
 The file is versioned (`"version": 1`). A newer kind of data is added as a new optional section or field without a new version. An older Deorbital ignores sections it does not know and lists them after the import, and refuses a file with a newer version.
 

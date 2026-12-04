@@ -56,14 +56,14 @@ function signedOutResponse(req: IncomingMessage, res: ServerResponse): void {
   json(res, 200, { signedIn: false });
 }
 
-export const addressOf = (req: IncomingMessage): string => req.socket.remoteAddress ?? "";
+const addressOf = (req: IncomingMessage): string => req.socket.remoteAddress ?? "";
 
 /**
  * Takes one try from the caller's address before the answer is checked, and answers 429 (returning true) when the
  * address must wait. The try is counted up front, not after the check: a burst of parallel guesses would otherwise
  * all pass the wait check before the first one finished. A right answer clears the address's count with `limiter.succeed`.
  */
-export function heldBack(limiter: Limiter, req: IncomingMessage, res: ServerResponse): boolean {
+function heldBack(limiter: Limiter, req: IncomingMessage, res: ServerResponse): boolean {
   const wait = limiter.wait(addressOf(req));
   if (wait === 0) {
     limiter.fail(addressOf(req));

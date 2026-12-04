@@ -163,17 +163,6 @@ export function expireAllPending(db: DatabaseSync, now: Date = new Date()): numb
   return Number(result.changes);
 }
 
-/**
- * Deny every request of the owner's still waiting on `tool`, for a kill switch. A request past its deadline stays
- * timed out. Returns how many were denied.
- */
-export function denyPending(db: DatabaseSync, q: { ownerId: OwnerId; tool: string; now?: Date }): number {
-  const now = (q.now ?? new Date()).toISOString();
-  expireDue(db, q.ownerId, now);
-  const result = db.prepare("UPDATE approvals SET status = 'denied', decided_at = ? WHERE owner_id = ? AND tool = ? AND status = 'pending'").run(now, q.ownerId, q.tool);
-  return Number(result.changes);
-}
-
 /** Requests still waiting for an answer, oldest first. The queue shows these to the person. */
 export function listPending(db: DatabaseSync, q: { ownerId: OwnerId; now?: Date }): Approval[] {
   expireDue(db, q.ownerId, (q.now ?? new Date()).toISOString());

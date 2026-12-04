@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Captures the README's screenshots and raw videos by driving a running Deorbital in a headless browser.
 //
-//   node docs/media/capture.mjs <phase>      phases: setup, chat, approval, devices
+//   node docs/media/capture.mjs <phase>      phases: setup, chat, approval
 //
 // It never touches app code. It needs:
 //   - a Deorbital on an EMPTY data dir, started with DEORBITAL_OPENROUTER_URL pointing at the stand-in provider
@@ -12,7 +12,6 @@
 //
 // Settings: APP_URL, FAKE_URL, APP_LOG (where the app printed its setup code), RAW (scratch dir for videos and the
 // session), OUT (where screenshots go). Everything here is throwaway: the password below protects only that data dir.
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
@@ -210,27 +209,6 @@ const phases = {
     status.close();
   },
 
-  // The Devices card: press Pair a laptop, then connect a stand-in laptop with the code it shows.
-  async devices() {
-    const jpg = join(RAW, "desktop.jpg");
-    if (!existsSync(jpg)) throw new Error(`make a screenshot for the stand-in laptop first: ${jpg}`);
-    const p = await open({ signedIn: true });
-    const { page } = p;
-    await page.goto(APP + "/settings#/settings/devices");
-    await page.locator("#dev-pair").waitFor();
-    await page.locator("#dev-pair").click();
-    await page.getByText(/[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}/).first().waitFor();
-    const code = (await page.locator("body").innerText()).match(/[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}/)[0];
-    await shot(page, "devices-pair");
-    const laptop = spawn("node", [join(HERE, "../../.cursor/skills/verify-deorbital/scripts/fake-laptop.mjs"), APP, code, jpg], { stdio: "ignore", detached: true });
-    laptop.unref();
-    await page.locator("#dev-list").getByText("Test laptop").first().waitFor({ timeout: 20000 });
-    await sleep(1500);
-    await page.locator("#dev-list").scrollIntoViewIfNeeded();
-    await shot(page, "devices");
-    await finish(p);
-    console.log(`stand-in laptop pid ${laptop.pid} is still running: kill it when done`);
-  },
 };
 
 const phase = process.argv[2];
