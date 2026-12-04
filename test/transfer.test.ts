@@ -11,7 +11,6 @@ import { createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createMemories } from "../src/memory/memory.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -293,7 +292,6 @@ async function serve(a: Install): Promise<string> {
     approvals: createApprovalsApi({ db: a.db, bots: a.bots, key: Buffer.alloc(32) }),
     search: createSearch(a.db),
     memories: createMemoriesApi({ memories: createMemories(a.db), bots: a.bots }),
-    aboutMe: createAboutMe(a.db),
     transfer: a.transfer,
     assets: loadAssets(),
     allowedHosts: ["127.0.0.1"],

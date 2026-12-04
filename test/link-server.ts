@@ -11,7 +11,6 @@ import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createDevices } from "../src/devices/devices.ts";
 import { createLink } from "../src/devices/link.ts";
 import { createMemories } from "../src/memory/memory.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { createScheduler } from "../src/scheduler/scheduler.ts";
@@ -57,7 +56,6 @@ export async function startLinkServer() {
     approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
-    aboutMe: createAboutMe(db),
     devices: createDevicesApi({ devices, link, secrets: { names: () => [], set() {}, remove: () => false } }),
     link: createLinkApi({ db, devices, link }),
     assets: loadAssets(),

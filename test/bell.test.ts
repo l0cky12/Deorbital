@@ -14,7 +14,6 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { listNotifications, type Notification } from "../src/notifications/notifications.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import { createProviders } from "../src/providers/providers.ts";
 import { createQueue, type Job } from "../src/queue/queue.ts";
 import { startWorker } from "../src/queue/worker.ts";
@@ -106,7 +105,6 @@ async function app(owner: OwnerId = LOCAL_OWNER) {
       approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
       memories: createMemoriesApi({ memories: createMemories(db), bots }),
       search: createSearch(db),
-      aboutMe: createAboutMe(db),
       assets: {},
       allowedHosts: ["127.0.0.1"],
     }),

@@ -13,7 +13,6 @@ import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import type { Notification } from "../src/notifications/notifications.ts";
-import { createAboutMe } from "../src/profile/about-me.ts";
 import type { Providers } from "../src/providers/providers.ts";
 import { createSearch } from "../src/search/search.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
@@ -78,7 +77,6 @@ beforeEach(async () => {
     approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
     search: createSearch(db),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
-    aboutMe: createAboutMe(db),
     wake: createWakeApi({ secret: SECRET, db, bots, chat, queue, now: () => clock }),
     assets: {},
     allowedHosts: ["127.0.0.1"],
@@ -201,7 +199,6 @@ test("with no secret configured every call is refused", async () => {
     approvals: undefined as never,
     search: undefined as never,
     memories: undefined as never,
-    aboutMe: undefined as never,
     wake: createWakeApi({ secret: undefined, db, bots: { get: () => undefined }, chat: undefined as never, queue: undefined as never }),
     assets: {},
     allowedHosts: ["127.0.0.1"],
@@ -323,7 +320,6 @@ test("the wake path is not served when the server has no wake api", async () => 
     approvals: undefined as never,
     search: undefined as never,
     memories: undefined as never,
-    aboutMe: undefined as never,
     assets: {},
     allowedHosts: ["127.0.0.1"],
   });
