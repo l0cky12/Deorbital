@@ -8,6 +8,16 @@ import zlib from "node:zlib";
 /**
  * The network edge for tools that call servers the bot names. One exchange, no redirects, and every guard
  * that must hold on the wire: public addresses only, a byte cap on the decompressed answer, and a time cap.
+ *
+ * Invariants, checked on random addresses and names in test/network-guard-model.test.ts:
+ *
+ * 1. No request goes to a private, loopback, link-local, metadata or otherwise unroutable address (IPv4, IPv6,
+ *    IPv4-mapped IPv6, and the integer, hex and short spellings of an IPv4 address) unless `allowPrivate` is set,
+ *    which `DEORBITAL_ALLOW_PRIVATE_NETWORKS=1` does. `isNonPublicAddress` is the only list: `web.ts` uses it too.
+ * 2. A name that resolves to any such address is refused. The address that is checked is the address that is
+ *    connected to: one lookup per request, and the check runs inside it.
+ * 3. A redirect is never followed to a private address. `exchange` and the HTTP tool follow none, and the web tool
+ *    follows one only within the host the person approved, where each hop is checked again.
  */
 
 const NON_PUBLIC = new net.BlockList();
@@ -24,8 +34,8 @@ for (const [addr, bits] of [["::", 128], ["::1", 128], ["64:ff9b:1::", 48], ["fc
   NON_PUBLIC.addSubnet(addr, bits, "ipv6");
 }
 
-/** `BlockList` judges an IPv4-mapped IPv6 address by the IPv4 address inside it. */
-function nonPublic(address: string): boolean {
+/** True for a private, loopback, link-local, metadata or otherwise unroutable address. `BlockList` judges an IPv4-mapped IPv6 address by the IPv4 address inside it. */
+export function isNonPublicAddress(address: string): boolean {
   const family = net.isIP(address);
   return family !== 0 && NON_PUBLIC.check(address, family === 4 ? "ipv4" : "ipv6");
 }
@@ -69,12 +79,12 @@ export type Received = {
  */
 export function exchange(url: URL, o: Exchange): Promise<Received> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (!o.allowPrivate && net.isIP(host) && nonPublic(host)) return Promise.reject(blocked());
+  if (!o.allowPrivate && net.isIP(host) && isNonPublicAddress(host)) return Promise.reject(blocked());
 
   const lookup: net.LookupFunction = (hostname, options, cb) => {
     dns.lookup(hostname, options, (err, address, family) => {
       const list = Array.isArray(address) ? address.map((a) => a.address) : [address];
-      if (!err && !o.allowPrivate && list.some(nonPublic)) return cb(blocked(), "", 4);
+      if (!err && !o.allowPrivate && list.some(isNonPublicAddress)) return cb(blocked(), "", 4);
       cb(err, address as string, family as number);
     });
   };

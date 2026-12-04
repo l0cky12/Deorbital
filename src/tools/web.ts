@@ -6,6 +6,7 @@ import { pipeline } from "node:stream";
 import zlib from "node:zlib";
 import { DUCKDUCKGO_HTML, parseDuckDuckGo } from "./duckduckgo.ts";
 import { extractText } from "./html-text.ts";
+import { isNonPublicAddress } from "./public-net.ts";
 import { robotsVerdict } from "./robots.ts";
 
 export const WEB_BROWSE = "web_browse";
@@ -75,24 +76,6 @@ const fail = (reason: Failure["reason"], message: string, location?: string): Fa
 
 // ---- the network edge ----------------------------------------------------------------------------------
 
-const NON_PUBLIC = new net.BlockList();
-for (const [addr, bits] of [
-  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
-  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
-] as const) {
-  NON_PUBLIC.addSubnet(addr, bits, "ipv4");
-}
-for (const [addr, bits] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) {
-  NON_PUBLIC.addSubnet(addr, bits, "ipv6");
-}
-
-/** `BlockList` judges an IPv4-mapped IPv6 address by the IPv4 address inside it. */
-function nonPublic(address: string): boolean {
-  const family = net.isIP(address);
-  return family !== 0 && NON_PUBLIC.check(address, family === 4 ? "ipv4" : "ipv6");
-}
-
 const blocked = () => Object.assign(new Error("address is not public"), { code: "EBLOCKED" });
 
 type Net = { allowPrivate: boolean; maxBytes: number; timeoutMs: number };
@@ -112,12 +95,12 @@ type Fetched = {
  */
 function request(url: URL, o: Net, accept: string): Promise<Fetched> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (!o.allowPrivate && net.isIP(host) && nonPublic(host)) return Promise.reject(blocked());
+  if (!o.allowPrivate && net.isIP(host) && isNonPublicAddress(host)) return Promise.reject(blocked());
 
   const lookup: net.LookupFunction = (hostname, options, cb) => {
     dns.lookup(hostname, options, (err, address, family) => {
       const list = Array.isArray(address) ? address.map((a) => a.address) : [address];
-      if (!err && !o.allowPrivate && list.some(nonPublic)) return cb(blocked(), "", 4);
+      if (!err && !o.allowPrivate && list.some(isNonPublicAddress)) return cb(blocked(), "", 4);
       cb(err, address as string, family as number);
     });
   };

@@ -3,7 +3,13 @@ import type { OwnerId } from "../db/owner.ts";
 import type { ProviderId, Vault } from "../vault/vault.ts";
 import type { ModelSelection } from "./types.ts";
 
-/** One fallback per owner, for all their bots. It names a provider in the same vault the bots use. */
+/**
+ * One fallback per owner, for all their bots. It names a provider in the same vault the bots use.
+ *
+ * Invariant, checked on random chains in test/providers-model.test.ts ("a bot's backup is tried before the owner's
+ * fallback"): when a model is exhausted, `providers.run` tries the bot's backup first and this fallback after it,
+ * asks no model twice for one call, and moves on only for `Exhausted`. Any other error ends the chain.
+ */
 export function createFallbacks(db: DatabaseSync, vault: Vault) {
   return {
     get(owner: OwnerId): ModelSelection | undefined {
