@@ -1592,9 +1592,14 @@ function openBot(id) {
   if (id === state.botId) return setNav(false);
   selectBot(id).catch((err) => showProblem(err.message));
 }
+/** Keeps the bot list, and moves an open new-bot preview to the place a new bot gets in it. */
+function setBots(bots) {
+  state.bots = bots;
+  if ($("bot-dialog").open) placeNewFace(bots.length);
+}
 /** Fetches the bots again, and the rows of any new ones. A bot that is gone leaves the list. */
 async function reloadBots() {
-  state.bots = await (await api("/api/bots")).json();
+  setBots(await (await api("/api/bots")).json());
   await refreshSummaries(state.bots.filter((b) => !summaries.has(b.id)).map((b) => b.id));
 }
 /** A copy keeps the bot's instructions, model, tools and skills, under a name nobody has yet. */
@@ -2803,7 +2808,7 @@ async function start() {
     const [limits, bots] = await Promise.all(["/api/attachment-limits", "/api/bots"].map(async (path) => (await api(path)).json()));
     state.limits = limits;
     $("picker").accept = limits.extensions.join(",");
-    state.bots = bots;
+    setBots(bots);
     if (bots.length === 0) return await showWelcome();
     // Choices about bots deleted since (in another tab or another browser) are dropped.
     const live = new Set(bots.map((b) => b.id));
@@ -2838,8 +2843,7 @@ addEventListener("focus", () => {
 // A bot made, copied or deleted in another tab shows up, or leaves, when you come back to this one.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !listReady || state.turn) return;
-  reloadBots().then(() => { // the header shows the bot's name and color, and the new-bot preview its place, which another tab may have changed
-    if ($("bot-dialog").open) placeNewFace(state.bots.length);
+  reloadBots().then(() => { // the header shows the bot's name and color, which another tab may have changed
     return botOf(state.botId) ? renderHead() : start();
   }, () => {});
 });
