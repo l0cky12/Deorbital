@@ -463,12 +463,11 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .nb-field textarea { min-height: calc(4lh + 16px); resize: vertical; overflow-x: hidden; }
   .nb-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px 16px; align-items: start; }
   /* The dialog is as tall as its fields and sits in the middle of the window, so a hint that grew from "Loading models…" to the two-line
-     count would move the whole dialog. On a phone the dialog already fills the window and the hint takes one line. */
+     count would move the whole dialog. On a phone the dialog already fills the window, so nothing moves. */
   #bot-model-hint { min-height: 2lh; }
   /* The status lines head the scroll area, over the fields they are about, so a long error scrolls with them instead of pushing the
-     dialog past the window. The wait during a create is said to screen readers only: on the button it is shown, and focus has gone. */
+     dialog past the window. */
   #bot-form :is(#bot-form-status, #bot-form-earlier) { margin: 0 0 24px; overflow-wrap: anywhere; }
-  #bot-form-busy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #bot-form .dialog-actions { flex: none; margin: 0; padding: 16px 24px; border-top: 1px solid var(--line); }
   @media (max-width: 479.98px) {
     #bot-form .dialog-head { padding-left: 16px; }
@@ -846,7 +845,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
         </div>
       </fieldset>
     </div>
-    <p id="bot-form-busy" role="status"></p>
+    <p id="bot-form-busy" class="sr" role="status"></p>
     <div class="dialog-actions">
       <button id="bot-cancel" type="button">Cancel</button>
       <button id="bot-submit" class="primary" type="submit">Create bot</button>
@@ -2148,7 +2147,7 @@ $("bot-form").addEventListener("submit", async (e) => {
   // The wait shows on the button: a line in the status would grow the centred dialog and move it under the pointer.
   setStatus(dialogForm, "");
   $("bot-submit").textContent = "Creating…";
-  $("bot-form-busy").textContent = "Creating…";
+  $("bot-form-busy").textContent = "Creating " + fields.name + "…"; // focus has gone and the button is disabled, so the wait is said here
   $("bot-submit").disabled = true;
   $("bot-fields").disabled = true; // an edit made while this creates would not be in the bot, though the preview would show it
   try {

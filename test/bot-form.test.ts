@@ -107,12 +107,13 @@ test("of two reads of the bot list, the one started last decides the preview, wh
 });
 
 test("while a bot is being created its fields are locked, as the panel's are while it saves, so the preview cannot show a color the bot will not get", () => {
-  assert.match(PAGE, /<form id="bot-form"[^>]*>[\s\S]*?<div id="bot-scroll">[\s\S]*?<fieldset id="bot-fields">[\s\S]*?id="bot-color"[\s\S]*?id="bot-model"[\s\S]*?<\/fieldset>\s*<\/div>\s*<p id="bot-form-busy"/, "every field sits in one fieldset, inside the scroll area; the buttons do not");
+  assert.match(PAGE, /<form id="bot-form"[^>]*>[\s\S]*?<div id="bot-scroll">[\s\S]*?<fieldset id="bot-fields">[\s\S]*?id="bot-color"[\s\S]*?id="bot-model"[\s\S]*?<\/fieldset>\s*<\/div>\s*<p id="bot-form-busy" class="sr"/, "every field sits in one fieldset, inside the scroll area; the buttons do not");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
   assert.match(submit, /const fields = fieldsOf\(dialogForm\);[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*await createBot\(fields, opening\);/, "the fields are read, then locked, then sent");
   assert.match(submit, /catch \(err\) \{[\s\S]*\$\("bot-fields"\)\.disabled = false;/, "a failed create gives them back");
   assert.match(submit, /const had = document\.activeElement;[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*catch \(err\) \{[\s\S]*if \(document\.activeElement === document\.body\) had\.focus\(\);/, "and gives focus back where it was, so a name that is taken can be fixed from the keyboard, unless it has moved on, to Cancel say");
-  assert.match(submit, /\$\("bot-form-busy"\)\.textContent = "Creating…";/, "focus has gone and the button is disabled, so the wait is said to screen readers");
+  assert.match(submit, /\$\("bot-form-busy"\)\.textContent = "Creating " \+ fields\.name \+ "…";/, "focus has gone and the button is disabled, so the wait is said to screen readers");
+  assert.match(PAGE, /<p id="bot-form-busy" class="sr" role="status"><\/p>/, "inside the dialog, since the page's own live region is inert behind it");
   assert.match(submit, /catch \(err\) \{[\s\S]*dialogForm\.status\.scrollIntoView\(\{ block: "nearest" \}\);/, "and the error is scrolled into view");
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
   assert.match(open, /\$\("bot-fields"\)\.disabled = false;/, "the next opening starts unlocked, after a create that worked");
