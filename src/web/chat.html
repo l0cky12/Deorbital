@@ -24,6 +24,27 @@
 // Before the first paint: a browser that last saw the first-run screen gets that screen's loading state, not the chat one.
 try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentElement.setAttribute("data-first-run", ""); } catch {}
 </script>
+<script>
+// sidebar layout model: start. Functions of their arguments only, so the tests run this block as the page has it.
+/** The sidebar's width in px: it starts at `start`, and a drag or a key stays between `min` and `max`. */
+const SIDE_WIDTH = { min: 240, max: 480, start: 320 };
+const SIDE_KEY = "deorbital.sidebarLayout";
+const clampSideWidth = (width) => (Number.isFinite(width) ? Math.min(SIDE_WIDTH.max, Math.max(SIDE_WIDTH.min, Math.round(width))) : SIDE_WIDTH.start);
+/** What the browser remembered about the sidebar. A damaged or out-of-range value is pulled back, so it never hides the list. */
+function readSideLayout(raw) {
+  let stored = null;
+  try { stored = JSON.parse(raw ?? "null"); } catch { /* damaged: the defaults */ }
+  return { collapsed: stored?.collapsed === true, width: clampSideWidth(typeof stored?.width === "number" ? stored.width : NaN) };
+}
+// sidebar layout model: end
+/** Draws a layout on the page. The width stays in the layout while the rail shows, so expanding brings it back. */
+function drawSideLayout(layout) {
+  document.documentElement.style.setProperty("--side-w", layout.width + "px");
+  document.documentElement.toggleAttribute("data-side-collapsed", layout.collapsed);
+}
+// Before the first paint, so a reload does not flash the wide sidebar before the rail.
+try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { drawSideLayout(readSideLayout(null)); }
+</script>
 <style>
   /* 1. Structure: where things sit and how far apart. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
   :root { --col: 44rem; --side: 320px; }
@@ -77,6 +98,40 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .brand-link { flex: 1; min-width: 0; min-height: 40px; padding: 0 8px; border-radius: 12px; color: var(--text); text-decoration: none; }
   .brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .brand-link .i.go { width: 16px; height: 16px; margin-left: -4px; color: var(--muted); transition: translate .15s ease-out, color .15s ease-out; }
+
+  /* Beside the thread (720px and up) the sidebar is dragged by its right edge, between 240 and 480px, or folded to a 64px rail of
+     marks. Under 720px it is the drawer and keeps its width. The change is instant: animating the width would lay the thread out
+     on every frame, and a reply may be streaming into it. The width never takes more than the thread can spare. */
+  #side-toggle, #side-edge { display: none; }
+  #side-toggle { margin-right: auto; }
+  #side-toggle[aria-expanded="true"] .pane { fill: currentColor; }
+  .quiet-link .q-icon { display: none; }
+  #side-tip { position: fixed; z-index: 30; max-width: 240px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; pointer-events: none; }
+  body.side-dragging { cursor: col-resize; user-select: none; }
+  @media (min-width: 720px) {
+    #sidebar { --rail: 64px; position: relative; width: min(var(--side-w, var(--side)), max(var(--side), 100vw - 480px)); }
+    #side-toggle { display: inline-grid; }
+    #side-edge { display: block; position: absolute; top: 0; bottom: 0; right: -6px; z-index: 1; width: 8px; cursor: col-resize; touch-action: none; }
+    #side-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 1px; width: 2px; }
+    #side-edge:is(:hover, .dragging)::after { background: var(--muted); }
+    #side-edge:focus-visible { outline: none; }
+    #side-edge:focus-visible::after { background: var(--accent); }
+    @media (forced-colors: active) { #side-edge:is(:hover, .dragging, :focus-visible)::after { background: Highlight; } }
+    html[data-side-collapsed] #sidebar { width: var(--rail); }
+    html[data-side-collapsed] #side-edge { display: none; }
+    html[data-side-collapsed] .side-top { flex-direction: column; align-items: center; gap: 4px; padding: 0 0 4px; }
+    html[data-side-collapsed] #side-toggle { margin-right: 0; }
+    html[data-side-collapsed] #bots { scrollbar-width: none; }
+    html[data-side-collapsed] .bot-row .bot-open { justify-content: center; gap: 0; padding: 4px 0; }
+    html[data-side-collapsed] .sk-bot { justify-content: center; padding: 0; }
+    html[data-side-collapsed] :is(.bot-text, .marks, .bot-more, .sk-lines, .brand-name, .brand-link .go) { display: none; }
+    html[data-side-collapsed] :is(.group-label, #bots .none, .q-text) { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    html[data-side-collapsed] .group + .group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+    html[data-side-collapsed] #bots > .quiet-link { display: grid; place-items: center; width: 100%; min-height: 40px; margin-top: 8px; padding: 0; }
+    html[data-side-collapsed] .quiet-link .q-icon { display: block; }
+    html[data-side-collapsed] .side-foot { flex-direction: column; gap: 4px; }
+    html[data-side-collapsed] .brand-link { flex: none; justify-content: center; width: 40px; padding: 0; }
+  }
 
   /* The open chat's title is the way to the bot's other chats. */
   .head-avatar { flex: none; display: grid; }
@@ -708,6 +763,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 <div id="app">
   <aside id="sidebar">
     <div class="side-top">
+      <button id="side-toggle" class="icon-btn round" type="button" aria-label="Bot list" title="Collapse the bot list" aria-controls="sidebar" aria-expanded="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path class="pane" d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4Z"/></svg></button>
       <button id="open-search" class="icon-btn round" type="button" aria-label="Search every chat" title="Search every chat (Ctrl+K)" disabled><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
       <button id="new" class="icon-btn round" type="button" aria-label="Add a bot" title="Add a bot" aria-haspopup="dialog" disabled><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
     </div>
@@ -723,7 +779,9 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
       <a class="brand brand-link" href="/settings" aria-label="Deorbital settings" title="Settings"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg><span class="brand-name">Deorbital</span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></a>
       <button id="marketplace" class="icon-btn round soon" type="button" aria-disabled="true" aria-label="Marketplace, coming soon" title="Marketplace, coming soon"><svg class="i" aria-hidden="true"><use href="#i-store"/></svg></button>
     </div>
+    <div id="side-edge" role="separator" aria-orientation="vertical" aria-label="Resize the bot list" aria-valuemin="240" aria-valuemax="480" tabindex="0"></div>
   </aside>
+  <div id="side-tip" role="tooltip" hidden></div>
   <div id="scrim" hidden></div>
   <main id="thread">
     <div class="bar">
@@ -2061,6 +2119,7 @@ function botRow(b) {
   open.setAttribute("aria-label", b.name + about + (preview ? ". " + preview : ""));
   if (current) open.setAttribute("aria-current", "true");
   open.dataset.bot = b.id;
+  open.dataset.tip = b.name + about;
   open.addEventListener("click", () => openBot(b.id));
   open.disabled = state.sending;
   const more = botMenuButton(b);
@@ -2098,8 +2157,12 @@ function renderBots(now) {
   });
   if (groups.length === 0) parts.push(el("p", { className: "none", textContent: "Every bot is hidden." }));
   if (hiddenCount > 0) {
-    const toggle = el("button", { type: "button", className: "quiet-link", textContent: showHidden ? "Collapse hidden bots" : "Show " + hiddenCount + " hidden " + (hiddenCount === 1 ? "bot" : "bots") });
+    const label = showHidden ? "Collapse hidden bots" : "Show " + hiddenCount + " hidden " + (hiddenCount === 1 ? "bot" : "bots");
+    const dots = icon("dots");
+    dots.classList.add("q-icon");
+    const toggle = el("button", { type: "button", className: "quiet-link" }, el("span", { className: "q-text", textContent: label }), dots);
     toggle.dataset.bot = "";
+    toggle.dataset.tip = label;
     toggle.addEventListener("click", () => {
       showHidden = !showHidden;
       renderBots(true);
@@ -2107,6 +2170,7 @@ function renderBots(now) {
     parts.push(toggle);
   }
   $("bots").replaceChildren(...parts);
+  hideSideTip();
   if (focused) $("bots").querySelector("." + focused.classList[0] + '[data-bot="' + focused.dataset.bot + '"]')?.focus();
   markMoreBelow();
 }
@@ -2963,6 +3027,119 @@ $("panel-edge").addEventListener("keydown", (e) => {
 });
 $("panel-edge").addEventListener("focus", renderPanel);
 renderPanel();
+
+/**
+ * The sidebar beside the thread: dragged by its right edge, or folded to a rail of marks. The page head already drew the saved
+ * layout. A drag writes one custom property a frame and saves when it ends; nothing in the thread is redrawn. Under 720px the sidebar
+ * is the drawer, and the handle and the toggle are not shown.
+ */
+let side = readSideLayout(remembered(SIDE_KEY));
+const sideWide = matchMedia("(min-width: 720px)");
+const sideEdge = $("side-edge");
+const sideTip = $("side-tip");
+const sideWidthNow = () => $("sidebar").getBoundingClientRect().width;
+function renderSide() {
+  drawSideLayout(side);
+  $("side-toggle").setAttribute("aria-expanded", String(!side.collapsed));
+  $("side-toggle").title = side.collapsed ? "Expand the bot list" : "Collapse the bot list";
+  if (!side.collapsed && sideWide.matches) sideEdge.setAttribute("aria-valuenow", String(Math.round(sideWidthNow())));
+  hideSideTip();
+}
+const saveSide = () => remember(SIDE_KEY, JSON.stringify(side));
+function setSideCollapsed(collapsed) {
+  side = { ...side, collapsed };
+  saveSide();
+  renderSide();
+}
+/** Takes the width the sidebar has on screen, which a small window may cut below the one asked for, so the next key starts from what is seen. */
+function commitSideWidth(width) {
+  side = { ...side, width: clampSideWidth(width) };
+  drawSideLayout(side);
+  side = { ...side, width: clampSideWidth(sideWidthNow()) };
+  saveSide();
+  renderSide();
+}
+let sideFrame = 0;
+let sideWanted = 0;
+sideEdge.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  sideEdge.setPointerCapture(e.pointerId);
+  sideEdge.classList.add("dragging");
+  document.body.classList.add("side-dragging");
+});
+sideEdge.addEventListener("pointermove", (e) => {
+  if (!sideEdge.hasPointerCapture(e.pointerId)) return;
+  sideWanted = e.clientX;
+  sideFrame ||= requestAnimationFrame(() => {
+    sideFrame = 0;
+    side = { ...side, width: clampSideWidth(sideWanted) };
+    drawSideLayout(side);
+  });
+});
+for (const end of ["pointerup", "pointercancel"]) {
+  sideEdge.addEventListener(end, (e) => {
+    if (!sideEdge.hasPointerCapture(e.pointerId)) return;
+    cancelAnimationFrame(sideFrame);
+    sideFrame = 0;
+    sideEdge.classList.remove("dragging");
+    document.body.classList.remove("side-dragging");
+    commitSideWidth(e.type === "pointerup" ? e.clientX : sideWidthNow());
+  });
+}
+sideEdge.addEventListener("keydown", (e) => {
+  const step = (e.shiftKey ? 64 : 16) * ({ ArrowLeft: -1, ArrowRight: 1 }[e.key] ?? 0);
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    setSideCollapsed(true);
+    $("side-toggle").focus(); // the handle goes away with the list
+  } else if (step || e.key === "Home" || e.key === "End") {
+    e.preventDefault();
+    commitSideWidth(e.key === "Home" ? SIDE_WIDTH.min : e.key === "End" ? SIDE_WIDTH.max : sideWidthNow() + step);
+  }
+});
+sideEdge.addEventListener("focus", renderSide);
+$("side-toggle").addEventListener("click", () => setSideCollapsed(!side.collapsed));
+sideWide.addEventListener("change", renderSide);
+
+/** In the rail the names are gone, so a mark shows its name beside it: after a short wait for a pointer, at once for the keyboard. Touch has no hover, and the name is read out. */
+let sideTipOwner = null;
+let sideTipTimer = 0;
+function hideSideTip() {
+  clearTimeout(sideTipTimer);
+  sideTipOwner = null;
+  sideTip.hidden = true;
+}
+function showSideTip(target) {
+  if (!side.collapsed || !sideWide.matches || !target.isConnected) return;
+  sideTip.textContent = target.dataset.tip;
+  sideTip.hidden = false;
+  const box = target.getBoundingClientRect();
+  sideTip.style.left = Math.round(box.right + 8) + "px";
+  sideTip.style.top = Math.round(Math.max(8, Math.min(box.top + (box.height - sideTip.offsetHeight) / 2, innerHeight - sideTip.offsetHeight - 8))) + "px";
+}
+$("sidebar").addEventListener("pointerover", (e) => {
+  const target = e.pointerType === "touch" ? null : e.target.closest?.("[data-tip]");
+  if (!target || target === sideTipOwner) return;
+  hideSideTip();
+  sideTipOwner = target;
+  sideTipTimer = setTimeout(() => showSideTip(target), 400);
+});
+$("sidebar").addEventListener("pointerout", (e) => {
+  if (sideTipOwner && !sideTipOwner.contains(e.relatedTarget)) hideSideTip();
+});
+$("sidebar").addEventListener("focusin", (e) => {
+  const target = e.target.closest?.("[data-tip]");
+  if (!target?.matches(":focus-visible")) return;
+  hideSideTip();
+  sideTipOwner = target;
+  showSideTip(target);
+});
+$("sidebar").addEventListener("focusout", hideSideTip);
+$("sidebar").addEventListener("click", hideSideTip);
+$("bots").addEventListener("scroll", hideSideTip, { passive: true });
+addEventListener("keydown", (e) => { if (e.key === "Escape") hideSideTip(); });
+renderSide();
 /** Edit in a bot's menu: the panel opens, or expands, on that bot. */
 async function openBotPanel(b) {
   if (b.id !== state.botId) {
