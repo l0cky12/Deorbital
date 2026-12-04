@@ -5,9 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings · Deorbital</title>
 <link rel="stylesheet" href="/app.css">
+<script>
+// Before the first paint: the theme picked in Settings > Appearance, or the device's. It follows a change made in another tab.
+(() => {
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => {
+    let picked = null;
+    try { picked = localStorage.getItem("deorbital.theme"); } catch {}
+    document.documentElement.dataset.theme = picked === "light" || picked === "dark" ? picked : dark.matches ? "dark" : "light";
+  };
+  apply();
+  dark.addEventListener("change", apply);
+  addEventListener("storage", (e) => { if (e.key === "deorbital.theme") apply(); });
+  window.applyTheme = apply;
+})();
+</script>
 <style>
   /* 1. Structure. A section list on the left, one section on the right. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
-  :root { color-scheme: light dark; --nav: 256px; }
+  :root { --nav: 256px; }
   [hidden] { display: none !important; }
   .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
   .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -135,6 +150,37 @@
   .model-foot { display: flex; justify-content: center; padding: 8px 16px; border-top: 1px solid var(--line); }
   .card > .model-foot:first-child { border-top: 0; }
 
+  /* Appearance: one tile per theme, each a small drawing of the chat page in that theme's own colours. */
+  .themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px; }
+  .theme-pick { display: flex; flex-direction: column; gap: 8px; min-width: 0; cursor: pointer; }
+  .preview { position: relative; display: block; aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); transition: box-shadow .15s ease; }
+  .preview > span { position: absolute; inset: 0; }
+  .preview > span + span { clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%); } /* System: light on the left, dark on the right */
+  .mini { display: grid; grid-template-columns: 34% minmax(0, 1fr); height: 100%; background: var(--bg); }
+  .mini-side { display: flex; flex-direction: column; gap: 4px; padding: 8px 4px; border-right: 1px solid var(--line); }
+  .mini-row { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 4px; }
+  .mini-row.on { background: var(--tint); }
+  .mini-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+  .mini-dot.b1 { background: var(--bot-1); }
+  .mini-dot.b7 { background: var(--bot-7); }
+  .mini-dot.b4 { background: var(--bot-4); }
+  .mini-bar, .mini-line { display: block; height: 4px; border-radius: 999px; background: var(--muted); opacity: .45; }
+  .mini-bar { flex: 1; }
+  .mini-main { display: flex; flex-direction: column; gap: 4px; padding: 12px 8px 8px; }
+  .mini-line { width: 80%; }
+  .mini-line.short { width: 56%; }
+  .mini-bubble { align-self: flex-end; width: 40%; height: 12px; margin-block: 4px; border-radius: 4px; background: var(--tint); }
+  .mini-box { height: 16px; margin-top: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+  .theme-name { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 24px; }
+  .theme-name .tick { visibility: hidden; margin-left: -20px; } /* holds no width, so the name stays centred */
+  .theme-pick:hover .preview { box-shadow: 0 0 0 1px var(--muted); }
+  .theme-pick:has(input:checked) .preview { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+  .theme-pick:has(input:checked) .theme-name { font-weight: 600; }
+  .theme-pick:has(input:checked) .tick { visibility: visible; }
+  .theme-pick:has(input:focus-visible) .preview { outline: 2px solid var(--accent); outline-offset: 6px; }
+  @container (max-width: 419.98px) { .themes { gap: 12px; padding: 12px; } .mini-main { padding: 8px 6px 6px; } .mini-side { padding: 6px 4px; } .mini-line.late { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .preview { transition: none; } }
+
   .leave { position: sticky; top: 16px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; padding: 12px 16px; }
   .leave p { flex: 1 1 16rem; margin: 0; }
   .leave-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -231,6 +277,8 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/></symbol>
+  <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
 </svg>
 <div id="app">
@@ -244,6 +292,7 @@
   <div id="nav-groups">
     <div class="group"><p class="group-label" id="g-you">You</p><ul class="nav-list" aria-labelledby="g-you">
       <li><a class="nav-row" href="#/settings/about" data-slug="about"><svg class="i" aria-hidden="true"><use href="#i-user"/></svg>About me</a></li>
+      <li><a class="nav-row" href="#/settings/appearance" data-slug="appearance"><svg class="i" aria-hidden="true"><use href="#i-contrast"/></svg>Appearance</a></li>
       <li hidden><a class="nav-row" href="#/settings/account" data-slug="account"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Account</a></li>
       <li><a class="nav-row" href="#/settings/devices" data-slug="devices"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg>Devices</a></li>
     </ul></div>
@@ -294,6 +343,34 @@
         <button id="about-save" class="primary" type="submit">Save</button>
       </div>
     </form>
+  </section>
+
+  <section class="sec" data-slug="appearance" data-words="theme dark light mode night day colour color system look" aria-labelledby="look-title" hidden>
+    <h1 id="look-title" tabindex="-1">Appearance</h1>
+    <p class="intro">How Deorbital looks in this browser. A change applies right away.</p>
+    <h2 class="card-label" id="theme-label">Theme</h2>
+    <div class="card">
+      <div class="themes" role="radiogroup" aria-labelledby="theme-label" aria-describedby="theme-help">
+        <label class="theme-pick">
+          <input type="radio" name="theme" value="system" class="sr">
+          <span class="preview"><span class="theme-light"></span><span class="theme-dark"></span></span>
+          <span class="theme-name"><svg class="i tick" aria-hidden="true"><use href="#i-check"/></svg>System</span>
+        </label>
+        <label class="theme-pick">
+          <input type="radio" name="theme" value="light" class="sr">
+          <span class="preview"><span class="theme-light"></span></span>
+          <span class="theme-name"><svg class="i tick" aria-hidden="true"><use href="#i-check"/></svg>Light</span>
+        </label>
+        <label class="theme-pick">
+          <input type="radio" name="theme" value="dark" class="sr">
+          <span class="preview"><span class="theme-dark"></span></span>
+          <span class="theme-name"><svg class="i tick" aria-hidden="true"><use href="#i-check"/></svg>Dark</span>
+        </label>
+      </div>
+    </div>
+    <template id="mini"><span class="mini" aria-hidden="true"><span class="mini-side"><span class="mini-row on"><span class="mini-dot b1"></span><span class="mini-bar"></span></span><span class="mini-row"><span class="mini-dot b7"></span><span class="mini-bar"></span></span><span class="mini-row"><span class="mini-dot b4"></span><span class="mini-bar"></span></span></span><span class="mini-main"><span class="mini-line"></span><span class="mini-line short"></span><span class="mini-bubble"></span><span class="mini-line late"></span><span class="mini-line short late"></span><span class="mini-box"></span></span></span></template>
+    <p id="look-status" class="status" role="status"></p>
+    <p id="theme-help" class="card-note">System follows your device's light or dark setting and switches when it does. The choice is saved in this browser, so another browser or the desktop app keeps its own.</p>
   </section>
 
   <section class="sec" id="account" data-slug="account" data-sign-in data-words="sign out log out session sessions devices password login" aria-labelledby="account-title" hidden>
@@ -775,6 +852,39 @@ $("about-form").addEventListener("submit", async (e) => {
     idle();
   }
 });
+
+// ---------- appearance
+
+/** The theme lives in this browser's storage, read by the script in every page's head. No entry means System. */
+const THEME_KEY = "deorbital.theme";
+const themeRadios = [...document.querySelectorAll('input[name="theme"]')];
+function pickedTheme() {
+  try {
+    const picked = localStorage.getItem(THEME_KEY);
+    return picked === "light" || picked === "dark" ? picked : "system";
+  } catch { return "system"; }
+}
+const showTheme = () => {
+  const picked = pickedTheme();
+  for (const radio of themeRadios) radio.checked = radio.value === picked;
+};
+for (const pane of document.querySelectorAll(".preview > span")) pane.append($("mini").content.cloneNode(true));
+for (const radio of themeRadios) {
+  radio.addEventListener("change", () => {
+    try {
+      if (radio.value === "system") localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, radio.value);
+      say($("look-status"), "");
+      applyTheme();
+    } catch {
+      const dark = radio.value === "dark" || (radio.value === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      say($("look-status"), "This browser blocks saved settings, so the theme goes back to System when the page reloads.", "error");
+    }
+  });
+}
+addEventListener("storage", (e) => { if (e.key === THEME_KEY) showTheme(); });
+showTheme();
 
 // ---------- providers
 
