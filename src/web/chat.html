@@ -111,13 +111,13 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   /* One row: attach, the message, send. The row grows with the message and the two buttons stay on its last line. */
   #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
   .composer-row { display: flex; align-items: flex-end; gap: 4px; }
-  #input { display: block; flex: 1; min-width: 0; resize: none; max-height: 40vh; max-height: min(40vh, calc(12lh + var(--btn) - 24px)); min-height: var(--btn); padding: calc((var(--btn) - 24px) / 2) 8px; overscroll-behavior: contain; scrollbar-width: none; }
+  #input { display: block; flex: 1; min-width: 0; resize: none; max-height: 40vh; max-height: min(40vh, calc(12lh + var(--btn) - 24px)); min-height: var(--btn); padding: calc((var(--btn) - 26px) / 2) 8px; overscroll-behavior: contain; scrollbar-width: none; }
   #input::-webkit-scrollbar { display: none; }
   #input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .composer-row > .icon-btn { width: var(--btn); min-height: var(--btn); }
-  #input.scrolled { box-shadow: inset 0 1px 0 var(--muted); }
-  #input.more { box-shadow: inset 0 -1px 0 var(--muted); }
-  #input.scrolled.more { box-shadow: inset 0 1px 0 var(--muted), inset 0 -1px 0 var(--muted); }
+  /* The 1px top and bottom borders are always there and clear; they take a colour when the message runs on past that edge. */
+  #input.scrolled { border-top-color: var(--muted); }
+  #input.more { border-bottom-color: var(--muted); }
   #files { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0 4px; list-style: none; }
   .file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 0 4px 0 12px; }
   span.file { padding-right: 12px; }
@@ -321,7 +321,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .approval { border-radius: 12px; }
   #approval-note { border-radius: 8px; }
   #composer { border-radius: 12px; }
-  #input { border: 0; border-radius: 0; background: transparent; }
+  #input { border: 0 solid transparent; border-block-width: 1px; border-radius: 0; background: transparent; }
   #input::placeholder, #search::placeholder { color: var(--muted); opacity: 1; }
   @supports selector(:has(a)) {
     #input:focus-visible, #composer:focus-visible { outline: none; }
@@ -459,7 +459,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
-  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #input.scrolled { border-top: 1px solid CanvasText; } #input.more { border-bottom: 1px solid CanvasText; } }
+  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #input.scrolled { border-top-color: CanvasText; } #input.more { border-bottom-color: CanvasText; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
   /* The bot panel: the open bot's five fields, in the same rows as the form above. It sits on the right of the thread, a drag on its
@@ -2561,7 +2561,7 @@ function autosize() {
   const box = $("input");
   keepBottom(() => {
     box.style.height = "auto";
-    box.style.height = box.scrollHeight + "px"; // the CSS max-height caps it
+    box.style.height = box.scrollHeight + 2 + "px"; // the CSS max-height caps it; 2 is the clear top and bottom borders
   });
   markScroll();
 }
