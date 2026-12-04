@@ -2266,7 +2266,6 @@ measureGutter();
 for (const row of $("panel-form").querySelectorAll('.prow[aria-disabled="true"]')) {
   row.addEventListener("click", () => row.classList.toggle("asked"));
 }
-/** Save checks the fields before the browser does, so a field it would flag on a page not shown is shown first. */
 /** Save checks the fields first. One left empty is shown on its page and named in the bar, in place of the browser's bubble. */
 $("panel-save").addEventListener("click", (e) => {
   for (const field of [panelForm.name, panelForm.model, backupForm.model]) if (field.required && !field.value.trim()) field.value = ""; // only spaces is empty, as the server sees it
@@ -2274,7 +2273,10 @@ $("panel-save").addEventListener("click", (e) => {
   if (!bad) return;
   e.preventDefault();
   const page = bad.closest(".pv");
-  if (page.hidden) showPanelPage(page.dataset.pv, false);
+  if (page.hidden) {
+    panelOpener = $("panel-form").querySelector('.prow[data-open="' + page.dataset.pv + '"]'); // Back returns to this setting's row
+    showPanelPage(page.dataset.pv, false);
+  }
   bad.setAttribute("aria-invalid", "true");
   bad.focus();
   panelSay("Fill in " + bad.labels[0].textContent + " to save.", "error");
@@ -2403,6 +2405,7 @@ function setPanel(open) {
   }
   renderPanel();
   measureGutter();
+  if (open) showPanelSummary(); // values measured while the panel was hidden
   if (!open) $("panel-toggle").focus();
   else {
     if (panelBot && !panelForm.hint.textContent) {
@@ -2415,7 +2418,10 @@ function setPanel(open) {
 function setPanelWidth(width, save) {
   panel = { ...panel, width: clampPanelWidth(width) };
   renderPanel();
-  if (save) remember(PANEL_KEY, JSON.stringify(panel));
+  if (save) {
+    remember(PANEL_KEY, JSON.stringify(panel));
+    showPanelSummary(); // a value the new width cuts, or no longer cuts, gets or loses its tooltip
+  }
 }
 $("panel-toggle").addEventListener("click", () => setPanel(!panelIsOpen()));
 $("panel-close").addEventListener("click", () => setPanel(false));
