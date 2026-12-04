@@ -139,7 +139,7 @@ test("each kind of provider can be added, the key goes to the vault only, and no
   const base = await serve(LOCAL_OWNER);
   const or = await addOpenRouter(base);
   assert.equal(or.status, 201);
-  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "enabled", "hasKey", "id", "isDefault", "kind", "name", "starterBot", "usedBy"]);
+  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "defaultModel", "enabled", "hasKey", "id", "isDefault", "kind", "name", "starterBot", "usedBy"]);
   assert.deepEqual([or.json.name, or.json.kind, or.json.hasKey, or.json.usedBy, or.json.starterBot], ["or", "openrouter", true, [], null], "this stack has no starter bot");
 
   const claude = await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" });
@@ -943,4 +943,92 @@ test("the description is saved and read back through the API, kept when another 
   assert.match((await api(base, "PATCH", `/api/bots/${made.json.id}`, { description: "x".repeat(2001) })).json.error, /description is at most 2000 characters/);
   assert.match((await api(base, "POST", "/api/bots", { name: "Long", description: "x".repeat(2001), providerId: provider.id, model: "sonnet" })).json.error, /description is at most 2000 characters/);
   assert.equal((await api(base, "GET", `/api/bots/${made.json.id}`)).json.description.length, 2000, "a refused edit changed nothing");
+});
+
+test("a provider's default model is saved, comes back with the provider list, can be changed and cleared, and belongs to that provider", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const a = (await addOpenRouter(base, "a")).json;
+  const b = (await addOpenRouter(base, "b")).json;
+  const view = async () => (await api(base, "GET", "/api/providers")).json.map((p: any) => [p.name, p.defaultModel]);
+  assert.deepEqual(await view(), [["a", null], ["b", null]], "a new provider has no default");
+
+  const saved = await api(base, "PUT", `/api/providers/${a.id}/default-model`, { model: "  openai/gpt-5  " });
+  assert.deepEqual([saved.status, saved.json.defaultModel], [200, "openai/gpt-5"], "the id is trimmed");
+  assert.deepEqual(await view(), [["a", "openai/gpt-5"], ["b", null]], "it is there on reload, and b has none");
+  await api(base, "PUT", `/api/providers/${a.id}/default-model`, { model: "openai/gpt-6" });
+  assert.deepEqual(await view(), [["a", "openai/gpt-6"], ["b", null]], "a second save replaces the first");
+
+  const cleared = await api(base, "DELETE", `/api/providers/${a.id}/default-model`);
+  assert.deepEqual([cleared.status, cleared.json.defaultModel], [200, null]);
+  assert.deepEqual(await view(), [["a", null], ["b", null]]);
+  await api(base, "PUT", `/api/providers/${b.id}/default-model`, { model: "m/one" });
+  assert.equal((await api(base, "PUT", `/api/providers/${b.id}/default-model`, { model: null })).json.defaultModel, null, "null clears it too");
+  assert.equal((await api(base, "DELETE", `/api/providers/${b.id}/default-model`)).status, 200, "clearing nothing is fine");
+});
+
+test("a default model is stored as typed, even when it is hidden or not listed, and visibility and the default never change each other", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const p = (await addOpenRouter(base)).json;
+  const models = async () => (await api(base, "GET", `/api/providers/${p.id}/models`)).json.map((m: any) => m.id);
+  const shown = await models();
+  assert.ok(shown.length > 1, "the fixture lists models");
+  const [first, second] = shown as [string, string];
+
+  await api(base, "PUT", `/api/providers/${p.id}/default-model`, { model: first });
+  assert.equal((await api(base, "GET", `/api/providers/${p.id}/catalog`)).json.prefs, null, "choosing a default leaves visibility alone");
+  assert.deepEqual(await models(), shown);
+
+  await api(base, "PUT", `/api/providers/${p.id}/visibility`, { model: first, shown: false });
+  assert.ok(!(await models()).includes(first), "the default is hidden now");
+  assert.equal((await api(base, "GET", "/api/providers")).json[0].defaultModel, first, "and still stored");
+  await api(base, "PUT", `/api/providers/${p.id}/visibility`, { base: "none" });
+  await api(base, "DELETE", `/api/providers/${p.id}/visibility`);
+  assert.equal((await api(base, "GET", "/api/providers")).json[0].defaultModel, first, "Hide all and Reset to default keep it");
+
+  await api(base, "DELETE", `/api/providers/${p.id}/default-model`);
+  assert.deepEqual(await models(), shown, "clearing the default does not hide or show anything");
+  await api(base, "PUT", `/api/providers/${p.id}/visibility`, { model: second, shown: false });
+  await api(base, "DELETE", `/api/providers/${p.id}/default-model`);
+  assert.ok(!(await models()).includes(second), "nor does it undo a hidden model");
+
+  const typed = "not/in-any-list-" + "x".repeat(200 - "not/in-any-list-".length);
+  assert.equal(typed.length, 200);
+  assert.equal((await api(base, "PUT", `/api/providers/${p.id}/default-model`, { model: typed })).json.defaultModel, typed, "an id no list has, at the 200 limit");
+});
+
+test("a default model is checked: bad bodies and a long id are 400, an unknown provider is 404, and another owner's provider is 404 and unchanged", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const mine = (await addOpenRouter(base, "mine")).json;
+  await api(base, "PUT", `/api/providers/${mine.id}/default-model`, { model: "m/kept" });
+  const before = (await api(base, "GET", "/api/providers")).text;
+  const url = `/api/providers/${mine.id}/default-model`;
+
+  for (const body of [{}, { model: 7 }, { model: "" }, { model: "   " }, { model: "x".repeat(201) }, ["m"]]) assert.equal((await api(base, "PUT", url, body)).status, 400, JSON.stringify(body).slice(0, 40));
+  assert.equal((await api(base, "PUT", "/api/providers/00000000-0000-0000-0000-000000000000/default-model", { model: "m/x" })).status, 404);
+
+  stack.vault.add(BOB, { name: "bobs", kind: "claude_cli" });
+  const bobBase = await serve(BOB);
+  assert.equal((await api(bobBase, "PUT", url, { model: "m/bobs" })).status, 404);
+  assert.equal((await api(bobBase, "DELETE", url)).status, 404);
+  assert.equal((await api(base, "GET", "/api/providers")).text, before, "none of that changed anything");
+  assert.deepEqual((await api(bobBase, "GET", "/api/providers")).json.map((p: any) => p.defaultModel), [null]);
+});
+
+test("removing a provider removes its default model, and a provider added later does not inherit it", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const p = (await addOpenRouter(base, "gone")).json;
+  await api(base, "PUT", `/api/providers/${p.id}/default-model`, { model: "m/one" });
+  const count = () => (stack.db.prepare("SELECT count(*) AS n FROM provider_default_models").get() as { n: number }).n;
+  assert.equal(count(), 1);
+  assert.equal((await api(base, "DELETE", `/api/providers/${p.id}`)).status, 200);
+  assert.equal(count(), 0);
+  const again = (await addOpenRouter(base, "gone")).json;
+  assert.equal(again.defaultModel, null);
+});
+
+test("the Providers page has a Default model select that saves through the default-model route, and Fallback starts from the provider's default", () => {
+  const html = readFileSync(join(WEB, "settings.html"), "utf8");
+  assert.match(html, /<select id="default-model"/);
+  assert.match(html, /"\/api\/providers\/" \+ p\.id \+ "\/default-model"/);
+  assert.match(html, /provider\.defaultModel/);
 });

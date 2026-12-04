@@ -166,8 +166,8 @@ test("the first provider an owner adds is their default, later ones are not, and
   const b = vault.add(LOCAL_OWNER, claude("b"));
   const others = vault.add(BOB, claude("a"));
 
-  assert.deepEqual([...vault.states(LOCAL_OWNER)], [[a.id, { enabled: true, isDefault: true }], [b.id, { enabled: true, isDefault: false }]]);
-  assert.deepEqual([...vault.states(BOB)], [[others.id, { enabled: true, isDefault: true }]], "each owner has their own default");
+  assert.deepEqual([...vault.states(LOCAL_OWNER)], [[a.id, { enabled: true, isDefault: true, defaultModel: null }], [b.id, { enabled: true, isDefault: false, defaultModel: null }]]);
+  assert.deepEqual([...vault.states(BOB)], [[others.id, { enabled: true, isDefault: true, defaultModel: null }]], "each owner has their own default");
 });
 
 test("making another provider the default turns it on and moves the default in one write, and the default cannot be turned off", () => {
@@ -181,7 +181,7 @@ test("making another provider the default turns it on and moves the default in o
   assert.equal(vault.states(LOCAL_OWNER).get(a.id)?.enabled, true, "the refused change left it on");
 
   assert.equal(vault.setDefault(LOCAL_OWNER, b.id), true);
-  assert.deepEqual([...vault.states(LOCAL_OWNER)], [[a.id, { enabled: true, isDefault: false }], [b.id, { enabled: true, isDefault: true }]]);
+  assert.deepEqual([...vault.states(LOCAL_OWNER)], [[a.id, { enabled: true, isDefault: false, defaultModel: null }], [b.id, { enabled: true, isDefault: true, defaultModel: null }]]);
   assert.equal(vault.setEnabled(LOCAL_OWNER, a.id, false), true, "the old default is an ordinary provider now");
 });
 
@@ -206,7 +206,7 @@ test("removing the default moves it to the oldest provider left, which is turned
   vault.setEnabled(LOCAL_OWNER, b.id, false);
 
   assert.equal(vault.remove(LOCAL_OWNER, a.id), true);
-  assert.deepEqual([...vault.states(LOCAL_OWNER)], [[b.id, { enabled: true, isDefault: true }], [c.id, { enabled: true, isDefault: false }]]);
+  assert.deepEqual([...vault.states(LOCAL_OWNER)], [[b.id, { enabled: true, isDefault: true, defaultModel: null }], [c.id, { enabled: true, isDefault: false, defaultModel: null }]]);
 
   assert.equal(vault.remove(LOCAL_OWNER, c.id), true, "removing a provider that is not the default keeps the default");
   assert.equal(vault.states(LOCAL_OWNER).get(b.id)?.isDefault, true);
@@ -233,6 +233,24 @@ test("a database from before on and off keeps every provider on and makes each o
 
   const db = openDb(dbPath);
   const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
-  assert.deepEqual([...vault.states(LOCAL_OWNER)].sort(), [["p-new", { enabled: true, isDefault: false }], ["p-old", { enabled: true, isDefault: true }]]);
-  assert.deepEqual([...vault.states(BOB)], [["p-bob", { enabled: true, isDefault: true }]]);
+  assert.deepEqual([...vault.states(LOCAL_OWNER)].sort(), [["p-new", { enabled: true, isDefault: false, defaultModel: null }], ["p-old", { enabled: true, isDefault: true, defaultModel: null }]]);
+  assert.deepEqual([...vault.states(BOB)], [["p-bob", { enabled: true, isDefault: true, defaultModel: null }]]);
+});
+
+test("a default model is kept per owner and provider, replaced on a second save, cleared with null, and removed with its provider", () => {
+  const { db, vault } = setup();
+  const a = vault.add(LOCAL_OWNER, { name: "a", kind: "claude_cli" });
+  const b = vault.add(LOCAL_OWNER, { name: "b", kind: "codex_cli" });
+  const models = (owner = LOCAL_OWNER) => [...vault.states(owner)].map(([id, s]) => [id, s.defaultModel]);
+  assert.deepEqual(models(), [[a.id, null], [b.id, null]]);
+  assert.equal(vault.setDefaultModel(LOCAL_OWNER, a.id, "sonnet"), true);
+  assert.equal(vault.setDefaultModel(LOCAL_OWNER, a.id, "opus"), true);
+  assert.deepEqual(models(), [[a.id, "opus"], [b.id, null]]);
+  assert.equal(vault.setDefaultModel(LOCAL_OWNER, a.id, null), true);
+  assert.deepEqual(models(), [[a.id, null], [b.id, null]]);
+  vault.setDefaultModel(LOCAL_OWNER, b.id, "gpt-5");
+  assert.equal(vault.setDefaultModel(BOB, b.id, "stolen"), false, "another owner cannot set it");
+  assert.deepEqual(models(), [[a.id, null], [b.id, "gpt-5"]]);
+  vault.remove(LOCAL_OWNER, b.id);
+  assert.equal((db.prepare("SELECT count(*) AS n FROM provider_default_models").get() as { n: number }).n, 0);
 });
