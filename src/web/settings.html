@@ -124,6 +124,7 @@
   .prov-row:active { background: var(--tint); }
   .prov-row > .i { color: var(--text); }
   .prov-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .prov-main code { white-space: normal; }
   .prov-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .mark { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--tint); font-weight: 600; text-transform: uppercase; }
   .mark.lg { width: 40px; height: 40px; font-size: 18px; }
@@ -155,15 +156,15 @@
   .prov-head h1 { overflow-wrap: anywhere; }
   .prov-head .help { margin-top: 0; }
   .set > .set-name > .help { max-width: none; }
+  #provider-page .set:has(> [role="switch"]) { grid-template-columns: minmax(0, 1fr) auto; } /* a switch is narrow, so its words get the room */
   label.set { cursor: pointer; }
   label.set:has(input:disabled) { cursor: default; }
   .model-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; }
   .model-tools .count { flex: 1 1 14rem; margin: 0; }
   .models-list > li { padding: 0; }
-  .model-row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 48px; padding: 8px 16px; cursor: pointer; }
+  .model-row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 40px; padding: 8px 16px; cursor: pointer; }
   .model-row:hover { background: var(--hover); }
   .model-row .set-name { flex: 1 1 auto; }
-  .model-row code { overflow-wrap: anywhere; }
   .model-foot { display: flex; justify-content: center; padding: 8px 16px; border-top: 1px solid var(--line); }
   .card > .model-foot:first-child { border-top: 0; }
 
@@ -273,7 +274,8 @@
     .icon-btn { width: 44px; min-height: 44px; }
     button, .btn, input:not([type="checkbox"]), .select > select { min-height: 44px; }
     #provider-search, #model-search { height: 44px; }
-    .prov-row, .model-row { min-height: 56px; }
+    .prov-row { min-height: 56px; }
+    .model-row { min-height: 44px; }
     .sec #provider-title { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
   }
   @media (min-width: 720px) { #scrim { display: none; } }
@@ -375,7 +377,7 @@
   <section class="sec" data-slug="providers" data-words="openrouter claude codex cli api key login models model default on off turn enable disable show hide" aria-labelledby="providers-title" hidden>
    <div id="providers-view">
     <h1 id="providers-title" tabindex="-1">Providers</h1>
-    <p class="intro">Where your bots get their models. Turn a provider off to hide it from the model picker and the new-bot form; bots already on it keep running. The Claude and Codex command-line tools use their own login.</p>
+    <p class="intro">Where your bots get their models. Turn a provider off to hide it from the model picker and the new-bot form; bots already on it keep running.</p>
     <div class="find-row">
       <div class="find" role="search">
         <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
@@ -416,6 +418,7 @@
       <ul id="models" class="rows models-list" aria-labelledby="models-label"><li class="empty-note">Loading…</li></ul>
       <div id="models-more-row" class="model-foot" hidden><button id="models-more" type="button">Show more</button></div>
     </div>
+    <p id="models-status" class="status" role="status"></p>
     <p id="models-note" class="card-note"></p>
    </div>
   </section>
@@ -871,7 +874,8 @@ function providerRow(p) {
   if (p.isDefault) name.append(el("span", { className: "badge", textContent: "Default" }));
   return el("li", {}, el("a", { className: "prov-row", href: "#/settings/providers/" + p.id },
     (() => { const mark = el("span", { className: "mark" }); mark.setAttribute("aria-hidden", "true"); fillMark(mark, p); return mark; })(),
-    el("span", { className: "prov-main" }, name, el("span", { className: "help", textContent: usedByText(p) })),
+    el("span", { className: "prov-main" }, name, el("span", { className: "help", textContent: usedByText(p) }),
+      ...(p.defaultModel ? [el("span", { className: "help" }, "Default model ", el("code", { textContent: p.defaultModel }))] : [])),
     icon("i-right")));
 }
 
@@ -982,6 +986,7 @@ function openProviderPage() {
   Object.assign(page, { catalog: null, runtime: null, error: null, loading: false, requested: null, seq: page.seq + 1, query: "", limit: MODELS_PER_PAGE });
   $("model-search").value = "";
   say($("provider-page-status"), "");
+  say($("models-status"), "");
   providersChanged();
 }
 
@@ -1030,10 +1035,9 @@ function renderProviderPage() {
 }
 
 /** A change to the provider itself, then the list again. A failed change puts the switches back where the server has them. */
-async function changeProvider(request, done) {
+async function changeProvider(request, done, status = $("provider-page-status")) {
   page.busy = true;
   renderProviderPage();
-  const status = $("provider-page-status");
   say(status, "Saving…");
   try {
     await request();
@@ -1076,7 +1080,7 @@ async function loadCatalog(fresh, quiet) {
       page.runtime = body.runtime;
       page.error = null;
     } else if (quiet) {
-      say($("provider-page-status"), body.error || res.statusText, "error");
+      say($("models-status"), body.error || res.statusText, "error");
     } else {
       page.catalog = null;
       page.runtime = body.runtime || null;
@@ -1084,7 +1088,7 @@ async function loadCatalog(fresh, quiet) {
     }
   } catch (err) {
     if (mine !== page.seq || id !== currentProvider) return;
-    if (quiet) say($("provider-page-status"), "Could not reload the models: " + err.message, "error");
+    if (quiet) say($("models-status"), "Could not reload the models: " + err.message, "error");
     else page.error = "Could not load the models: " + err.message;
   }
   page.loading = false;
@@ -1136,12 +1140,11 @@ function renderModels() {
   if (total === 0) return list.replaceChildren(empty("Nothing to show."));
   if (found.length === 0) return list.replaceChildren(empty("No models match “" + page.query.trim() + "”."));
   list.replaceChildren(...visible.map((m) => {
-    const name = el("span", { className: "set-name" }, m.name);
-    if (m.name !== m.id) name.append(el("code", { textContent: m.id }));
+    const name = el("span", { className: "set-name", textContent: m.name });
     const box = el("input", { type: "checkbox", checked: m.shown });
     box.setAttribute("role", "switch");
     box.dataset.model = m.id;
-    return el("li", {}, el("label", { className: "model-row" }, name, box));
+    return el("li", {}, el("label", { className: "model-row", title: m.id }, name, box));
   }));
   if (found.length > visible.length) {
     $("models-more").textContent = "Show more (" + (found.length - visible.length) + " left)";
@@ -1155,7 +1158,7 @@ function saveModels(request, done) {
   const id = currentProvider;
   page.saving = page.saving.then(async () => {
     if (id !== currentProvider) return;
-    const status = $("provider-page-status");
+    const status = $("models-status");
     try {
       await request();
       say(status, done || "");
@@ -1171,6 +1174,7 @@ $("default-model").addEventListener("change", () => {
   changeProvider(
     () => model === "" ? send("DELETE", "/api/providers/" + p.id + "/default-model") : send("PUT", "/api/providers/" + p.id + "/default-model", { model }),
     () => model === "" ? p.name + " has no default model." : "New bots on " + p.name + " start with " + model + ".",
+    $("models-status"),
   );
 });
 $("models").addEventListener("change", (e) => {
