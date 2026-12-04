@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Builds one single-commit repo per task and arm. The arms of a task differ only in the text under test.
+# Arm D is arm C plus the second AGENTS.md line (#351).
 set -euo pipefail
 cd /tmp/eval
 export GIT_AUTHOR_NAME=eval GIT_AUTHOR_EMAIL=eval@example.com GIT_COMMITTER_NAME=eval GIT_COMMITTER_EMAIL=eval@example.com
 ROOT_LINE='Before you call a change done, run `npm run typecheck` and `npm test`. The lints in `test/` carry the design and docs rules.'
+NEW_LINE='End every reply with a numbered list of one to five next-step questions that I can answer with yes, no or a few words. Leave the list out when nothing is waiting on me.'
 for task in U L; do
   base=/tmp/eval/base-$task
-  for arm in A B C; do
+  for arm in A B C D; do
     d=/tmp/eval/arms/$arm-$task
     rm -rf "$d"; mkdir -p "$d"
     git -C "$base" archive HEAD | tar -x -C "$d"
     if [ "$arm" != A ]; then
       printf '%s\n' "$ROOT_LINE" > "$d/AGENTS.md"
+      if [ "$arm" = D ]; then printf '%s\n' "$NEW_LINE" >> "$d/AGENTS.md"; fi
       rm -rf "$d/.cursor"
       find "$d/bench" -name README.md -delete
       domain_docs=()
