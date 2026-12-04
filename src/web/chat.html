@@ -1141,6 +1141,16 @@ function setNav(open) {
   if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a, button:not(:disabled)")).focus();
   else if (wasOpen) $("open-nav").focus();
 }
+// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. Settings opens beside it instead.
+// The desktop window allows no second window, so there the link says to wait.
+document.addEventListener("click", (e) => {
+  const link = e.target instanceof Element ? e.target.closest('a[href^="/settings"]') : null;
+  if (!link || !state.turn || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  const opened = window.open(link.href, "_blank");
+  if (opened) opened.opener = null;
+  else toast("This window cannot open Settings beside a reply. Open it when the reply ends, or press Stop.");
+});
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => {
   setNav(false);
@@ -1307,8 +1317,11 @@ function setBusy(busy) {
   $("attach").disabled = !ready || state.limits.maxFiles === 0;
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
   for (const b of document.querySelectorAll("#log button, #bots button")) b.disabled = busy;
-  $("open-search").disabled = !ready;
-  $("new").disabled = busy;
+  // A reply locks the composer and what would swap the chat under it. New bot and search do not touch that chat, so they stay open.
+  const locked = busy && !state.turn;
+  $("open-search").disabled = state.botId === null || locked;
+  $("new").disabled = locked;
+  $("palette-hint").firstElementChild.textContent = state.turn ? "A reply is being written: results open when it ends" : "Searches every bot's chats";
 }
 
 /** A chat with nothing in it yet offers the first message. The offers only fill the message box. */
@@ -2577,12 +2590,13 @@ async function createBot(fields, opening, pick) {
     // The bot exists now, so a picture that fails to save is said, not undone: it can be added again from the bot's settings.
     await putPicture(bot.id, pick.blob).catch((err) => (made += " Its picture was not saved (" + err.message + "). Add it again from the bot's settings."));
   }
-  if (opening === botFormOpening && $("bot-dialog").open) {
-    $("bot-dialog").close();
+  const here = opening === botFormOpening && $("bot-dialog").open;
+  if (here) $("bot-dialog").close();
+  if (here && !state.turn) {
     state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
     await start();
   } else {
-    // After Cancel you may be mid-reply or mid-edit somewhere else: only the list changes, and the welcome screen opens the new bot.
+    // After Cancel, or while a reply is being written, the chat on screen stays: only the list changes, and the welcome screen opens the new bot.
     // If the list cannot be read, the screen stays as it was and still works; the bot is made all the same.
     const failed = await reloadBots().then(() => (document.body.dataset.view === "welcome" ? start() : null), (err) => err);
     if (failed) made += " The bot list did not refresh: " + failed.message;
@@ -3154,8 +3168,8 @@ async function run(path, body, prepare) {
   sentByKey = false;
   keyboardStop = false;
   const keyboardInComposer = $("composer").contains(document.activeElement); // the box goes disabled and the button hidden below, so focus would fall to the page
+  state.turn = true; // before setBusy: it tells a reply from a chat loading
   setBusy(true);
-  state.turn = true;
   loadSeq++;
   renderBots(); // the bot's row says it is writing
   prepare();
@@ -3393,6 +3407,7 @@ function showResults(hits, problem) {
 }
 
 async function openHit(hit) {
+  if (state.turn) return; // the palette stays open and its hint says why
   $("palette").close();
   if (state.sending) return;
   setNav(false);
