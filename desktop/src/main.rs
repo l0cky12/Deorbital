@@ -1,13 +1,23 @@
 //! Deorbital's desktop shell: one native window that shows an existing Deorbital server.
 //! It does not start, bundle or proxy the server, and it stores no password: sign-in is the
 //! server's normal sign-in page, and the session cookie lives in the webview like in a browser.
+//! When a bot asks for an approval or a question, it shows a desktop notification (`watch`,
+//! `notify`); a click on it brings the window forward.
 
 mod address;
+mod notify;
+mod watch;
 
 use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
 
+use gtk::prelude::GtkWindowExt;
 use tauri::webview::NewWindowResponse;
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+/// How often the shell reads what the page's own poll (every 1.5 seconds) last saw.
+const WATCH_EVERY: Duration = Duration::from_secs(2);
 
 /// `$XDG_CONFIG_HOME/deorbital/desktop-url`, or `~/.config/deorbital/desktop-url`.
 fn config_path() -> Option<PathBuf> {
@@ -16,6 +26,75 @@ fn config_path() -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
     Some(base.join("deorbital").join("desktop-url"))
+}
+
+/// Unminimizes, shows and focuses the window: for the launcher picked again, and for a click on
+/// a notification. On Wayland the compositor decides whether focus moves (`hyprland.conf`).
+fn bring_forward(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// Sets up the notification. Without a session bus the window still works, with no notifications.
+fn start_notifications(handle: &AppHandle) {
+    let conn =
+        match gtk::gio::bus_get_sync(gtk::gio::BusType::Session, None::<&gtk::gio::Cancellable>) {
+            Ok(conn) => conn,
+            Err(e) => {
+                eprintln!("deorbital-desktop: no desktop notifications (no session bus: {e})");
+                return;
+            }
+        };
+    let clicked = handle.clone();
+    // Runs on the GTK main thread: this is called from setup.
+    let notifier = notify::Notifier::new(conn, move |token| {
+        let Some(window) = clicked.get_webview_window("main") else {
+            return;
+        };
+        // The daemon's activation token lets a Wayland compositor accept the focus request. On a
+        // mapped window GTK 3 passes it straight to xdg_activation_v1_activate
+        // (gdk_wayland_window_set_startup_id).
+        if let (Some(token), Ok(gtk_window)) = (token, window.gtk_window()) {
+            gtk_window.set_startup_id(&token);
+        }
+        bring_forward(&window);
+    });
+    let handle = handle.clone();
+    std::thread::spawn(move || watch_loop(&handle, &notifier));
+}
+
+/// Every `WATCH_EVERY`, reads what the page's poll last saw and notifies when something is new.
+fn watch_loop(handle: &AppHandle, notifier: &notify::Notifier) {
+    let mut tracker = watch::Tracker::default();
+    let (answers, answer) = mpsc::channel::<String>();
+    loop {
+        std::thread::sleep(WATCH_EVERY);
+        let Some(window) = handle.get_webview_window("main") else {
+            continue;
+        };
+        let reply = answers.clone();
+        if window
+            .eval_with_callback(watch::READ, move |json| {
+                let _ = reply.send(json);
+            })
+            .is_err()
+        {
+            continue;
+        }
+        // A late answer is read on the next round. The tracker only moves forward, so that is fine.
+        let Ok(json) = answer.recv_timeout(Duration::from_secs(10)) else {
+            continue;
+        };
+        let Some(waiting) = watch::parse(&json) else {
+            continue;
+        };
+        if tracker.observe(&waiting) {
+            if let Err(e) = notifier.show() {
+                eprintln!("deorbital-desktop: could not show a notification: {e}");
+            }
+        }
+    }
 }
 
 fn main() {
@@ -67,6 +146,8 @@ fn main() {
                 .title("Deorbital")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(400.0, 500.0)
+                // Watches the page's own notification poll. It gives the page nothing to call.
+                .initialization_script(watch::OBSERVER)
                 .on_navigation(move |url| {
                     let ok = address::same_origin(url, &allowed);
                     if !ok {
@@ -82,6 +163,7 @@ fn main() {
                 // get none: this first shell has one window and opens nothing else.
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .build()?;
+            start_notifications(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -95,9 +177,7 @@ fn main() {
         if let tauri::RunEvent::Ready = event {
             if started {
                 if let Some(window) = handle.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                    bring_forward(&window);
                 }
             }
             started = true;

@@ -4,7 +4,9 @@ Deorbital in its own window on a Wayland desktop, with a launcher entry and an i
 
 It does not start, bundle or proxy the server, and it opens no network port. It stores no password: you sign in on the server's normal sign-in page, and the session cookie stays in the window's webview the way it would in a browser. The page gets no access to the desktop: no Tauri commands are exposed to it.
 
-This is part 1 of 3. Desktop notifications for approvals and questions (#171) come in a later part.
+When a bot asks for an approval or asks you a question, it shows a desktop notification, and clicking it brings the window forward (see [Notifications](#notifications)).
+
+This is part 2 of 3 (#171).
 
 ## Build
 
@@ -51,3 +53,32 @@ On some NVIDIA setups WebKitGTK draws a blank window on Wayland. `WEBKIT_DISABLE
 ## Hyprland
 
 The window's class is `io.github.l0cky12.Deorbital`, the `identifier` in `tauri.conf.json`. [`hyprland.conf`](hyprland.conf) has example rules keyed on it, in the `windowrule = match:class ...` syntax of Hyprland 0.53 and newer, with the older `windowrulev2` form and the Lua form in its comments. Paste them into `~/.config/hypr/hyprland.conf`, or add `source = /path/to/desktop/hyprland.conf` there. Check your version with `hyprctl version` and the class with `hyprctl clients`.
+
+## Notifications
+
+When a bot asks for your approval or asks you a question, a desktop notification says "Deorbital: A bot needs an answer". It never shows the bot's name, the question or what the bot wants to do. Clicking it brings the Deorbital window forward, the same as picking Deorbital in the launcher again.
+
+How it knows: the chat page already asks the server `GET /api/notifications` every 1.5 seconds for its bell. The program adds a small script to the page ([`src/observer.js`](src/observer.js)) that watches that request's answer and keeps only the keys of what is waiting, such as `approval:12`. Every 2 seconds the program reads those keys from its own side ([`src/watch.rs`](src/watch.rs)). The page gets nothing to call, the program makes no request to the server and keeps no sign-in, and `gen/schemas/capabilities.json` stays `{}`.
+
+When it fires:
+
+- Once for each approval or question newer than the newest one it has seen. One poll with several new ones gives one notification, and each new one replaces the last on screen.
+- Not for what was already waiting when the window opened: the page shows those.
+- Only while the chat page is open in the window. On Settings or the sign-in page nothing is watched; back on the chat page, anything new since then fires once.
+- Also while the window has focus.
+
+What "seen" means is kept in memory only. Closing the program forgets it, and the next start begins again from what is waiting then.
+
+It goes through the desktop notification service on the session bus (`org.freedesktop.Notifications`, [`src/notify.rs`](src/notify.rs)), with a `default` action that a click sends. With no session bus the window still works, without notifications, and the terminal says why.
+
+### Clicking it on Hyprland
+
+What a click does depends on the notification daemon:
+
+- mako: a left click sends the default action (`on-button-left=invoke-default-action`, mako's default).
+- dunst: a left click only closes it by default. A middle click (`mouse_middle_click = do_action, close_current`, dunst's default) or the context menu opens Deorbital. To open it on a left click, set `mouse_left_click = do_action, close_current` in `~/.config/dunst/dunstrc`.
+- swaync: a click on the notification sends the default action.
+
+Whether the window then takes focus is up to Hyprland. If the daemon sends an activation token with the click (the spec's `ActivationToken` signal), the program hands it to the window before asking for focus. Without one, Hyprland follows the window's `focus_on_activate` rule from [`hyprland.conf`](hyprland.conf); without that rule it may only mark the window urgent.
+
+Not checked on a real desktop yet: the build and tests ran on a machine with no desktop session. The click route is tested against a fake notification daemon on a private D-Bus (`cargo test clicking_our_notification`), and the page script against a fake page under Node (`cargo test the_observer`).
