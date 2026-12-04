@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,9 +8,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { browserMissing, launchChromium } from "./browser.ts";
 
-// Settings > Providers: the list shows each provider's default model, and a provider's page turns it on or off, saves a
-// default model and hides a model, with each save's message under the card that made it. Runs in the headless Chromium
-// that test/browser.ts launches, with OpenRouter stubbed on a local port.
+// Settings > Providers: the list holds the default provider select and shows each provider's kind and default model, and a
+// provider's page shows its status, connection and bots, turns it on or off, saves a default model and hides a model, with
+// each save's message under the card that made it. Runs in the headless Chromium that test/browser.ts launches, with
+// OpenRouter stubbed on a local port and the Claude command a script that prints a version.
 
 const KEY = "sk-or-v1-PAGE-TEST-KEY-0123456789abcdef";
 const FIRST_MODEL = "~google/gemini-hydrogen-latest";
@@ -25,8 +26,11 @@ test("the Providers list and a provider's page: turn on or off, default model, h
     else res.writeHead(404).end();
   });
   await new Promise<void>((r) => stub.listen(0, "127.0.0.1", r));
+  const claude = join(tmp, "claude");
+  writeFileSync(claude, '#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.336 (Claude Code)"\nexit 0\n');
+  chmodSync(claude, 0o755);
   const app: ChildProcess = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
-    env: { ...process.env, DEORBITAL_DATA_DIR: tmp, HOST: "127.0.0.1", DEORBITAL_NO_SIGN_IN: "1", DEORBITAL_OPENROUTER_URL: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`, PORT: "0", DEORBITAL_BACKUP_HOURS: "0" },
+    env: { ...process.env, DEORBITAL_DATA_DIR: tmp, DEORBITAL_CLAUDE_COMMAND: claude, DEORBITAL_CODEX_COMMAND: join(tmp, "no-such-codex"), HOST: "127.0.0.1", DEORBITAL_NO_SIGN_IN: "1", DEORBITAL_OPENROUTER_URL: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`, PORT: "0", DEORBITAL_BACKUP_HOURS: "0" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   try {
@@ -44,6 +48,16 @@ test("the Providers list and a provider's page: turn on or off, default model, h
       assert.equal(res.status, 201, await res.text());
     }
 
+    const added = await fetch(`${base}/api/providers`, { method: "POST", headers: { "Content-Type": "application/json", Origin: base }, body: JSON.stringify({ name: "claude", kind: "claude_cli" }) });
+    assert.equal(added.status, 201, await added.text());
+
+    const codex = await fetch(`${base}/api/providers`, { method: "POST", headers: { "Content-Type": "application/json", Origin: base }, body: JSON.stringify({ name: "codex", kind: "codex_cli" }) });
+    const codexBody = await codex.text();
+    assert.equal(codex.status, 201, codexBody);
+    const codexId = (JSON.parse(codexBody) as { id: string }).id;
+    const off = await fetch(`${base}/api/providers/${codexId}`, { method: "PUT", headers: { "Content-Type": "application/json", Origin: base }, body: JSON.stringify({ enabled: false }) });
+    assert.equal(off.status, 200, await off.text());
+
     const browser = await launchChromium();
     try {
       const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
@@ -52,11 +66,36 @@ test("the Providers list and a provider's page: turn on or off, default model, h
       const row = (name: string) => page.locator(".prov-row", { hasText: name });
       await row("spare").waitFor();
       assert.equal(await row("spare").locator("code").count(), 0, "no default model is set, so the row shows none");
+      assert.match(await row("spare").innerText(), /^spare\s+OpenRouter · Not used by any bot/, "a row names the kind and who uses it");
+
+      // The default provider is a select at the top of the list. Changing it moves the Default tag, and the message sits under the select.
+      const defaultSelect = page.locator("#default-provider");
+      assert.equal(await defaultSelect.locator("option:checked").innerText(), "main", "the first provider added is the default");
+      assert.equal(await row("main").locator(".badge", { hasText: "Default" }).count(), 1);
+      await defaultSelect.selectOption({ label: "spare" });
+      await page.locator("#default-provider-status", { hasText: "New bots start on spare." }).waitFor();
+      assert.equal(await row("spare").locator(".badge", { hasText: "Default" }).count(), 1);
+      assert.equal(await row("main").locator(".badge", { hasText: "Default" }).count(), 0, "the tag left the old default");
+      await defaultSelect.selectOption({ label: "main" });
+      await page.locator("#default-provider-status", { hasText: "New bots start on main." }).waitFor();
+
+      // The default provider's page says so on its meta line, and its switch has a link back to where the default is chosen.
+      await row("main").click();
+      await page.locator("#provider-title", { hasText: "main" }).waitFor();
+      assert.equal(await page.locator("#provider-meta").innerText(), "Default · OpenRouter · Not used by any bot");
+      assert.equal(await page.locator("#enabled-help a").getAttribute("href"), "#/settings/providers");
+      await page.locator(".back-row").click();
+      await row("spare").waitFor();
 
       // Open the second provider: its page has the head, a General card and a Models card.
       await row("spare").click();
       await page.locator("#provider-page").waitFor();
       assert.equal(await page.locator("#provider-title").innerText(), "spare");
+      assert.equal(await page.locator("#provider-meta").innerText(), "OpenRouter · Not used by any bot");
+      assert.equal(await page.locator("#conn-key").isVisible(), true, "OpenRouter shows its saved key");
+      assert.equal(await page.locator("#conn-cli").isVisible(), false, "and no command-line row");
+      assert.equal(await page.locator("#provider-users").isVisible(), false, "the header says no bot uses it, so the Used by card is not drawn");
+      assert.equal(await page.locator("#provider-default").count(), 0, "the default is chosen on the list, not here");
       await page.locator(".model-row").first().waitFor();
       assert.equal(await page.locator(".model-row").count(), 3);
 
@@ -100,6 +139,32 @@ test("the Providers list and a provider's page: turn on or off, default model, h
       await page.locator(".back-row").click();
       await row("spare").waitFor();
       assert.equal(await row("spare").locator("code").count(), 0);
+
+      // A command-line provider shows its login and the version the tool reports, and Check again asks the tool once more.
+      await row("claude").click();
+      await page.locator("#provider-page").waitFor();
+      assert.equal(await page.locator("#provider-meta").innerText(), "Claude CLI · Used by 1 bot", "the starter bot made with the first command-line provider uses it");
+      assert.equal(await page.locator("#conn-key").isVisible(), false);
+      assert.equal(await page.locator("#conn-cli").isVisible(), true);
+      await page.locator("#conn-cli-badge", { hasText: "2.1.336 (Claude Code)" }).waitFor();
+      assert.equal(await page.locator("#provider-users").isVisible(), true, "the starter bot uses it, so the card is drawn");
+      await page.locator("#conn-check").click();
+      await page.locator("#conn-cli-badge", { hasText: "2.1.336 (Claude Code)" }).waitFor();
+      await page.locator(".back-row").click();
+      await row("spare").waitFor();
+
+      // A tool that is not installed says so, in the badge and in the words. An off provider offered as the default says it will turn on, and says so again once it has.
+      await row("codex").click();
+      await page.locator("#conn-cli-help", { hasText: "Not installed on this machine" }).waitFor();
+      assert.equal(await page.locator("#conn-cli-badge").innerText(), "Not installed");
+      assert.equal(await page.locator("#provider-meta").innerText(), "Off · Codex CLI · Not used by any bot");
+      await page.locator(".back-row").click();
+      await row("spare").waitFor();
+      assert.equal(await page.locator("#default-provider option", { hasText: "codex (off, will turn on)" }).count(), 1);
+      await page.locator("#default-provider").selectOption({ label: "codex (off, will turn on)" });
+      await page.locator("#default-provider-status", { hasText: "New bots start on codex. It is turned on." }).waitFor();
+      await page.locator("#default-provider").selectOption({ label: "main" });
+      await page.locator("#default-provider-status", { hasText: "New bots start on main." }).waitFor();
 
       // A long default model id wraps inside its row instead of widening the page on a phone.
       await page.setViewportSize({ width: 390, height: 800 });

@@ -107,7 +107,7 @@ test("Add provider opens a dialog, shows key and name errors at their fields, an
       // A second provider is turned on and is not the default.
       await name.fill("claude");
       await submit.click();
-      await on.getByText("claude").waitFor();
+      await on.getByText("claude", { exact: true }).waitFor();
       assert.equal(await dialog.evaluate((d: HTMLDialogElement) => d.open), false);
       assert.equal(await on.count(), 2);
       assert.equal(await page.locator('ul[aria-labelledby="group-On"] .badge').count(), 1, "only the first provider is the default");

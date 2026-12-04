@@ -72,13 +72,13 @@
   .set > :is(button, [role="switch"]) { justify-self: end; }
   .set.status-row { grid-template-columns: minmax(0, 1fr) auto; }
   .select { position: relative; display: block; min-width: 0; }
-  .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; }
+  .select > select { appearance: none; width: 100%; padding-right: 36px; cursor: pointer; text-overflow: ellipsis; }
   .select > .i { position: absolute; top: 50%; right: 12px; translate: 0 -50%; pointer-events: none; }
   .set > .field-error { grid-column: -2; margin: 0; }
   .set:has(> .field-error) { align-items: start; } /* the field on its name's line, its error right under it */
   .set:has(> .field-error) > .set-name { grid-row: span 2; }
   @container (max-width: 519.98px) {
-    .set:not(:has(> [role="switch"])), .set.status-row:not(:has(> [role="switch"])) { grid-template-columns: minmax(0, 1fr); }
+    .set:not(:has(> [role="switch"], > .badge)), .set.status-row:not(:has(> [role="switch"], > .badge)) { grid-template-columns: minmax(0, 1fr); }
     .set > button:not(.danger) { justify-self: stretch; }
     .set:has(> .field-error) > .set-name { grid-row: auto; }
   }
@@ -116,14 +116,20 @@
   .find-row > button { flex: none; }
   #models-find { margin: 0 16px 12px; }
   #providers > .card:first-child { margin-top: 16px; }
+  #default-provider-card { margin-top: 24px; }
+  @container (min-width: 520px) { #default-provider-card .set { grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); } } /* a wider control for a long provider name, until the card is narrow */
   .prov-list > li { padding: 0; }
-  .prov-row { flex: 1 1 auto; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 16px; color: var(--text); text-decoration: none; }
+  .prov-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: 12px; min-height: 56px; padding: 12px 16px; color: var(--text); text-decoration: none; }
   .prov-row:hover { background: var(--hover); }
   .prov-row:active { background: var(--tint); }
-  .prov-row > .i { color: var(--text); }
+  .prov-row > .i { margin-top: 4px; color: var(--text); } /* the chevron sits on the name's first line, not the middle of a tall row */
   .prov-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-  .prov-main code { white-space: normal; }
-  .prov-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .prov-model { display: flex; gap: 4px; min-width: 0; }
+  .prov-model > span { flex: none; }
+  .prov-model code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prov-name { display: flex; align-items: flex-start; gap: 8px; }
+  .prov-name > span { min-width: 0; }
+  .prov-name > .badge { flex: none; margin-top: 2px; }
   .mark { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--tint); font-weight: 600; text-transform: uppercase; }
   .mark.lg { width: 40px; height: 40px; font-size: 18px; }
   .mark.icon { background: none; }
@@ -137,20 +143,25 @@
   .pf-head h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
   .pf-fields { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 24px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
   .pf-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .pf-field > :is(input, .pf-type) { width: 100%; }
+  .pf-field > :is(input, .pick) { width: 100%; }
   .pf-field > .field-error, .pf-fields > :is(.help, .status) { margin: 0; overflow-wrap: anywhere; }
   .pf-fields > .status:empty { display: none; }
-  .pf-type { display: flex; align-items: center; gap: 12px; }
-  .pf-type > .select { flex: 1 1 auto; }
+  .pick { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .pick > .select { flex: 1 1 auto; }
   .pf-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
   @media (max-width: 479.98px) {
     .pf-head { padding-left: 16px; }
     .pf-fields { gap: 16px; padding: 16px; }
     .pf-actions { padding: 12px 16px; }
   }
-  .prov-head { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+  .prov-head { display: flex; align-items: flex-start; gap: 12px; margin-top: 16px; }
   .prov-head > div { min-width: 0; }
   .prov-head h1 { overflow-wrap: anywhere; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 12px 16px; list-style: none; }
+  .chips > li { min-width: 0; padding: 4px 8px; border-radius: 4px; background: var(--hover); overflow-wrap: anywhere; }
+  #conn-key[hidden] + #conn-cli { border-top: 0; } /* the key row is hidden for a command-line provider, so the command-line row is the first */
+  .set > .badge { justify-self: end; }
+  .row-actions .badge { white-space: normal; overflow-wrap: anywhere; }
   .set > .set-name > .help { max-width: none; }
   #provider-page .set:has(> [role="switch"]) { grid-template-columns: minmax(0, 1fr) auto; } /* a switch is narrow, so its words get the room */
   label.set { cursor: pointer; }
@@ -200,7 +211,7 @@
 
   /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
   .sec h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
-  .card-label, .group-label, .help, .card-note, .status, .field-error, .back, .badge, .row-meta, #nav-none, .empty-note, .count { font-size: 13px; line-height: 20px; }
+  .card-label, .group-label, .help, .card-note, .status, .field-error, .back, .badge, .row-meta, #nav-none, .empty-note, .count, .chips { font-size: 13px; line-height: 20px; }
   .card-label { font-weight: 600; }
   .bar-title, .brand, .primary { font-weight: 600; }
   .nav-row[aria-current="page"] { font-weight: 600; }
@@ -220,6 +231,7 @@
   .card { background: var(--surface); border: 1px solid var(--line); }
   #nav-search { background: var(--surface); }
   a { color: var(--accent); }
+  :is(.help, .card-note) a { color: var(--text); } /* a link in running text is underlined, not accent: the accent is for actions */
   .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
   .danger, .field-error { color: var(--error-text); }
   .badge { background: var(--hover); color: var(--text); }
@@ -368,6 +380,16 @@
    <div id="providers-view">
     <h1 id="providers-title" tabindex="-1">Providers</h1>
     <p class="intro">Where your bots get their models. Turn a provider off to hide it from the model picker and the new-bot form; bots already on it keep running.</p>
+    <div id="default-provider-card" class="card" hidden>
+      <div class="set">
+        <div class="set-name"><label for="default-provider">Default provider</label><span class="help" id="default-provider-help">New bots start with this provider.</span></div>
+        <div class="pick">
+          <span id="default-provider-mark" class="mark" aria-hidden="true"></span>
+          <span class="select"><select id="default-provider" aria-describedby="default-provider-help"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+        </div>
+      </div>
+    </div>
+    <p id="default-provider-status" class="status" role="status"></p>
     <div class="find-row">
       <div class="find" role="search">
         <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
@@ -382,14 +404,28 @@
     <a class="back back-row" href="#/settings/providers"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>Providers</a>
     <div class="prov-head">
       <span id="provider-mark" class="mark lg" aria-hidden="true"></span>
-      <div><h1 id="provider-title" tabindex="-1">Provider</h1><p id="provider-runtime" class="help"></p></div>
+      <div><h1 id="provider-title" tabindex="-1">Provider</h1><p id="provider-meta" class="help"></p></div>
     </div>
-    <h2 class="card-label" id="general-label">General</h2>
+    <h2 class="card-label" id="general-label">Status</h2>
     <div class="card" role="group" aria-labelledby="general-label">
-      <label class="set"><span class="set-name">Turned on<span class="help" id="enabled-help">Off hides it from the model picker and the new-bot form. Bots already on it keep running.</span></span><input id="provider-enabled" type="checkbox" role="switch" aria-describedby="enabled-help"></label>
-      <label class="set"><span class="set-name">Default for new bots<span class="help" id="default-help">New bots start on this provider.</span></span><input id="provider-default" type="checkbox" role="switch" aria-describedby="default-help"></label>
+      <div class="set"><div class="set-name"><label for="provider-enabled">Turned on</label><span class="help" id="enabled-help">Off hides it from the model picker and the new-bot form. Bots already on it keep running.</span></div><input id="provider-enabled" type="checkbox" role="switch" aria-describedby="enabled-help"></div>
     </div>
     <p id="provider-page-status" class="status" role="status"></p>
+    <h2 class="card-label" id="conn-label">Connection</h2>
+    <div class="card" role="group" aria-labelledby="conn-label">
+      <div class="set status-row" id="conn-key">
+        <div class="set-name">API key<span class="help">Checked with OpenRouter when you added it, then stored encrypted. It is never shown again.</span></div>
+        <span class="badge ok">Saved</span>
+      </div>
+      <div class="set status-row" id="conn-cli">
+        <div class="set-name">Command-line tool<span class="help" id="conn-cli-help"></span></div>
+        <span class="row-actions"><span id="conn-cli-badge" class="badge" hidden></span><button id="conn-check" type="button">Check again</button></span>
+      </div>
+    </div>
+    <h2 class="card-label" id="users-label">Used by</h2>
+    <div id="provider-users" class="card" role="group" aria-labelledby="users-label">
+      <ul id="provider-bots" class="chips" aria-labelledby="users-label"></ul>
+    </div>
     <h2 class="card-label" id="models-label">Models</h2>
     <div class="card" role="group" aria-labelledby="models-label">
       <div class="set">
@@ -483,7 +519,7 @@
       </div>
       <div class="pf-field">
         <label for="provider-kind">Type</label>
-        <div class="pf-type">
+        <div class="pick">
           <span id="provider-kind-mark" class="mark" aria-hidden="true"></span>
           <span class="select"><select id="provider-kind">
             <option value="openrouter">OpenRouter (API key)</option>
@@ -863,20 +899,65 @@ function markFor(p) {
 /** "Aide", "Aide and Coach", "Aide, Coach and Buy Scout". */
 const usedByText = (p) => p.usedBy.length === 0 ? "Not used by any bot"
   : "Used by " + p.usedBy.slice(0, -1).join(", ") + (p.usedBy.length > 1 ? " and " : "") + p.usedBy[p.usedBy.length - 1];
+/** The one bot's name, or a count: the provider's page lists them all. */
+const usedByShort = (p) => p.usedBy.length > 1 ? "Used by " + p.usedBy.length + " bots" : usedByText(p);
+/** The kind and who uses it. A provider named after its kind ("Claude") does not say the kind twice. */
+const kindLine = (p, used) => (p.name.toLowerCase() === (KIND_LABEL[p.kind] || p.kind).toLowerCase() ? "" : (KIND_LABEL[p.kind] || p.kind) + " · ") + used;
 const cardOf = (...rows) => el("div", { className: "card" }, el("ul", { className: "rows" }, ...rows));
 
 function providerRow(p) {
-  const name = el("span", { className: "prov-name" }, p.name);
+  const name = el("span", { className: "prov-name" }, el("span", { textContent: p.name }));
   if (p.isDefault) name.append(el("span", { className: "badge", textContent: "Default" }));
   return el("li", {}, el("a", { className: "prov-row", href: "#/settings/providers/" + p.id },
     markFor(p),
-    el("span", { className: "prov-main" }, name, el("span", { className: "help", textContent: usedByText(p) }),
-      ...(p.defaultModel ? [el("span", { className: "help" }, "Default model ", el("code", { textContent: p.defaultModel }))] : [])),
+    el("span", { className: "prov-main" }, name, el("span", { className: "help", textContent: kindLine(p, usedByShort(p)) }),
+      ...(p.defaultModel ? [el("span", { className: "help prov-model" }, el("span", { textContent: "Default model" }), el("code", { textContent: p.defaultModel, title: p.defaultModel }))] : [])),
     icon("i-right")));
 }
 
+/** The select at the top of the list: every provider, the one new bots start on chosen. */
+function renderDefaultProvider() {
+  const card = $("default-provider-card");
+  card.hidden = state.providers.length === 0;
+  if (card.hidden) return;
+  const select = $("default-provider");
+  const current = state.providers.find((p) => p.isDefault);
+  const keep = savingDefault ? select.value : null; // a pick made while a save runs stays on screen, and is saved next
+  select.replaceChildren(...state.providers.map((p) => new Option(p.name + (p.enabled ? "" : " (off, will turn on)"), p.id)));
+  select.value = keep || (current ? current.id : state.providers[0].id);
+  fillMark($("default-provider-mark"), state.providers.find((p) => p.id === select.value));
+  select.title = select.selectedOptions[0] ? select.selectedOptions[0].textContent : ""; // a name the closed select cuts off shows in full on hover
+}
+let savingDefault = false;
+/** Saves the picked provider as the default, and again if another is picked while that runs. The select stays usable, so arrow keys on it do not lose focus. */
+async function saveDefaultProvider() {
+  if (savingDefault) return;
+  const select = $("default-provider");
+  const status = $("default-provider-status");
+  savingDefault = true;
+  select.setAttribute("aria-busy", "true");
+  try {
+    for (;;) {
+      const p = state.providers.find((q) => q.id === select.value);
+      if (!p || p.isDefault) break;
+      say(status, "Saving…");
+      await send("PUT", "/api/settings/default-provider", { id: p.id });
+      await loadProviders();
+      say(status, "New bots start on " + p.name + "." + (p.enabled ? "" : " It is turned on."), "ok");
+    }
+  } catch (err) {
+    say(status, err.message, "error");
+  } finally {
+    savingDefault = false;
+    select.removeAttribute("aria-busy");
+    renderDefaultProvider(); // the select shows what the server has
+  }
+}
+$("default-provider").addEventListener("change", saveDefaultProvider);
+
 /** The grouped list: an On group and an Off group, and a group with nothing in it is not drawn. */
 function renderProviders() {
+  renderDefaultProvider();
   const box = $("providers");
   if (state.providers.length === 0) return box.replaceChildren(cardOf(empty("No providers yet.")));
   const query = $("provider-search").value.trim();
@@ -992,11 +1073,21 @@ function providersChanged() {
   if (openRecord() && page.requested !== currentProvider) loadCatalog(false);
 }
 
-function runtimeLine(p) {
-  if (p.kind === "openrouter") return "OpenRouter API, key saved";
+/** What the provider signs in with: a stored key, or the tool's login on this machine, with the version the tool reports. */
+function renderConnection(p) {
+  const cli = p.kind !== "openrouter";
+  $("conn-key").hidden = cli;
+  $("conn-cli").hidden = !cli;
+  if (!cli) return;
   const r = page.runtime || (page.catalog && page.catalog.runtime);
-  if (r) return r.installed ? (r.version || KIND_LABEL[p.kind]) : "Not installed on this machine";
-  return KIND_LABEL[p.kind] || p.kind;
+  $("conn-cli-help").textContent = page.loading ? "Checking…"
+    : r && !r.installed ? "Not installed on this machine. Install it, then check again."
+    : "Uses the login already on this machine, so there is no key to enter.";
+  const badge = $("conn-cli-badge");
+  badge.hidden = page.loading || !r;
+  badge.className = "badge " + (r && r.installed ? "ok" : "error");
+  badge.textContent = r && r.installed ? (r.version || "Installed") : "Not installed";
+  $("conn-check").disabled = page.loading;
 }
 
 function renderProviderPage() {
@@ -1009,24 +1100,22 @@ function renderProviderPage() {
     fillMark($("provider-mark"), p);
     $("provider-mark").dataset.for = p ? p.kind + p.name : "";
   }
-  $("provider-runtime").textContent = p ? runtimeLine(p) : "";
+  const flags = [p && !p.enabled ? "Off" : "", p && p.isDefault ? "Default" : ""].filter(Boolean);
+  $("provider-meta").textContent = p ? [...flags, kindLine(p, p.usedBy.length === 0 ? "Not used by any bot" : "Used by " + p.usedBy.length + (p.usedBy.length === 1 ? " bot" : " bots"))].join(" · ") : "";
   document.title = (p ? p.name : "Provider") + " · Providers · Settings · Deorbital";
   if (!p) {
     if (state.loaded) say($("provider-page-status"), "That provider is not here any more. Go back to the list.", "error");
     return;
   }
   const enabled = $("provider-enabled");
-  const isDefault = $("provider-default");
   enabled.checked = p.enabled;
-  isDefault.checked = p.isDefault;
   enabled.disabled = page.busy || p.isDefault; // new bots need a provider to start on, so the default stays on
-  isDefault.disabled = page.busy || p.isDefault; // to change it, make another provider the default
-  $("enabled-help").textContent = p.isDefault
-    ? "The default provider stays on. Make another provider the default first."
-    : "Off hides it from the model picker and the new-bot form. Bots already on it keep running.";
-  $("default-help").textContent = p.isDefault
-    ? "New bots start on this provider. Make another provider the default to change this."
-    : "New bots start on this provider. Turning this on also turns the provider on.";
+  $("enabled-help").replaceChildren(...(p.isDefault
+    ? ["The default provider stays on. Choose another default on the ", el("a", { href: "#/settings/providers", textContent: "Providers page" }), " first."]
+    : ["Off hides it from the model picker and the new-bot form. Bots already on it keep running."]));
+  renderConnection(p);
+  $("users-label").hidden = $("provider-users").hidden = p.usedBy.length === 0; // the header already says no bot uses it
+  $("provider-bots").replaceChildren(...p.usedBy.map((name) => el("li", { textContent: name })));
   renderModels();
 }
 
@@ -1051,10 +1140,7 @@ $("provider-enabled").addEventListener("change", () => {
   const on = $("provider-enabled").checked;
   changeProvider(() => send("PUT", "/api/providers/" + p.id, { enabled: on }), () => p.name + (on ? " is on." : " is off. It is hidden from the model picker and the new-bot form."));
 });
-$("provider-default").addEventListener("change", () => {
-  const p = openRecord();
-  changeProvider(() => send("PUT", "/api/settings/default-provider", { id: p.id }), () => "New bots start on " + p.name + ".");
-});
+$("conn-check").addEventListener("click", () => loadCatalog(true));
 
 /** The catalog for the open provider. `quiet` keeps what is on screen while it reloads, as after a switch. */
 async function loadCatalog(fresh, quiet) {
@@ -1064,7 +1150,7 @@ async function loadCatalog(fresh, quiet) {
   if (!quiet) {
     page.loading = true;
     page.error = null;
-    renderModels();
+    renderProviderPage(); // the Connection row says Checking… too, not only the models
   }
   try {
     const res = await fetch("/api/providers/" + id + "/catalog" + (fresh ? "?fresh=1" : ""));
