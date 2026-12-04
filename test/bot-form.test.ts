@@ -56,6 +56,8 @@ test("the dialog grows to the window and scrolls only its middle, with no border
   assert.doesNotMatch(scroll[2]!, /#panel-scroll/, "the panel's bordered box is its own rule");
   assert.doesNotMatch(scroll[3]!, /border/);
   assert.match(scroll[3]!, /overflow-y: auto/);
+  assert.match(scroll[3]!, /padding: 24px; scroll-padding-top: 24px;/, "scrolling an error into view keeps the gap under the head");
+  assert.match(PAGE, /#bot-scroll \{ padding: 16px; scroll-padding-top: 16px; \}/, "on a phone too");
   // A fieldset does not hand a flexed height on to what it holds, so around the scroll area it let the fields run under the buttons.
   assert.match(PAGE, /<div id="bot-scroll">\s*<p id="bot-form-earlier" role="status"><\/p>\s*<p id="bot-form-status" role="status" tabindex="-1"><\/p>\s*<fieldset id="bot-fields">/, "the fields' fieldset sits inside the scroll area, not around it, under the status lines, so a long error scrolls instead of pushing the dialog past the window");
   assert.match(PAGE, /#bot-form :is\(#bot-form-status, #bot-form-earlier\) \{[^}]*overflow-wrap: anywhere/, "a long error wraps inside the dialog");
