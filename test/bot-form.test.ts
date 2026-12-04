@@ -107,11 +107,21 @@ test("of two reads of the bot list, the one started last decides the preview, wh
 test("while a bot is being created its fields are locked, as the panel's are while it saves, so the preview cannot show a color the bot will not get", () => {
   assert.match(PAGE, /<form id="bot-form"[^>]*>[\s\S]*?<fieldset id="bot-fields">\s*<div id="bot-scroll">[\s\S]*?id="bot-color"[\s\S]*?id="bot-model"[\s\S]*?<\/fieldset>\s*<p id="bot-form-status"/, "every field sits in one fieldset; the status and the buttons do not");
   const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
-  assert.match(submit, /const fields = fieldsOf\(dialogForm\);[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*await createBot\(fields\);/, "the fields are read, then locked, then sent");
+  assert.match(submit, /const fields = fieldsOf\(dialogForm\);[\s\S]*\$\("bot-fields"\)\.disabled = true;[\s\S]*await createBot\(fields, opening\);/, "the fields are read, then locked, then sent");
   assert.match(submit, /catch \(err\) \{[\s\S]*\$\("bot-fields"\)\.disabled = false;/, "a failed create gives them back");
   const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
   assert.match(open, /\$\("bot-fields"\)\.disabled = false;/, "the next opening starts unlocked, after a create that worked");
   assert.match(PAGE, /#bot-fields \{[^}]*margin: 0; padding: 0; border: 0;/, "the fieldset adds no box of its own");
+});
+
+test("a create answers only the opening of the dialog that sent it, so a late answer cannot close or mark a new draft", () => {
+  const open = PAGE.slice(PAGE.indexOf("async function openBotForm"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function openBotForm")));
+  assert.match(open, /^async function openBotForm\(\) \{\s*botFormOpening\+\+;/, "each opening is counted");
+  const create = PAGE.slice(PAGE.indexOf("async function createBot"), PAGE.indexOf("\n}\n", PAGE.indexOf("async function createBot")));
+  assert.match(create, /if \(opening === botFormOpening\) \{\s*\$\("bot-dialog"\)\.close\(\);\s*state\.botId = bot\.id;/, "only the same opening closes and moves to the new bot");
+  const submit = PAGE.slice(PAGE.indexOf('$("bot-form").addEventListener("submit"'), PAGE.indexOf("\n});\n", PAGE.indexOf('$("bot-form").addEventListener("submit"')));
+  assert.match(submit, /const opening = botFormOpening;[\s\S]*await createBot\(fields, opening\);/);
+  assert.match(submit, /catch \(err\) \{\s*if \(opening !== botFormOpening \|\| !\$\("bot-dialog"\)\.open\) return toast\(/, "a failure for a draft that is gone is a toast, not an error in the new one");
 });
 
 test("the model hint keeps two lines of room, so the dialog does not move when the model list arrives", () => {

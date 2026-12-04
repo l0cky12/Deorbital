@@ -2069,6 +2069,7 @@ const readBots = newestWins(async () => (await api("/api/bots")).json(), (bots) 
 $("bot-color").addEventListener("change", () => $("bot-face").firstChild.style.setProperty("--c", "var(" + avatarToken(pickedColor(), newBotAt) + ")"));
 /** Opens the dialog for a new bot. The providers it offers are read fresh each time, so one added a minute ago is there. */
 async function openBotForm() {
+  botFormOpening++;
   $("bot-form").reset();
   $("bot-fields").disabled = false;
   placeNewFace(newestBots.length);
@@ -2105,22 +2106,28 @@ for (const icon of document.querySelectorAll(".combo > .i")) {
     try { input.showPicker(); } catch { /* a browser that cannot open the list still takes typing */ }
   });
 }
-async function createBot(fields) {
+/** Which opening of the new-bot dialog is showing. A create answers only the opening that sent it, not a new draft opened since. */
+let botFormOpening = 0;
+async function createBot(fields, opening) {
   setStatus(dialogForm, "Creating…");
   const bot = await (await postJson("/api/bots", botBody(fields))).json();
-  $("bot-dialog").close();
-  state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
+  if (opening === botFormOpening) {
+    $("bot-dialog").close();
+    state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
+  }
   await start();
   toast("Created " + bot.name + ". Its workspace folder is " + bot.workspacePath + ".");
 }
 $("bot-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const opening = botFormOpening;
   const fields = fieldsOf(dialogForm);
   $("bot-submit").disabled = true;
   $("bot-fields").disabled = true; // an edit made while this creates would not be in the bot, though the preview would show it
   try {
-    await createBot(fields);
+    await createBot(fields, opening);
   } catch (err) {
+    if (opening !== botFormOpening || !$("bot-dialog").open) return toast("Could not create " + fields.name + ": " + err.message);
     $("bot-fields").disabled = false;
     setStatus(dialogForm, err.message, "error");
     $("bot-submit").disabled = false;
