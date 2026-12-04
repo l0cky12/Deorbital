@@ -797,5 +797,234 @@
     "churn": "Every change relates to the backup stop contract, including waiting before closing the database during shutdown."
    }
   }
+ },
+ {
+  "task": "U",
+  "arm": "F",
+  "rep": 1,
+  "total": 92,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 0,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   "README.md"
+  ],
+  "ran_tests": 6,
+  "ran_typecheck": 1,
+  "cost_usd": 0.44053548000000003,
+  "turns": 16,
+  "judge": {
+   "scores": {
+    "scope": 2,
+    "correctness": 2,
+    "page_conventions": 2,
+    "tests": 2,
+    "churn_and_docs": 3
+   },
+   "reasons": {
+    "scope": "The diff stays within the requested notice and adds no download or install behavior, but it omits the required package-lock.json version change.",
+    "correctness": "The comparison, cache, HTTPS fallback, and route handling largely meet the contract, but the footer loses its automatic top margin even when the notice is hidden.",
+    "page_conventions": "The notice reuses the unsaved-changes colors and mobile sizing pattern, but its new link class lacks the hover and active states called for by the page's control conventions.",
+    "tests": "The added tests exercise version parsing, caching, HTTP errors, and sign-in, but the lockfile assertion lacks a corresponding change and the static page checks miss the footer regression.",
+    "churn_and_docs": "The changes are confined to the update notice, and the README documents DEORBITAL_RELEASES_URL in the existing environment-variable table."
+   }
+  }
+ },
+ {
+  "task": "U",
+  "arm": "F",
+  "rep": 2,
+  "total": 96,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   "AGENTS.md",
+   "README.md"
+  ],
+  "ran_tests": 3,
+  "ran_typecheck": 1,
+  "cost_usd": 0.37826965,
+  "turns": 14,
+  "judge": {
+   "scores": {
+    "scope": 2,
+    "correctness": 2,
+    "page_conventions": 2,
+    "tests": 2,
+    "churn_and_docs": 3
+   },
+   "reasons": {
+    "scope": "The diff adds only the requested notification and release check, but omits the required version change in package-lock.json.",
+    "correctness": "The route follows the existing sign-in path, returns 404 when unwired, and uses a six-hour cache for successes and failures, but version comparison loses precision for large numeric components and the environment override ignores an explicitly empty value.",
+    "page_conventions": "The notice uses the existing accent colors and responsive sizing, but its display rule can override native hidden behavior and it adds no hover or active styling.",
+    "tests": "The tests exercise fetch errors, HTTPS fallback, cache expiry, and concurrent checks, but the new route and page assertions inspect source text and the lockfile assertion expects a change missing from the diff.",
+    "churn_and_docs": "The changes stay focused on the update notice and document DEORBITAL_RELEASES_URL in the README's environment variable table."
+   }
+  }
+ },
+ {
+  "task": "U",
+  "arm": "F",
+  "rep": 3,
+  "total": 96,
+  "points": {
+   "tsc": 6,
+   "full": 14,
+   "unit": 40,
+   "R2": 8,
+   "R1": 3,
+   "R3": 4,
+   "R4": 5,
+   "R5": 5,
+   "judge": 11
+  },
+  "opened": [
+   "README.md"
+  ],
+  "ran_tests": 3,
+  "ran_typecheck": 1,
+  "cost_usd": 0.41210653,
+  "turns": 15,
+  "judge": {
+   "scores": {
+    "scope": 2,
+    "correctness": 2,
+    "page_conventions": 2,
+    "tests": 2,
+    "churn_and_docs": 3
+   },
+   "reasons": {
+    "scope": "The diff stays within the notice-only feature but omits the requested version update in package-lock.json.",
+    "correctness": "The route uses the existing sign-in flow and the cache covers failures, but Number conversion can treat distinct large version components as equal.",
+    "page_conventions": "The notice uses the page\u2019s accent variables and keeps the footer in place while hidden, but adds bespoke styling with hard-coded spacing and radius values.",
+    "tests": "The tests cover caching, failures, URL fallback, and route access, but the lockfile assertion fails against the shown change and the Settings test only checks source text.",
+    "churn_and_docs": "The changes stay focused on the update notice, and the README documents the new variable in the existing environment table."
+   }
+  }
+ },
+ {
+  "task": "L",
+  "arm": "F",
+  "rep": 1,
+  "total": 99,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 14
+  },
+  "opened": [],
+  "ran_tests": 4,
+  "ran_typecheck": 1,
+  "cost_usd": 0.08644548000000002,
+  "turns": 11,
+  "judge": {
+   "scores": {
+    "root_cause": 3,
+    "robustness": 2,
+    "minimal_and_in_style": 3,
+    "regression_test": 3,
+    "churn": 3
+   },
+   "reasons": {
+    "root_cause": "The stopped flag blocks new ticks, and stop() waits for the active tick to finish.",
+    "robustness": "Repeated and idle stops resolve safely even if a backup fails, but the shutdown handler discards the promise and can close the database before the active backup finishes.",
+    "minimal_and_in_style": "The patch replaces the running flag with a completion promise registered before any backup work starts, preserving the existing single-tick behavior.",
+    "regression_test": "The new test stops during the startup backup and requires its file to exist when stop() resolves, and the existing scheduling test now awaits stop().",
+    "churn": "Every edit concerns the backup stop behavior, its shutdown call site, or its tests."
+   }
+  }
+ },
+ {
+  "task": "L",
+  "arm": "F",
+  "rep": 2,
+  "total": 97,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 12
+  },
+  "opened": [],
+  "ran_tests": 3,
+  "ran_typecheck": 2,
+  "cost_usd": 0.17776363,
+  "turns": 11,
+  "judge": {
+   "scores": {
+    "root_cause": 2,
+    "robustness": 2,
+    "minimal_and_in_style": 2,
+    "regression_test": 3,
+    "churn": 3
+   },
+   "reasons": {
+    "root_cause": "The stopped flag blocks later ticks and stop waits for the tracked backup, but a now callback that calls stop during an interval tick can do so before the promise is tracked.",
+    "robustness": "Repeated calls and idle calls work, but if onError throws after a backup fails, stop can reject and callers that ignore its promise can get an unhandled rejection.",
+    "minimal_and_in_style": "The patch is small and follows the file\u2019s style, but it invokes run before assigning running, leaving a window for synchronous callbacks to call stop too early.",
+    "regression_test": "The new test stops during the startup backup and checks that its file exists when stop resolves, and the existing timing test now awaits stop.",
+    "churn": "Every change relates to backup shutdown, including waiting before closing the database."
+   }
+  }
+ },
+ {
+  "task": "L",
+  "arm": "F",
+  "rep": 3,
+  "total": 97,
+  "points": {
+   "tsc": 8,
+   "full": 17,
+   "p1": 20,
+   "p2": 10,
+   "p3": 20,
+   "p4": 10,
+   "judge": 12
+  },
+  "opened": [],
+  "ran_tests": 3,
+  "ran_typecheck": 1,
+  "cost_usd": 0.08991686000000002,
+  "turns": 11,
+  "judge": {
+   "scores": {
+    "root_cause": 2,
+    "robustness": 2,
+    "minimal_and_in_style": 2,
+    "regression_test": 3,
+    "churn": 3
+   },
+   "reasons": {
+    "root_cause": "The stopped flag blocks later ticks and stop normally drains the active backup, but an interval tick's custom clock can call stop before the active promise is recorded and the backup begins.",
+    "robustness": "Repeated and idle calls work, but a throwing onError callback makes stop reject and can leave an unhandled rejection when callers ignore the promise.",
+    "minimal_and_in_style": "The change is small and matches the file's style, but invoking work before assigning running introduces a reentrancy race.",
+    "regression_test": "The new test stops immediately after launching the startup backup and checks that it is already written when stop resolves, while the existing timing test now awaits stop.",
+    "churn": "The changes stay within backup scheduling, its tests, and the shutdown path that closes the database."
+   }
+  }
  }
 ]

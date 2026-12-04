@@ -1,0 +1,27 @@
+---
+name: verify-deorbital
+description: Launch a disposable Deorbital on a fake OpenRouter, drive its UI in a headless browser, and attach screenshots to the PR. Use to see a change work in the real app, and before saying a UI change is done.
+---
+
+# Verify Deorbital
+
+Run from the repo root on Node 22.18 or newer. Set `S=.cursor/skills/verify-deorbital/scripts` and `V=$S/vd.mjs`. Drive only an app this skill launched: a real one holds real bots and keys.
+
+1. Once, with network: `$S/setup-tools.sh` installs playwright-core and Chromium outside the repo.
+2. `$S/launch.sh <RUN_ID>` starts the app and `fake-openrouter.mjs` on free ports with an empty data dir in `/tmp/verify-deorbital/<RUN_ID>/`. Then `export VD_RUN=<RUN_ID>` in every command: other threads share `latest`.
+3. `$V browser-start`, `$V signin` (sets the run's password; the browser opens signed in), `$V seed` (provider Fake OR, bots Alpha and Tooly; skip it to see the first-run state).
+4. Drive: `goto`, `click`, `fill`, `wait`, `text`, `snapshot`, `screenshot`, `api GET /api/bots`, `fake script '[{"text":"hi"}]'` (queues the provider's next replies), `wake <botId> <message>`. Use `wait`, never a fixed sleep. Run `.cursor/skills/verify-deorbital/scripts/vd.mjs` with no arguments for every command and the locator flags. If a page looks wrong, run `$S/doctor.sh`.
+5. For a UI change, take four screenshots per changed screen, named `<screen>-<desktop|mobile>-<light|dark>.png`: `$V screenshot --path settings-desktop-light.png`. They land in `/tmp/verify-deorbital/<RUN_ID>/evidence/`.
+   - Theme: on `goto /settings#/settings/appearance`, `$V click --text Dark --exact` or `--text Light --exact`. The browser profile keeps it.
+   - Mobile: `resize` lasts one command, so run `$V browser-stop`, then `$V browser-start --width 390 --height 844`.
+6. Put them on the PR through an evidence branch, never main or the PR branch (git 2.42 or newer):
+
+```
+B=evidence/$(git branch --show-current); D=/tmp/<RUN_ID>-evidence
+git worktree add --orphan -b $B $D && cp /tmp/verify-deorbital/<RUN_ID>/evidence/*.png $D
+git -C $D add . && git -C $D commit -m "Evidence for the PR" && git -C $D push origin $B
+git worktree remove $D
+```
+
+   In the PR body embed each one: `![desktop light](https://github.com/<owner>/<repo>/blob/<B>/<file>.png?raw=true)`. After the PR merges, `git push origin --delete $B`. The repo's habit of committing PNGs (`docs/media/capture.mjs`, the `docs` redesign folders) is for README and design records, not per-PR proof.
+7. `$S/cleanup.sh` stops the app, the fake and the browser, and deletes the data dir. It keeps `evidence/` and `logs/`.
