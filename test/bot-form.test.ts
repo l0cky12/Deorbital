@@ -14,7 +14,7 @@ import { createSettingsApi } from "../src/web/settings.ts";
 const PAGE = readFileSync(join(import.meta.dirname, "..", "src", "web", "chat.html"), "utf8");
 
 type Fields = { name: string; description?: string; instructions: string; providerId: string; model: string; color?: string | null };
-type Model = { botBody(fields: Fields): Record<string, unknown>; botChanges(stored: Fields & { tools?: string[]; skills?: string[] }, fields: Fields & { tools?: string[]; skills?: string[] }): Record<string, unknown> };
+type Model = { botBody(fields: Omit<Fields, "instructions">): Record<string, unknown>; botChanges(stored: Fields & { tools?: string[]; skills?: string[] }, fields: Fields & { tools?: string[]; skills?: string[] }): Record<string, unknown> };
 /** The bot form's model, run as the page has it: the block between its markers, with no DOM. */
 function model(): Model {
   const start = PAGE.indexOf("// bot form model: start");
@@ -41,12 +41,13 @@ test("no two elements on the page share an id, so the form's status line is the 
 });
 
 const FIELDS = { name: "Helper", instructions: "Be brief.", providerId: "p1", model: "sonnet" };
+const DIALOG = { name: "Helper", providerId: "p1", model: "sonnet" };
 const WITH_LISTS = { ...FIELDS, tools: [], skills: [] };
 
-test("the form asks for a name, a chat color, instructions, provider and model, and nothing else", () => {
+test("the form asks for a name, a chat color, provider and model, and nothing else", () => {
   const dialog = PAGE.slice(PAGE.indexOf('<dialog id="bot-dialog"'), PAGE.indexOf("</dialog>", PAGE.indexOf('<dialog id="bot-dialog"')));
   const fields = [...dialog.matchAll(/<(?:input|textarea|select)\b[^>]*\b(?:id|name)="([^"]+)"/g)].map((x) => x[1]);
-  assert.deepEqual([...new Set(fields)], ["bot-name", "bot-color", "bot-instructions", "bot-provider", "bot-model"]);
+  assert.deepEqual([...new Set(fields)], ["bot-name", "bot-color", "bot-provider", "bot-model"]);
 });
 
 test("the dialog grows to the window and scrolls only its middle, with no bordered box inside it", () => {
@@ -334,18 +335,18 @@ test("the model hint keeps two lines of room, so the dialog does not move when t
 });
 
 test("the dialog's field rule leaves padding alone, so Provider and Model keep the room their chevron needs", () => {
-  const rule = PAGE.match(/\.nb-field :is\(input, select, textarea\) \{([^}]*)\}/)?.[1];
+  const rule = PAGE.match(/\.nb-field :is\(input, select\) \{([^}]*)\}/)?.[1];
   assert.ok(rule, "the dialog sizes its fields");
   assert.doesNotMatch(rule, /padding/);
 });
 
-test("a new bot is sent with those fields and starts with no tools and no skills", () => {
-  assert.deepEqual(local(m.botBody(FIELDS)), { ...FIELDS, tools: [], skills: [] });
+test("a new bot is sent with those fields and starts with empty instructions, no tools and no skills", () => {
+  assert.deepEqual(local(m.botBody(DIALOG)), { ...DIALOG, instructions: "", tools: [], skills: [] });
 });
 
 test("a picked color goes with a new bot, and None sends no color, so the bot keeps the one dealt by its place", () => {
-  assert.deepEqual(local(m.botBody({ ...FIELDS, color: "teal" })), { ...FIELDS, color: "teal", tools: [], skills: [] });
-  assert.equal("color" in m.botBody({ ...FIELDS, color: null }), false);
+  assert.deepEqual(local(m.botBody({ ...DIALOG, color: "teal" })), { ...DIALOG, instructions: "", color: "teal", tools: [], skills: [] });
+  assert.equal("color" in m.botBody({ ...DIALOG, color: null }), false);
 });
 
 test("what the form sends is what the server stores: the bot is created with no tools", async () => {
@@ -359,16 +360,16 @@ test("what the form sends is what the server stores: the bot is created with no 
     };
     const settings = createSettingsApi({ vault, bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } });
     const provider = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
-    const made = await settings.createBot(LOCAL_OWNER, m.botBody({ ...FIELDS, providerId: provider.id }));
+    const made = await settings.createBot(LOCAL_OWNER, m.botBody({ ...DIALOG, providerId: provider.id }));
     const stored = settings.getBot(LOCAL_OWNER, made.id);
     assert.equal(stored.name, "Helper");
-    assert.equal(stored.instructions, "Be brief.");
+    assert.equal(stored.instructions, "");
     assert.equal(stored.model, "sonnet");
     assert.equal(stored.providerId, provider.id);
     assert.deepEqual([...stored.tools], []);
     assert.deepEqual([...stored.skills], []);
     assert.equal(stored.color, null);
-    const teal = await settings.createBot(LOCAL_OWNER, m.botBody({ ...FIELDS, name: "Teal", providerId: provider.id, color: "teal" }));
+    const teal = await settings.createBot(LOCAL_OWNER, m.botBody({ ...DIALOG, name: "Teal", providerId: provider.id, color: "teal" }));
     assert.equal(settings.getBot(LOCAL_OWNER, teal.id).color, "teal");
   } finally {
     db.close();
@@ -548,5 +549,5 @@ test("a late model list for the previous provider does not replace the one for t
 });
 
 test("what the field holds goes with the bot as typed, whether it is listed, hidden or in no list", () => {
-  for (const typed of ["m/listed", "m/hidden-in-settings", "not/in-any-list"]) assert.equal(m.botBody({ ...FIELDS, model: typed }).model, typed);
+  for (const typed of ["m/listed", "m/hidden-in-settings", "not/in-any-list"]) assert.equal(m.botBody({ ...DIALOG, model: typed }).model, typed);
 });

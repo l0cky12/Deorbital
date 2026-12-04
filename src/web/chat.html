@@ -454,8 +454,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
   #bot-face .avatar { width: 96px; height: 96px; margin: -4px; }
   #bot-face .body { transition: fill .2s ease-out, stroke .2s ease-out; }
   .nb-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-  .nb-field :is(input, select, textarea) { width: 100%; min-height: 40px; }
-  .nb-field textarea { min-height: calc(4lh + 16px); resize: vertical; overflow-x: hidden; }
+  .nb-field :is(input, select) { width: 100%; min-height: 40px; }
   .nb-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px 16px; align-items: start; }
   /* The dialog is as tall as its fields and sits in the middle of the window, so a hint that grew from "Loading models…" to the two-line
      count would move the whole dialog. On a phone the dialog already fills the window, so nothing moves. */
@@ -883,7 +882,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
           <span class="step-mark" aria-hidden="true"><span class="num">2</span><svg class="i"><use href="#i-check"/></svg></span>
           <div class="step-body">
             <h2>Create a bot</h2>
-            <p>Give it a name, instructions and a model. Each bot gets its own workspace folder.</p>
+            <p>Give it a name and a model. Each bot gets its own workspace folder.</p>
             <p class="step-foot"><a class="step-action" id="bot-action" role="link" aria-disabled="true">Create a bot</a><span class="step-status" id="bot-status">Checking</span></p>
           </div>
         </li>
@@ -983,10 +982,6 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
             <label class="swatch" title="Violet"><input type="radio" name="bot-color" value="violet" aria-label="Violet"><span class="chip"></span></label>
             <label class="swatch" title="Pink"><input type="radio" name="bot-color" value="pink" aria-label="Pink"><span class="chip"></span></label>
           </fieldset>
-        </div>
-        <div class="nb-field">
-          <div class="bf-name"><label for="bot-instructions">Instructions</label><p id="bot-instructions-help" class="bf-help">This bot reads these before every reply.</p></div>
-          <textarea id="bot-instructions" placeholder="What this bot is for and how it should answer." aria-describedby="bot-instructions-help"></textarea>
         </div>
         <div class="nb-pair">
           <div class="nb-field">
@@ -2200,7 +2195,7 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 
 // bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** What the server takes for a new bot. Every bot has every tool and skill. */
-const botBody = (f, picture) => ({ name: f.name, instructions: f.instructions, providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), ...(picture?.kind === "preset" && { picture: { shape: picture.shape, color: picture.color } }), tools: [], skills: [] });
+const botBody = (f, picture) => ({ name: f.name, instructions: "", providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), ...(picture?.kind === "preset" && { picture: { shape: picture.shape, color: picture.color } }), tools: [], skills: [] });
 /**
  * What an edit sends: only the fields that differ from the bot as it was when the form opened. A field you did not touch
  * is never in the request, so a change made elsewhere meanwhile is kept.
@@ -2241,7 +2236,7 @@ const dialogForm = formOf("bot", "bot-form-status");
 const backupForm = { provider: $("panel-backup-provider"), model: $("panel-backup-model"), models: $("panel-backup-models"), hint: $("panel-backup-model-hint"), asked: 0 };
 const panelForm = { ...formOf("panel", "panel-status"), description: $("panel-description"), backup: backupForm };
 const fieldsOf = (f) => ({
-  name: f.name.value, ...(f.description && { description: f.description.value }), instructions: f.instructions.value, providerId: f.provider.value, model: f.model.value,
+  name: f.name.value, ...(f.description && { description: f.description.value }), ...(f.instructions && { instructions: f.instructions.value }), providerId: f.provider.value, model: f.model.value,
   color: f.colors?.querySelector("input:checked")?.value || null,
   ...(f.backup && { backupProviderId: f.backup.provider.value || null, backupModel: f.backup.provider.value ? f.backup.model.value : null }),
 });
