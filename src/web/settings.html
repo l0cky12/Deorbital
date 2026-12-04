@@ -159,7 +159,9 @@
   .prov-head h1 { overflow-wrap: anywhere; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 12px 16px; list-style: none; }
   .chips > li { min-width: 0; padding: 4px 8px; border-radius: 4px; background: var(--hover); overflow-wrap: anywhere; }
-  #conn-key[hidden] + #conn-cli { border-top: 0; } /* the key row is hidden for a command-line provider, so the command-line row is the first */
+  .key-entry { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .key-entry > input { flex: 1 1 12rem; min-width: 0; }
+  .key-entry > .field-error { flex: 1 0 100%; margin: 0; }
   .set > .badge { justify-self: end; }
   .row-actions .badge { white-space: normal; overflow-wrap: anywhere; }
   .set > .set-name > .help { max-width: none; }
@@ -414,14 +416,23 @@
     <h2 class="card-label" id="conn-label">Connection</h2>
     <div class="card" role="group" aria-labelledby="conn-label">
       <div class="set status-row" id="conn-key">
-        <div class="set-name">API key<span class="help">Checked with OpenRouter when you added it, then stored encrypted. It is never shown again.</span></div>
-        <span class="badge ok">Saved</span>
+        <div class="set-name">API key<span class="help" id="conn-key-help"></span></div>
+        <span class="row-actions"><span id="conn-key-badge" class="badge ok"></span><button id="conn-key-replace" type="button">Replace</button><button id="conn-key-remove" type="button" class="danger">Remove</button></span>
       </div>
+      <form class="set" id="conn-key-form" autocomplete="off">
+        <div class="set-name"><label for="conn-key-input" id="conn-key-label">API key</label><span class="help" id="conn-key-form-help"></span></div>
+        <div class="key-entry">
+          <input id="conn-key-input" type="password" autocomplete="off" spellcheck="false" aria-describedby="conn-key-form-help">
+          <button id="conn-key-save" class="primary" type="submit">Add key</button>
+          <button id="conn-key-cancel" type="button">Cancel</button>
+        </div>
+      </form>
       <div class="set status-row" id="conn-cli">
         <div class="set-name">Command-line tool<span class="help" id="conn-cli-help"></span></div>
         <span class="row-actions"><span id="conn-cli-badge" class="badge" hidden></span><button id="conn-check" type="button">Check again</button></span>
       </div>
     </div>
+    <p id="conn-key-status" class="status" role="status"></p>
     <h2 class="card-label" id="users-label">Used by</h2>
     <div id="provider-users" class="card" role="group" aria-labelledby="users-label">
       <ul id="provider-bots" class="chips" aria-labelledby="users-label"></ul>
@@ -1056,12 +1067,15 @@ addForm.addEventListener("submit", async (e) => {
 
 const MODELS_PER_PAGE = 50;
 /** What the open provider's page holds: its catalog (or why there is none), the search, how many rows show, and the saves in line. */
-const page = { catalog: null, runtime: null, error: null, loading: false, requested: null, seq: 0, query: "", limit: MODELS_PER_PAGE, saving: Promise.resolve(), busy: false };
+const page = { catalog: null, runtime: null, error: null, loading: false, requested: null, seq: 0, query: "", limit: MODELS_PER_PAGE, saving: Promise.resolve(), busy: false, keyEditing: false };
 const openRecord = () => state.providers.find((p) => p.id === currentProvider);
 
 function openProviderPage() {
-  Object.assign(page, { catalog: null, runtime: null, error: null, loading: false, requested: null, seq: page.seq + 1, query: "", limit: MODELS_PER_PAGE });
+  Object.assign(page, { catalog: null, runtime: null, error: null, loading: false, requested: null, seq: page.seq + 1, query: "", limit: MODELS_PER_PAGE, keyEditing: false });
   $("model-search").value = "";
+  $("conn-key-input").value = "";
+  clearFieldError($("conn-key-input"));
+  say($("conn-key-status"), "");
   say($("provider-page-status"), "");
   say($("models-status"), "");
   providersChanged();
@@ -1073,16 +1087,31 @@ function providersChanged() {
   if (openRecord() && page.requested !== currentProvider) loadCatalog(false);
 }
 
-/** What the provider signs in with: a stored key, or the tool's login on this machine, with the version the tool reports. */
+const KEY_SOURCE = { openrouter: ["OpenRouter", "sk-or-…"], claude_cli: ["Anthropic", "sk-ant-…"], codex_cli: ["OpenAI", "sk-…"] };
+
+/** What the provider signs in with: a stored key (only its last four characters are shown), the tool's login on this machine, and the version the tool reports. */
 function renderConnection(p) {
   const cli = p.kind !== "openrouter";
-  $("conn-key").hidden = cli;
+  const [source, placeholder] = KEY_SOURCE[p.kind];
+  const editing = !p.hasKey || page.keyEditing;
+  $("conn-key").hidden = !p.hasKey;
+  $("conn-key-badge").textContent = "Saved" + (p.keyLast4 ? " · ends in " + p.keyLast4 : "");
+  $("conn-key-help").textContent = cli ? "Used instead of the login on this machine." : "Stored encrypted. Only the last four characters show.";
+  $("conn-key-replace").hidden = page.keyEditing;
+  $("conn-key-form").hidden = !editing;
+  $("conn-key-label").textContent = p.hasKey ? "New API key" : "API key";
+  $("conn-key-form-help").textContent = (p.hasKey ? "" : cli ? "Optional. Without one, " + p.name + " uses the login already on this machine. " : "Bots on " + p.name + " cannot run until you add one. ") + "Checked with " + source + " first, then stored encrypted.";
+  $("conn-key-input").placeholder = placeholder;
+  $("conn-key-save").textContent = p.hasKey ? "Save key" : "Add key";
+  $("conn-key-cancel").hidden = !p.hasKey;
+  for (const id of ["conn-key-input", "conn-key-save", "conn-key-cancel", "conn-key-replace", "conn-key-remove"]) $(id).disabled = page.busy;
   $("conn-cli").hidden = !cli;
   if (!cli) return;
   const r = page.runtime || (page.catalog && page.catalog.runtime);
   $("conn-cli-help").textContent = page.loading ? "Checking…"
     : r && !r.installed ? "Not installed on this machine. Install it, then check again."
-    : "Uses the login already on this machine, so there is no key to enter.";
+    : p.hasKey ? "Runs with the stored key above, not the login on this machine."
+    : "Uses the login already on this machine, unless you add a key.";
   const badge = $("conn-cli-badge");
   badge.hidden = page.loading || !r;
   badge.className = "badge " + (r && r.installed ? "ok" : "error");
@@ -1141,6 +1170,45 @@ $("provider-enabled").addEventListener("change", () => {
   changeProvider(() => send("PUT", "/api/providers/" + p.id, { enabled: on }), () => p.name + (on ? " is on." : " is off. It is hidden from the model picker and the new-bot form."));
 });
 $("conn-check").addEventListener("click", () => loadCatalog(true));
+
+$("conn-key-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const p = openRecord();
+  const input = $("conn-key-input");
+  clearFieldError(input);
+  const apiKey = input.value.trim();
+  if (apiKey === "") return fieldError(input, $("conn-key-status"), "Enter the API key.");
+  const replacing = p.hasKey;
+  changeProvider(
+    async () => {
+      await send("PUT", "/api/providers/" + p.id + "/key", { apiKey });
+      input.value = "";
+      page.keyEditing = false;
+    },
+    () => (replacing ? "Replaced the key for " : "Added a key for ") + p.name + ".",
+    $("conn-key-status"),
+  );
+});
+$("conn-key-replace").addEventListener("click", () => {
+  page.keyEditing = true;
+  say($("conn-key-status"), "");
+  renderProviderPage();
+  $("conn-key-input").focus();
+});
+$("conn-key-cancel").addEventListener("click", () => {
+  page.keyEditing = false;
+  $("conn-key-input").value = "";
+  clearFieldError($("conn-key-input"));
+  renderProviderPage();
+});
+confirmClick($("conn-key-remove"), "Click again to remove the key", () => {
+  const p = openRecord();
+  changeProvider(
+    () => send("DELETE", "/api/providers/" + p.id + "/key"),
+    () => "Removed the key from " + p.name + ". " + (p.kind === "openrouter" ? "Bots on it cannot run until you add one." : "It uses the login on this machine again."),
+    $("conn-key-status"),
+  );
+});
 
 /** The catalog for the open provider. `quiet` keeps what is on screen while it reloads, as after a switch. */
 async function loadCatalog(fresh, quiet) {

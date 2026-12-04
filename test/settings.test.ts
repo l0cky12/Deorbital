@@ -901,8 +901,8 @@ test("Settings' Providers section is a grouped list that opens one page per prov
   assert.match(html, /\["On", found\.filter/);
   assert.match(html, /"\/api\/settings\/default-provider"/);
   assert.match(html, /"\/api\/providers\/" \+ p\.id, \{ enabled: on \}/);
-  // The per-provider Remove control is gone (#179). Add provider (#176) is a button beside the search that opens a dialog and posts to the route.
-  assert.doesNotMatch(html, /Click again to remove|send\("DELETE", "\/api\/providers\/" \+ p\.id\)/);
+  // The per-provider Remove control is gone (#179); only a key can be removed from a page (#362). Add provider (#176) is a button beside the search that opens a dialog and posts to the route.
+  assert.doesNotMatch(html, /Click again to remove(?! the key)|send\("DELETE", "\/api\/providers\/" \+ p\.id\)/);
   assert.match(html, /<button id="provider-add-open" class="primary" type="button" aria-haspopup="dialog">Add provider<\/button>/);
   assert.match(html, /send\("POST", "\/api\/providers", body\)/);
   // The first-run steps still link to #provider-form, which no element has now, so it opens Providers.
