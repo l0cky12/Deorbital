@@ -82,7 +82,7 @@ async function serve(providersBase = "http://127.0.0.1:1", owner: OwnerId = LOCA
       chat: createChat(db, bots, providers, toolbox),
       settings: createSettingsApi({ vault, bots, providers }),
       schedules: createSchedulesApi({ scheduler: createScheduler(db, createQueue(db), bots) }),
-      approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
+      approvals: createApprovalsApi({ db, bots }),
       memories: createMemoriesApi({ memories: createMemories(db), bots }),
       search: createSearch(db),
       assets: {},

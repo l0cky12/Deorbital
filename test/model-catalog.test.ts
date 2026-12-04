@@ -126,7 +126,7 @@ async function serve(stack: ReturnType<typeof build>, owner: OwnerId = LOCAL_OWN
     settings: createSettingsApi(stack),
     models: createModelsApi({ vault: stack.vault, providers: stack.providers, prefs: stack.prefs }),
     schedules: createSchedulesApi({ scheduler: createScheduler(stack.db, createQueue(stack.db), stack.bots) }),
-    approvals: createApprovalsApi({ ...stack, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi(stack),
     memories: createMemoriesApi({ memories: createMemories(stack.db), bots: stack.bots }),
     assets: { "/": { type: "text/html; charset=utf-8", body: "<title>test</title>" } },
     allowedHosts: ["127.0.0.1", "localhost"],

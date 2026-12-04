@@ -1,8 +1,6 @@
-import { InvalidAction, parseAppRules, type AppRule } from "../devices/actions.ts";
-import { InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type ComputerSettings, type NewBot } from "../bots/bots.ts";
+import { InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type NewBot } from "../bots/bots.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
-import type { DeviceId } from "../devices/devices.ts";
 import { KeyRejected } from "../providers/openrouter.ts";
 import type { Providers } from "../providers/providers.ts";
 import { isRecord, type ModelInfo, type ModelSelection } from "../providers/types.ts";
@@ -26,8 +24,6 @@ export type BotView = {
   tools: ToolName[];
   skills: string[];
   workspacePath: string;
-  /** The laptop it drives with the computer tool, and the limits on one run. */
-  computer: ComputerSettings;
   /** The bot's chat color, or null for None. */
   color: BotColor | null;
   createdAt: string;
@@ -85,24 +81,6 @@ function parseSkillNames(value: unknown, known: readonly SkillSummary[]): string
   return value;
 }
 
-/** `{"deviceId", "maxSteps", "maxMinutes", "maxSpendUsd", "allowedApps"}`, every field given. The bots module checks the ranges and the laptop. */
-function parseComputer(value: unknown): ComputerSettings {
-  if (!isRecord(value)) throw new HttpError(400, "computer must be an object");
-  const { deviceId, maxSteps, maxMinutes, maxSpendUsd, allowedApps } = value;
-  if (deviceId !== null && typeof deviceId !== "string") throw new HttpError(400, "computer.deviceId must be a laptop's id or null");
-  for (const [name, v] of Object.entries({ maxSteps, maxMinutes, maxSpendUsd })) {
-    if (typeof v !== "number") throw new HttpError(400, `computer.${name} must be a number`);
-  }
-  let apps: AppRule[];
-  try {
-    apps = parseAppRules(allowedApps);
-  } catch (err) {
-    if (err instanceof InvalidAction) throw new HttpError(400, `computer.allowedApps: ${err.message}`);
-    throw err;
-  }
-  return { deviceId: deviceId as DeviceId | null, maxSteps: maxSteps as number, maxMinutes: maxMinutes as number, maxSpendUsd: maxSpendUsd as number, allowedApps: apps };
-}
-
 /** `backupProviderId` and `backupModel` go together: both text, or both null. Undefined when neither is sent. */
 function parseBackup(body: Record<string, unknown>): ModelSelection | null | undefined {
   const { backupProviderId: id, backupModel: model } = body;
@@ -127,7 +105,6 @@ function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
     tools: parseTools(body.tools ?? []),
     skills: parseSkillNames(body.skills ?? [], known),
     ...(backup === undefined ? {} : { backup }),
-    ...(body.computer === undefined ? {} : { computer: parseComputer(body.computer) }),
     ...(body.color === undefined ? {} : { color: parseColor(body.color) }),
   };
 }
@@ -144,7 +121,6 @@ const toBotView = (b: Bot): BotView => ({
   tools: b.tools,
   skills: b.skills,
   workspacePath: b.workspacePath,
-  computer: b.computer,
   color: b.color,
   createdAt: b.createdAt,
 });
@@ -286,7 +262,6 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       if (body.instructions !== undefined) patch.instructions = text(body.instructions, "instructions", 20_000);
       if (body.tools !== undefined) patch.tools = parseTools(body.tools);
       if (body.skills !== undefined) patch.skills = parseSkillNames(body.skills, knownSkills());
-      if (body.computer !== undefined) patch.computer = parseComputer(body.computer);
       if (body.color !== undefined) patch.color = parseColor(body.color);
       const backup = parseBackup(body);
       if (backup !== undefined) patch.backup = backup;

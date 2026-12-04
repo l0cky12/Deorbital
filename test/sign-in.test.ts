@@ -77,7 +77,7 @@ async function serve(required: boolean, limiter: ReturnType<typeof createLimiter
     chat,
     settings: createSettingsApi({ vault, bots, providers }),
     schedules: createSchedulesApi({ scheduler: createScheduler(db, queue, bots) }),
-    approvals: createApprovalsApi({ db, bots, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ db, bots }),
     search: createSearch(db),
     memories: createMemoriesApi({ memories: createMemories(db), bots }),
     transfer: createTransfer({ db, vault, bots, providers }),

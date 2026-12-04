@@ -233,6 +233,20 @@ test("an old export without newer sections imports, and sections this version do
   assert.deepEqual(b.transfer.export(LOCAL_OWNER).bots[0]!.toolRules, { web_search: "allow" });
 });
 
+test("a bot exported with the computer tool on imports without it, with its other tools and rules", () => {
+  const b = install("b");
+  const report = b.transfer.import(LOCAL_OWNER, {
+    format: "deorbital-export",
+    version: 1,
+    providers: [{ name: "P", kind: "claude_cli" }],
+    bots: [{ name: "Driver", instructions: "", provider: "P", model: "m", tools: ["memory", "computer"], toolRules: { computer: "allow", memory: "block" } }],
+  });
+  assert.deepEqual(report.skipped, []);
+  assert.equal(report.created.bots, 1);
+  const [bot] = b.transfer.export(LOCAL_OWNER).bots;
+  assert.deepEqual([bot!.tools, bot!.toolRules], [["memory"], { memory: "block" }]);
+});
+
 test("a message from a conversation whose bot is missing is reported, not guessed at", () => {
   const b = install("b");
   const report = b.transfer.import(LOCAL_OWNER, {
@@ -289,7 +303,7 @@ async function serve(a: Install): Promise<string> {
     chat: a.chat,
     settings: createSettingsApi({ vault: a.vault, bots: a.bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
     schedules: createSchedulesApi({ scheduler }),
-    approvals: createApprovalsApi({ db: a.db, bots: a.bots, key: Buffer.alloc(32) }),
+    approvals: createApprovalsApi({ db: a.db, bots: a.bots }),
     search: createSearch(a.db),
     memories: createMemoriesApi({ memories: createMemories(a.db), bots: a.bots }),
     transfer: a.transfer,

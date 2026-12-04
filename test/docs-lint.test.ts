@@ -38,10 +38,7 @@ test("every DEORBITAL_ variable the code reads is in the README, and the README 
   const code = walk("src").filter((p) => /\.(ts|mjs|js|html)$/.test(p) && !p.includes("/test/"));
   const used = new Set(code.flatMap((p) => [...read(p).matchAll(/DEORBITAL_[A-Z_]+/g)].map((m) => m[0])));
   const documented = new Set([...read("README.md").matchAll(/DEORBITAL_[A-Z_]+/g)].map((m) => m[0]));
-  const NOT_USER_FACING = new Set<string>([
-    "DEORBITAL_RELAY_TOKEN", // set by the app for the relay it starts
-  ]);
-  assert.deepEqual([...used].filter((v) => !documented.has(v) && !NOT_USER_FACING.has(v)).sort(), [], "read by the code, missing from README.md");
+  assert.deepEqual([...used].filter((v) => !documented.has(v)).sort(), [], "read by the code, missing from README.md");
   assert.deepEqual([...documented].filter((v) => !used.has(v)).sort(), [], "in README.md, read by no code");
 });
 
