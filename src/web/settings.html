@@ -45,7 +45,19 @@
   #side > .status:empty { display: none; }
   .update-box { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
   .update-box .status:empty { display: none; }
-  .update-box .status { margin: 0; overflow-wrap: anywhere; }
+  .update-box .status { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+  .update-version { margin: 0; padding: 0 8px; overflow-wrap: anywhere; font-size: 13px; line-height: 20px; color: var(--muted); }
+  .update-check { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 8px; text-align: left; }
+  .update-notes { padding: 0 8px; font-size: 13px; line-height: 20px; }
+  .update-notes summary { min-height: 28px; cursor: pointer; }
+  .update-notes pre, .update-log { max-height: 10rem; margin: 4px 0 0; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .update-log { margin: 0; }
+  .update-steps { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 8px; list-style: none; font-size: 13px; line-height: 20px; }
+  .update-steps li { display: flex; gap: 8px; color: var(--muted); }
+  .update-steps .step-mark { flex: none; width: 16px; text-align: center; }
+  .update-steps li[data-state="running"], .update-steps li[data-state="done"] { color: var(--text); }
+  .update-steps li[data-state="running"] { font-weight: 600; }
+  .update-steps li[data-state="failed"] { color: var(--error-text); font-weight: 600; }
   .update { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 20px; text-decoration: none; }
   .update .i { color: var(--accent); }
   .update-box:not([hidden]) ~ .side-foot { margin-top: 8px; }
@@ -286,7 +298,7 @@
     .leave { top: 64px; }
     .sec h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .sec .intro { margin-top: 0; }
-    .nav-row, .back, .update { min-height: 44px; }
+    .nav-row, .back, .update, .update-check { min-height: 44px; }
     .icon-btn { width: 44px; min-height: 44px; }
     button, input:not([type="checkbox"]), .select > select { min-height: 44px; }
     #provider-search, #model-search { height: 44px; }
@@ -337,9 +349,14 @@
   </div>
   <p id="nav-none" role="status" hidden></p>
   <div id="update-box" class="update-box" hidden>
+    <p id="update-version" class="update-version"></p>
+    <button id="update-check" class="quiet update-check" type="button"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg>Check for updates</button>
     <a id="update" class="update" href="#" target="_blank" rel="noopener noreferrer" hidden><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><span id="update-text">New version available</span></a>
-    <button id="update-apply" type="button">Update</button>
+    <details id="update-notes-box" class="update-notes" hidden><summary>What is new</summary><pre id="update-notes"></pre></details>
+    <button id="update-apply" type="button" hidden>Update</button>
+    <ol id="update-steps" class="update-steps" aria-label="Update progress" hidden></ol>
     <p id="update-status" class="status" role="status"></p>
+    <pre id="update-log" class="update-log" tabindex="0" aria-label="The last lines of output from the update" hidden></pre>
   </div>
   <p id="sign-out-status" class="status" role="status"></p>
   <div class="side-foot">
@@ -629,7 +646,7 @@ const wordsOf = (text) => text.toLowerCase().split(/\s+/).filter(Boolean);
 function confirmClick(button, armedText, action) {
   const label = button.textContent;
   let timer;
-  const disarm = () => { delete button.dataset.armed; button.textContent = label; };
+  const disarm = () => { delete button.dataset.armed; button.textContent = button.dataset.label || label; };
   button.addEventListener("click", async () => {
     if (button.dataset.armed) {
       clearTimeout(timer);
@@ -1815,45 +1832,134 @@ $("sign-out").addEventListener("click", async () => {
 
 syncFallbackSave();
 
-/** Shows the "New version available" link, and an Update button that asks twice before it posts the version shown. */
-async function loadUpdate() {
-  const update = await (await api("/api/update")).json();
-  if (!update.available) return;
-  $("update-text").textContent = "New version available: " + update.latest;
-  $("update").href = update.url;
-  $("update").title = "You run " + update.current + ". Opens the release notes.";
-  $("update").hidden = false;
-  $("update-apply").textContent = "Update to " + update.latest;
-  confirmClick($("update-apply"), "Click again to install and restart", () => installUpdate(update));
+// ---------- updates
+
+/** -1, 0 or 1 for two plain versions such as 0.2.0. */
+function compareVersions(a, b) {
+  const x = a.split(".").map(Number);
+  const y = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return 0;
+}
+const stamp = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let updateInfo = null;
+let watching = false;
+
+/** Shows what the server knows: the running version, when it was last checked, and the new release with its notes and the Update button when there is one. */
+function renderUpdate(info) {
+  updateInfo = info;
+  $("update-version").textContent = "Version " + info.current + ". " + (info.checkFailed ? "The last check failed, at " : "Checked ") + stamp(info.checkedAt) + ".";
+  $("update").hidden = $("update-notes-box").hidden = $("update-apply").hidden = !info.available;
+  if (info.available) {
+    $("update-text").textContent = "New version available: " + info.latest;
+    $("update").href = info.url;
+    $("update").title = "You run " + info.current + ". Opens the release page.";
+    $("update-notes").textContent = info.notes || "The release has no notes.";
+    const button = $("update-apply");
+    button.dataset.label = "Update to " + info.latest;
+    if (!button.dataset.armed) button.textContent = button.dataset.label;
+  }
   $("update-box").hidden = false;
 }
 
-async function installUpdate(update) {
-  const button = $("update-apply");
-  const status = $("update-status");
-  button.disabled = true;
-  say(status, "Installing " + update.latest + "…");
-  let lost = false;
-  try {
-    await send("POST", "/api/update", { confirm: true, version: update.latest });
-  } catch (err) {
-    lost = err.status === undefined || [502, 503, 504].includes(err.status); // a proxy or a restart cut the answer off; the install may still finish
-    if (!lost) {
-      say(status, "Not updated: " + err.message + ". You still run " + update.current + ".", "error");
-      button.disabled = false;
-      return;
-    }
+const MARKS = { pending: "·", running: "›", done: "✓", skipped: "–", failed: "✕" };
+
+/** Shows the update journal: the steps with their states, then how it ended with the output of the step that failed. */
+function renderRun(run) {
+  const busy = !!run && (run.outcome === "running" || run.outcome === "restarting");
+  const failedLast = !!run && run.outcome === "failed" && updateInfo && compareVersions(updateInfo.current, run.toVersion) < 0;
+  const doneLast = !!run && run.outcome === "succeeded" && updateInfo && updateInfo.current === run.toVersion && Date.now() - run.finishedAt < 24 * 3600 * 1000;
+  const shown = busy || failedLast || doneLast;
+  $("update-check").disabled = $("update-apply").disabled = busy;
+  if (busy) $("update").hidden = $("update-notes-box").hidden = $("update-apply").hidden = true; // the steps need the room
+  $("update-steps").hidden = !shown;
+  $("update-log").hidden = !failedLast || run.log.length === 0;
+  if (!shown) return say($("update-status"), "");
+  $("update-steps").replaceChildren(...run.steps.map((step) => {
+    const li = el("li", { title: step.note || "" }, el("span", { className: "step-mark", textContent: MARKS[step.state] }), el("span", { textContent: step.label + (step.state === "skipped" ? " (skipped)" : "") }));
+    li.dataset.state = step.state;
+    return li;
+  }));
+  $("update-log").textContent = run.log.join("\n");
+  const notices = run.notices.length ? "\n" + run.notices.join("\n") : "";
+  if (busy) {
+    $("update-steps").scrollIntoView({ block: "nearest" });
+    return say($("update-status"), run.outcome === "restarting" ? "Restarting. This page reloads when " + run.toVersion + " answers." : "Updating to " + run.toVersion + "…");
   }
-  say(status, lost ? "Lost contact while installing " + update.latest + ". Waiting to see whether the server comes back on it…" : "Installed " + update.latest + ". Restarting; this page reloads when the server is back.", lost ? "" : "ok");
-  for (let waited = 0; waited < 120; waited += 2) {
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    try {
-      const res = await fetch("/api/update");
-      if (res.ok && (await res.json()).current === update.latest) return location.reload();
-    } catch {} // the server is down while it restarts
-  }
-  say(status, lost ? "Could not tell whether " + update.latest + " installed. Reload this page to see which version runs." : "Installed " + update.latest + ", but the server has not come back. Check that its service is running.", "error");
+  if (doneLast) return say($("update-status"), "Updated to " + run.toVersion + "." + notices, "ok");
+  const failed = run.steps.find((s) => s.id === run.failedStep);
+  say($("update-status"), "Updating to " + run.toVersion + " failed at \u201c" + (failed ? failed.label : run.failedStep) + "\u201d: " + run.message + ". " + (run.rolledBack ? "The old files were put back. " : "") + "You still run " + updateInfo.current + "." + notices, "error");
 }
+
+/**
+ * Follows a running update every second. The server goes away while it restarts, and that is not an error: the page waits for it
+ * to come back and show how the update ended. When this page watched an update finish, it reloads onto the new version.
+ */
+async function watchUpdate() {
+  if (watching) return;
+  watching = true;
+  let silent = 0;
+  while (true) {
+    let run;
+    try {
+      run = (await (await api("/api/update/progress")).json()).run;
+      silent = 0;
+    } catch {
+      say($("update-status"), "Waiting for the server to come back. This page follows the update from there.");
+      if (++silent > 90) {
+        say($("update-status"), "The server has not come back. Check that its service is running, then reload this page.", "error");
+        break;
+      }
+      await sleep(2000);
+      continue;
+    }
+    if (run && run.outcome !== "running" && run.outcome !== "restarting") {
+      updateInfo = await (await api("/api/update")).json();
+      if (run.outcome === "succeeded") return location.reload();
+      renderUpdate(updateInfo);
+    }
+    renderRun(run);
+    if (!run || (run.outcome !== "running" && run.outcome !== "restarting")) break;
+    await sleep(1000);
+  }
+  watching = false;
+}
+
+async function loadUpdate() {
+  const [info, progress] = await Promise.all([api("/api/update").then((r) => r.json()), api("/api/update/progress").then((r) => r.json())]);
+  renderUpdate(info);
+  renderRun(progress.run);
+  if (progress.run && (progress.run.outcome === "running" || progress.run.outcome === "restarting")) watchUpdate();
+}
+
+$("update-check").addEventListener("click", async () => {
+  const status = $("update-status");
+  $("update-check").disabled = true;
+  say(status, "Checking…");
+  try {
+    renderUpdate(await (await send("POST", "/api/update/check")).json());
+    if (updateInfo.checkFailed) say(status, "Could not reach the release source. Try again in a while.", "error");
+    else say(status, updateInfo.available ? "" : "You run the newest version.", updateInfo.available ? "" : "ok");
+  } catch (err) {
+    say(status, "Could not check: " + err.message, "error");
+  }
+  $("update-check").disabled = false;
+});
+
+confirmClick($("update-apply"), "Click again to install and restart", async () => {
+  const status = $("update-status");
+  $("update-apply").disabled = $("update-check").disabled = true;
+  say(status, "Starting the update…");
+  try {
+    await send("POST", "/api/update", { confirm: true, version: updateInfo.latest });
+  } catch (err) {
+    say(status, "Not updated: " + err.message + ". You still run " + updateInfo.current + ".", "error");
+    $("update-apply").disabled = $("update-check").disabled = false;
+    return;
+  }
+  watchUpdate();
+});
 
 (async function start() {
   loadUpdate().catch(() => {}); // no answer means no notice; the server logs why
