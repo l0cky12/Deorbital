@@ -180,4 +180,74 @@ describe("attaching files in the chat page", { skip: browserMissing(), timeout: 
     await page.context().close();
   });
 
+  /** Pastes into the message box what a clipboard would hold, and says whether the page kept the browser from pasting it as text. */
+  const paste = (page: Page, clip: { files?: { name: string; type: string; text: string }[]; text?: Record<string, string> }) =>
+    page.locator("#input").evaluate((box, { files = [], text = {} }) => {
+      const data = new DataTransfer();
+      for (const f of files) data.items.add(new File([f.text], f.name, { type: f.type }));
+      for (const [type, value] of Object.entries(text)) data.setData(type, value);
+      const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+      box.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, clip);
+
+  test("a screenshot pasted into the message box attaches like a picked image", async () => {
+    const { page, uploads } = await open();
+    assert.equal(await paste(page, { files: [{ name: "image.png", type: "image/png", text: "PNG-bytes" }] }), true, "no text is pasted");
+    await page.waitForFunction(() => document.querySelector("#files .file small")?.textContent === "9 B");
+    assert.equal(await page.locator("#files .file", { hasText: "image.png" }).count(), 1);
+    assert.equal(uploads.length, 1);
+    assert.equal(await page.locator("#input").inputValue(), "");
+    await page.context().close();
+  });
+
+  test("a file copied in the file manager and pasted attaches as itself, whatever its type", async () => {
+    const { page } = await open();
+    const pasted = await paste(page, {
+      files: [{ name: "sales.csv", type: "text/csv", text: "a,b\n1,2\n" }],
+      text: { "text/uri-list": "file:///home/me/sales.csv", "text/plain": "/home/me/sales.csv" },
+    });
+    assert.equal(pasted, true, "the file's path is not pasted as text");
+    await page.waitForFunction(() => document.querySelector("#files .file small")?.textContent === "8 B");
+    const [folder] = saved();
+    assert.equal(statSync(join(workspace(), folder!, "sales.csv")).size, 8);
+    await page.context().close();
+  });
+
+  test("cells copied from an office app paste as text, not as the picture that comes with them", async () => {
+    const { page, uploads } = await open();
+    const pasted = await paste(page, {
+      files: [{ name: "image.png", type: "image/png", text: "PNG-bytes" }],
+      text: { "text/plain": "a\tb\n1\t2", "text/html": "<table><tr><td>a</td><td>b</td></tr></table>" },
+    });
+    assert.equal(pasted, false, "the browser pastes the text");
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await page.locator("#files .file").count(), 0);
+    assert.equal(uploads.length, 0);
+    await page.context().close();
+  });
+
+  test("a screenshot WebKitGTK leaves out of the paste event is read from the clipboard and attaches", async () => {
+    const { page, uploads } = await open();
+    await page.evaluate(() => {
+      const png = new Blob(["PNG-bytes"], { type: "image/png" });
+      Object.defineProperty(navigator, "clipboard", { value: { read: async () => [new ClipboardItem({ "image/png": png })] } });
+    });
+    await paste(page, {});
+    await page.waitForFunction(() => document.querySelector("#files .file small")?.textContent === "9 B");
+    assert.equal(await page.locator("#files .file", { hasText: "image.png" }).count(), 1);
+    assert.equal(uploads.length, 1);
+    await page.context().close();
+  });
+
+  test("a pasted file over the limit is refused the same way as a picked one", async () => {
+    const { page, uploads } = await open();
+    await paste(page, { files: [{ name: "huge.csv", type: "text/csv", text: "x".repeat(LIMIT_MB * MB + 1) }] });
+    const note = page.locator(".msg.assistant.error .body");
+    await note.waitFor();
+    assert.match((await note.textContent())!, /huge\.csv is larger than 5\.0 MB/);
+    assert.equal(uploads.length, 0);
+    await page.context().close();
+  });
+
 });

@@ -4661,6 +4661,25 @@ $("picker").addEventListener("change", (e) => {
   pickFiles([...e.target.files]);
   e.target.value = "";
 });
+/** WebKitGTK, the desktop shell's webview, hands a paste event no screenshot at all; the clipboard API still reads it. */
+async function pasteClipboardImage() {
+  const images = [];
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      if (item.types.includes("image/png")) images.push(new File([await item.getType("image/png")], "image.png", { type: "image/png" }));
+    }
+  } catch {}
+  if (images.length > 0) pickFiles(images);
+}
+/** A screenshot or a file copied in the file manager attaches like a picked file. Cells copied from an office app also carry a picture of them: those paste as text. */
+$("input").addEventListener("paste", (e) => {
+  const data = e.clipboardData;
+  if (data.types.length === 0) return void pasteClipboardImage();
+  if (data.files.length === 0) return;
+  if (data.types.includes("text/html") && data.getData("text/plain").trim() !== "") return;
+  e.preventDefault();
+  pickFiles([...data.files]);
+});
 
 /**
  * Search across every bot's chats, in a palette opened by its button or Ctrl/Cmd+K. The server marks matches
