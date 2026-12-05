@@ -178,6 +178,12 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .approval .what span { white-space: pre-wrap; } /* a shell command's spaces and line breaks are part of what is approved */
   .approval .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .approval .deny-why { width: 100%; }
+  #suggest { margin-bottom: 8px; }
+  #suggest[hidden] { display: none; }
+  .suggest-fields { display: flex; flex-wrap: wrap; gap: 8px; }
+  .suggest-fields > * { min-width: 0; }
+  .suggest-fields > input { width: 9rem; }
+  #suggest textarea { width: 100%; min-height: 4lh; padding: 5px 12px; resize: vertical; }
   #approval-note { margin: 0; padding: 8px 12px; }
   /* One row: attach, the message, send. The row grows with the message and the two buttons stay on its last line. */
   #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
@@ -666,6 +672,28 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   /* One bar under the pages: what is going on (unsaved, saving, saved, an error) and Save. With nothing to say it folds away. */
   .panel-actions { flex: none; display: flex; align-items: center; gap: 12px; margin: 0 -12px; padding: 12px; border-top: 1px solid var(--line); }
   .panel-actions.idle { padding: 0; border-top-color: transparent; }
+  /* The Routines page: one list of what starts the bot on its own, then a form for a new one. */
+  .rt-row { display: flex; flex-direction: column; gap: 4px; padding: 12px; min-width: 0; }
+  .rt-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .rt-kind { flex: none; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; line-height: 18px; color: var(--muted); }
+  .rt-title { min-width: 0; overflow-wrap: anywhere; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .rt-row p { margin: 0; overflow-wrap: anywhere; }
+  .rt-prompt { color: var(--muted); font-size: 13px; line-height: 20px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .rt-note { font-size: 13px; line-height: 20px; }
+  .rt-note.paused { color: var(--muted); }
+  .rt-note.problem { color: var(--error-text); }
+  .rt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .rt-form { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .rt-form .pv-field + .pv-field, .rt-secret .pv-field + .pv-field { margin-top: 0; }
+  .rt-form[hidden], .rt-secret[hidden], #rt-list[hidden] { display: none; }
+  .rt-secret { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-width: 0; }
+  .rt-secret .pg-label { padding: 0; margin: 0; }
+  .rt-secret input { font-family: var(--mono); }
+  .pv-field textarea { width: 100%; min-height: 6lh; padding: 5px 12px; resize: vertical; }
+  .rt-advanced summary { cursor: pointer; font-size: 13px; line-height: 20px; color: var(--muted); }
+  .rt-advanced[open] summary { margin-bottom: 8px; }
+  #rt-new-label { margin-top: 16px; }
+  #rt-status.error { color: var(--error-text); }
   #panel-status { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
@@ -740,6 +768,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     #bot-form :is(input, select, button), #panel-form :is(input:not([type="checkbox"]), select, button) { min-height: 44px; }
     .swatch .chip { min-width: 44px; height: 44px; }
     .pv .swatches { --chip: 44px; }
+    .rt-advanced summary { display: flex; align-items: center; min-height: 44px; }
     .model-trigger::after { content: ""; position: absolute; inset: -12px -8px; }
   }
   @media (pointer: coarse), (max-width: 719.98px) {
@@ -768,6 +797,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16v4M14 6l4 4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10l-2.6-2.6A8 8 0 1 0 19.5 15"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -831,6 +861,26 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     </div>
     <div id="dock">
       <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
+      <section id="suggest" class="approval" aria-labelledby="suggest-title" hidden>
+        <div class="what">
+          <small id="suggest-title">A routine for this bot</small>
+          <span id="suggest-reason"></span>
+        </div>
+        <div class="suggest-fields">
+          <label class="sr" for="suggest-when">How often</label>
+          <span class="bf-select"><select id="suggest-when"><option value="daily">Every day at</option><option value="weekdays">Every weekday at</option><option value="weekly">Every week on</option><option value="hours">Every few hours</option></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          <label class="sr" for="suggest-day">Day</label>
+          <span class="bf-select" data-suggest-part="day"><select id="suggest-day"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          <label class="sr" for="suggest-time">Time</label>
+          <input id="suggest-time" type="time" value="08:00" data-suggest-part="time">
+          <label class="sr" for="suggest-hours">Hours</label>
+          <span class="bf-select" data-suggest-part="hours"><select id="suggest-hours"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+        </div>
+        <label class="sr" for="suggest-prompt">What the bot does</label>
+        <textarea id="suggest-prompt" rows="4" maxlength="2000"></textarea>
+        <p id="suggest-note" class="bf-help" role="status"></p>
+        <div class="actions options"><button id="suggest-accept" class="primary" type="button">Add this schedule</button><button id="suggest-skip" type="button">Not now</button></div>
+      </section>
       <form id="composer" tabindex="-1" aria-label="Write a message">
         <ul id="files" aria-label="Files to send" hidden></ul>
         <div class="composer-row">
@@ -879,6 +929,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
             <h3 class="pg-label" id="pg-does">Does</h3>
             <ul class="pg" aria-labelledby="pg-does">
               <li><button class="prow" type="button" data-open="tools"><svg class="i" aria-hidden="true"><use href="#i-wrench"/></svg><span class="prow-name">Tools</span><span id="panel-tools-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
+              <li><button class="prow" type="button" data-open="routines"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span class="prow-name">Routines</span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
               <li title="Not available yet. What Apps does has not been decided."><button class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span class="prow-name">Apps</span><span class="why">Not available yet. What Apps does has not been decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
               <li title="Not yet. It needs a privacy review first."><button id="panel-publish" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span class="prow-name">Publish agent</span><span class="why">Not yet. It needs a privacy review first.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
               <li title="Not available yet: it is not defined."><button id="panel-notify" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="prow-name">Notify me</span><span class="why">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
@@ -927,6 +978,56 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
           <div class="pv" data-pv="tools" hidden>
             <p id="panel-tools-help" class="bf-help">The tools this bot is offered. One you switch off is left out from its next turn, and a call to it is refused. This limits OpenRouter bots only: Claude and Codex bots run their own tools.</p>
             <ul id="panel-tools" class="pg" role="group" aria-label="Tools" aria-describedby="panel-tools-help"></ul>
+          </div>
+          <div class="pv" data-pv="routines" hidden>
+            <p id="rt-help" class="bf-help">Runs that start on their own: on a timetable, when a web page changes, or when something happens on GitHub. A run from a watch or a GitHub event asks before every tool it uses. A scheduled run follows this bot's tool rules.</p>
+            <ul id="rt-list" class="pg" aria-label="Routines" hidden></ul>
+            <p id="rt-empty" class="bf-help" role="status">Loading…</p>
+            <div id="rt-secret" class="rt-secret" role="group" aria-labelledby="rt-secret-title" hidden>
+              <h3 id="rt-secret-title" class="pg-label">Set up the GitHub webhook</h3>
+              <p class="bf-help">In the repository's Settings, Webhooks, add one with this address and secret, and the content type application/json. The secret is shown only now.</p>
+              <div class="pv-field"><label for="rt-secret-url">Payload URL</label><input id="rt-secret-url" readonly></div>
+              <div class="pv-field"><label for="rt-secret-value">Secret</label><input id="rt-secret-value" readonly></div>
+              <div class="rt-actions"><button id="rt-secret-copy" type="button">Copy secret</button><button id="rt-secret-done" type="button" class="primary">Done</button></div>
+            </div>
+            <h3 class="pg-label" id="rt-new-label">New routine</h3>
+            <div class="pv-field">
+              <label for="rt-kind">Starts</label>
+              <span class="bf-select"><select id="rt-kind"><option value="schedule">On a timetable</option><option value="watch">When a web page changes</option><option value="github">When something happens on GitHub</option></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+            </div>
+            <div class="rt-form" data-rt="schedule">
+              <div class="pv-field">
+                <label for="rt-when">When</label>
+                <span class="bf-select"><select id="rt-when"><option value="daily">Every day at</option><option value="weekdays">Every weekday at</option><option value="weekly">Every week on</option><option value="hours">Every few hours</option></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+              </div>
+              <div class="pv-field" data-rt-part="day"><label for="rt-day">Day</label><span class="bf-select"><select id="rt-day"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></div>
+              <div class="pv-field" data-rt-part="time"><label for="rt-time">Time</label><input id="rt-time" type="time" value="08:00"></div>
+              <div class="pv-field" data-rt-part="hours" hidden><label for="rt-hours">Every</label><span class="bf-select"><select id="rt-hours"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></div>
+              <p id="rt-next" class="bf-help" role="status"></p>
+              <details id="rt-advanced" class="rt-advanced">
+                <summary>Advanced</summary>
+                <div class="pv-field"><label for="rt-cron">Cron expression</label><input id="rt-cron" spellcheck="false" autocomplete="off" aria-describedby="rt-cron-help"><p id="rt-cron-help" class="bf-help">Five fields: minute, hour, day of month, month, day of week. Example: 0 9 * * 1-5. This is what is saved, and picking from the choices above rewrites it.</p></div>
+              </details>
+              <div class="pv-field"><label for="rt-schedule-prompt">What should the bot do?</label><textarea id="rt-schedule-prompt" rows="3" maxlength="2000" placeholder="Check the nightly build and tell me what failed."></textarea></div>
+              <div class="rt-actions"><button id="rt-schedule-add" type="button" class="primary">Add schedule</button></div>
+            </div>
+            <div class="rt-form" data-rt="watch" hidden>
+              <div class="pv-field"><label for="rt-watch-url">Page address</label><input id="rt-watch-url" type="url" spellcheck="false" autocomplete="off" placeholder="https://example.com/status"></div>
+              <div class="pv-field"><label for="rt-watch-every">Check</label><span class="bf-select"><select id="rt-watch-every"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span></div>
+              <div class="pv-field"><label for="rt-watch-contains">Only when the page contains (optional)</label><input id="rt-watch-contains" maxlength="200" autocomplete="off"></div>
+              <div class="pv-field"><label for="rt-watch-prompt">What should the bot do?</label><textarea id="rt-watch-prompt" rows="3" maxlength="2000" placeholder="Tell me what changed."></textarea></div>
+              <div class="rt-actions"><button id="rt-watch-add" type="button" class="primary">Add watch</button></div>
+            </div>
+            <div class="rt-form" data-rt="github" hidden>
+              <div class="pv-field"><label for="rt-github-name">Name</label><input id="rt-github-name" maxlength="100" autocomplete="off" placeholder="Review new pull requests"></div>
+              <div class="pv-field"><label for="rt-github-event">Event</label><input id="rt-github-event" list="rt-github-events" maxlength="40" spellcheck="false" autocomplete="off" value="pull_request"><datalist id="rt-github-events"><option value="pull_request"></option><option value="push"></option><option value="issues"></option><option value="issue_comment"></option><option value="pull_request_review"></option><option value="release"></option></datalist></div>
+              <div class="pv-field"><label for="rt-github-actions">Actions (optional)</label><input id="rt-github-actions" spellcheck="false" autocomplete="off" placeholder="opened, synchronize" aria-describedby="rt-github-actions-help"><p id="rt-github-actions-help" class="bf-help">Separate them with commas. Empty takes every action.</p></div>
+              <div class="pv-field"><label for="rt-github-repo">Repository (optional)</label><input id="rt-github-repo" maxlength="201" spellcheck="false" autocomplete="off" placeholder="owner/name"></div>
+              <div class="pv-field"><label for="rt-github-pr">Pull request number (optional)</label><input id="rt-github-pr" inputmode="numeric" maxlength="9" autocomplete="off"></div>
+              <div class="pv-field"><label for="rt-github-prompt">What should the bot do?</label><textarea id="rt-github-prompt" rows="3" maxlength="2000" placeholder="Review it and leave your notes here."></textarea></div>
+              <div class="rt-actions"><button id="rt-github-add" type="button" class="primary">Add trigger</button></div>
+            </div>
+            <p id="rt-status" class="bf-help" role="status"></p>
           </div>
           <div class="pv" data-pv="review" hidden>
             <p id="review-help" class="bf-help">The bot looks at its recent activity, the reasons you gave when you denied a request, and its job results. It then suggests up to 3 changes. Nothing changes until you press Accept. Only a bot on an OpenRouter provider can be reviewed.</p>
@@ -1389,8 +1490,71 @@ function applySetupState(bot) {
   if ($("log").querySelector(".start")) showStart();
 }
 
-/** Called with the bot once its owner saved the interview's draft. What comes after setup, such as a suggested routine, plugs in here. */
-function afterSetupSaved(bot) {}
+// suggested routine: start
+const suggestion = { botId: null };
+function pickedSuggestion() {
+  return presetCron({ when: $("suggest-when").value, time: $("suggest-time").value, day: Number($("suggest-day").value), hours: Number($("suggest-hours").value) });
+}
+function syncSuggestion() {
+  const when = $("suggest-when").value;
+  $("suggest").querySelector('[data-suggest-part="day"]').hidden = when !== "weekly";
+  $("suggest").querySelector('[data-suggest-part="time"]').hidden = when === "hours";
+  $("suggest").querySelector('[data-suggest-part="hours"]').hidden = when !== "hours";
+  const cron = pickedSuggestion();
+  $("suggest-note").textContent = cron ? describeCron(cron) + ". Nothing is saved until you add it." : "Pick a time.";
+}
+/** The card is for the bot it was made for: it goes when another bot opens, so it never offers one bot's routine on another's page. */
+function hideSuggestion() {
+  suggestion.botId = null;
+  $("suggest").hidden = true;
+}
+function showSuggestion(bot, idea) {
+  fillWhenPickers($("suggest-day"), $("suggest-hours"));
+  suggestion.botId = bot.id;
+  $("suggest-title").textContent = "A routine for " + bot.name;
+  $("suggest-reason").textContent = idea.reason;
+  $("suggest-when").value = idea.when;
+  $("suggest-time").value = idea.time ?? "08:00";
+  if (idea.day !== undefined) $("suggest-day").value = String(idea.day);
+  if (idea.hours !== undefined) $("suggest-hours").value = String(idea.hours);
+  $("suggest-prompt").value = idea.prompt;
+  $("suggest-accept").disabled = false;
+  syncSuggestion();
+  $("suggest").hidden = false;
+}
+for (const id of ["suggest-when", "suggest-day", "suggest-time", "suggest-hours"]) $(id).addEventListener("input", syncSuggestion);
+$("suggest-skip").addEventListener("click", () => {
+  hideSuggestion();
+  focusInput();
+});
+/** Only this press saves anything, and it goes through the same owner-only route as the Routines page. */
+$("suggest-accept").addEventListener("click", async () => {
+  const botId = suggestion.botId;
+  const cron = pickedSuggestion();
+  const prompt = $("suggest-prompt").value.trim();
+  if (!botId || !cron) return void ($("suggest-note").textContent = "Pick a time.");
+  if (!prompt) return void ($("suggest-note").textContent = "Say what the bot should do.");
+  $("suggest-accept").disabled = true;
+  try {
+    await postJson("/api/bots/" + botId + "/schedules", { cron, prompt });
+    if (suggestion.botId !== botId) return;
+    hideSuggestion();
+    toast("Added a schedule to " + botName(botId) + ": " + (describeCron(cron) ?? cron) + ". Change it under Routines in the bot panel.");
+    if (panelBot?.id === botId && panelPage() === "routines") loadRoutines();
+    focusInput();
+  } catch (err) {
+    if (suggestion.botId !== botId) return;
+    $("suggest-accept").disabled = false;
+    $("suggest-note").textContent = err.message;
+  }
+});
+// suggested routine: end
+
+/** Called with the bot once its owner saved the interview's draft. It offers one routine when the saved goal asks for one. */
+function afterSetupSaved(bot) {
+  const idea = suggestRoutine(bot.instructions);
+  if (idea) showSuggestion(bot, idea);
+}
 
 /** The three answers to the plan the bot said back. Save has the server write the draft; Edit hands the draft to the instructions editor; Keep talking goes on. */
 async function answerDraft(q, answer) {
@@ -2342,6 +2506,7 @@ $("bots").addEventListener("pointerleave", () => {
 
 function renderHead() {
   const b = botOf(state.botId);
+  if (suggestion.botId !== null && suggestion.botId !== state.botId) hideSuggestion();
   $("head-avatar").replaceChildren(...(b ? [avatar(b.id)] : []));
   $("chat-name").textContent = b?.name ?? "";
   const trigger = $("model-trigger");
@@ -2447,6 +2612,104 @@ const botChanges = (stored, f) => {
   return changes;
 };
 // bot form model: end
+
+// routines model: start. Functions of their arguments only, so the tests run this block as the page has it.
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** The hour steps the picker offers. Each divides a day, so "every 6 hours" is the same gap all day. */
+const EVERY_HOURS = [1, 2, 3, 4, 6, 8, 12];
+/** How often a watch may look at its page, in minutes. The server's least is 5 and its most is a week. */
+const WATCH_EVERY = [[15, "15 minutes"], [30, "30 minutes"], [60, "hour"], [360, "6 hours"], [1440, "day"], [10080, "week"]];
+const KIND_NAME = { schedule: "Schedule", watch: "Watch", github: "GitHub", webhook: "Webhook" };
+const clockText = (h, m) => (h % 12 || 12) + ":" + String(m).padStart(2, "0") + " " + (h < 12 ? "am" : "pm");
+/**
+ * The picker's plain choices as the cron the server takes. `time` is "HH:MM", `day` is 0 (Sunday) to 6, `hours` is one of EVERY_HOURS.
+ * Null when the choice is not complete, so nothing half-made is sent.
+ */
+function presetCron(p) {
+  if (p.when === "hours") return EVERY_HOURS.includes(p.hours) ? (p.hours === 1 ? "0 * * * *" : "0 */" + p.hours + " * * *") : null;
+  const t = /^(\d{1,2}):(\d{2})$/.exec(p.time ?? "");
+  if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) return null;
+  const at = Number(t[2]) + " " + Number(t[1]);
+  if (p.when === "daily") return at + " * * *";
+  if (p.when === "weekdays") return at + " * * 1-5";
+  if (p.when === "weekly") return Number.isInteger(p.day) && p.day >= 0 && p.day <= 6 ? at + " * * " + p.day : null;
+  return null;
+}
+/** A cron the picker could have made, in words. Any other cron is null, and the page shows it as written. */
+function describeCron(cron) {
+  const c = cron.trim().split(/\s+/).join(" ");
+  if (c === "0 * * * *") return "Every hour";
+  const every = /^0 \*\/(\d{1,2}) \* \* \*$/.exec(c);
+  if (every && EVERY_HOURS.includes(Number(every[1]))) return "Every " + every[1] + " hours";
+  const at = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-6])$/.exec(c);
+  if (!at || Number(at[1]) > 59 || Number(at[2]) > 23) return null;
+  const when = clockText(Number(at[2]), Number(at[1]));
+  return at[3] === "*" ? "Every day at " + when : at[3] === "1-5" ? "Every weekday at " + when : "Every " + WEEKDAY_NAMES[Number(at[3])] + " at " + when;
+}
+/** "Every 30 minutes", "Every hour", "Every 6 hours", "Every day", "Every 3 days". */
+function everyText(minutes) {
+  const [n, unit] = minutes % 10080 === 0 ? [minutes / 10080, "week"] : minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
+  return n === 1 ? "Every " + unit : "Every " + n + " " + unit + "s";
+}
+const watchBody = (f) => ({ url: f.url.trim(), intervalMinutes: f.intervalMinutes, prompt: f.prompt.trim(), ...(f.contains.trim() && { mustContain: f.contains.trim() }) });
+/** What the server takes for a new GitHub trigger: the event, action, repository and pull request filters of its filter.ts. A pull request that is no number goes as typed, so the server says why. */
+function githubBody(f) {
+  const pr = f.pullRequest.trim();
+  return {
+    name: f.name.trim(),
+    source: "github",
+    prompt: f.prompt.trim(),
+    filter: { event: f.event.trim().toLowerCase(), actions: f.actions.split(",").map((a) => a.trim().toLowerCase()).filter(Boolean), repository: f.repository.trim() || null, pullRequest: pr === "" ? null : /^\d+$/.test(pr) ? Number(pr) : pr },
+  };
+}
+/** A trigger's filter in words: "pull_request opened or synchronize in owner/name, #12". */
+function describeTrigger(t) {
+  if (t.source !== "github") return t.filter.contains ? "A signed call whose body has “" + t.filter.contains + "”" : "Any signed call";
+  const f = t.filter;
+  return f.event + (f.actions.length ? " " + f.actions.join(" or ") : "") + (f.repository ? " in " + f.repository : "") + (f.pullRequest ? ", #" + f.pullRequest : "");
+}
+const routinePath = (kind, id) => "/api/" + (kind === "schedule" ? "schedules" : kind === "watch" ? "watches" : "triggers") + "/" + id;
+const RUN_STATE = { queued: "Waiting its turn", running: "Running now", awaiting_approval: "Waiting for your approval" };
+const WATCH_RESULT = { baseline: "Page read", unchanged: "No change at the last check", changed: "Changed at the last check", filtered: "Changed, but without the text it needs", failed: "Could not read the page" };
+/**
+ * The three kinds of routine as one list, newest first. `when` formats a UTC timestamp for the viewer. A row has what the list
+ * shows and what its buttons need: `kind`, `id`, `enabled`, `title`, `detail` (the owner's prompt, or the filter), `note` and `problem`.
+ */
+function routineRows(schedules, watches, triggers, when) {
+  const rows = [
+    ...schedules.map((s) => ({ kind: "schedule", id: s.id, createdAt: s.createdAt, enabled: s.enabled, title: describeCron(s.cron) ?? "Custom schedule", detail: describeCron(s.cron) === null ? s.cron + ". " + s.prompt : s.prompt,
+      note: !s.enabled ? "Paused" : s.inLine ? RUN_STATE[s.inLine] : "Next run " + when(s.nextRunAt), problem: false })),
+    ...watches.map((w) => ({ kind: "watch", id: w.id, createdAt: w.createdAt, enabled: w.enabled, title: w.url, detail: w.prompt,
+      note: !w.enabled ? (w.failures > 0 ? "Paused after the page could not be read: " + (w.lastMessage ?? "") : "Paused") : everyText(w.intervalMinutes) + ". " + WATCH_RESULT[w.lastResult] + ". Next check " + when(w.nextCheckAt), problem: !w.enabled && w.failures > 0 || w.lastResult === "failed" })),
+    ...triggers.map((t) => ({ kind: t.source, id: t.id, createdAt: t.createdAt, enabled: t.enabled, title: t.name, detail: describeTrigger(t) + ". " + t.prompt,
+      note: !t.enabled ? "Paused" : t.lastEventAt ? "Last event " + when(t.lastEventAt) : "Waiting for the first event", problem: false })),
+  ];
+  return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+}
+/**
+ * A routine worth suggesting for the goal a bot was just set up with, or null when nothing in the goal asks for one. It reads the
+ * words of the instructions, not a model, so it never costs a call. How often is the one the goal names, else weekdays at 8:00 for a job
+ * that is plainly a recurring report. The prompt is the goal's first sentence, so the owner can see what would run.
+ */
+function suggestRoutine(instructions) {
+  const text = String(instructions ?? "").trim();
+  const lower = text.toLowerCase();
+  const cadence = [
+    [/\bhourly\b|\b(every|each) hour\b/, { when: "hours", hours: 1 }],
+    [/\bweekly\b|\b(every|each|once a) week\b/, { when: "weekly", day: 1, time: "09:00" }],
+    [/\bweekdays?\b|\bwork ?days?\b|\bmonday (to|through|-) friday\b/, { when: "weekdays", time: "08:00" }],
+    [/\bdaily\b|\b(every|each) (day|morning)\b|\bmornings?\b/, { when: "daily", time: "08:00" }],
+  ].find(([pattern]) => pattern.test(lower))?.[1];
+  const recurringJob = /\b(briefing|digest|summar(y|ies|ise|ize)|report|monitor|remind|news|triage)\b/.test(lower);
+  if (!cadence && !recurringJob) return null;
+  const first = text.split(/(?<=[.!?])\s+|\n/)[0].trim().slice(0, 300);
+  return {
+    ...(cadence ?? { when: "weekdays", time: "08:00" }),
+    prompt: "Do your job for today and tell me what needs my attention. Your goal: " + first,
+    reason: cadence ? "Your instructions say how often this job comes round, so it could run on its own." : "Your instructions describe a job that comes round again and again, so it could run on its own.",
+  };
+}
+// routines model: end
 
 // bot panel model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** The most a description holds. The field's maxlength says the same. */
@@ -3054,7 +3317,7 @@ $("panel-face").addEventListener("click", () => {
 });
 panelForm.colors.addEventListener("change", showPanelPicker);
 /** The panel shows its list of settings, or one setting opened from a row of it. Back, or Escape, returns to the row. */
-const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", review: "Review my work" };
+const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", routines: "Routines", review: "Review my work" };
 let panelOpener = null;
 let listScroll = 0; // where the list was scrolled when a row opened its page, so Back lands there
 const panelPage = () => $("panel-form").dataset.view;
@@ -3073,6 +3336,10 @@ function showPanelPage(page, focus) {
   }
   if (page === "review") loadProposals();
   $("panel-scroll").scrollTop = home ? listScroll : 0;
+  if (page === "routines") {
+    loadRoutines();
+    previewRoutine();
+  }
   if (home) showPanelSummary(); // a value the list could not measure while hidden gets its tooltip now
   if (focus) focusPanel();
 }
@@ -3094,6 +3361,221 @@ for (const row of $("panel-form").querySelectorAll(".prow[data-open]")) {
   });
 }
 $("panel-back").addEventListener("click", () => showPanelPage("home", true));
+// routines page: start
+const routines = { loads: 0, previews: 0, previewTimer: 0, deleting: null, deleteTimer: 0 };
+const routineWhen = (iso) => new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function routineSay(text, kind) {
+  $("rt-status").textContent = text;
+  $("rt-status").classList.toggle("error", kind === "error");
+}
+/** The pickers' options are the model's lists, so the page and its tests cannot disagree about them. */
+const fillWhenPickers = (day, hours) => {
+  day.replaceChildren(...WEEKDAY_NAMES.map((name, i) => el("option", { value: String(i), textContent: name, defaultSelected: i === 1 })));
+  hours.replaceChildren(...EVERY_HOURS.map((n) => el("option", { value: String(n), textContent: n === 1 ? "hour" : n + " hours", defaultSelected: n === 6 })));
+};
+function fillRoutinePickers() {
+  fillWhenPickers($("rt-day"), $("rt-hours"));
+  $("rt-watch-every").replaceChildren(...WATCH_EVERY.map(([minutes, text]) => el("option", { value: String(minutes), textContent: "Every " + text, defaultSelected: minutes === 60 })));
+}
+fillRoutinePickers();
+function showRoutineKind() {
+  for (const form of $("panel-form").querySelectorAll(".rt-form")) form.hidden = form.dataset.rt !== $("rt-kind").value;
+}
+$("rt-kind").addEventListener("change", () => {
+  showRoutineKind();
+  routineSay("");
+  if ($("rt-kind").value === "schedule") syncRoutineCron();
+});
+/** The pickers write the cron field, which is what is sent. Editing the field by hand leaves the pickers as they are. */
+function syncRoutineCron(preview = true) {
+  const when = $("rt-when").value;
+  $("panel-form").querySelector('[data-rt-part="day"]').hidden = when !== "weekly";
+  $("panel-form").querySelector('[data-rt-part="time"]').hidden = when === "hours";
+  $("panel-form").querySelector('[data-rt-part="hours"]').hidden = when !== "hours";
+  $("rt-cron").value = presetCron({ when, time: $("rt-time").value, day: Number($("rt-day").value), hours: Number($("rt-hours").value) }) ?? "";
+  if (preview) previewRoutine();
+}
+for (const id of ["rt-when", "rt-day", "rt-time", "rt-hours"]) $(id).addEventListener("input", syncRoutineCron);
+$("rt-cron").addEventListener("input", previewRoutine);
+/** Asks the server when a schedule would run, since it reads cron, and shows the times in this browser's time zone. */
+function previewRoutine() {
+  clearTimeout(routines.previewTimer);
+  const mine = ++routines.previews;
+  const cron = $("rt-cron").value.trim();
+  if (!cron) return void ($("rt-next").textContent = "Pick a time to see when it runs.");
+  routines.previewTimer = setTimeout(async () => {
+    try {
+      const { timeZone, next } = await (await api("/api/schedules/next?cron=" + encodeURIComponent(cron))).json();
+      if (mine !== routines.previews) return;
+      const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      $("rt-next").textContent = "Next runs: " + next.map(routineWhen).join(", then ") + " (" + here + ")." + (timeZone === here ? "" : " The times you pick are read in the server's time zone, " + timeZone + ".");
+    } catch (err) {
+      if (mine === routines.previews) $("rt-next").textContent = err.message;
+    }
+  }, 200);
+}
+/** Enter in a line of a form adds the routine, as it would in a form of its own. This page's fields share the panel's form, whose Enter saves the bot. */
+for (const [input, add] of [["rt-time", "rt-schedule-add"], ["rt-cron", "rt-schedule-add"], ["rt-watch-url", "rt-watch-add"], ["rt-watch-contains", "rt-watch-add"], ["rt-github-name", "rt-github-add"], ["rt-github-event", "rt-github-add"], ["rt-github-actions", "rt-github-add"], ["rt-github-repo", "rt-github-add"], ["rt-github-pr", "rt-github-add"]]) {
+  $(input).addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    $(add).click();
+  });
+}
+function hideRoutineSecret() {
+  $("rt-secret").hidden = true;
+  $("rt-secret-url").value = "";
+  $("rt-secret-value").value = "";
+}
+$("rt-secret-done").addEventListener("click", () => {
+  hideRoutineSecret();
+  $("rt-kind").focus();
+});
+$("rt-secret-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("rt-secret-value").value);
+    routineSay("Copied the secret.");
+  } catch {
+    $("rt-secret-value").select();
+    routineSay("Could not copy. The secret is selected: copy it by hand.", "error");
+  }
+});
+/** An optional server part answers 404 when it is off, which is an empty list here. */
+const orEmpty = (p, key) => p.then((r) => r.json()).then((j) => j[key], (err) => (err.status === 404 ? [] : Promise.reject(err)));
+async function loadRoutines(focusKey) {
+  const mine = ++routines.loads;
+  const botId = state.botId;
+  if (!botId) return;
+  try {
+    const [schedules, watches, triggers] = await Promise.all([orEmpty(api("/api/bots/" + botId + "/schedules"), "schedules"), orEmpty(api("/api/bots/" + botId + "/watches"), "watches"), orEmpty(api("/api/bots/" + botId + "/triggers"), "triggers")]);
+    if (mine !== routines.loads || botId !== state.botId) return;
+    renderRoutines(routineRows(schedules, watches, triggers, routineWhen), focusKey);
+  } catch (err) {
+    if (mine !== routines.loads) return;
+    $("rt-empty").hidden = false;
+    $("rt-empty").textContent = "Could not load routines: " + err.message;
+  }
+}
+function renderRoutines(rows, focusKey) {
+  $("rt-list").hidden = rows.length === 0;
+  $("rt-empty").hidden = rows.length > 0;
+  $("rt-empty").textContent = "No routines yet. Add one below.";
+  $("rt-list").replaceChildren(...rows.map((r) => {
+    const key = r.kind + ":" + r.id;
+    const pause = el("button", { type: "button", textContent: r.enabled ? "Pause" : "Resume" });
+    pause.dataset.key = key;
+    pause.setAttribute("aria-label", (r.enabled ? "Pause " : "Resume ") + KIND_NAME[r.kind].toLowerCase() + ": " + r.title);
+    pause.addEventListener("click", () => changeRoutine(r, key, { enabled: !r.enabled }, pause));
+    const remove = el("button", { type: "button", className: "danger", textContent: routines.deleting === key ? "Delete for good?" : "Delete" });
+    remove.setAttribute("aria-label", deleteLabel(r, routines.deleting === key));
+    remove.addEventListener("click", () => deleteRoutine(r, key, remove));
+    return el("li", {}, el("div", { className: "rt-row" },
+      el("div", { className: "rt-top" }, el("span", { className: "rt-kind", textContent: KIND_NAME[r.kind] }), el("span", { className: "rt-title", textContent: r.title, title: r.title })),
+      el("p", { className: "rt-prompt", textContent: r.detail, title: r.detail }),
+      el("p", { className: "rt-note" + (r.problem ? " problem" : !r.enabled ? " paused" : ""), textContent: r.note }),
+      el("div", { className: "rt-actions" }, pause, remove)));
+  }));
+  if (focusKey) $("rt-list").querySelector('button[data-key="' + focusKey + '"]')?.focus();
+}
+const deleteLabel = (r, armed) => (armed ? "Delete for good? " : "Delete ") + KIND_NAME[r.kind].toLowerCase() + ": " + r.title;
+async function changeRoutine(r, key, body, button) {
+  button.disabled = true;
+  try {
+    await patchJson(routinePath(r.kind, r.id), body);
+    await loadRoutines(key);
+    routineSay(body.enabled ? "Resumed." : "Paused.");
+  } catch (err) {
+    button.disabled = false;
+    routineSay(err.message, "error");
+  }
+}
+/** Deleting takes two presses within a few seconds, so a stray tap removes nothing. */
+async function deleteRoutine(r, key, button) {
+  if (routines.deleting !== key) {
+    routines.deleting = key;
+    button.textContent = "Delete for good?";
+    button.setAttribute("aria-label", deleteLabel(r, true));
+    clearTimeout(routines.deleteTimer);
+    routines.deleteTimer = setTimeout(() => {
+      routines.deleting = null;
+      if (!button.isConnected) return;
+      button.textContent = "Delete";
+      button.setAttribute("aria-label", deleteLabel(r, false));
+    }, 4000);
+    return;
+  }
+  clearTimeout(routines.deleteTimer);
+  routines.deleting = null;
+  button.disabled = true;
+  try {
+    await sendJson("DELETE", routinePath(r.kind, r.id));
+    await loadRoutines();
+    routineSay("Deleted.");
+    if (!$("panel-form").contains(document.activeElement) || document.activeElement === document.body) ($("rt-list").querySelector("button") ?? $("rt-kind")).focus();
+  } catch (err) {
+    button.disabled = false;
+    button.textContent = "Delete";
+    button.setAttribute("aria-label", deleteLabel(r, false));
+    routineSay(err.message, "error");
+  }
+}
+/** Sends one new routine. A form that is wrong stays as it was, with the server's reason. */
+async function addRoutine(button, path, body, reset) {
+  const botId = state.botId;
+  button.disabled = true;
+  routineSay("Adding…");
+  try {
+    const made = await (await postJson("/api/bots/" + botId + path, body)).json();
+    if (botId !== state.botId) return;
+    reset();
+    await loadRoutines();
+    routineSay("Added.");
+    return made;
+  } catch (err) {
+    if (botId === state.botId) routineSay(err.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+const clearFields = (...ids) => () => { for (const id of ids) $(id).value = ""; };
+$("rt-schedule-add").addEventListener("click", () => {
+  const prompt = $("rt-schedule-prompt").value.trim();
+  if (!prompt) return void routineSay("Say what the bot should do.", "error");
+  addRoutine($("rt-schedule-add"), "/schedules", { cron: $("rt-cron").value.trim(), prompt }, clearFields("rt-schedule-prompt"));
+});
+$("rt-watch-add").addEventListener("click", () => {
+  const body = watchBody({ url: $("rt-watch-url").value, intervalMinutes: Number($("rt-watch-every").value), contains: $("rt-watch-contains").value, prompt: $("rt-watch-prompt").value });
+  if (!body.url) return void routineSay("Enter the address of the page.", "error");
+  if (!body.prompt) return void routineSay("Say what the bot should do.", "error");
+  addRoutine($("rt-watch-add"), "/watches", body, clearFields("rt-watch-url", "rt-watch-contains", "rt-watch-prompt"));
+});
+$("rt-github-add").addEventListener("click", async () => {
+  const body = githubBody({ name: $("rt-github-name").value, event: $("rt-github-event").value, actions: $("rt-github-actions").value, repository: $("rt-github-repo").value, pullRequest: $("rt-github-pr").value, prompt: $("rt-github-prompt").value });
+  if (!body.name) return void routineSay("Give the trigger a name.", "error");
+  if (!body.prompt) return void routineSay("Say what the bot should do.", "error");
+  const made = await addRoutine($("rt-github-add"), "/triggers", body, clearFields("rt-github-name", "rt-github-actions", "rt-github-repo", "rt-github-pr", "rt-github-prompt"));
+  if (!made) return;
+  $("rt-secret-url").value = location.origin + "/api/triggers/" + made.trigger.id + "/event";
+  $("rt-secret-value").value = made.secret;
+  $("rt-secret").hidden = false;
+  $("rt-secret").scrollIntoView({ block: "nearest" });
+  $("rt-secret-copy").focus();
+});
+/** Another bot's list, drafts and secret must not stay on screen. */
+function resetRoutines() {
+  routines.loads++;
+  routines.previews++;
+  routines.deleting = null;
+  hideRoutineSecret();
+  $("rt-list").replaceChildren();
+  $("rt-list").hidden = true;
+  $("rt-empty").hidden = false;
+  $("rt-empty").textContent = "Loading…";
+  routineSay("");
+  showRoutineKind();
+  syncRoutineCron(false); // the server is asked when the page opens, not for every bot that loads
+}
+// routines page: end
 /** The width the scrollbar gutter takes on each side: 0 where scrollbars overlay the page. Read once the panel is laid out. */
 function measureGutter() {
   const box = $("panel-scroll");
@@ -3294,6 +3776,7 @@ async function loadPanel() {
   panelBot = null;
   panelForm.toolList.replaceChildren(); // before the reset, so no switch of the last bot stays
   $("panel-form").reset(); // the last bot's values do not stay up while this one loads
+  resetRoutines();
   panelForm.name.value = botOf(state.botId)?.name ?? ""; // the list already knows the name, so the head does not blink empty
   listScroll = 0;
   for (const row of $("panel-form").querySelectorAll(".prow.asked")) row.classList.remove("asked");

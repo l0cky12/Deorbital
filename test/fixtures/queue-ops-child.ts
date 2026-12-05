@@ -1,5 +1,6 @@
 // Test helper: act as a process that runs a random script of queue and approval operations until the kill-at
-// preload ends it. Args: <db path> <seed>. Exits 0 if the script finishes without being killed.
+// preload ends it. Args: <db path> <seed>. After the random steps it walks one job through every transition, so a kill point comes
+// up for any seed. Exits 0 if the script finishes without being killed.
 import { checkTool, resolveApproval } from "../../src/approvals/approvals.ts";
 import { openDb } from "../../src/db/open.ts";
 import { LOCAL_OWNER } from "../../src/db/owner.ts";
@@ -55,3 +56,17 @@ for (let step = 0; step < 150; step++) {
     }
   }
 }
+
+// Whatever the random steps reached, each transition happens at least once: a seed may never have parked a job on an approval.
+const last = "b3";
+const id = queue.enqueue({ ownerId: owner, botId: last, prompt: "tail", source: "schedule" }).id;
+queue.claimNext({ ownerId: owner, botId: last });
+const verdict = checkTool(db, { ownerId: owner, botId: last, tool: "send_email", risk: "internet", summary: "email", requireApproval: true });
+if (verdict.outcome === "pending") {
+  queue.awaitApproval({ ownerId: owner, id, approvalId: verdict.approvalId });
+  resolveApproval(db, { ownerId: owner, id: verdict.approvalId, decision: "approved" });
+  queue.resume({ ownerId: owner, id });
+}
+queue.finish({ ownerId: owner, id, outcome: { status: "succeeded" } });
+const doomed = queue.enqueue({ ownerId: owner, botId: last, prompt: "tail cancel", source: "schedule" }).id;
+queue.finish({ ownerId: owner, id: doomed, outcome: { status: "cancelled" } });

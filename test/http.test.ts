@@ -97,6 +97,7 @@ describe("input checks", () => {
     ["host header", { method: "GET", url, headers: { Host: "evil.example" } }],
     ["content-length header", { method: "POST", url, headers: { "content-length": "0" } }],
     ["transfer-encoding header", { method: "POST", url, headers: { "Transfer-Encoding": "chunked" } }],
+    ["sec-fetch-site header, which marks the app's own page", { method: "POST", url, headers: { "Sec-Fetch-Site": "same-origin" } }],
     ["accept-encoding header", { method: "GET", url, headers: { "accept-encoding": "identity" } }],
     ["too many headers", { method: "GET", url, headers: Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`h${i}`, "x"])) }],
     ["oversized headers", { method: "GET", url, headers: { a: "x".repeat(9000) } }],

@@ -12,6 +12,8 @@ const MAX_HEADER_BYTES = 8 * 1024;
 const MAX_BODY_BYTES = 1024 * 1024;
 /** The transport owns these. A caller who sets them could desync framing or defeat the size caps. */
 const TRANSPORT_HEADERS = new Set(["host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "accept-encoding", "expect"]);
+/** A browser forbids a page to set these. The server reads `sec-fetch-site` to tell the app's own page from a script, so a bot may not set it either. */
+const BROWSER_ONLY_HEADER = /^(sec|proxy)-/;
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 export type Failure = {
@@ -83,6 +85,7 @@ function parseHeaders(raw: unknown): { ok: true; headers: Record<string, string>
     const key = name.toLowerCase();
     if (!TOKEN.test(key)) return invalid(`"${name}" is not a valid header name`);
     if (TRANSPORT_HEADERS.has(key)) return invalid(`the ${key} header is set by the tool and cannot be changed`);
+    if (BROWSER_ONLY_HEADER.test(key)) return invalid(`the ${key} header is set by browsers and cannot be set here`);
     if (typeof value !== "string") return invalid(`header ${key} must be a text value`);
     if (/[\u0000-\u001f\u007f]/.test(value)) return invalid(`header ${key} must not contain control characters`);
     if (out.has(key)) return invalid(`header ${key} is given twice`);

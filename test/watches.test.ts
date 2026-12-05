@@ -396,7 +396,7 @@ test("the routes create, list, pause and delete a watch, and answer 404 without 
   const call = async (server: http.Server, method: string, path: string, body?: unknown) => {
     const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
       method,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers: { "Sec-Fetch-Site": "same-origin", ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, // as the page sends it
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: res.status, json: (await res.json()) as any };

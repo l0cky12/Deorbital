@@ -25,6 +25,9 @@ import { createWebServer } from "../src/web/server.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 import { createSettingsApi } from "../src/web/settings.ts";
 
+/** What a browser adds to a request the app's own page makes. Routine writes are refused without it (see routines-guard.test.ts). */
+const PAGE = { "Sec-Fetch-Site": "same-origin" };
+
 const BOB = "bob" as OwnerId;
 
 // Every date below is built from local fields, so these tests give the same answer in any host time zone.
@@ -307,7 +310,7 @@ test("the schedules API creates, lists, toggles and deletes, and answers a mista
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (method: string, path: string, body?: unknown) => {
-    const res = await fetch(base + path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(base + path, { method, headers: { ...PAGE, ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: (await res.json()) as any };
   };
   try {
@@ -431,7 +434,7 @@ test("POST /api/schedules/:id/run queues one run, answers a repeat with the same
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (method: string, path: string, body?: unknown) => {
-    const res = await fetch(base + path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(base + path, { method, headers: { ...PAGE, ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: (await res.json()) as any };
   };
   try {
@@ -579,7 +582,7 @@ test("GET /api/schedules lists only the owner's schedules, and another owner's c
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (method: string, path: string, body?: unknown) => {
-    const res = await fetch(base + path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(base + path, { method, headers: { ...PAGE, ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: (await res.json()) as any };
   };
   try {

@@ -85,6 +85,10 @@ const PUBLIC_ROUTES: readonly (readonly [method: string, path: RegExp])[] = [
 ];
 const isPublic = (method: string | undefined, path: string): boolean => PUBLIC_ROUTES.some(([m, p]) => m === method && p.test(path));
 
+/** The writes that make, pause, resume or delete a routine (a schedule, a watch or a trigger). Run now and a trigger's signed event are not among them. */
+const ROUTINE_WRITE = new RegExp(`^/api/(bots/${ID}/(schedules|watches|triggers)|(schedules|watches|triggers)/${ID})$`);
+const isRoutineWrite = (method: string | undefined, path: string): boolean => method !== "GET" && method !== "HEAD" && ROUTINE_WRITE.test(path);
+
 /** What a browser gets for a page it may not see yet: a 401 that sends it on to the sign-in page. */
 const SIGN_IN_REDIRECT =
   '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/login"><title>Sign in · Deorbital</title><p><a href="/login">Sign in to Deorbital</a></p>';
@@ -235,6 +239,10 @@ export function createWebServer(deps: WebDeps): Server {
         .end(SIGN_IN_REDIRECT);
     }
 
+    // A routine starts runs nobody is watching, so only the owner may change one, from the app's own page. A bot has no session, and
+    // a call from its tools or a script does not come from the page: the browser marks a page's own request "same-origin", and a page cannot alter that mark.
+    if (isRoutineWrite(req.method, path) && fetchSite !== "same-origin") throw new HttpError(403, "routines are changed from the Deorbital page, not from a bot or a script");
+
     const at = (method: string, pattern: string): RegExpExecArray | null =>
       req.method === method ? new RegExp(`^${pattern}$`).exec(path) : null;
     let m: RegExpExecArray | null;
@@ -356,6 +364,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.clearFallback(owner));
     } else if (at("GET", "/api/schedules")) {
       json(res, 200, schedules.listAll(owner));
+    } else if (at("GET", "/api/schedules/next")) {
+      json(res, 200, schedules.preview(url.searchParams.get("cron") ?? ""));
     } else if ((m = at("GET", `/api/bots/${ID}/schedules`))) {
       json(res, 200, schedules.list(owner, m[1] as BotId));
     } else if ((m = at("POST", `/api/bots/${ID}/schedules`))) {
