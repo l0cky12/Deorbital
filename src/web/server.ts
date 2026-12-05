@@ -324,6 +324,12 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, chat.limits);
     } else if (at("GET", "/api/providers")) {
       json(res, 200, settings.listProviders(owner));
+    } else if (at("GET", "/api/acp/presets")) {
+      json(res, 200, settings.acpPresets());
+    } else if (at("GET", "/api/acp/registry")) {
+      const q = url.searchParams.get("q") ?? "";
+      if (q.length > 200) throw new HttpError(400, "search for at most 200 characters");
+      json(res, 200, await settings.searchAcpRegistry(q));
     } else if (at("POST", "/api/providers")) {
       json(res, 201, await settings.addProvider(owner, await readJson(req), abortOnClose(res)));
     } else if ((m = at("PUT", `/api/providers/${ID}`))) {

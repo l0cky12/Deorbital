@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { recordProviderError } from "../alerts/alerts.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ProviderKind, Vault } from "../vault/vault.ts";
+import { acpDriver, acpEnv } from "./acp.ts";
 import { claudeDriver } from "./claude.ts";
 import { codexDriver } from "./codex.ts";
 import { createFallbacks } from "./fallback.ts";
@@ -57,6 +58,12 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
         return hasKey ? withKey((apiKey) => use(failoverAware(claudeDriver(opts.claudeCommand, undefined, apiKey)))) : use(failoverAware(claudeDriver(opts.claudeCommand)));
       case "codex_cli":
         return hasKey ? withKey((apiKey) => use(failoverAware(codexDriver(opts.codexCommand, apiKey)))) : use(failoverAware(codexDriver(opts.codexCommand)));
+      case "acp": {
+        const launch = provider.acp;
+        if (!launch) throw new Error(`${provider.name} has no command to start`);
+        const driver = (apiKey?: string) => failoverAware(acpDriver(launch, { env: acpEnv(launch.keyEnv, apiKey), secret: apiKey }));
+        return hasKey && launch.keyEnv !== null ? withKey((apiKey) => use(driver(apiKey))) : use(driver());
+      }
       default: {
         const unhandled: never = provider.kind;
         throw new Error(`no driver for provider kind ${unhandled}`);
@@ -69,8 +76,9 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
    * is asked every time and has no runtime. Rejects with `CatalogUnavailable` when the models cannot be listed.
    */
   async function catalog(owner: OwnerId, providerId: ModelSelection["providerId"], req: { fresh?: boolean; signal?: AbortSignal } = {}): Promise<Catalog> {
-    const kind = vault.get(owner, providerId)?.kind;
-    if (kind === undefined) throw new Error(`no provider ${providerId} for this owner`);
+    const provider = vault.get(owner, providerId);
+    if (provider === undefined) throw new Error(`no provider ${providerId} for this owner`);
+    const kind = provider.kind;
     if (kind === "openrouter") {
       try {
         return { models: await withDriver(owner, providerId, (d) => d.listModels(req.signal)), runtime: null };
@@ -79,7 +87,9 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
         throw new CatalogUnavailable(err instanceof Error ? err.message : String(err), "failed", null, err);
       }
     }
-    return probe.get(providerId, commands[kind], (signal) => withDriver(owner, providerId, (d) => d.listModels(signal)), req);
+    const list = (signal: AbortSignal) => withDriver(owner, providerId, (d) => d.listModels(signal));
+    if (kind === "acp") return probe.get(providerId, provider.acp?.command ?? "", list, { ...req, version: false });
+    return probe.get(providerId, commands[kind], list, req);
   }
 
   const runOn = (owner: OwnerId, { providerId, model, effort }: RunSelection, req: Omit<RunRequest, "model" | "effort">): Promise<RunResult> =>
@@ -99,9 +109,9 @@ export function createProviders(db: DatabaseSync, vault: Vault, opts: ProviderOp
   }
 
   return {
-    /** Check a key before it goes in the vault: OpenRouter's `/key`, or for a CLI the provider's own model list. Rejects with KeyRejected if the key is bad. */
+    /** Check a key before it goes in the vault: OpenRouter's `/key`, or for a CLI the provider's own model list. An ACP agent has no public key check, so its key is kept as given. Rejects with KeyRejected if the key is bad. */
     verifyKey: (kind: ProviderKind, apiKey: string, signal?: AbortSignal): Promise<void> =>
-      kind === "openrouter" ? checkApiKey({ ...opts.openRouter, apiKey }, signal) : checkCliKey(kind, apiKey, opts.keyCheck, signal),
+      kind === "openrouter" ? checkApiKey({ ...opts.openRouter, apiKey }, signal) : kind === "acp" ? Promise.resolve() : checkCliKey(kind, apiKey, opts.keyCheck, signal),
 
     catalog,
 

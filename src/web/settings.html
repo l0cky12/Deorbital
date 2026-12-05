@@ -141,6 +141,12 @@
   .pf-field > :is(input, .pick) { width: 100%; }
   .pf-field > .field-error, .pf-fields > :is(.help, .status) { margin: 0; overflow-wrap: anywhere; }
   .pf-fields > .status:empty { display: none; }
+  .reg-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 14rem; overflow-y: auto; }
+  .reg-list label { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+  .reg-list label:hover { background: var(--hover); }
+  .reg-list input { margin-top: 4px; }
+  .reg-list .help { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
+  .reg-list code { overflow-wrap: anywhere; }
   .pick { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .pick > .select { flex: 1 1 auto; }
   .pf-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
@@ -702,8 +708,30 @@
             <option value="openrouter">OpenRouter (API key)</option>
             <option value="claude_cli">Claude CLI</option>
             <option value="codex_cli">Codex CLI</option>
+            <option value="acp">ACP tool</option>
           </select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
         </div>
+      </div>
+      <div class="pf-field" id="provider-agent-field" hidden>
+        <label for="provider-agent">Tool</label>
+        <span class="select"><select id="provider-agent" aria-describedby="provider-agent-help"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+        <p class="help" id="provider-agent-help"></p>
+      </div>
+      <div class="pf-field" id="provider-registry-field" hidden>
+        <label for="provider-registry-q">Search the ACP registry</label>
+        <input id="provider-registry-q" type="search" maxlength="200" autocomplete="off" spellcheck="false" placeholder="For example: coder" aria-describedby="provider-registry-status">
+        <ul class="reg-list" id="provider-registry-results"></ul>
+        <p id="provider-registry-status" class="status" role="status"></p>
+      </div>
+      <div class="pf-field" id="provider-command-field" hidden>
+        <label for="provider-command">Command</label>
+        <input id="provider-command" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="my-tool --acp" aria-describedby="provider-command-help">
+        <p class="help" id="provider-command-help">Starts a tool that speaks ACP, the open protocol for coding tools, over standard input and output. It runs without a shell, so pipes and variables do nothing.</p>
+      </div>
+      <div class="pf-field" id="provider-keyenv-field" hidden>
+        <label for="provider-keyenv">API key variable (optional)</label>
+        <input id="provider-keyenv" maxlength="64" autocomplete="off" spellcheck="false" placeholder="MY_TOOL_API_KEY" aria-describedby="provider-keyenv-help">
+        <p class="help" id="provider-keyenv-help">If the tool reads an API key from an environment variable, name it here, in capitals, ending in _KEY, _TOKEN or _SECRET. Its page then stores a key and hands it over in that variable.</p>
       </div>
       <div class="pf-field" id="provider-key-field">
         <label for="provider-key">API key</label>
@@ -722,7 +750,9 @@
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
+const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI", acp: "ACP tool" };
+/** The kinds with an official icon in /icons. Any other kind shows its name's first letter. */
+const ICON_KINDS = new Set(["openrouter", "claude_cli", "codex_cli"]);
 const state = { providers: [], loaded: false, fallback: null };
 
 async function api(path, init) {
@@ -1063,7 +1093,7 @@ const initial = (name) => (Array.from(name.trim())[0] || "?");
  */
 function fillMark(mark, p) {
   const letter = () => { mark.classList.remove("icon"); mark.replaceChildren(p ? initial(p.name) : ""); };
-  if (!p || !KIND_LABEL[p.kind]) return letter();
+  if (!p || !ICON_KINDS.has(p.kind)) return letter();
   const img = el("img", { src: "/icons/" + p.kind + ".png", alt: "" });
   img.addEventListener("error", letter);
   mark.classList.add("icon");
@@ -1172,14 +1202,80 @@ function syncKeyField() {
   const needsKey = kind === "openrouter";
   $("provider-key-field").hidden = !needsKey;
   $("provider-cli-note").hidden = needsKey;
+  $("provider-cli-note").textContent = kind === "acp"
+    ? "This tool signs in on its own, so install it and sign in with its own command first. If it reads an API key from the environment, you can add one on its page afterwards."
+    : "This one uses the login already on this machine, so there is no key to enter.";
   $("provider-key").required = needsKey;
   if (!needsKey) { clearFieldError($("provider-key")); $("provider-key").value = ""; }
   fillMark($("provider-kind-mark"), { kind, name: KIND_LABEL[kind] });
+  syncAgentFields();
 }
+
+// ---------- an ACP agent: a named one, one from the ACP registry, or a command
+
+const REGISTRY = "__registry";
+const CUSTOM = "__custom";
+const acp = { presets: [], loaded: false, picked: null, seq: 0, timer: null };
+const commandOf = (c) => [c.command, ...c.args].join(" ");
+
+async function loadPresets() {
+  if (acp.loaded) return;
+  acp.presets = await (await api("/api/acp/presets")).json();
+  acp.loaded = true;
+  $("provider-agent").replaceChildren(
+    ...acp.presets.map((a) => el("option", { value: a.id, textContent: a.name })),
+    el("option", { value: REGISTRY, textContent: "Search the ACP registry…" }),
+    el("option", { value: CUSTOM, textContent: "Other: type a command" }));
+  syncAgentFields();
+}
+
+function syncAgentFields() {
+  const on = $("provider-kind").value === "acp";
+  const choice = $("provider-agent").value;
+  $("provider-agent-field").hidden = !on;
+  $("provider-registry-field").hidden = !on || choice !== REGISTRY;
+  $("provider-command-field").hidden = !on || choice !== CUSTOM;
+  $("provider-keyenv-field").hidden = !on || (choice !== CUSTOM && choice !== REGISTRY);
+  $("provider-command").required = on && choice === CUSTOM;
+  if (!on) return;
+  if (!acp.loaded) { loadPresets().catch((err) => say($("provider-status"), "Could not load the list of tools: " + err.message, "error")); return; }
+  const preset = acp.presets.find((a) => a.id === choice);
+  $("provider-agent-help").textContent = preset ? "Runs " + commandOf(preset) + " on this machine. Install it first." : choice === REGISTRY ? "Pick a tool from the public list at agentclientprotocol.com." : "";
+  if (!$("provider-name").dataset.touched) $("provider-name").value = preset ? preset.name : "";
+  if (choice === REGISTRY && $("provider-registry-results").childElementCount === 0) searchRegistry();
+}
+
+function searchRegistry() {
+  const seq = ++acp.seq;
+  const q = $("provider-registry-q").value.trim();
+  say($("provider-registry-status"), "Searching…");
+  api("/api/acp/registry?q=" + encodeURIComponent(q)).then((res) => res.json()).then((agents) => {
+    if (seq !== acp.seq) return;
+    acp.picked = null;
+    $("provider-registry-results").replaceChildren(...agents.map((a) => {
+      const radio = el("input", { type: "radio", name: "registry-agent", value: a.id, disabled: !a.launch });
+      radio.addEventListener("change", () => {
+        acp.picked = a;
+        if (!$("provider-name").dataset.touched) $("provider-name").value = a.name;
+      });
+      return el("li", {}, el("label", {}, radio,
+        el("span", {}, el("strong", { textContent: a.name }), " ", el("span", { className: "help", textContent: a.version })),
+        el("span", { className: "help", textContent: a.description }),
+        el("span", { className: "help" }, a.launch ? el("code", { textContent: commandOf(a.launch) }) : "No pinned package to run. Install it yourself and add it with its command.")));
+    }));
+    say($("provider-registry-status"), agents.length === 0 ? "No tool matches “" + q + "”." : "");
+  }).catch((err) => { if (seq === acp.seq) say($("provider-registry-status"), "Could not read the registry: " + err.message, "error"); });
+}
+$("provider-agent").addEventListener("change", syncAgentFields);
+$("provider-registry-q").addEventListener("input", () => { clearTimeout(acp.timer); acp.timer = setTimeout(searchRegistry, 250); });
+$("provider-name").addEventListener("input", () => { $("provider-name").dataset.touched = "1"; });
 
 /** The key never outlives the dialog: closing it, by any route, empties the form and drops any error. */
 function resetAddForm() {
   addForm.reset();
+  delete $("provider-name").dataset.touched;
+  acp.picked = null;
+  $("provider-registry-results").replaceChildren();
   for (const field of addForm.querySelectorAll("[aria-invalid]")) clearFieldError(field);
   say($("provider-status"), "");
   syncKeyField();
@@ -1212,6 +1308,16 @@ addForm.addEventListener("submit", async (e) => {
   const kind = $("provider-kind").value;
   const body = { name: $("provider-name").value, kind };
   if (kind === "openrouter") body.apiKey = $("provider-key").value;
+  if (kind === "acp") {
+    const choice = $("provider-agent").value;
+    if (choice === CUSTOM) body.command = $("provider-command").value;
+    else if (choice === REGISTRY) {
+      if (!acp.picked) return say($("provider-status"), "Pick a tool from the registry first.", "error");
+      body.registryId = acp.picked.id;
+      body.expect = commandOf(acp.picked.launch);
+    } else body.preset = choice;
+    if (body.preset === undefined && $("provider-keyenv").value.trim() !== "") body.keyEnv = $("provider-keyenv").value;
+  }
   for (const field of addForm.querySelectorAll("[aria-invalid]")) clearFieldError(field);
   setAdding(true);
   say($("provider-status"), kind === "openrouter" ? "Checking the key with OpenRouter…" : "Adding…");
@@ -1256,28 +1362,33 @@ function providersChanged() {
 }
 
 const KEY_SOURCE = { openrouter: ["OpenRouter", "sk-or-…"], claude_cli: ["Anthropic", "sk-ant-…"], codex_cli: ["OpenAI", "sk-…"] };
+/** An ACP agent has a key setting only when it was added with a variable to hand the key to. */
+const keySource = (p) => p.kind === "acp" ? [p.acp.keyEnv, ""] : KEY_SOURCE[p.kind];
 
 /** What the provider signs in with: a stored key (only its last four characters are shown), the tool's login on this machine, and the version the tool reports. */
 function renderConnection(p) {
   const cli = p.kind !== "openrouter";
-  const [source, placeholder] = KEY_SOURCE[p.kind];
-  const editing = !p.hasKey || page.keyEditing;
-  $("conn-key").hidden = !p.hasKey;
+  const keyless = p.kind === "acp" && !p.acp.keyEnv;
+  const [source, placeholder] = keyless ? ["", ""] : keySource(p);
+  const editing = !keyless && (!p.hasKey || page.keyEditing);
+  $("conn-key").hidden = keyless || !p.hasKey;
   $("conn-key-badge").textContent = "Saved" + (p.keyLast4 ? " · ends in " + p.keyLast4 : "");
-  $("conn-key-help").textContent = cli ? "Used instead of the login on this machine." : "Stored encrypted. Only the last four characters show.";
+  $("conn-key-help").textContent = p.kind === "acp" ? "Handed to the tool as " + source + ", instead of its own login." : cli ? "Used instead of the login on this machine." : "Stored encrypted. Only the last four characters show.";
   $("conn-key-replace").hidden = page.keyEditing;
   $("conn-key-form").hidden = !editing;
   $("conn-key-label").textContent = p.hasKey ? "New API key" : "API key";
-  $("conn-key-form-help").textContent = (p.hasKey ? "" : cli ? "Optional. Without one, " + p.name + " uses the login already on this machine. " : "Bots on " + p.name + " cannot run until you add one. ") + "Checked with " + source + " first, then stored encrypted.";
+  $("conn-key-form-help").textContent = (p.hasKey ? "" : cli ? "Optional. Without one, " + p.name + " uses the login already on this machine. " : "Bots on " + p.name + " cannot run until you add one. ") + (p.kind === "acp" ? "Stored encrypted and handed to the tool as " + source + "." : "Checked with " + source + " first, then stored encrypted.");
   $("conn-key-input").placeholder = placeholder;
   $("conn-key-save").textContent = p.hasKey ? "Save key" : "Add key";
   $("conn-key-cancel").hidden = !p.hasKey;
   for (const id of ["conn-key-input", "conn-key-save", "conn-key-cancel", "conn-key-replace", "conn-key-remove"]) $(id).disabled = page.busy;
   $("conn-cli").hidden = !cli;
+  $("conn-cli").querySelector(".set-name").firstChild.textContent = "Command-line tool";
   if (!cli) return;
   const r = page.runtime || (page.catalog && page.catalog.runtime);
   $("conn-cli-help").textContent = page.loading ? "Checking…"
     : r && !r.installed ? "Not installed on this machine. Install it, then check again."
+    : keyless ? "Signs in on its own. Sign in with the tool's own command on this machine if a bot reports a login problem."
     : p.hasKey ? "Runs with the stored key above, not the login on this machine."
     : "Uses the login already on this machine, unless you add a key.";
   const badge = $("conn-cli-badge");

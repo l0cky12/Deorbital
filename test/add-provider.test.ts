@@ -63,7 +63,7 @@ test("Add provider opens a dialog, shows key and name errors at their fields, an
 
       await open.click();
       assert.equal(await dialog.evaluate((d: HTMLDialogElement) => d.open), true);
-      assert.deepEqual(await kind.locator("option").allTextContents(), ["OpenRouter (API key)", "Claude CLI", "Codex CLI"]);
+      assert.deepEqual(await kind.locator("option").allTextContents(), ["OpenRouter (API key)", "Claude CLI", "Codex CLI", "ACP tool"]);
       assert.equal(await key.isVisible(), true, "OpenRouter asks for a key");
       await kind.selectOption("claude_cli");
       assert.equal(await key.isVisible(), false, "the other kinds do not");

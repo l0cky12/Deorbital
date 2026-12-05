@@ -6,10 +6,10 @@ import { PROVIDER_KINDS, type ProviderKind } from "../vault/vault.ts";
 /** `cache` is a Cache-Control value for a file that never changes under its name; without it the server sends `no-store`. */
 export type Asset = { type: string; body: string | Buffer; cache?: string };
 
-/** Each provider kind's official icon, as the page asks for it: `/icons/<kind>.png`, from `src/web/icons/`. */
-export const PROVIDER_ICONS: Record<ProviderKind, string> = Object.fromEntries(
-  PROVIDER_KINDS.map((kind) => [kind, `/icons/${kind}.png`]),
-) as Record<ProviderKind, string>;
+/** Each provider kind's official icon, as the page asks for it: `/icons/<kind>.png`, from `src/web/icons/`. An `acp` provider is any agent, so it has no icon of its own and shows its name's first letter. */
+export const PROVIDER_ICONS = Object.fromEntries(
+  PROVIDER_KINDS.filter((kind) => kind !== "acp").map((kind) => [kind, `/icons/${kind}.png`]),
+) as Record<Exclude<ProviderKind, "acp">, string>;
 
 /** The model picker's source as the page runs it: types stripped and `export` dropped, since it goes into chat.html's own script. */
 const pickerScript = (dir: string): string =>

@@ -48,12 +48,13 @@ function waitFor<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
 /**
  * Lists a command-line provider's models and reads its version, under `timeoutMs` and not the caller's `signal`: a
  * caller that aborts stops waiting and the probe runs on. Each key has one probe in flight, which callers join; `fresh`
- * starts a new one and drops the cache. Only the newest probe's success is cached, for `ttlMs`.
+ * starts a new one and drops the cache. Only the newest probe's success is cached, for `ttlMs`. `version: false` skips
+ * `--version`, which an ACP agent does not promise to answer: the model list is the whole probe.
  */
 export function createProbe({ timeoutMs = TIMEOUT_MS, ttlMs = TTL_MS, now = Date.now }: ProbeOptions = {}) {
   const slots = new Map<string, Slot>();
 
-  function probe(command: string, list: (signal: AbortSignal) => Promise<ModelInfo[]>): Promise<Catalog> {
+  function probe(command: string, list: (signal: AbortSignal) => Promise<ModelInfo[]>, version: boolean): Promise<Catalog> {
     const signal = AbortSignal.timeout(timeoutMs);
     let runtime: Runtime | null = null;
     const unavailable = (err: unknown): CatalogUnavailable => {
@@ -62,9 +63,13 @@ export function createProbe({ timeoutMs = TIMEOUT_MS, ttlMs = TTL_MS, now = Date
       return new CatalogUnavailable(err instanceof Error ? err.message : String(err), "failed", runtime, err);
     };
     const work = (async (): Promise<Catalog> => {
-      runtime = await readRuntime(command, signal);
-      signal.throwIfAborted();
-      return { models: await list(signal), runtime };
+      if (version) {
+        runtime = await readRuntime(command, signal);
+        signal.throwIfAborted();
+        return { models: await list(signal), runtime };
+      }
+      const models = await list(signal);
+      return { models, runtime: { installed: true, version: null } };
     })().catch((err: unknown) => {
       throw unavailable(err);
     });
@@ -87,12 +92,12 @@ export function createProbe({ timeoutMs = TIMEOUT_MS, ttlMs = TTL_MS, now = Date
   }
 
   return {
-    get(key: string, command: string, list: (signal: AbortSignal) => Promise<ModelInfo[]>, opts: { fresh?: boolean; signal?: AbortSignal } = {}): Promise<Catalog> {
+    get(key: string, command: string, list: (signal: AbortSignal) => Promise<ModelInfo[]>, opts: { fresh?: boolean; signal?: AbortSignal; version?: boolean } = {}): Promise<Catalog> {
       let slot = slots.get(key);
       if (!slot) slots.set(key, (slot = { generation: 0 }));
       if (opts.fresh) slot.cached = undefined;
       const usable = !opts.fresh && slot.cached && now() - slot.cached.at < ttlMs ? slot.cached.catalog : undefined;
-      const answer = usable ? Promise.resolve(usable) : !opts.fresh && slot.inflight ? slot.inflight : begin(slot, () => probe(command, list));
+      const answer = usable ? Promise.resolve(usable) : !opts.fresh && slot.inflight ? slot.inflight : begin(slot, () => probe(command, list, opts.version ?? true));
       return waitFor(answer, opts.signal);
     },
   };

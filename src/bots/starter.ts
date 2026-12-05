@@ -20,6 +20,7 @@ const PREFERRED: Record<Provider["kind"], readonly string[]> = {
   openrouter: ["z-ai/glm-5.3-flash", "google/gemma-4-31b-it"],
   claude_cli: ["sonnet"],
   codex_cli: [],
+  acp: [],
 };
 
 /** A model the provider really lists, or undefined when none of the preferred ones is there. */
@@ -63,6 +64,7 @@ export function createStarter({ db, bots, providers, onError = () => {}, lookupT
   async function attempt(owner: OwnerId, provider: Pick<Provider, "id" | "kind">, signal?: AbortSignal): Promise<Bot | null> {
     try {
       if (offered(owner)) return null;
+      if (provider.kind === "acp") return null; // listing an agent's models starts the agent, which an add should not do unasked
       if (bots.list(owner).length > 0) return take(owner), null;
       const deadline = AbortSignal.timeout(lookupTimeoutMs);
       const model = starterModel(provider.kind, await providers.listModels(owner, provider.id, signal ? AbortSignal.any([signal, deadline]) : deadline));

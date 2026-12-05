@@ -112,6 +112,7 @@ function build(w: World): { a: Install; secrets: string[] } {
   const a = install();
   const secrets: string[] = [];
   const providers = w.providers.map((p, i) => {
+    if (p.kind === "acp") return a.vault.add(LOCAL_OWNER, { name: p.name, kind: "acp", acp: { command: "agent", args: ["acp"], keyEnv: null } });
     if (p.kind !== "openrouter") return a.vault.add(LOCAL_OWNER, { name: p.name, kind: p.kind });
     const apiKey = `${SECRET}${i}-${randomBytes(6).toString("hex")}`;
     secrets.push(apiKey);

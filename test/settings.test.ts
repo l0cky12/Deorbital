@@ -16,6 +16,8 @@ import { createScheduler } from "../src/scheduler/scheduler.ts";
 import { createSchedulesApi } from "../src/web/schedules.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault, PROVIDER_KINDS } from "../src/vault/vault.ts";
+
+const ICON_KINDS = PROVIDER_KINDS.filter((kind) => kind !== "acp");
 import { loadAssets, PROVIDER_ICONS } from "../src/web/assets.ts";
 import { createMemories } from "../src/memory/memory.ts";
 import { createMemoriesApi } from "../src/web/memories.ts";
@@ -151,7 +153,7 @@ test("each kind of provider can be added, the key goes to the vault only, and no
   const base = await serve(LOCAL_OWNER);
   const or = await addOpenRouter(base);
   assert.equal(or.status, 201);
-  assert.deepEqual(Object.keys(or.json).sort(), ["createdAt", "defaultModel", "enabled", "hasKey", "id", "isDefault", "keyLast4", "kind", "name", "starterBot", "usedBy"]);
+  assert.deepEqual(Object.keys(or.json).sort(), ["acp", "createdAt", "defaultModel", "enabled", "hasKey", "id", "isDefault", "keyLast4", "kind", "name", "starterBot", "usedBy"]);
   assert.deepEqual([or.json.name, or.json.kind, or.json.hasKey, or.json.usedBy, or.json.starterBot], ["or", "openrouter", true, [], null], "this stack has no starter bot");
 
   const claude = await api(base, "POST", "/api/providers", { name: "claude", kind: "claude_cli" });
@@ -877,8 +879,8 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   assert.match(got["/settings"]!.body, /<input id="provider-key" type="password"/);
   assert.ok(!got["/settings"]!.body.includes(GOOD_KEY));
 
-  // Each provider kind's icon is served as a PNG, byte for byte the file in src/web/icons.
-  for (const kind of PROVIDER_KINDS) {
+  // Each provider kind's icon is served as a PNG, byte for byte the file in src/web/icons. An `acp` provider is any agent, so it has none.
+  for (const kind of ICON_KINDS) {
     const res = await fetch(base + PROVIDER_ICONS[kind]);
     assert.equal(res.status, 200, kind);
     assert.equal(res.headers.get("content-type"), "image/png", kind);
@@ -925,8 +927,8 @@ function pngSize(bytes: Buffer): { width: number; height: number } {
 test("every provider kind has an official icon, a real square PNG of at least 48px, and no icon is left without a kind", () => {
   const assets = loadAssets();
   const files = readdirSync(join(WEB, "icons")).sort();
-  assert.deepEqual(files, PROVIDER_KINDS.map((kind) => `${kind}.png`).sort(), "one icon per kind, nothing else");
-  for (const kind of PROVIDER_KINDS) {
+  assert.deepEqual(files, ICON_KINDS.map((kind) => `${kind}.png`).sort(), "one icon per kind, nothing else");
+  for (const kind of ICON_KINDS) {
     const path = PROVIDER_ICONS[kind];
     assert.equal(path, `/icons/${kind}.png`, kind);
     const bytes = readFileSync(join(WEB, path));

@@ -259,6 +259,8 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
         else report.skipped.push(`Provider "${p.name}" is a different type here, so bots that use it were not imported.`);
       } else if (p.kind === "openrouter") {
         report.skipped.push(`Provider "${p.name}" needs its API key, which an export never holds. Add it in Settings with the same name, then import again.`);
+      } else if (p.kind === "acp") {
+        report.skipped.push(`Provider "${p.name}" is an ACP agent, and an export never holds the command that starts one. Add it in Settings with the same name, then import again.`);
       } else {
         localProviders.set(p.name, vault.add(owner, { name: p.name, kind: p.kind }));
         report.created.providers++;
