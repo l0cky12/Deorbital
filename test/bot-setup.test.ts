@@ -154,6 +154,16 @@ test("a new message withdraws the unanswered draft, and only the newest draft ca
   assert.ok(pending(db)[0]!.draft!.includes("weekly"), "the draft text itself is the one the model wrote last");
 });
 
+test("a draft that arrives after the owner skipped setup makes no confirmation", async () => {
+  const { db, chat, settings, interview, say } = setup();
+  const { bot, conv } = interview();
+  say(SAY_BACK);
+  const turn = chat.send(LOCAL_OWNER, conv.id, "go");
+  await settings.updateBot(LOCAL_OWNER, bot.id, { setupState: "skipped" });
+  await turn;
+  assert.equal(pending(db).length, 0);
+});
+
 test("a reply from a bot that already has instructions makes no confirmation, whatever it writes", async () => {
   const { db, bots, chat, input, say } = setup();
   const done = bots.create(LOCAL_OWNER, input({ name: "Done", instructions: "Be brief." }));

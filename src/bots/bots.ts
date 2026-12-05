@@ -23,8 +23,7 @@ export type BotColor = (typeof BOT_COLORS)[number];
 export type BotPicture = ({ kind: "preset" } & PicturePreset) | { kind: "upload"; file: string };
 
 /** Where a bot is in its first-chat interview: `pending` while the owner is being asked, `done` once they confirmed a draft, `skipped` once they wrote instructions themselves. */
-export const SETUP_STATES = ["pending", "done", "skipped"] as const;
-export type SetupState = (typeof SETUP_STATES)[number];
+export type SetupState = "pending" | "done" | "skipped";
 
 /** The most characters a bot's instructions hold, and so the most a saved draft may. */
 export const MAX_INSTRUCTIONS = 20_000;

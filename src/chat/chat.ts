@@ -235,7 +235,8 @@ export function createChat(
         if (replaces !== undefined) truncate(owner, id, replaces);
         const reply = append(owner, id, "assistant", text, { stopped });
         const draft = setup && !stopped ? extractDraft(text) : undefined;
-        if (draft !== undefined) {
+        const now = draft === undefined ? undefined : bots.get(owner, botId); // the owner may have skipped, or typed instructions, while the reply was written
+        if (draft !== undefined && now?.setupState === "pending" && now.instructions.trim() === "") {
           askQuestion(db, { ownerId: owner, botId, question: SETUP_QUESTION, options: Object.values(SETUP_OPTIONS), draft, ttlMs: SETUP_TTL_MS });
         }
         return reply;
