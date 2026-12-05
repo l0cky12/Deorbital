@@ -169,6 +169,7 @@ describe("the app while a bot is replying", { timeout: 120_000 }, () => {
 
     release();
     await page.locator("#stop").waitFor({ state: "hidden" });
+    await composerFree(page); // Stop hides a moment before the composer frees up (a race that failed CI once on #432)
     const last = page.locator(".msg.assistant .body").last();
     assert.equal(await last.textContent(), FIRST_HALF + SECOND_HALF, "the reply is whole");
     assert.equal(await page.locator("#input").isDisabled(), false, "and the composer is free again");
