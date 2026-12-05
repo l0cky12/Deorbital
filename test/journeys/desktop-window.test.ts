@@ -27,6 +27,7 @@ test("the desktop window still stays on the app's origin, and refuses every othe
 test("an open request still goes to open::target and never shows a page", () => {
   assert.match(main, /if url\.scheme\(\) == open::SCHEME \{\n\s+match open::target\(url\) \{\n\s+Some\(target\) => open::open\(&target\),[\s\S]*?\n\s+return false;\n\s+\}/, STAND_IN);
   assert.match(main, /\.initialization_script\(open::PAGE_SCRIPT\)/, STAND_IN);
+  assert.ok(open.includes(`pub const SCHEME: &str = "deorbital-open";`), STAND_IN);
   assert.ok(
     open.includes(`pub const PAGE_SCRIPT: &str = "window.deorbitalOpenExternal = function (url) { location.href = 'deorbital-open:' + encodeURIComponent(String(url)); };";`),
     STAND_IN,
@@ -65,7 +66,8 @@ describe("the stand-in keeps the walls", { skip: browserMissing(), timeout: 60_0
     app = createServer((req, res) => {
       if (req.url === "/away") return void res.writeHead(302, { location: `${other}/landing` }).end();
       if (req.url === "/hop") return void res.writeHead(302, { location: "/landed" }).end();
-      const page = `<p id="where">${req.url}</p><a id="away" href="/away">away</a><a id="hop" href="/hop">hop</a><a id="blank" href="/new" target="_blank">new</a>`;
+      if (req.url === "/hop-away") return void res.writeHead(302, { location: "/away" }).end();
+      const page = `<p id="where">${req.url}</p><a id="away" href="/away">away</a><a id="hop" href="/hop">hop</a><a id="hop-away" href="/hop-away">hop away</a><a id="leave" href="${other}/direct">leave</a><a id="blank" href="/new" target="_blank">new</a>`;
       res.writeHead(200, { "Content-Type": "text/html" }).end(page);
     });
     base = await listen(app);
@@ -86,20 +88,32 @@ describe("the stand-in keeps the walls", { skip: browserMissing(), timeout: 60_0
     return { context, page, walls };
   };
 
-  test("a same-origin link that redirects to another origin is refused, and the page stays", async () => {
+  test("a link to another origin is refused, and the page stays", async () => {
     const { context, page, walls } = await desktop();
-    await page.locator("#away").click();
+    await page.locator("#leave").click();
     await page.waitForTimeout(500);
     assert.equal(await page.locator("#where").textContent(), "/");
     assert.deepEqual(walls.refused, [`a page on ${other}`]);
+    assert.deepEqual(walls.escaped, []);
     await context.close();
   });
+
+  for (const [link, hops] of [["#away", "one redirect"], ["#hop-away", "two redirects"]] as const) {
+    test(`a same-origin link that reaches another origin through ${hops} is recorded as escaped`, async () => {
+      const { context, page, walls } = await desktop();
+      await page.locator(link).click();
+      await page.waitForURL(`${other}/**`);
+      assert.deepEqual(walls.escaped, [`a page on ${other}, reached through a redirect`]);
+      await context.close();
+    });
+  }
 
   test("a same-origin redirect is followed", async () => {
     const { context, page, walls } = await desktop();
     await page.locator("#hop").click();
     await page.locator("#where", { hasText: "/landed" }).waitFor();
     assert.deepEqual(walls.refused, []);
+    assert.deepEqual(walls.escaped, []);
     await context.close();
   });
 

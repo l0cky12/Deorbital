@@ -22,6 +22,10 @@ async function startReply(win: Window, world: World, botId: string): Promise<num
   return replies;
 }
 
+/** `work`, or `fallback` once `ms` has passed, so one slow probe cannot run past a deadline. */
+const within = <T>(ms: number, work: Promise<T>, fallback: T): Promise<T> =>
+  Promise.race([work.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), Math.max(0, ms)))]);
+
 /**
  * While a reply is held mid-stream, `click` opens `place`. Within 5 s it must show beside the chat: in an allowed new tab,
  * or in a visible frame with content and a visible Back to chat. After the person comes back, the reply is whole and shown once.
@@ -29,24 +33,28 @@ async function startReply(win: Window, world: World, botId: string): Promise<num
 async function opensBesideReply(win: Window, world: World, place: string, path: RegExp, click: () => Promise<void>): Promise<void> {
   const { page } = win;
   const back = page.getByRole("button", { name: /back to chat/i });
-  const shown = async (): Promise<"tab" | "in page" | undefined> => {
-    if (win.opened.some((p) => !p.isClosed() && path.test(p.url()))) return "tab";
+  const inPage = async (left: number): Promise<boolean> => {
     for (const frame of page.frames()) {
       if (frame === page.mainFrame() || !path.test(frame.url())) continue;
-      const box = await (await frame.frameElement().catch(() => null))?.boundingBox();
-      const text = await frame.locator("body").innerText().catch(() => "");
-      if (box && box.width > 100 && box.height > 100 && text.trim() !== "" && (await back.isVisible())) return "in page";
+      const element = await within(left, frame.frameElement(), null);
+      const box = element && (await within(left, element.isVisible(), false)) ? await within(left, element.boundingBox(), null) : null;
+      const text = await within(left, frame.evaluate(() => document.body?.innerText ?? ""), "");
+      if (box && box.width > 100 && box.height > 100 && text.trim() !== "" && (await back.isVisible())) return true;
     }
-    return undefined;
+    return false;
   };
   const repliesBefore = await startReply(win, world, await world.bot(`${place} reader`));
   await click();
   const toast = page.locator("#toast");
   let said = "nothing";
-  let how: Awaited<ReturnType<typeof shown>>;
-  for (let i = 0; i < 50 && !(how = await shown()); i++) {
-    if (await toast.isVisible()) said = await toast.innerText();
-    await page.waitForTimeout(100);
+  let how: "tab" | "in page" | undefined;
+  for (const deadline = Date.now() + 5000; !how && Date.now() < deadline; ) {
+    if (win.opened.some((p) => !p.isClosed() && path.test(p.url()))) how = "tab";
+    else if (await inPage(deadline - Date.now())) how = "in page";
+    else {
+      if (await toast.isVisible()) said = await within(deadline - Date.now(), toast.innerText(), said);
+      await page.waitForTimeout(100);
+    }
   }
   assert.ok(how, `${place} did not open. The page said: "${said}". The window refused: ${win.refused.join(", ") || "nothing"}`);
   for (const p of win.opened) await p.close();

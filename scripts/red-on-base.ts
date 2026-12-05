@@ -1,7 +1,7 @@
 // Proves a PR's tests test its change: when the PR changes src/, at least one test file it adds or changes must fail
 // against the base branch's code. The base's files are copied to a temp folder, the PR's test/ is laid on top, and the
 // changed test files run there. Only a test case that ran and failed counts: a file that does not load, a timeout, a failed
-// hook or a todo test proves nothing about the change. A body line "No red test: <reason>" opts out.
+// hook, a todo or a skipped test proves nothing about the change. A body line "No red test: <reason>" opts out.
 // CI: node scripts/red-on-base.ts --base <sha> (PR_BODY in the environment). Locally, name test files to run only those:
 // node scripts/red-on-base.ts --base origin/main test/journeys/connect.test.ts
 import { execFileSync, spawnSync } from "node:child_process";
@@ -20,29 +20,34 @@ export function changedTests(nameStatus: string): string[] {
 }
 
 /** The parts of a node:test `test:fail` event that say what failed. */
-export type Failure = {
+type Failure = {
+  name?: string;
   details?: { type?: string; error?: { failureType?: string; cause?: unknown } };
   todo?: string | boolean;
+  skip?: string | boolean;
 };
+
+const MISSING_MODULE = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND"]);
 
 /**
  * True when a test case ran and its own code failed: its cause is the error it threw. Not a suite, a file that did not load
- * (its cause is the string "test failed"), a timeout, a hook, a todo, or an import the base lacks.
+ * (its cause is the string "test failed"), a timeout, a hook, a todo, a skipped test, or a module the base lacks.
  */
-export function isRealFailure(f: Failure): boolean {
+function isRealFailure(f: Failure): boolean {
   const error = f.details?.error;
   return (
     f.details?.type === "test" &&
     !f.todo &&
+    !f.skip &&
     error?.failureType === "testCodeFailure" &&
     typeof error.cause === "object" &&
     error.cause !== null &&
-    (error.cause as { code?: unknown }).code !== "ERR_MODULE_NOT_FOUND"
+    !MISSING_MODULE.has(String((error.cause as { code?: unknown }).code))
   );
 }
 
-/** A node:test reporter: one JSON line per real failure. runOnBase passes this file to --test-reporter. */
-export default async function* realFailures(source: AsyncIterable<{ type: string; data: Failure & { name?: string } }>) {
+/** A node:test reporter: one JSON line per real failure. runOnBase passes this file to --test-reporter; test/red-on-base.test.ts runs it on real files. */
+export default async function* realFailures(source: AsyncIterable<{ type: string; data: Failure }>) {
   for await (const event of source) {
     if (event.type === "test:fail" && isRealFailure(event.data)) yield JSON.stringify({ name: event.data.name }) + "\n";
   }
@@ -95,7 +100,13 @@ function runOnBase(base: string, files: string[]): boolean {
     console.log(`Running against ${base}: ${files.join(", ")}`);
     const failures = join(dir, ".real-failures.jsonl");
     const reporters = ["--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${import.meta.filename}`, `--test-reporter-destination=${failures}`];
-    spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--test", ...reporters, ...files], { cwd: dir, stdio: "inherit", timeout: 15 * 60 * 1000, killSignal: "SIGKILL" });
+    spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--test", ...reporters, ...files], {
+      cwd: dir,
+      stdio: "inherit",
+      timeout: 15 * 60 * 1000,
+      killSignal: "SIGKILL",
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined }, // inside a test run, node --test would report to the parent, not to these reporters
+    });
     return existsSync(failures) && readFileSync(failures, "utf8").trim() !== "";
   } finally {
     rmSync(dir, { recursive: true, force: true });

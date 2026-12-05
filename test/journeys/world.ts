@@ -38,12 +38,14 @@ export type Window = {
   kind: WindowKind;
   page: Page;
   context: BrowserContext;
-  /** New windows the page opened and the window allowed. Always empty in the desktop window, which allows none. */
+  /** New tabs the journey's pages opened and the window allowed. Always empty in the desktop window, which allows none. */
   opened: Page[];
   /** What the desktop window refused. Always empty in a browser window. */
   refused: string[];
   /** Addresses the desktop window handed to the person's own browser. Always empty in a browser window. */
   openedOutside: string[];
+  /** Pages a redirect reached that the desktop window would have refused. Always empty in a browser window. */
+  escaped: string[];
   /** Uncaught errors the page threw. */
   errors: string[];
   /** A page in the person's own browser, outside the window, as when the desktop window hands them a sign-in. Its video is kept too. */
@@ -188,9 +190,9 @@ async function openWindow(world: World, kind: WindowKind, name: string): Promise
   const page = await context.newPage();
   const kept: Array<{ page: Page; suffix: string }> = [{ page, suffix: "" }];
   const opened: Page[] = [];
-  const walls: Walls = kind === "desktop" ? await putUpDesktopWalls(context, page, world.base) : { refused: [], openedOutside: [] };
+  const walls: Walls = kind === "desktop" ? await putUpDesktopWalls(context, page, world.base) : { refused: [], openedOutside: [], escaped: [] };
   if (kind === "browser") {
-    page.on("popup", (p) => {
+    context.on("page", (p) => {
       opened.push(p);
       kept.push({ page: p, suffix: `-tab-${opened.length}` });
     });
@@ -229,6 +231,7 @@ export function journey(world: World, name: string, walk: (win: Window, world: W
       try {
         await walk(win, world);
         assert.deepEqual(win.errors, [], "the page threw");
+        assert.deepEqual(win.escaped, [], "a redirect reached a page the desktop window would have refused");
       } finally {
         world.provider.release();
         await close();

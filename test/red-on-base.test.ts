@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { changedTests, checkRedOnBase, isRealFailure, noRedTestReason, type Failure, type RedCheck } from "../scripts/red-on-base.ts";
+import { changedTests, checkRedOnBase, noRedTestReason, type RedCheck } from "../scripts/red-on-base.ts";
 
 const pr = (over: Partial<RedCheck>): RedCheck => ({
   changed: ["src/web/chat.html", "test/journeys/chat-mid-reply.test.ts"],
@@ -62,17 +66,33 @@ test("changedTests keeps added, changed and renamed test files, and drops delete
   assert.deepEqual(changedTests(nameStatus), ["test/journeys/connect.test.ts", "test/chat.test.ts", "test/new.test.ts"]);
 });
 
-// Shapes node:test gives a `test:fail` event for each kind of failure, as printed by a probe reporter on Node 24.
-const fail = (type: string, failureType: string, cause?: unknown, todo?: string): Failure => ({ details: { type, error: { failureType, cause } }, todo });
 
-test("only a test case that ran and failed counts as red on the base", () => {
-  assert.equal(isRealFailure(fail("test", "testCodeFailure", { code: "ERR_ASSERTION" })), true, "an assertion");
-  assert.equal(isRealFailure(fail("test", "testCodeFailure", {})), true, "a thrown error, or a locator that never found its element");
-  assert.equal(isRealFailure(fail("test", "testCodeFailure", "test failed")), false, "a file that did not load");
-  assert.equal(isRealFailure(fail("test", "testCodeFailure", { code: "ERR_MODULE_NOT_FOUND" })), false, "an import the base lacks");
-  assert.equal(isRealFailure(fail("test", "testTimeoutFailure", undefined)), false, "a timeout");
-  assert.equal(isRealFailure(fail("test", "cancelledByParent", undefined)), false, "a test a failed hook never ran");
-  assert.equal(isRealFailure(fail("suite", "hookFailed", {})), false, "a failed hook");
-  assert.equal(isRealFailure(fail("suite", "subtestsFailed", undefined)), false, "a suite whose test failed");
-  assert.equal(isRealFailure(fail("test", "testCodeFailure", { code: "ERR_ASSERTION" }, "known bug")), false, "a todo");
+const CASES: Record<string, string> = {
+  "assertion.test.mjs": `import { test } from "node:test"; import assert from "node:assert"; test("assertion", () => assert.equal(1, 2));`,
+  "throws.test.mjs": `import { test } from "node:test"; test("throws", () => { throw new TypeError("boom"); });`,
+  "load.test.mjs": `import "./missing.mjs";`,
+  "require.test.cjs": `const { test } = require("node:test"); test("require", () => require("./missing.cjs"));`,
+  "import.test.mjs": `import { test } from "node:test"; test("import", async () => { await import("./missing.mjs"); });`,
+  "timeout.test.mjs": `import { test } from "node:test"; test("timeout", { timeout: 20 }, () => new Promise((r) => setTimeout(r, 1000)));`,
+  "hook.test.mjs": `import { describe, before, test } from "node:test"; describe("hooked", () => { before(() => { throw new Error("hook"); }); test("never runs", () => {}); });`,
+  "todo.test.mjs": `import { test } from "node:test"; import assert from "node:assert"; test("todo", { todo: "known" }, () => assert.equal(1, 2));`,
+  "skip.test.mjs": `import { test } from "node:test"; import assert from "node:assert"; test("skip", (t) => { t.skip("later"); assert.equal(1, 2); });`,
+};
+
+test("the reporter counts only a test case that ran and failed: not a load error, missing module, timeout, hook, todo or skip", () => {
+  const dir = mkdtempSync(join(tmpdir(), "deorbital-red-reporter-"));
+  try {
+    for (const [file, code] of Object.entries(CASES)) writeFileSync(join(dir, file), code);
+    const out = join(dir, "failures.jsonl");
+    const reporter = join(import.meta.dirname, "../scripts/red-on-base.ts");
+    try {
+      execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--test", `--test-reporter=${reporter}`, `--test-reporter-destination=${out}`, ...Object.keys(CASES)], { cwd: dir, stdio: "ignore", env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+    } catch {
+      // Some cases fail on purpose, so the run exits non-zero.
+    }
+    const names = readFileSync(out, "utf8").trim().split("\n").filter(Boolean).map((line) => (JSON.parse(line) as { name: string }).name);
+    assert.deepEqual(names.sort(), ["assertion", "throws"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
