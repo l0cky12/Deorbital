@@ -251,6 +251,26 @@ test("after a restart partway through, the row shows as stopped, a half-unpacked
   assert.equal(github.sent[pin.url], pin.bytes - row.got, "only the bytes the record did not have came again");
 });
 
+test("saveProgress on quit records every byte on disk, so the next start keeps exactly what the row showed", async () => {
+  const { store, root, pin, deps, model } = setup({ plan: (url) => (url.includes("model") ? { slow: 40 } : {}) });
+  store.download("tiny");
+  for (let i = 0; i < 300 && !(store.list()[0]!.step === "model" && store.list()[0]!.got > 2048); i++) await new Promise((r) => setTimeout(r, 10));
+  // Under the half-second save, the record lags what came. saveProgress and the copy run in one go, as a quit does before exit.
+  const showed = store.list()[0]!.got;
+  store.saveProgress();
+  const after = join(tmp, "after-quit");
+  cpSync(root, after, { recursive: true });
+  store.cancel("tiny");
+  assert.ok(showed > 0 && showed < pin.bytes, `showed ${showed} bytes`);
+
+  const github = fakeGitHub({ [pin.url]: model.bytes });
+  const again = createSpeechStore({ ...deps, root: after, fetch: github.fetch });
+  assert.equal(again.list()[0]!.got, showed, "the next start keeps what the row showed");
+  again.download("tiny");
+  assert.equal((await settled(again)).state, "ready");
+  assert.equal(github.sent[pin.url], pin.bytes - showed);
+});
+
 test("a partial file from the one-connection downloads of 0.2.0 resumes from its end", async () => {
   const { store, root, github, pin, model } = setup();
   mkdirSync(join(root, "tmp"), { recursive: true });
