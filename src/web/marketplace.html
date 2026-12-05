@@ -1,0 +1,1033 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marketplace · Deorbital</title>
+<link rel="stylesheet" href="/app.css">
+<script>
+// Before the first paint: the theme picked in Settings > Appearance, or the device's. It follows a change made in another tab.
+(() => {
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const apply = () => {
+    let picked = null;
+    try { picked = localStorage.getItem("deorbital.theme"); } catch {}
+    document.documentElement.dataset.theme = picked === "light" || picked === "dark" ? picked : dark.matches ? "dark" : "light";
+  };
+  apply();
+  dark.addEventListener("change", apply);
+  addEventListener("storage", (e) => { if (e.key === "deorbital.theme") apply(); });
+  window.applyTheme = apply;
+})();
+</script>
+<style>
+  /* 1. Structure. One centred column: a bar with the way back, then the list or one item's page. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
+  [hidden] { display: none !important; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sr { position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px calc(16px + var(--window-controls, 0px)) 8px 16px; border-bottom: 1px solid transparent; }
+  .top[data-scrolled] { border-bottom-color: var(--line); }
+  .back { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px 0 8px; }
+  main { width: 100%; max-width: 60rem; margin-inline: auto; padding: 8px 32px 64px; }
+  .intro { margin: 4px 0 0; max-width: 65ch; }
+
+  .find-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 12px; margin-top: 24px; }
+  .find { position: relative; flex: 1 1 16rem; min-width: 0; }
+  .find > .i { position: absolute; top: 12px; left: 12px; pointer-events: none; }
+  #q { display: block; width: 100%; height: 40px; padding: 0 44px 0 36px; }
+  #q::-webkit-search-cancel-button { appearance: none; display: none; }
+  #q-clear { position: absolute; top: 4px; right: 4px; width: 32px; min-height: 32px; }
+  #add-custom { display: inline-flex; align-items: center; gap: 8px; }
+
+  .tabs, .chips { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+  .tab, .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 12px; }
+  .tab .n { font-variant-numeric: tabular-nums; }
+  #status:empty { display: none; }
+  #status { margin: 16px 0 0; }
+
+  .sec { margin-top: 32px; }
+  .sec + .sec { padding-top: 24px; border-top: 1px solid var(--line); margin-top: 24px; }
+  .sec-head { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 8px; }
+  .sec-head h2 { margin: 0; }
+  .more { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+  .items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; margin: 0; padding: 0; list-style: none; }
+  .item { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .item-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px; }
+  .item-text { min-width: 0; display: flex; flex-direction: column; }
+  .item-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .item-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item-act { flex: none; display: flex; align-items: center; padding-right: 8px; }
+  .item-act > button { display: inline-flex; align-items: center; gap: 4px; }
+  .none { margin: 0; padding: 8px; }
+
+  /* A tile stands in for an app's logo: its short mark on one of the bot colours. A skill gets its icon on the tint. */
+  .tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; }
+  .tile.lg { width: 56px; height: 56px; }
+  .tile > img { width: 100%; height: 100%; object-fit: cover; }
+  /* An app's own logo sits on a white tile in either theme, as the brands draw them, with a hairline so it holds its edge on a light page. */
+  .tile.logo { padding: 8px; }
+  .tile.logo > img { object-fit: contain; }
+  .tile .i { width: 20px; height: 20px; }
+  .tile.lg .i { width: 28px; height: 28px; }
+
+  /* One item's page. */
+  .d-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .d-head { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 16px; }
+  .d-title { flex: 1 1 14rem; min-width: 0; display: flex; align-items: center; gap: 16px; }
+  .d-title > div { min-width: 0; }
+  .d-title h1 { overflow-wrap: anywhere; }
+  .d-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .d-actions > :is(button, a) { display: inline-flex; align-items: center; gap: 8px; }
+  .d-desc { margin: 16px 0 0; max-width: 65ch; }
+  .card-label { margin: 24px 0 8px; }
+  .card { margin: 0; padding: 0; list-style: none; }
+  .card > * + * { border-top: 1px solid var(--line); }
+  .inc { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+  .inc > div { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .caps > li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; }
+  .caps .i { margin-top: 4px; }
+  .info { display: grid; grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr); gap: 4px 16px; margin: 0; padding: 12px 16px; }
+  .info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .info dd a { display: inline-flex; align-items: center; gap: 4px; }
+  .client { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .client p { margin: 0; max-width: 65ch; }
+  .client .pf-field { margin-top: 8px; }
+  .client-title { margin: 0; }
+  .copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .copy-row code { min-width: 0; overflow-wrap: anywhere; }
+  #d-title:focus { outline: none; } /* focus lands here when the page changes, for screen readers; it is not a control */
+  .d-status:empty { display: none; }
+  .d-status { margin: 16px 0 0; }
+
+  /* Add custom: a dialog over the list. The head and the buttons stay put, and only the fields scroll when the window is short. */
+  #custom { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px - 2 * var(--window-controls-h, 0px)); padding: 0; }
+  #custom[open] { display: flex; flex-direction: column; }
+  .pf { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .pf-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); }
+  .pf-head h2 { margin: 0; }
+  .pf-fields { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 20px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
+  .pf-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pf-field > input { width: 100%; }
+  .pf-field > p, .pf-fields > .status { margin: 0; overflow-wrap: anywhere; }
+  .pf-fields > .status:empty { display: none; }
+  .pf-type { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; }
+  .pf-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
+
+
+  /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (addresses, server names) is mono. */
+  h1 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+  .sec-head h2, .item-name, .pf-head h2, .client-title { font-size: 16px; line-height: 24px; font-weight: 600; }
+  .pf-head h2 { font-size: 18px; }
+  .card-label, .sec-head .count, .item-line, .soon, .state, .status, .help, .field-error, .info, .back, .more, .tab, .chip, .none, .tagline, .copy-row, .pf-type { font-size: 13px; line-height: 20px; }
+  .card-label, .tab[aria-pressed="true"], .chip[aria-pressed="true"], .tile { font-weight: 600; }
+  .tile { font-size: 16px; letter-spacing: -0.02em; }
+  .tile.lg { font-size: 18px; }
+  .tagline { font-size: 16px; line-height: 24px; }
+  code { font-family: var(--mono); font-size: 13px; }
+  .tab .n, .sec-head .count { font-variant-numeric: tabular-nums; }
+
+  /* 3. Colour. The page is the bench (bg); cards are surface. The accent is for the one primary action and focus.
+     Muted text sits on bg or surface only; a line under a name on a hover fill uses the mix the chat page's previews use. */
+  .top { background: var(--bg); }
+  .intro, .sec-head .count, .tagline, .help, .none, .info dt, .card-label, .pf-type { color: var(--muted); }
+  .item-line { color: color-mix(in srgb, var(--muted) 85%, var(--text)); }
+  .card { background: var(--surface); border: 1px solid var(--line); }
+  .inc .i, .caps .i { color: var(--muted); }
+  .state.ok, .status.ok { color: var(--ok-text); }
+  .state.error { color: var(--error-text); }
+  .status.error, .field-error { color: var(--error-text); }
+  .status.error { background: var(--error-bg); }
+  .soon { color: var(--muted); }
+  [aria-invalid="true"] { border-color: var(--error-text); }
+  #q, .pf-type { background: var(--surface); }
+  .pf-type { border: 1px solid var(--line); }
+  #custom { background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  #custom::backdrop { background: var(--scrim); }
+  .tile { background: var(--tint); color: var(--text); }
+  .tile.c-red { background: var(--bot-1); } .tile.c-orange { background: var(--bot-2); } .tile.c-yellow { background: var(--bot-3); }
+  .tile.c-green { background: var(--bot-4); } .tile.c-teal { background: var(--bot-5); } .tile.c-blue { background: var(--bot-6); }
+  .tile.c-violet { background: var(--bot-7); } .tile.c-pink { background: var(--bot-8); } .tile.c-grey { background: var(--bot-mark-grey); }
+  .tile.c-ink { background: var(--text); color: var(--bg); }
+  .tile.logo { background: var(--bot-mark-white); box-shadow: inset 0 0 0 1px var(--line); }
+  .tile:is(.c-red, .c-orange, .c-green, .c-teal, .c-blue, .c-violet, .c-pink, .c-grey) { color: var(--bot-mark-white); }
+  .tile.c-yellow { color: var(--bot-eye); }
+  a { color: var(--accent); }
+  .info a, .help a { color: var(--text); }
+  .primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+
+  /* 4. Details. Radius 8 for controls and tiles, 12 for cards, rows, the search field and the dialog, 999 for pills.
+     Flat with 1px lines; only the dialog floats. Every pressable thing has hover, active and focus states. */
+  input { min-height: 36px; padding: 5px 12px; }
+  input::placeholder { color: var(--muted); opacity: 1; }
+  input:hover:not(:disabled, :focus) { border-color: var(--muted); }
+  #q, .card, #custom, .item, .item-open { border-radius: 12px; }
+  .tile, .pf-type { border-radius: 8px; }
+  .tile.lg { border-radius: 12px; }
+  button { min-height: 32px; padding: 3px 12px; }
+  button:active:not(:disabled) { background: var(--bg); }
+  .primary:hover:not(:disabled), a.primary:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)); border-color: transparent; }
+  .primary:active:not(:disabled), a.primary:active { background: color-mix(in srgb, var(--accent) 72%, var(--text)); }
+  .primary:disabled { background: var(--tint); color: var(--muted); opacity: 1; }
+  a.button { display: inline-flex; align-items: center; min-height: 32px; padding: 3px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); text-decoration: none; }
+  a.button:hover { border-color: var(--accent); }
+  a.button.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  .back, .icon-btn, .more, .tab, .chip, .item-open { border: 0; background: transparent; color: var(--text); text-decoration: none; cursor: pointer; }
+  .back, .icon-btn, .more { border-radius: 8px; }
+  .tab, .chip { border-radius: 999px; }
+  .chip { box-shadow: inset 0 0 0 1px var(--line); }
+  :is(.back, .icon-btn, .more, .tab, .chip):hover:not(:disabled) { background: var(--hover); }
+  :is(.back, .icon-btn, .more, .tab, .chip):active:not(:disabled) { background: var(--tint); }
+  .tab[aria-pressed="true"], .chip[aria-pressed="true"] { background: var(--tint); box-shadow: none; }
+  .icon-btn { display: inline-grid; place-items: center; flex: none; width: 40px; min-height: 40px; padding: 0; }
+  .item:has(.item-open:hover) { background: var(--hover); }
+  .item:has(.item-open:active) { background: var(--tint); }
+  .item-open:focus-visible { outline-offset: -2px; }
+  .state { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; }
+  .soon { display: inline-block; padding: 0 8px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); }
+  .status.error { padding: 4px 8px; border-radius: 8px; }
+  ::selection { background: var(--accent-soft); color: var(--text); }
+  main, .pf-fields { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  /* Under 720px: one column, and every target at least 44px tall. Last, so it wins over the sizes above. */
+  @media (max-width: 719.98px) {
+    main { padding: 4px 16px 48px; }
+    .top { padding: 8px calc(8px + var(--window-controls, 0px)) 8px 8px; }
+    .items { grid-template-columns: minmax(0, 1fr); }
+    .back, .tab, .chip, .more { min-height: 44px; }
+    .icon-btn { width: 44px; min-height: 44px; }
+    #q { height: 44px; }
+    #q-clear { top: 6px; }
+    .find > .i { top: 14px; }
+    button, input, a.button { min-height: 44px; }
+    .info { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .info dd + dt { margin-top: 12px; }
+    .pf-head { padding-left: 16px; }
+    .pf-fields { gap: 16px; padding: 16px; }
+    .pf-actions { padding: 12px 16px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .item, .tab, .chip { transition: background-color .15s ease-out; }
+    #home:not([hidden]), #detail:not([hidden]) { animation: arrive .2s cubic-bezier(.16, 1, .3, 1); }
+    @keyframes arrive { from { opacity: 0; translate: 0 4px; } }
+  }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+</svg>
+
+<div class="top" id="top">
+  <a class="back" href="/"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>Back to chat</a>
+</div>
+
+<main>
+  <div id="home">
+    <h1 id="title" tabindex="-1">Marketplace</h1>
+    <p class="intro">Apps your bots can use, skills that teach them a task, and bots to start from. Connect an app once and its tools are there for your bots' next run.</p>
+    <div class="find-row">
+      <div class="find" role="search">
+        <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="q" type="search" maxlength="100" placeholder="Search apps, skills and bots" aria-label="Search apps, skills and bots" autocomplete="off" spellcheck="false">
+        <button id="q-clear" class="icon-btn" type="button" aria-label="Clear the search" title="Clear the search" hidden><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+      <button id="add-custom" type="button" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add custom</button>
+    </div>
+    <div class="tabs" id="tabs" role="group" aria-label="Show">
+      <button class="tab" type="button" data-tab="all" aria-pressed="true">All</button>
+      <button class="tab" type="button" data-tab="apps" aria-pressed="false">Apps</button>
+      <button class="tab" type="button" data-tab="skills" aria-pressed="false">Skills</button>
+      <button class="tab" type="button" data-tab="bots" aria-pressed="false">Bots</button>
+    </div>
+    <div class="chips" id="chips" role="group" aria-label="Category" hidden></div>
+    <p id="status" class="status" role="status"></p>
+    <div id="sections" aria-live="polite"></div>
+  </div>
+  <div id="detail" hidden></div>
+</main>
+
+<dialog id="custom" aria-labelledby="custom-title">
+  <form id="custom-form" class="pf" novalidate>
+    <div class="pf-head">
+      <h2 id="custom-title">Add a custom connector</h2>
+      <button id="custom-close" class="icon-btn" type="button" aria-label="Close" title="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="pf-fields">
+      <div class="pf-field">
+        <label for="c-name">Name</label>
+        <input id="c-name" maxlength="24" placeholder="my-server" autocomplete="off" spellcheck="false" aria-describedby="c-name-help c-name-error" required>
+        <p id="c-name-help" class="help">Lower-case letters, digits and dashes, up to 24. Your bots see its tools as mcp_<span id="c-name-echo">name</span>_…</p>
+        <p id="c-name-error" class="field-error" hidden></p>
+      </div>
+      <div class="pf-field">
+        <span id="c-type-label" class="help">Type</span>
+        <span class="pf-type" aria-labelledby="c-type-label"><svg class="i" aria-hidden="true"><use href="#i-plug"/></svg>Remote server over HTTPS</span>
+        <p class="help">A server you start with a command goes in <code>mcp.json</code> instead.</p>
+      </div>
+      <div class="pf-field">
+        <label for="c-url">Server URL</label>
+        <input id="c-url" type="url" inputmode="url" placeholder="https://example.com/mcp" autocomplete="off" spellcheck="false" aria-describedby="c-url-error" required>
+        <p id="c-url-error" class="field-error" hidden></p>
+      </div>
+      <div class="pf-field">
+        <label for="c-client">Client ID <span class="help">(optional)</span></label>
+        <input id="c-client" maxlength="256" autocomplete="off" spellcheck="false" aria-describedby="c-client-help">
+        <p id="c-client-help" class="help">Only for a server that cannot register Deorbital by itself. Leave it empty to let Deorbital register.</p>
+      </div>
+      <div class="pf-field">
+        <label for="c-secret">Client secret <span class="help">(optional)</span></label>
+        <input id="c-secret" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="c-secret-help">
+        <p id="c-secret-help" class="help">Only with a client ID, when the server gave you a secret for it. Kept encrypted and never shown again.</p>
+      </div>
+      <p id="custom-status" class="status" role="status"></p>
+    </div>
+    <div class="pf-actions">
+      <button id="custom-cancel" type="button">Cancel</button>
+      <button id="custom-add" class="primary" type="submit" disabled>Add connector</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+// marketplace model: start
+const CATEGORIES = [
+  { id: "productivity", name: "Productivity" },
+  { id: "communication", name: "Communication" },
+  { id: "design", name: "Design & media" },
+  { id: "developer", name: "Developer tools" },
+  { id: "data", name: "Data & analytics" },
+  { id: "sales", name: "Sales & marketing" },
+];
+const CATEGORY_NAME = Object.fromEntries(CATEGORIES.map((c) => [c.id, c.name]));
+
+/**
+ * The apps the Marketplace lists. One with `server` connects: it is a remote MCP server that Connect saves and signs in to.
+ * One without is a placeholder that says Soon. `mark` and `color` draw its tile in place of a logo.
+ */
+const CATALOG = [
+  {
+    id: "google-calendar", name: "Google Calendar", mark: "31", color: "blue", category: "productivity",
+    tagline: "Search events and schedule meetings",
+    description: "Lets your bots read your calendars, find a free time and book, move or answer meetings for you. Each call a bot makes to it waits for your approval, unless you set a rule that allows it.",
+    developer: "Google", website: "https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server", availability: "Public",
+    capabilities: ["List your calendars and events", "Search events by text or time", "Suggest free times for a meeting", "Create, update, answer or delete events"],
+    server: { name: "google-calendar", url: "https://calendarmcp.googleapis.com/mcp/v1" },
+    // Google lists the tools to anyone and asks for a sign-in only when one is called, so connected means signed in.
+    signInRequired: true,
+    // Google never registers Deorbital: its sign-in always needs the owner's own client, so the page asks for it up front.
+    needsClient: true,
+    clientHelp: "Google signs you in through an OAuth client in your own Google Cloud project. Turn on the Google Calendar API there, create a client of type Web application, add the redirect address below to its authorized redirect URIs, then paste its client ID and client secret here.",
+  },
+  { id: "google-drive", name: "Google Drive", mark: "Dr", color: "yellow", category: "productivity", tagline: "Find and read files in your Drive", developer: "Google", website: "https://drive.google.com" },
+  { id: "google-docs", name: "Google Docs", mark: "Dc", color: "blue", category: "productivity", tagline: "Read and draft documents", developer: "Google", website: "https://docs.google.com" },
+  { id: "google-sheets", name: "Google Sheets", mark: "Sh", color: "green", category: "productivity", tagline: "Read and update spreadsheets", developer: "Google", website: "https://sheets.google.com" },
+  { id: "notion", name: "Notion", mark: "N", color: "ink", category: "productivity", tagline: "Notes, docs and databases", developer: "Notion", website: "https://www.notion.com" },
+  { id: "gmail", name: "Gmail", mark: "M", color: "red", category: "communication", tagline: "Search mail and draft replies", developer: "Google", website: "https://mail.google.com" },
+  { id: "outlook", name: "Outlook", mark: "O", color: "blue", category: "communication", tagline: "Mail and calendar from Microsoft", developer: "Microsoft", website: "https://outlook.com" },
+  { id: "slack", name: "Slack", mark: "S", color: "violet", category: "communication", tagline: "Channels and direct messages", developer: "Slack", website: "https://slack.com" },
+  { id: "figma", name: "Figma", mark: "F", color: "orange", category: "design", tagline: "Designs and prototypes", developer: "Figma", website: "https://www.figma.com" },
+  { id: "canva", name: "Canva", mark: "C", color: "teal", category: "design", tagline: "Designs, assets and exports", developer: "Canva", website: "https://www.canva.com" },
+  { id: "cloudflare", name: "Cloudflare", mark: "Cf", color: "orange", category: "developer", tagline: "Workers, DNS and logs", developer: "Cloudflare", website: "https://www.cloudflare.com" },
+  { id: "supabase", name: "Supabase", mark: "Sb", color: "green", category: "developer", tagline: "Postgres, auth and storage", developer: "Supabase", website: "https://supabase.com" },
+  { id: "vercel", name: "Vercel", mark: "V", color: "ink", category: "developer", tagline: "Deployments and their logs", developer: "Vercel", website: "https://vercel.com" },
+  { id: "datadog", name: "Datadog", mark: "Dd", color: "violet", category: "developer", tagline: "Metrics, traces and monitors", developer: "Datadog", website: "https://www.datadoghq.com" },
+  { id: "google-analytics", name: "Google Analytics", mark: "GA", color: "orange", category: "data", tagline: "Traffic and conversion reports", developer: "Google", website: "https://analytics.google.com" },
+  { id: "posthog", name: "PostHog", mark: "PH", color: "yellow", category: "data", tagline: "Product analytics and events", developer: "PostHog", website: "https://posthog.com" },
+  { id: "hubspot", name: "HubSpot", mark: "H", color: "orange", category: "sales", tagline: "Contacts, deals and pipelines", developer: "HubSpot", website: "https://www.hubspot.com" },
+  { id: "mailchimp", name: "Mailchimp", mark: "Mc", color: "yellow", category: "sales", tagline: "Audiences and campaigns", developer: "Intuit Mailchimp", website: "https://mailchimp.com" },
+];
+
+/** The MCP server name rule, the same as the server's (src/mcp/mcp.ts). */
+const SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
+
+/** Two addresses name the same server when they parse to the same URL. One that does not parse matches nothing. */
+function sameUrl(a, b) {
+  try { return new URL(a).href === new URL(b).href; } catch { return false; }
+}
+
+/**
+ * Where an app stands, from the owner's saved servers: "soon" (nothing to connect yet), "connect" (not saved), "connected",
+ * "sign-in" (saved, waiting for a sign-in) or "failed" (saved, but the server could not be reached). `server` is the saved one.
+ * An app with `signInRequired` is connected only once a sign-in is stored, whatever the server says before that.
+ */
+function appState(app, servers) {
+  if (!app.server) return { kind: "soon", server: null };
+  const server = servers.find((s) => sameUrl(s.url, app.server.url)) || null;
+  if (!server) return { kind: "connect", server: null };
+  if (server.state === "connected") return { kind: app.signInRequired && !server.signedIn ? "sign-in" : "connected", server };
+  return { kind: server.state === "needs-sign-in" ? "sign-in" : "failed", server };
+}
+
+/** A saved server that no listed app stands for: the owner's own connector, shown as an app of its own. */
+function customApps(servers, catalog = CATALOG) {
+  return servers
+    .filter((s) => !catalog.some((a) => a.server && sameUrl(a.server.url, s.url)))
+    .map((s) => ({ id: "custom-" + s.id, custom: true, name: s.name, mark: s.name.slice(0, 1).toUpperCase() + s.name.slice(1, 2), color: "grey", category: "custom",
+      tagline: s.url, developer: "You", availability: "Private", server: { name: s.name, url: s.url } }));
+}
+
+/**
+ * Up to `limit` apps to suggest: ones that connect today before placeholders, and within each, apps in a category the owner
+ * already uses before the rest. Saved apps are left out. Ties keep the catalog's order.
+ */
+function recommend(apps, servers, limit = 4) {
+  const used = new Set(apps.filter((a) => !["soon", "connect"].includes(appState(a, servers).kind)).map((a) => a.category));
+  return apps
+    .map((a, i) => ({ a, i, kind: appState(a, servers).kind }))
+    .filter((x) => x.kind === "soon" || x.kind === "connect")
+    .map((x) => ({ ...x, score: (x.kind === "connect" ? 2 : 0) + (used.has(x.a.category) ? 1 : 0) }))
+    .sort((x, y) => y.score - x.score || x.i - y.i)
+    .slice(0, limit)
+    .map((x) => x.a);
+}
+
+const wordsOf = (text) => String(text).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").split(/\s+/).filter(Boolean);
+
+/**
+ * The items every word of `query` is found in: in the name, the line under it, the category, the developer or the kind.
+ * Items whose name starts with the query come first; otherwise the order stays. An empty query matches everything.
+ */
+function search(items, query) {
+  const words = wordsOf(query);
+  if (words.length === 0) return items;
+  const hay = (it) => wordsOf([it.name, it.line, it.categoryName, it.developer, it.kindName].filter(Boolean).join(" ")).join(" ");
+  const first = words.join(" ");
+  return items
+    .map((it, i) => ({ it, i, h: hay(it), n: wordsOf(it.name).join(" ") }))
+    .filter((x) => words.every((w) => x.h.includes(w)))
+    .sort((x, y) => Number(y.n.startsWith(first)) - Number(x.n.startsWith(first)) || x.i - y.i)
+    .map((x) => x.it);
+}
+
+/** What an address after `#` opens: the list, or one app, skill or bot. Anything else is the list. */
+function route(hash) {
+  const m = /^#\/(apps|skills|bots)\/([^/?#]{1,200})$/.exec(hash || "");
+  if (!m) return { view: "home" };
+  let id;
+  try { id = decodeURIComponent(m[2]); } catch { return { view: "home" }; }
+  return { view: m[1].slice(0, -1), id };
+}
+// marketplace model: end
+
+const state = { tab: "all", category: null, query: "", servers: [], skills: [], bots: [], loaded: false, failed: [], serversServed: true,
+  busy: new Set(), clientNeeded: new Set(), notes: new Map(), homeScroll: 0, cameFromHome: false };
+const CONNECT_TIMEOUT_MS = 45000;
+
+async function api(path, init) {
+  const res = await fetch(path, init);
+  if (res.status === 401) location.assign("/login"); // signed out, perhaps in another tab
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw Object.assign(new Error(body.error || res.statusText), { status: res.status, body });
+  }
+  return res;
+}
+const send = (method, path, body) =>
+  api(path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+/** Everything from the server goes in through textContent, never as HTML. */
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+}
+function icon(id) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("class", "i");
+  s.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "#" + id);
+  s.append(use);
+  return s;
+}
+function say(node, text, kind) {
+  node.textContent = text;
+  node.className = node.className.replace(/\s*\b(ok|error)\b/g, "") + (kind ? " " + kind : "");
+}
+const plural = (n, one, many) => n.toLocaleString() + " " + (n === 1 ? one : many);
+
+// ---------- what the page lists
+
+const allApps = () => [...CATALOG, ...customApps(state.servers)];
+const COLOR_OK = new Set(["red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "grey", "ink"]);
+
+function tile(item, large) {
+  const t = el("span", { className: "tile" + (large ? " lg" : "") });
+  t.setAttribute("aria-hidden", "true");
+  if (item.kind === "skill") return t.append(icon("i-spark")), t;
+  if (item.kind === "bot" && item.picture && item.picture.kind === "upload") return t.append(el("img", { src: item.picture.url, alt: "" })), t;
+  if (item.kind === "app" && !item.custom) {
+    // The brand's logo. Should the file not load, the tile falls back to the app's mark on its colour.
+    const img = el("img", { src: "/logos/" + item.id + ".svg", alt: "", decoding: "async" });
+    img.addEventListener("error", () => { t.className = "tile" + (large ? " lg" : "") + (COLOR_OK.has(item.color) ? " c-" + item.color : ""); t.replaceChildren(item.mark); }, { once: true });
+    t.classList.add("logo");
+    return t.append(img), t;
+  }
+  if (COLOR_OK.has(item.color)) t.classList.add("c-" + item.color);
+  if (item.kind === "bot" && !item.color) return t.append(icon("i-bot")), t;
+  t.textContent = item.mark || item.name.slice(0, 1).toUpperCase();
+  return t;
+}
+
+/** Every app, skill and bot as one kind of item, so one search box finds any of them. */
+function items(kind) {
+  const out = [];
+  if (kind === "all" || kind === "apps") {
+    for (const a of allApps()) out.push({ ...a, kind: "app", key: a.id, line: a.tagline, kindName: "app", categoryName: CATEGORY_NAME[a.category] || "Custom", href: "#/apps/" + encodeURIComponent(a.id) });
+  }
+  if (kind === "all" || kind === "skills") {
+    for (const s of state.skills) out.push({ kind: "skill", key: s.name, id: s.name, name: s.name, line: s.description, kindName: "skill private", developer: "You", href: "#/skills/" + encodeURIComponent(s.name) });
+  }
+  if (kind === "all" || kind === "bots") {
+    for (const b of state.bots) out.push({ kind: "bot", key: b.id, id: b.id, name: b.name, line: b.model, color: b.color, picture: b.picture, kindName: "bot private", developer: "You", href: "#/bots/" + encodeURIComponent(b.id) });
+  }
+  return out;
+}
+
+/** The right-hand side of a row: what can be done with the item from the list. */
+function rowAction(item) {
+  if (item.kind === "skill") return el("span", { className: "state" }, icon("i-check"), "On every bot");
+  if (item.kind === "bot") return el("a", { className: "button", href: "/?bot=" + encodeURIComponent(item.id), textContent: "Open chat" });
+  const s = appState(item, state.servers);
+  if (s.kind === "soon") return el("span", { className: "soon", title: "Not available yet", textContent: "Soon" });
+  if (s.kind === "connected") return el("span", { className: "state ok" }, icon("i-check"), "Connected");
+  if (s.kind === "failed") return el("span", { className: "state error", title: s.server.message || "" }, "Not connected");
+  const busy = state.busy.has(item.id);
+  const label = busy ? "Connecting…" : s.kind === "sign-in" ? "Sign in" : "Connect";
+  const b = el("button", { type: "button", disabled: busy }, s.kind === "connect" && !busy ? icon("i-plus") : null, label);
+  b.setAttribute("aria-label", label + " " + item.name);
+  b.addEventListener("click", () => connectApp(item));
+  return b;
+}
+
+function itemRow(item) {
+  const open = el("a", { className: "item-open", href: item.href },
+    tile(item),
+    el("span", { className: "item-text" },
+      el("span", { className: "item-name" }, el("span", { textContent: item.name })),
+      item.line ? el("span", { className: "item-line", textContent: item.line, title: item.line }) : null));
+  open.addEventListener("click", () => { state.homeScroll = scrollY; state.cameFromHome = true; });
+  return el("li", { className: "item" }, open, el("span", { className: "item-act" }, rowAction(item)));
+}
+
+function section(title, list, opts = {}) {
+  const id = "sec-" + title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const head = el("div", { className: "sec-head" }, el("h2", { id, textContent: title }),
+    opts.count !== undefined ? el("span", { className: "count", textContent: String(opts.count) }) : null);
+  if (opts.more) {
+    const more = el("button", { className: "more", type: "button" }, "See all", icon("i-right"));
+    more.setAttribute("aria-label", "See all " + title);
+    more.addEventListener("click", opts.more);
+    head.append(more);
+  }
+  const body = list.length
+    ? el("ul", { className: "items" }, ...list.map(itemRow))
+    : el("p", { className: "none", textContent: opts.empty || "Nothing here yet." });
+  if (list.length) body.setAttribute("aria-labelledby", id);
+  return el("section", { className: "sec" }, head, body);
+}
+
+function setTab(tab, category = null) {
+  state.tab = tab;
+  state.category = tab === "apps" ? category : null;
+  render();
+  scrollTo({ top: 0 });
+}
+
+function renderTabs() {
+  const counts = { all: null, apps: allApps().length, skills: state.skills.length, bots: state.bots.length };
+  for (const b of $("tabs").querySelectorAll(".tab")) {
+    b.setAttribute("aria-pressed", String(b.dataset.tab === state.tab));
+    const n = counts[b.dataset.tab];
+    b.replaceChildren(b.dataset.tab[0].toUpperCase() + b.dataset.tab.slice(1), n === null || !state.loaded ? "" : el("span", { className: "n", textContent: " " + n }));
+  }
+  $("chips").hidden = state.tab !== "apps" || state.query !== "";
+  if (!$("chips").hidden) {
+    const chip = (id, name) => {
+      const c = el("button", { className: "chip", type: "button", textContent: name });
+      c.setAttribute("aria-pressed", String(state.category === id));
+      c.addEventListener("click", () => { state.category = id; render(); });
+      return c;
+    };
+    $("chips").replaceChildren(chip(null, "All apps"), ...CATEGORIES.map((c) => chip(c.id, c.name)));
+  }
+}
+
+function render() {
+  renderTabs();
+  const out = [];
+  if (!state.loaded) {
+    out.push(el("p", { className: "none", textContent: "Loading…" }));
+    return $("sections").replaceChildren(...out);
+  }
+  if (state.query) {
+    const found = search(items(state.tab), state.query);
+    const groups = [["app", "Apps"], ["skill", "Skills"], ["bot", "Bots"]].map(([k, t]) => [t, found.filter((i) => i.kind === k)]).filter(([, l]) => l.length);
+    if (found.length === 0) out.push(el("p", { className: "none" }, "Nothing matches “", el("strong", { textContent: state.query }), "”. Try another word, or add your own server with Add custom."));
+    for (const [title, list] of groups) out.push(section(title, list, { count: list.length }));
+    return $("sections").replaceChildren(...out);
+  }
+  const apps = items("apps");
+  const mine = apps.filter((a) => !["soon", "connect"].includes(appState(a, state.servers).kind));
+  const notServed = state.serversServed ? null : "This Deorbital does not serve the MCP server list, so apps cannot be connected here.";
+  if (state.tab === "all" || state.tab === "apps") {
+    const cat = state.category;
+    if (!cat) {
+      out.push(section("Your apps", mine, { count: mine.length, empty: notServed || "No app connected yet. Connect one below, or add your own server with Add custom." }));
+      const recIds = new Set(recommend(allApps(), state.servers).map((a) => a.id));
+      out.push(section("Recommended for you", apps.filter((a) => recIds.has(a.id))));
+    }
+    for (const c of CATEGORIES.filter((c) => !cat || c.id === cat)) {
+      const list = apps.filter((a) => a.category === c.id);
+      const short = state.tab === "all" && list.length > 4;
+      out.push(section(c.name, short ? list.slice(0, 4) : list, { count: list.length, more: short ? () => setTab("apps", c.id) : undefined }));
+    }
+  }
+  if (state.tab === "all" || state.tab === "skills") {
+    const skills = items("skills");
+    const short = state.tab === "all" && skills.length > 4;
+    out.push(section(state.tab === "all" ? "Skills" : "Your skills", short ? skills.slice(0, 4) : skills, { count: skills.length, more: short ? () => setTab("skills") : undefined,
+      empty: state.failed.includes("skills") ? "Could not load your skills." : "No skills yet. A skill is a folder with a SKILL.md in the skills folder of your data directory." }));
+    if (state.tab === "skills") out.push(section("Public skills", [], { empty: "Skills shared by the community will be listed here." }));
+  }
+  if (state.tab === "all" || state.tab === "bots") {
+    const bots = items("bots");
+    const short = state.tab === "all" && bots.length > 4;
+    out.push(section(state.tab === "all" ? "Bots" : "Your bots", short ? bots.slice(0, 4) : bots, { count: bots.length, more: short ? () => setTab("bots") : undefined,
+      empty: state.failed.includes("bots") ? "Could not load your bots." : "No bots yet. Add one from the chat page." }));
+    if (state.tab === "bots") out.push(section("Bot templates", [], { empty: "Ready-made bots from the community will be listed here, to download and make your own." }));
+  }
+  $("sections").replaceChildren(...out);
+}
+
+// ---------- one item's page
+
+function infoList(pairs) {
+  const dl = el("dl", { className: "info" });
+  for (const [k, v] of pairs) if (v !== null && v !== undefined) dl.append(el("dt", { textContent: k }), el("dd", {}, v));
+  return dl;
+}
+const label = (text) => el("h2", { className: "card-label", textContent: text });
+function siteLink(url) {
+  let host = url;
+  try { host = new URL(url).host.replace(/^www\./, ""); } catch {}
+  return el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, host, icon("i-out"));
+}
+
+function detailBar() {
+  const back = el("button", { className: "back", type: "button" }, icon("i-left"), "Marketplace");
+  back.addEventListener("click", () => {
+    if (state.cameFromHome && history.length > 1) history.back();
+    else location.hash = "#/";
+  });
+  return el("div", { className: "d-bar" }, back);
+}
+
+function detailHead(item, actions, sub) {
+  return el("div", { className: "d-head" },
+    el("div", { className: "d-title" }, tile(item, true),
+      el("div", {}, el("h1", { id: "d-title", tabIndex: -1, textContent: item.name }), sub ? el("p", { className: "tagline", textContent: sub }) : null)),
+    el("div", { className: "d-actions" }, ...actions));
+}
+
+function appActions(app) {
+  const s = appState(app, state.servers);
+  const busy = state.busy.has(app.id);
+  if (s.kind === "soon") return [el("span", { className: "soon", textContent: "Soon" })];
+  const settings = el("a", { className: "button", href: "/settings#/settings/servers", textContent: "Manage in Settings" });
+  if (s.kind === "connected") return [el("span", { className: "state ok" }, icon("i-check"), "Connected"), settings];
+  // A server that could not be reached is fixed or removed in Settings: signing in to it would not help.
+  if (s.kind === "failed") return [el("span", { className: "state error" }, "Not connected"), settings];
+  const text = busy ? "Connecting…" : s.kind === "sign-in" ? "Sign in" : "Connect";
+  const b = el("button", { className: "primary", type: "button", id: "d-connect", disabled: busy, textContent: text });
+  b.addEventListener("click", () => connectApp(app, ...typedClient()));
+  return s.server ? [b, settings] : [b];
+}
+
+function renderApp(id) {
+  const app = allApps().find((a) => a.id === id);
+  if (!app) return renderMissing("app");
+  const item = { ...app, kind: "app" };
+  const s = appState(app, state.servers);
+  const parts = [detailBar(), detailHead(item, appActions(app), app.tagline)];
+  if (app.description) parts.push(el("p", { className: "d-desc", textContent: app.description }));
+  if (s.kind === "soon") parts.push(el("p", { className: "d-desc help", textContent: "This app cannot be connected yet. It is listed so you can see what is coming." }));
+  const note = state.notes.get(app.id);
+  const status = el("p", { className: "status d-status", role: "status", id: "d-status" });
+  if (note) say(status, note.text, note.tone);
+  parts.push(status);
+  if (!note && s.server && s.server.message && s.kind !== "connected") parts.push(el("p", { className: "d-desc help", textContent: "The server says: " + s.server.message }));
+  if (app.server && (s.kind === "sign-in" || (s.kind === "connect" && (app.needsClient || state.clientNeeded.has(app.id))))) parts.push(clientBox(app));
+  if (app.server) {
+    parts.push(label("Includes"), el("div", { className: "card" },
+      el("div", { className: "inc" }, icon("i-plug"), el("div", {}, el("code", { textContent: app.server.name }), el("span", { className: "help", textContent: "Connector · remote MCP server" + (s.kind === "connected" && s.server ? " · " + plural(s.server.tools, "tool", "tools") : "") })))));
+  }
+  if (app.capabilities) {
+    parts.push(label("What your bots can do with it"), el("ul", { className: "card caps" }, ...app.capabilities.map((c) => el("li", {}, icon("i-check"), el("span", { textContent: c })))));
+  }
+  parts.push(label("Information"), el("div", { className: "card" }, infoList([
+    ["Capabilities", app.server ? plural(app.capabilities ? app.capabilities.length : (s.server ? s.server.tools : 0), app.capabilities ? "capability" : "tool", app.capabilities ? "capabilities" : "tools") : "None yet"],
+    ["Developer", app.developer],
+    ["Category", CATEGORY_NAME[app.category] || "Custom"],
+    ["Website", app.website ? siteLink(app.website) : null],
+    ["Availability", app.availability || "Public"],
+    ["Server", app.server ? el("code", { textContent: app.server.url }) : null],
+  ])));
+  show("detail", parts);
+}
+
+/** What is typed in the client box, if it shows: the client id and its secret. */
+const typedClient = () => [$("d-client") ? $("d-client").value.trim() : "", $("d-secret") ? $("d-secret").value.trim() : ""];
+
+/**
+ * The client box: shown for an app known to need the owner's own client, and for any saved server still waiting for a
+ * sign-in, so a wrong id or secret can be typed again. Left empty, the kept client is used. The secret goes to Deorbital once
+ * and is never shown again.
+ */
+function clientBox(app) {
+  const redirect = location.origin + "/api/mcp/sign-in/callback";
+  const input = el("input", { id: "d-client", maxLength: 256, autocomplete: "off", spellcheck: false });
+  const secret = el("input", { id: "d-secret", type: "password", maxLength: 512, autocomplete: "off", spellcheck: false });
+  for (const box of [input, secret]) box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); connectApp(app, ...typedClient()); } });
+  const copy = el("button", { className: "icon-btn", type: "button", title: "Copy the redirect address" }, icon("i-copy"));
+  copy.setAttribute("aria-label", "Copy the redirect address");
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(redirect); say($("d-status"), "Copied the redirect address.", "ok"); }
+    catch { say($("d-status"), "Could not copy. Select the address and copy it yourself.", "error"); }
+  });
+  return el("div", { className: "client" },
+    el("h2", { className: "client-title", textContent: "Your sign-in app" }),
+    el("p", { className: "help", textContent: app.clientHelp || "This server cannot register Deorbital by itself. Get a client ID from its own sign-in settings, with the redirect address below, and paste it here." }),
+    el("div", { className: "copy-row" }, el("span", { className: "help", textContent: "Redirect address" }), el("code", { textContent: redirect }), copy),
+    el("div", { className: "pf-field" }, el("label", { htmlFor: "d-client", textContent: "Client ID" }), input),
+    el("div", { className: "pf-field" }, el("label", { htmlFor: "d-secret" }, "Client secret ", el("span", { className: "help", textContent: "(if the server gave one)" })), secret,
+      el("p", { className: "help", textContent: "Kept encrypted on this computer and sent only to the server's own sign-in. It is never shown again." })));
+}
+
+function renderSkill(name) {
+  const skill = state.skills.find((s) => s.name === name);
+  if (!skill) return renderMissing("skill");
+  const item = { kind: "skill", name: skill.name };
+  show("detail", [detailBar(), detailHead(item, [el("span", { className: "state" }, icon("i-check"), "On every bot")], null),
+    el("p", { className: "d-desc", textContent: skill.description }),
+    label("Information"), el("div", { className: "card" }, infoList([
+      ["Kind", "Skill"],
+      ["Made by", "You, on this computer"],
+      ["Used by", "Every bot. A bot reads it when a task calls for it."],
+      ["Availability", "Private"],
+      ["File", el("code", { textContent: "skills/" + skill.name + "/SKILL.md" })],
+    ]))]);
+}
+
+function renderBot(id) {
+  const bot = state.bots.find((b) => b.id === id);
+  if (!bot) return renderMissing("bot");
+  const open = el("a", { className: "button primary", href: "/?bot=" + encodeURIComponent(bot.id), textContent: "Open chat" });
+  show("detail", [detailBar(), detailHead({ ...bot, kind: "bot" }, [open], null),
+    label("Information"), el("div", { className: "card" }, infoList([
+      ["Kind", "Bot"],
+      ["Model", el("code", { textContent: bot.model })],
+      ["Made by", "You"],
+      ["Availability", "Private"],
+    ]))]);
+}
+
+function renderMissing(kind) {
+  const back = el("a", { className: "button", href: "#/", textContent: "See everything in the Marketplace" });
+  show("detail", [detailBar(), el("h1", { id: "d-title", tabIndex: -1, textContent: "Not found" }),
+    el("p", { className: "d-desc", textContent: state.loaded ? "There is no such " + kind + " here. It may have been removed." : "Loading…" }), el("p", {}, back)]);
+}
+
+function show(which, parts) {
+  if (which === "detail") $("detail").replaceChildren(...parts);
+  $("home").hidden = which !== "home";
+  $("detail").hidden = which !== "detail";
+  document.title = (which === "detail" && $("d-title") ? $("d-title").textContent + " · " : "") + "Marketplace · Deorbital";
+}
+
+/** Draws whatever the address names. Focus and scroll move only when the view changes, so a refresh does not jump. */
+function view(moved = false) {
+  const r = route(location.hash);
+  if (r.view === "home") {
+    render();
+    show("home");
+    if (moved) { scrollTo({ top: state.homeScroll }); state.cameFromHome = false; }
+    return;
+  }
+  if (r.view === "app") renderApp(r.id);
+  else if (r.view === "skill") renderSkill(r.id);
+  else renderBot(r.id);
+  if (moved) { scrollTo({ top: 0 }); $("d-title") && $("d-title").focus({ preventScroll: true }); }
+}
+
+// ---------- connecting
+
+const sameApp = (id) => route(location.hash).view === "app" && route(location.hash).id === id;
+function note(app, text, tone) {
+  state.notes.set(app.id, { text, tone });
+  if (sameApp(app.id)) renderApp(app.id);
+  else say($("status"), app.name + ": " + text, tone);
+}
+
+/** Starts the sign-in for a saved server. Comes back with where to send the browser, or why it cannot start, within the timeout. */
+async function startSignIn(url, clientId, clientSecret = "") {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), CONNECT_TIMEOUT_MS);
+  try {
+    const res = await fetch("/api/mcp/sign-in", { method: "POST", signal: abort.signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ serverUrl: url, returnTo: "marketplace", ...(clientId ? { clientId } : {}), ...(clientSecret ? { clientSecret } : {}) }) });
+    if (res.status === 401) location.assign("/login");
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && typeof body.authorizationUrl === "string") return { go: body.authorizationUrl };
+    return { failed: body.error || "the sign-in could not start (HTTP " + res.status + ")", clientIdNeeded: body.code === "client-id-needed" };
+  } catch (err) {
+    return { failed: abort.signal.aborted ? "the server did not answer in time. Try again." : "could not reach Deorbital (" + err.message + ")" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Connect: save the app's server if it is not saved, then sign in to it. The browser goes to the server's sign-in page and
+ * comes back here. A server that needs no sign-in is connected at once.
+ */
+async function connectApp(app, clientId = "", clientSecret = "") {
+  if (!app.server || state.busy.has(app.id) || appState(app, state.servers).kind === "failed") return;
+  if (!state.serversServed) return note(app, "This Deorbital does not serve the MCP server list, so apps cannot be connected here.", "error");
+  state.busy.add(app.id);
+  state.notes.delete(app.id);
+  if (sameApp(app.id)) renderApp(app.id); else render();
+  let leaving = false;
+  try {
+    let server = appState(app, state.servers).server;
+    if (!server) {
+      server = await (await send("POST", "/api/mcp-servers", { name: app.server.name, url: app.server.url })).json();
+      state.servers = [...state.servers.filter((s) => s.id !== server.id), server];
+    }
+    if (appState(app, [server]).kind === "connected") return note(app, "Connected. Its tools are ready for your bots' next run.", "ok");
+    if (clientSecret && !clientId) return note(app, "A client secret needs the client ID it belongs to. Enter both.", "error");
+    const started = await startSignIn(server.url, clientId, clientSecret);
+    if (started.go) {
+      leaving = true;
+      return location.assign(started.go);
+    }
+    if (started.clientIdNeeded && !clientId) {
+      // Not a failure: this server needs one more thing from the owner, and its page asks for it.
+      state.clientNeeded.add(app.id);
+      state.notes.set(app.id, { text: "One more step: " + app.name + " needs a client ID before you can sign in.", tone: "" });
+      if (sameApp(app.id)) return;
+      location.hash = "#/apps/" + encodeURIComponent(app.id);
+      return;
+    }
+    if (started.clientIdNeeded) state.clientNeeded.add(app.id);
+    note(app, "Sign-in did not start: " + started.failed, "error");
+  } catch (err) {
+    note(app, err.status === 409 ? "You already have a server with this name at another address. Rename or delete it in Settings, then try again." : "Could not connect: " + err.message, "error");
+  } finally {
+    if (!leaving) {
+      state.busy.delete(app.id);
+      if (sameApp(app.id)) renderApp(app.id); else render();
+    }
+  }
+}
+
+/** After a sign-in, the server sent the browser back here; ask once how it went, and say so on the app it was for. */
+async function showSignInResult() {
+  let result = null;
+  try { ({ result } = await (await api("/api/mcp/sign-in/result")).json()); } catch { return; }
+  if (!result) return;
+  const app = result.serverUrl ? allApps().find((a) => a.server && sameUrl(a.server.url, result.serverUrl)) : null;
+  const text = result.ok ? "Signed in. Its tools are ready for your bots' next run." : "Sign-in did not finish: " + result.message;
+  if (app) {
+    state.notes.set(app.id, { text, tone: result.ok ? "ok" : "error" });
+    if (!result.ok) state.clientNeeded.add(app.id);
+    if (route(location.hash).view === "home") say($("status"), app.name + ": " + text, result.ok ? "ok" : "error");
+  } else {
+    say($("status"), result.ok ? result.message : text, result.ok ? "ok" : "error");
+  }
+}
+
+// ---------- loading
+
+async function load() {
+  const [servers, skills, bots] = await Promise.allSettled([
+    api("/api/mcp-servers").then((r) => r.json()),
+    api("/api/skills").then((r) => r.json()),
+    api("/api/bots").then((r) => r.json()),
+  ]);
+  state.failed = [];
+  state.serversServed = !(servers.status === "rejected" && servers.reason.status === 404);
+  if (servers.status === "fulfilled" && Array.isArray(servers.value)) state.servers = servers.value;
+  else if (state.serversServed) state.failed.push("servers");
+  if (skills.status === "fulfilled" && Array.isArray(skills.value)) state.skills = skills.value;
+  else state.failed.push("skills");
+  if (bots.status === "fulfilled" && Array.isArray(bots.value)) state.bots = bots.value;
+  else state.failed.push("bots");
+  state.loaded = true;
+  if (state.failed.includes("servers")) say($("status"), "Could not load your connected apps: " + servers.reason.message, "error");
+}
+
+// ---------- the controls
+
+let typing;
+$("q").addEventListener("input", () => {
+  clearTimeout(typing);
+  $("q-clear").hidden = $("q").value === "";
+  typing = setTimeout(() => {
+    state.query = $("q").value.trim();
+    if (route(location.hash).view !== "home") history.pushState(null, "", "#/");
+    view();
+  }, 80);
+});
+$("q").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("q").value) { e.preventDefault(); clearSearch(); }
+});
+function clearSearch() {
+  clearTimeout(typing);
+  $("q").value = "";
+  $("q-clear").hidden = true;
+  state.query = "";
+  render();
+  $("q").focus();
+}
+$("q-clear").addEventListener("click", clearSearch);
+$("tabs").addEventListener("click", (e) => {
+  const b = e.target.closest(".tab");
+  if (b) setTab(b.dataset.tab);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, dialog") || !$("detail").hidden) return;
+  e.preventDefault();
+  $("q").focus();
+});
+addEventListener("scroll", () => { $("top").toggleAttribute("data-scrolled", scrollY > 0); }, { passive: true });
+addEventListener("hashchange", () => view(true));
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !state.loaded || state.busy.size > 0 || $("custom").open) return;
+  if (document.activeElement && document.activeElement.matches("#d-client")) return; // do not wipe a client id being typed
+  await load();
+  view();
+});
+
+// ---------- Add custom
+
+const customFields = () => ({ name: $("c-name").value.trim(), url: $("c-url").value.trim(), clientId: $("c-client").value.trim(), clientSecret: $("c-secret").value.trim() });
+function fieldError(input, errorId, text) {
+  input.setAttribute("aria-invalid", String(Boolean(text)));
+  $(errorId).textContent = text || "";
+  $(errorId).hidden = !text;
+}
+function checkName() {
+  const { name } = customFields();
+  const ok = name === "" || SERVER_NAME.test(name);
+  $("c-name-echo").textContent = name && ok ? name : "name";
+  fieldError($("c-name"), "c-name-error", ok ? "" : "Use only lower-case letters, digits and dashes, starting with a letter or digit.");
+  return ok && name !== "";
+}
+function checkUrl(strict) {
+  const { url } = customFields();
+  let text = "";
+  if (url && strict) {
+    try {
+      const u = new URL(url);
+      if (u.protocol !== "https:" && u.protocol !== "http:") text = "The address must start with https://";
+      else if (u.username || u.password) text = "Leave the username and password out of the address.";
+    } catch { text = "Enter a complete address, such as https://example.com/mcp"; }
+  }
+  fieldError($("c-url"), "c-url-error", text);
+  return url !== "" && text === "";
+}
+function syncCustom() {
+  const { name, url } = customFields();
+  $("custom-add").disabled = name === "" || url === "";
+}
+$("c-name").addEventListener("input", () => { checkName(); syncCustom(); });
+$("c-url").addEventListener("input", () => { if ($("c-url").getAttribute("aria-invalid") === "true") checkUrl(true); syncCustom(); });
+$("c-url").addEventListener("blur", () => checkUrl(true));
+$("add-custom").addEventListener("click", () => {
+  if (!state.serversServed) return say($("status"), "This Deorbital does not serve the MCP server list, so custom connectors cannot be added here.", "error");
+  $("custom").showModal();
+  $("c-name").focus();
+});
+/** Closing by any route empties the form. It runs at once on Cancel, and again when the dialog says it closed (Escape). */
+function closeCustom() {
+  $("custom").close();
+  resetCustom();
+}
+$("custom").addEventListener("close", resetCustom);
+function resetCustom() {
+  $("custom-form").reset();
+  for (const [input, id] of [[$("c-name"), "c-name-error"], [$("c-url"), "c-url-error"]]) fieldError(input, id, "");
+  $("c-name-echo").textContent = "name";
+  say($("custom-status"), "");
+  syncCustom();
+}
+$("custom-close").addEventListener("click", closeCustom);
+$("custom-cancel").addEventListener("click", closeCustom);
+$("custom").addEventListener("click", (e) => { if (e.target === $("custom")) closeCustom(); }); // a click on the dim backdrop
+$("custom-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const nameOk = checkName();
+  const urlOk = checkUrl(true);
+  if (!nameOk || !urlOk) return (nameOk ? $("c-url") : $("c-name")).focus();
+  const { name, url, clientId, clientSecret } = customFields();
+  if (clientSecret && !clientId) {
+    say($("custom-status"), "A client secret needs the client ID it belongs to. Enter both, or leave the secret empty.", "error");
+    return $("c-client").focus();
+  }
+  $("custom-add").disabled = true;
+  say($("custom-status"), "Adding and connecting…");
+  let saved;
+  try {
+    saved = await (await send("POST", "/api/mcp-servers", { name, url })).json();
+  } catch (err) {
+    say($("custom-status"), err.message, "error");
+    if (/name/.test(err.message)) $("c-name").focus();
+    else if (/address/.test(err.message)) $("c-url").focus();
+    return syncCustom();
+  }
+  state.servers = [...state.servers.filter((s) => s.id !== saved.id), saved];
+  const app = customApps([saved])[0];
+  if (saved.state === "needs-sign-in") {
+    say($("custom-status"), "Added. Starting the sign-in…");
+    const started = await startSignIn(saved.url, clientId, clientSecret);
+    if (started.go) return location.assign(started.go);
+    if (started.clientIdNeeded) state.clientNeeded.add(app.id);
+    state.notes.set(app.id, started.clientIdNeeded && !clientId
+      ? { text: "Added. One more step: this server needs a client ID before you can sign in.", tone: "" }
+      : { text: "Added, but the sign-in did not start: " + started.failed, tone: "error" });
+  } else if (saved.state === "connected") {
+    state.notes.set(app.id, { text: "Added and connected. Its tools are ready for your bots' next run.", tone: "ok" });
+  } else {
+    state.notes.set(app.id, { text: "Added, but it is not connected: " + (saved.message || "the server did not answer"), tone: "error" });
+  }
+  closeCustom();
+  location.hash = "#/apps/" + encodeURIComponent(app.id);
+});
+
+// ---------- start
+
+(async () => {
+  view();
+  await load();
+  await showSignInResult();
+  view(true);
+})();
+</script>
+</body>
+</html>

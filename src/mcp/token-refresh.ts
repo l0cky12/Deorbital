@@ -27,8 +27,8 @@ export const LOST_MESSAGE = "the sign-in to this server expired or was revoked. 
 
 export type TokenRefreshOptions = {
   tokens: Pick<McpTokens, "useRefreshToken" | "replace" | "remove" | "has">;
-  /** The client id kept for the owner's server (`findMcpClient`), and the authorization server it was made with. */
-  findClient: (owner: OwnerId, resource: string) => { issuer: string; clientId: string } | undefined;
+  /** The client kept for the owner's server (`findMcpClient`): its id, its secret if it has one, and the authorization server it was made with. */
+  findClient: (owner: OwnerId, resource: string) => { issuer: string; clientId: string; clientSecret?: string } | undefined;
   allowPrivateNetworks?: boolean;
   timeoutMs?: number;
   /** For tests: stands in for the network edge. */
@@ -69,6 +69,7 @@ export function createTokenRefresh(opts: TokenRefreshOptions) {
     try {
       got = await tokens.useRefreshToken(owner, serverUrl, (refreshToken) => {
         const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: client.clientId, resource: serverUrl });
+        if (client.clientSecret) body.set("client_secret", client.clientSecret);
         return send(endpoint, {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },

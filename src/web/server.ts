@@ -21,6 +21,7 @@ import type { McpSignInApi } from "./mcp-sign-in.ts";
 import type { ListRequest, ModelsApi } from "./models.ts";
 import type { PictureAiApi } from "./picture-ai.ts";
 import type { SchedulesApi } from "./schedules.ts";
+import type { Skills } from "../skills/skills.ts";
 import { toPictureView, type SettingsApi } from "./settings.ts";
 import type { TriggersApi } from "./triggers.ts";
 import type { UpdatesApi } from "./updates.ts";
@@ -47,6 +48,8 @@ export type WebDeps = {
   /** Signing in to remote MCP servers. Without it the sign-in routes are not served. */
   mcpSignIn?: McpSignInApi;
   schedules: SchedulesApi;
+  /** The shared skills folder, listed read-only for the Marketplace. Without it GET /api/skills is not served. */
+  skills?: Pick<Skills, "list">;
   approvals: ApprovalsApi;
   transfer?: Pick<Transfer, "export" | "import">;
   memories: MemoriesApi;
@@ -289,6 +292,9 @@ export function createWebServer(deps: WebDeps): Server {
       const q = url.searchParams.get("q") ?? "";
       if (q.length > 200) throw new HttpError(400, "search for at most 200 characters");
       json(res, 200, search.search(owner, q));
+    } else if (at("GET", "/api/skills")) {
+      if (!deps.skills) throw new HttpError(404, "not found");
+      json(res, 200, deps.skills.list());
     } else if (at("GET", "/api/attachment-limits")) {
       json(res, 200, chat.limits);
     } else if (at("GET", "/api/providers")) {
@@ -318,8 +324,9 @@ export function createWebServer(deps: WebDeps): Server {
     } else if (at("POST", "/api/mcp/sign-in")) {
       json(res, 200, await mcpSignInApi().start(owner, auth.sessionKey(req)!, req.headers.host, await readJson(req)));
     } else if (at("GET", "/api/mcp/sign-in/callback")) {
-      await mcpSignInApi().callback(owner, auth.sessionKey(req)!, url.searchParams);
-      res.writeHead(303, { Location: "/settings#/settings/servers", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }).end();
+      const session = auth.sessionKey(req)!;
+      await mcpSignInApi().callback(owner, session, url.searchParams);
+      res.writeHead(303, { Location: mcpSignInApi().returnPath(session), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }).end();
     } else if (at("GET", "/api/mcp/sign-in/result")) {
       json(res, 200, { result: mcpSignInApi().result(auth.sessionKey(req)!) });
     } else if ((m = at("DELETE", `/api/providers/${ID}`))) {

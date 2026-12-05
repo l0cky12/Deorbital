@@ -18,6 +18,9 @@ export type McpSignInDeps = {
 /** How a sign-in ended, in one plain sentence, and the server it was for when that is known. Never holds a token. */
 export type CallbackResult = { ok: boolean; message: string; serverUrl: string | null };
 
+/** Where the browser goes after a sign-in: back to the page that started it. Only these two, so a request cannot pick any address. */
+export const RETURN_PATHS = { settings: "/settings#/settings/servers", marketplace: "/marketplace" } as const;
+
 /** The last few sessions' results wait at most this long for Settings to read them. */
 const RESULT_TTL_MS = 10 * 60_000;
 const MAX_RESULTS = 50;
@@ -27,6 +30,7 @@ export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInD
   // The callback sends the browser back to Settings, which reads how the sign-in ended from here, once. The words stay out of
   // the address, so a link cannot make Settings show a message of someone else's choosing.
   const results = new Map<string, CallbackResult & { at: number }>();
+  const returns = new Map<string, { path: string; at: number }>();
   const keep = (session: string, result: CallbackResult): CallbackResult => {
     results.delete(session);
     results.set(session, { ...result, at: now() });
@@ -35,16 +39,23 @@ export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInD
   };
 
   return {
-    /** Body `{ serverUrl, clientId?, scopes? }`. Returns the address to send the owner's browser to. */
+    /** Body `{ serverUrl, clientId?, clientSecret?, scopes?, returnTo? }`. Returns the address to send the owner's browser to. The secret is never sent back. */
     async start(owner: OwnerId, session: string, host: string | undefined, body: unknown): Promise<{ authorizationUrl: string; clientIdSource: string }> {
       if (!isRecord(body) || typeof body.serverUrl !== "string") throw new HttpError(400, "send a serverUrl");
       if (body.clientId !== undefined && typeof body.clientId !== "string") throw new HttpError(400, "clientId must be text");
+      if (body.clientSecret !== undefined && typeof body.clientSecret !== "string") throw new HttpError(400, "clientSecret must be text");
       if (body.scopes !== undefined && !(Array.isArray(body.scopes) && body.scopes.every((s) => typeof s === "string"))) throw new HttpError(400, "scopes must be a list of text");
+      if (body.returnTo !== undefined && (typeof body.returnTo !== "string" || !Object.hasOwn(RETURN_PATHS, body.returnTo))) throw new HttpError(400, "returnTo must be settings or marketplace");
       const origin = publicUrl ?? (host ? `http://${host}` : undefined);
       if (!origin) throw new HttpError(400, "the request has no host, so the callback address cannot be worked out");
       const redirectUri = new URL(CALLBACK_PATH, origin).href;
+      returns.delete(session);
+      if (body.returnTo === "marketplace") {
+        returns.set(session, { path: RETURN_PATHS.marketplace, at: now() });
+        for (const [old, r] of returns) if (returns.size > MAX_RESULTS || r.at + RESULT_TTL_MS <= now()) returns.delete(old);
+      }
       try {
-        return await signIn.start(owner, session, { serverUrl: body.serverUrl, redirectUri, clientId: body.clientId as string | undefined, scopes: body.scopes as string[] | undefined });
+        return await signIn.start(owner, session, { serverUrl: body.serverUrl, redirectUri, clientId: body.clientId as string | undefined, clientSecret: body.clientSecret as string | undefined, scopes: body.scopes as string[] | undefined });
       } catch (err) {
         if (err instanceof ClientIdNeeded) throw new HttpError(400, err.message, { code: "client-id-needed" });
         if (err instanceof DiscoveryError || err instanceof SignInError) throw new HttpError(400, err.message);
@@ -64,6 +75,13 @@ export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInD
       }
       await onSignedIn?.(owner, serverUrl);
       return keep(session, { ok: true, message: `Signed in to ${serverUrl}.`, serverUrl });
+    },
+
+    /** The page this session's last sign-in started from, to send the browser back to. Reading it clears it. */
+    returnPath(session: string): string {
+      const r = returns.get(session);
+      returns.delete(session);
+      return r && r.at + RESULT_TTL_MS > now() ? r.path : RETURN_PATHS.settings;
     },
 
     /** How this session's last sign-in ended, or null. Reading it clears it, so a reload does not say it again. */
