@@ -90,17 +90,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .icon-btn.bot-more { position: absolute; top: calc(50% - 16px); right: 4px; width: 32px; min-height: 32px; }
   #bots .none { margin: 16px 0 0; padding: 0 8px; }
   #bots > .quiet-link { margin-top: 16px; }
-  /* Replies being written in any chat, above the bots. It scrolls on its own past a few rows, so the bots stay in reach. */
-  #running { flex: none; max-height: 30%; overflow-y: auto; margin: 0 -8px; padding: 3px 8px 8px; border-bottom: 1px solid var(--line); }
-  #running .group-label { margin: 4px 0 4px; }
-  .run-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .run-row { display: flex; align-items: center; gap: 4px; }
-  .run-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding: 4px 8px; border-radius: 12px; text-align: left; font: inherit; }
-  .run-open:hover { background: var(--hover-bg); }
-  .run-open:active { background: var(--tint-bg); }
-  .run-bot { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-  .run-open .preview { max-width: 100%; }
-  .run-stop .i, .reply-stop .i { fill: currentColor; }
+  .reply-stop .i { fill: currentColor; }
   .reply-stop { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; min-height: 28px; padding: 0 8px; }
   /* The footer: the name opens Settings, and the Marketplace opens from the store beside it. */
   .side-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 0 0; border-top: 1px solid transparent; }
@@ -135,7 +125,6 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     html[data-side-collapsed] .side-top { flex-direction: column; align-items: center; gap: 4px; padding: 0 0 4px; }
     html[data-side-collapsed] #side-toggle { margin-right: 0; }
     html[data-side-collapsed] #bots { scrollbar-width: none; }
-    html[data-side-collapsed] #running { display: none; }
     html[data-side-collapsed] .bot-row .bot-open { justify-content: center; gap: 0; padding: 4px 0; }
     html[data-side-collapsed] .sk-bot { justify-content: center; padding: 0; }
     html[data-side-collapsed] :is(.bot-text, .marks, .bot-more, .sk-lines, .brand-name, .brand-link .go) { display: none; }
@@ -388,7 +377,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   /* A control that is disabled for a moment while something loads does not flash. It dims only if the wait is real. */
   #app :is(button, input, textarea):disabled { transition: opacity .15s .4s, background-color .15s .4s, color .15s .4s; }
 
-  .icon-btn, .menu > button, .menu > a, .note.go, .seg button, .quiet-link, .bot-open, .run-open {
+  .icon-btn, .menu > button, .menu > a, .note.go, .seg button, .quiet-link, .bot-open {
     border: 0; border-radius: 8px; background: transparent; color: inherit; text-decoration: none; cursor: pointer;
   }
   :is(.icon-btn, .menu > button, .menu > a, .note.go, .seg button, .quiet-link):hover:not(:disabled) { background: var(--hover); }
@@ -431,7 +420,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     .marks { min-width: 0; margin-right: 0; }
   }
   .round { border-radius: 999px; }
-  #bots, #running, #log, #approvals, #results, #activity-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  #bots, #log, #approvals, #results, #activity-list, .pop { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 
   #thread.scrolled .bar { border-bottom-color: var(--line); }
   .msg.user .body, .msg.error .body { border-radius: 14px; }
@@ -440,7 +429,10 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .msg .body pre, .msg .body .table { border-radius: 8px; }
   .msg.found .body { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
   .msg.user.found .body { border-radius: 14px; }
-  .msg.pending .body::after { content: "…"; color: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
+  /* A reply with no words yet: the bot's face bobs beside "Thinking…" until the first words replace both. */
+  .thinking { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+  .thinking .avatar { width: 28px; height: 28px; animation: bob 1s ease-in-out infinite; }
+  @keyframes bob { 50% { translate: 0 -6px; } }
   .tools { opacity: 0; pointer-events: none; }
   .msg:focus-within .tools, .msg.tapped .tools { opacity: 1; pointer-events: auto; }
   @media (hover: hover) { .msg:hover .tools { opacity: 1; pointer-events: auto; } }
@@ -534,7 +526,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     #palette-hint span + span { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .sk, .msg.pending .body::after { animation: none; }
+    .sk, .thinking .avatar { animation: none; }
     #sidebar, .brand-link .go { transition: none; }
   }
   /* Label and help text, and the select with its chevron: shared by the bot panel's pages and the new-bot dialog. */
@@ -829,7 +821,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     .bot-row .bot-open { padding-right: 56px; }
     .menu > button, .menu > a { min-height: 44px; }
     #bots > .quiet-link { min-height: 44px; }
-    .run-open, .reply-stop { min-height: 44px; }
+    .reply-stop { min-height: 44px; }
     #bot-form :is(input, select, button), #panel-form :is(input:not([type="checkbox"]), select, button) { min-height: 44px; }
     .swatch .chip { min-width: 44px; height: 44px; }
     .pv .swatches { --chip: 44px; }
@@ -890,10 +882,6 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
       <button id="open-search" class="icon-btn round" type="button" aria-label="Search every chat" title="Search every chat (Ctrl+K)" disabled><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></button>
       <button id="new" class="icon-btn round" type="button" aria-label="Add a bot" title="Add a bot" aria-haspopup="dialog" disabled><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
     </div>
-    <section id="running" aria-labelledby="running-title" hidden>
-      <h2 id="running-title" class="group-label">Running now <span id="running-count"></span></h2>
-      <ul id="running-list" class="run-list"></ul>
-    </section>
     <nav id="bots" aria-label="Bots">
       <div class="sk-bots" aria-hidden="true">
         <div class="sk-bot"><span class="sk sk-av"></span><span class="sk-lines"><span class="sk"></span><span class="sk"></span></span></div>
@@ -4990,7 +4978,6 @@ function onReply(event) {
 }
 
 function repliesChanged() {
-  renderRunning();
   renderBots();
   syncTurnTools();
 }
@@ -5006,6 +4993,7 @@ function placeReply(r) {
   r.row?.remove();
   if (r.replaces !== undefined) $("log").querySelector('.msg[data-id="' + r.replaces + '"]')?.remove(); // the stored reply stays until the new one replaces it
   const row = addMessage("assistant", r.text, r.text ? "live" : "live pending");
+  if (!r.text) row.body.append(el("span", { className: "thinking" }, avatar(r.botId), "Thinking…"));
   const stop = el("button", { type: "button", className: "quiet-link reply-stop" }, icon("stop"), "Stop");
   stop.setAttribute("aria-label", "Stop this reply");
   stop.addEventListener("click", () => stopReply(r, stop));
@@ -5045,22 +5033,6 @@ async function stopReply(r, button) {
     button.disabled = false;
     toast("Could not stop the reply: " + err.message);
   }
-}
-
-/** The sidebar's list of replies being written in every bot's chats. A row opens the chat; its button stops the reply. */
-function renderRunning() {
-  const replies = [...live.values()];
-  $("running").hidden = replies.length === 0;
-  $("running-count").textContent = String(replies.length);
-  $("running-list").replaceChildren(...replies.map((r) => {
-    const open = el("button", { type: "button", className: "run-open" },
-      el("span", { className: "run-bot", textContent: botName(r.botId) }),
-      el("span", { className: "preview", textContent: r.question }));
-    open.addEventListener("click", () => openChat(r.botId, r.conversationId, r.turn));
-    const stop = iconButton("stop", "Stop the reply to: " + r.question, "run-stop");
-    stop.addEventListener("click", () => stopReply(r, stop));
-    return el("li", { className: "run-row" }, open, stop);
-  }));
 }
 
 /**

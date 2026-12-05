@@ -15,7 +15,7 @@ import { browserMissing, launchChromium } from "./browser.ts";
 
 // Several messages in one chat at once (#422). The stand-in model answers "Answer to <message>: done." and holds each answer
 // until the test lets that message go, so "three replies running" is a state the test sits in, not a race. These bots have
-// tools, and an OpenRouter run with tools is not streamed, so a running reply shows as "…" until it ends.
+// tools, and an OpenRouter run with tools is not streamed, so a running reply shows the bot's face and "Thinking…" until it ends.
 
 describe("several replies at once in the chat page", { skip: browserMissing(), timeout: 180_000 }, () => {
   let tmp = "";
@@ -124,21 +124,21 @@ describe("several replies at once in the chat page", { skip: browserMissing(), t
       ["user", "two"], ["bot", "(writing)"],
       ["user", "three"], ["bot", "(writing)"],
     ]);
-    assert.equal(await page.locator("#running").isVisible(), true);
-    assert.deepEqual(await page.locator("#running-list .run-open .preview").allTextContents(), ["one", "two", "three"]);
+    assert.deepEqual(await page.locator(".msg.live .thinking").allInnerTexts(), ["Thinking…", "Thinking…", "Thinking…"]);
+    assert.equal(await page.locator(".msg.live .thinking svg.avatar").count(), 3, "each waiting reply shows the bot's face");
+    assert.equal(await page.locator("#running").count(), 0, "there is no Running now list");
     assert.equal(await page.locator(".bot-row", { hasText: "Chief" }).locator(".preview").textContent(), "Writing 3 replies…");
 
     // Stop "two" from its own bubble, the one right under it. The other two keep going.
     await page.locator('.msg.user:has-text("two") + .msg.live').getByRole("button", { name: "Stop this reply" }).click();
     await page.waitForFunction(() => document.querySelectorAll(".msg.live").length === 2);
     assert.equal(held.has("two"), true, "the stand-in never answered two");
-    assert.deepEqual(await page.locator("#running-list .run-open .preview").allTextContents(), ["one", "three"]);
 
     // Leave for another bot, let "three" finish while away, then come back: "one" is still being written.
     await page.locator(".bot-row", { hasText: "Helper" }).locator(".bot-open").click();
     await page.waitForFunction((id) => new URL(location.href).searchParams.get("bot") === id || document.querySelector("#chat-name")?.textContent === "Helper", otherId);
     finish("three");
-    await page.locator("#running-list .run-open").first().click(); // the Running now row opens "one"'s chat
+    await page.locator(".bot-row", { hasText: "Chief" }).locator(".bot-open").click();
     await page.locator("#chat-name", { hasText: "Chief" }).waitFor();
     await page.locator('.msg.user:has-text("one") + .msg.live').waitFor();
     assert.equal(await page.locator(".msg.live").count(), 1, "three finished while the page was on another bot");
@@ -149,7 +149,7 @@ describe("several replies at once in the chat page", { skip: browserMissing(), t
       ["user", "two"],
       ["user", "three"], ["bot", "Answer to three: done."],
     ], "two was stopped before it said anything, so it has no reply");
-    assert.equal(await page.locator("#running").isVisible(), false, "nothing is running now");
+    assert.equal(await page.locator(".bot-row", { hasText: "Chief" }).locator(".preview").textContent(), "Answer to three: done.", "the row no longer says it is writing");
     await page.context().close();
   });
 

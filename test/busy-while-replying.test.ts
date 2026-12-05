@@ -153,7 +153,7 @@ describe("the app while a bot is replying", { timeout: 120_000 }, () => {
     await page.locator("#bot-name").fill("Made in the page");
     await page.locator("#bot-submit").click();
     await page.locator("#chat-name", { hasText: "Made in the page" }).waitFor();
-    assert.deepEqual(await page.locator("#running-list .run-open .preview").allTextContents(), ["tell the satellite story again"], "the reply is still going");
+    assert.equal(await page.locator(".bot-row", { hasText: "Streamer" }).locator(".preview").textContent(), "Writing a reply…", "the reply is still going");
 
     // Settings opens in this window: leaving the page no longer stops the reply.
     await page.locator("a.brand-link").click();
@@ -163,6 +163,5 @@ describe("the app while a bot is replying", { timeout: 120_000 }, () => {
     const last = page.locator(".msg.assistant .body").last();
     await page.waitForFunction(() => document.querySelectorAll(".msg.live").length === 0);
     assert.equal(await last.textContent(), FIRST_HALF + SECOND_HALF, "the reply is whole");
-    assert.equal(await page.locator("#running").isVisible(), false);
   });
 });
