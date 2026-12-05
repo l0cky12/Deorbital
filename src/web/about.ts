@@ -23,7 +23,7 @@ export const desktopFiles = (home: string, dataHome: string, configHome: string)
  * anything.
  */
 const STAMP = `${"[0-9]".repeat(8)}T${"[0-9]".repeat(9)}Z`; // as src/db/backup.ts names its snapshots: app-20261201T120000123Z.db
-const DATA_PATTERNS = [`backups/app-${STAMP}.db`, `backups/app-${STAMP}.db.partial`, `backups/app-${STAMP}.db.partial-journal`, "app.db", "app.db-wal", "app.db-shm", "app.db-journal", "vault.key", "backups", "skills", "mcp.json", "workspaces", "bot-pictures", "browser-profiles", "update-journal.json", "update-journal.json.tmp", `app-before-restore-${STAMP}.db`, `app-before-restore-${STAMP}.db-wal`, `app-before-restore-${STAMP}.db-shm`, "restoring-??????"];
+const DATA_PATTERNS = [`backups/app-${STAMP}.db`, `backups/app-${STAMP}.db.partial`, `backups/app-${STAMP}.db.partial-journal`, "app.db", "app.db-wal", "app.db-shm", "app.db-journal", "vault.key", "backups", "skills", "mcp.json", "workspaces", "bot-pictures", "browser-profiles", "speech", "update-journal.json", "update-journal.json.tmp", `app-before-restore-${STAMP}.db`, `app-before-restore-${STAMP}.db-wal`, `app-before-restore-${STAMP}.db-shm`, "restoring-??????"];
 export const DATA_NAMES = new RegExp(`^(${DATA_PATTERNS.map((p) => p.replaceAll(".", "\\.").replaceAll("?", ".")).join("|")})$`);
 
 /**

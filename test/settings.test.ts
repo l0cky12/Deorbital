@@ -990,7 +990,7 @@ test("old Devices links open Providers and put the address right", () => {
 test("plain Settings, removed pages and unknown addresses open Providers, which leads the Models group", () => {
   const { html, slugs } = settingsRoute();
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["appearance", "providers", "fallback", "servers", "about"]);
+  assert.deepEqual(rows, ["appearance", "providers", "fallback", "servers", "transcription", "about"]);
   assert.deepEqual([...rows].sort(), [...slugs].sort(), "every row opens a section and every section has a row");
   assert.match(html, /const DEFAULT_SECTION = "providers";/);
   assert.deepEqual(landing(""), { slug: "providers", id: null, provider: null, unknown: false }, "plain /settings");

@@ -52,6 +52,9 @@ import { createModelsApi } from "./web/models.ts";
 import { createPictureAiApi } from "./web/picture-ai.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUpdatesApi } from "./web/updates.ts";
+import { createSpeechApi } from "./web/speech.ts";
+import { createSpeechStore } from "./speech/store.ts";
+import { createSpeechPrefs } from "./speech/prefs.ts";
 import { about, findService, readInstall } from "./web/about.ts";
 import { startUpdate } from "./updates/apply.ts";
 import { confirmUpdate, settleInterrupted } from "./updates/confirm.ts";
@@ -270,6 +273,7 @@ const server = createWebServer({
   pictureAi: createPictureAiApi({ vault, openRouter: openRouterOptions }),
   mcpServers: mcpServersApi,
   updates,
+  speech: createSpeechApi({ store: createSpeechStore({ root: join(dataDir, "speech") }), prefs: createSpeechPrefs(db) }),
   about: () => about(appVersion, readInstall({ root: appRoot, dataDir, user: serverUser(), service, env })),
   mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, loopback: createLoopbackListener(), publicUrl, onSignedIn: mcpServersApi.reconnect }),
   schedules: createSchedulesApi({ scheduler }),

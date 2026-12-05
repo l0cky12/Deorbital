@@ -21,6 +21,7 @@ import type { McpSignInApi } from "./mcp-sign-in.ts";
 import type { ListRequest, ModelsApi } from "./models.ts";
 import type { PictureAiApi } from "./picture-ai.ts";
 import type { SchedulesApi } from "./schedules.ts";
+import type { SpeechApi } from "./speech.ts";
 import type { Skills } from "../skills/skills.ts";
 import { toPictureView, type SettingsApi } from "./settings.ts";
 import type { About } from "./about.ts";
@@ -48,6 +49,8 @@ export type WebDeps = {
   updates?: UpdatesApi;
   /** What Settings > About shows: the version, the project link and the uninstall command. Without it /api/about is not served. */
   about?: () => About;
+  /** Settings > Transcription: the speech models on this machine and the one the mic uses. Without it /api/speech is not served. */
+  speech?: SpeechApi;
   /** Signing in to remote MCP servers. Without it the sign-in routes are not served. */
   mcpSignIn?: McpSignInApi;
   schedules: SchedulesApi;
@@ -72,6 +75,7 @@ export type WebDeps = {
 
 const STATUS: Record<string, number> = { not_found: 404, busy: 409, invalid: 400, too_large: 413, empty_reply: 502 };
 const ID = "([0-9a-f-]{36})";
+const SPEECH_MODEL = "([a-z0-9-]{1,40})";
 const UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 /** An import carries whole conversations, so it may be far larger than any other request. */
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
@@ -158,6 +162,10 @@ export function createWebServer(deps: WebDeps): Server {
   const updatesApi = (): UpdatesApi => {
     if (!deps.updates) throw new HttpError(404, "not found");
     return deps.updates;
+  };
+  const speechApi = (): SpeechApi => {
+    if (!deps.speech) throw new HttpError(404, "not found");
+    return deps.speech;
   };
   const mcpSignInApi = (): McpSignInApi => {
     if (!deps.mcpSignIn) throw new HttpError(404, "not found");
@@ -331,6 +339,16 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, { run: updatesApi().progress() });
     } else if (at("POST", "/api/update")) {
       json(res, 202, await updatesApi().apply(await readJson(req)));
+    } else if (at("GET", "/api/speech")) {
+      json(res, 200, speechApi().view(owner));
+    } else if (at("PUT", "/api/speech/model")) {
+      json(res, 200, speechApi().use(owner, await readJson(req)));
+    } else if ((m = at("POST", `/api/speech/models/${SPEECH_MODEL}/download`))) {
+      json(res, 202, speechApi().download(owner, m[1]!));
+    } else if ((m = at("POST", `/api/speech/models/${SPEECH_MODEL}/cancel`))) {
+      json(res, 200, speechApi().cancel(owner, m[1]!));
+    } else if ((m = at("DELETE", `/api/speech/models/${SPEECH_MODEL}`))) {
+      json(res, 200, speechApi().remove(owner, m[1]!));
     } else if (at("GET", "/api/mcp-servers")) {
       json(res, 200, mcpServersApi().list(owner));
     } else if (at("POST", "/api/mcp-servers")) {
