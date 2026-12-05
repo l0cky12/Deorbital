@@ -293,7 +293,7 @@ test("an edit shows in the chat's next turn, but the search still uses the chat'
 
 test("recall waits for what the memory tool would wait for: no notes for a run someone else's message started, or under an approval or block rule", async () => {
   const { base, seen } = await stubOpenRouter(() => ({ role: "assistant", content: "ok" }));
-  const { db, mk, memories, chat } = setup(["memory"], base);
+  const { db, mk, memories, chat, bots } = setup(["memory"], base);
   const bot = mk("A");
   memories.add(LOCAL_OWNER, bot.id, "The vault code is swordfish");
   const ask = (source?: "chat" | "schedule" | "wake" | "watch" | "trigger" | "handoff") => chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "vault code?", { source });
@@ -316,6 +316,10 @@ test("recall waits for what the memory tool would wait for: no notes for a run s
   setRule(db, { ownerId: LOCAL_OWNER, botId: bot.id, tool: "memory", rule: "allow" });
   await ask();
   assert.match(seenPrompt(seen.at(-1)!), /swordfish/, "an explicit allow recalls");
+
+  bots.update(LOCAL_OWNER, bot.id, { toolScope: ["web_search"] });
+  await ask();
+  assert.doesNotMatch(seenPrompt(seen.at(-1)!), /swordfish/, "a bot scoped away from memory gets no notes");
 });
 
 test("nothing is added to the prompt when no note matches, when the chat has memory off, or when the bot cannot use memory", async () => {
