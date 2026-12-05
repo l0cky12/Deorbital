@@ -51,7 +51,7 @@ test("the form asks for a name, a chat color, provider and model, and nothing el
 });
 
 test("the dialog grows to the window and scrolls only its middle, with no bordered box inside it", () => {
-  assert.match(PAGE, /#bot-dialog \{[^}]*max-height: calc\(100dvh - 32px\)/);
+  assert.match(PAGE, /#bot-dialog \{[^}]*max-height: calc\(100dvh - 32px - 2 \* var\(--window-controls-h, 0px\)\)/);
   const scroll = PAGE.match(/(^|\n)\s*([^{}\n]*#bot-scroll[^{}\n]*)\{([^}]*)\}/);
   assert.ok(scroll, "the dialog has a scroll area");
   assert.doesNotMatch(scroll[2]!, /#panel-scroll/, "the panel's bordered box is its own rule");

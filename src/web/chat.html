@@ -139,7 +139,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   #thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px 16px 8px 24px; border-bottom: 1px solid transparent; }
+  .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px calc(16px + var(--window-controls, 0px)) 8px 24px; border-bottom: 1px solid transparent; }
   .title-block { flex: 1; min-width: 0; }
   #chat-title, #chat-meta { margin: 0; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #open-nav { display: none; }
@@ -220,7 +220,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .act-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; width: 100%; }
   .act-head time { margin-left: auto; }
   .act-asked { margin: 0; white-space: pre-wrap; }
-  #palette { margin-top: 12vh; width: min(600px, calc(100vw - 32px)); max-height: 64vh; }
+  #palette { margin-top: max(12vh, var(--window-controls-h, 0px)); width: min(600px, calc(100vw - 32px)); max-height: 64vh; }
   .palette-field { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
   #search { flex: 1; min-width: 0; padding: 0; }
   #results { list-style: none; flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 4px; }
@@ -228,7 +228,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #results small { display: block; }
   #palette-hint { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 8px 16px; }
 
-  .welcome-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; }
+  .welcome-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px calc(24px + var(--window-controls, 0px)) 16px 24px; }
   .brand { display: flex; align-items: center; gap: 8px; }
   .brand .i { width: 24px; height: 24px; }
   .welcome-body { flex: 1; display: grid; grid-template-columns: minmax(0, 34rem) minmax(0, 24rem); justify-content: center; align-content: center; align-items: start; gap: 32px 64px; padding: 24px 24px 64px; }
@@ -455,14 +455,14 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #chat-meta .sk { width: 140px; height: 8px; margin: 6px 0; }
 
   @media (max-width: 719.98px) {
-    #sidebar { position: fixed; z-index: 20; inset: 0 auto 0 0; width: min(var(--side), 88vw); visibility: hidden; transform: translateX(-100%); }
+    #sidebar { position: fixed; z-index: 20; inset: 0 auto 0 0; width: min(var(--side), 88vw, 100vw - var(--window-controls, 0px)); visibility: hidden; transform: translateX(-100%); }
     body.nav-open #sidebar { visibility: visible; transform: none; }
     #open-nav { display: inline-flex; }
-    .bar { padding: 8px 12px; }
+    .bar { padding: 8px calc(12px + var(--window-controls, 0px)) 8px 12px; }
     #log { padding: 16px 12px 8px; scrollbar-gutter: auto; }
     #dock { padding: 0 12px 12px; scrollbar-gutter: auto; }
-    #palette { margin-top: 16px; }
-    .welcome-bar { padding: 12px 16px; }
+    #palette { margin-top: max(16px, var(--window-controls-h, 0px)); }
+    .welcome-bar { padding: 12px calc(16px + var(--window-controls, 0px)) 12px 16px; }
     .welcome-body { padding: 16px 16px 32px; }
     .step { column-gap: 12px; }
   }
@@ -495,7 +495,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   :is(#bot-form, #panel-form) .bf-help a { color: var(--text); }
   /* The new-bot dialog: the face the bot will get beside its name, then the other fields. The head and the buttons stay put, and only the middle scrolls
      when the window is short. Provider and Model sit side by side when both fit at 200px. */
-  #bot-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+  #bot-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px - 2 * var(--window-controls-h, 0px)); }
   #bot-form { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #bot-form .dialog-head { flex: none; margin: 0; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); }
   #bot-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px; scroll-padding-block: 24px; }
@@ -586,7 +586,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
   #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 8px 12px 0; background: var(--bg); }
-  .panel-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; margin-bottom: 4px; }
+  .panel-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; margin-bottom: 4px; padding-right: var(--window-controls, 0px); } /* the panel is the right edge, where the desktop window's buttons float */
   #panel-close { margin-left: auto; }
   #panel-back { margin-left: -8px; } /* the chevron, not its button, lines up with the labels under it */
   #bot-panel h2 { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 600; }
@@ -660,6 +660,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   /* The right pane of the icon fills while the panel is open, so the icon shows the state as well as the tint. */
   #panel-toggle[aria-expanded="true"] .pane { fill: currentColor; }
   @media (min-width: 1000px) { body.panel-collapsed #bot-panel { display: none; } }
+  @media (min-width: 1000px) { body:not(.panel-collapsed) .bar { padding-right: 16px; } } /* the open panel is the right edge, not the bar */
   @media (max-width: 999.98px) {
     #bot-panel { position: fixed; z-index: 20; inset: 0 0 0 auto; width: min(var(--panel-w, 360px), 88vw); max-width: none; visibility: hidden; transform: translateX(100%); box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
     body.panel-open #bot-panel { visibility: visible; transform: none; transition: transform .2s ease, visibility 0s; } /* it shows at once, so focus can move in; closing keeps it visible while it slides out */

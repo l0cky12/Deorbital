@@ -5,6 +5,7 @@
 //! `notify`); a click on it brings the window forward.
 
 mod address;
+mod controls;
 mod notify;
 mod watch;
 
@@ -142,27 +143,36 @@ fn main() {
     let app = tauri::Builder::default()
         .setup(move |app| {
             let allowed = server.clone();
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(server.clone()))
-                .title("Deorbital")
-                .inner_size(1200.0, 800.0)
-                .min_inner_size(400.0, 500.0)
-                // Watches the page's own notification poll. It gives the page nothing to call.
-                .initialization_script(watch::OBSERVER)
-                .on_navigation(move |url| {
-                    let ok = address::same_origin(url, &allowed);
-                    if !ok {
-                        // Only the origin: a path or query can carry a token.
-                        eprintln!(
-                            "deorbital-desktop: refused to open a page on {}",
-                            url.origin().ascii_serialization()
-                        );
-                    }
-                    ok
-                })
-                // Pages that ask for a new window (an external link, the chat page's "New window")
-                // get none: this first shell has one window and opens nothing else.
-                .on_new_window(|_, _| NewWindowResponse::Deny)
-                .build()?;
+            let window =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::External(server.clone()))
+                    .title("Deorbital")
+                    .inner_size(1200.0, 800.0)
+                    .min_inner_size(400.0, 500.0)
+                    // No frame: no title and no bar. `controls` floats the three buttons over the page.
+                    .decorations(false)
+                    .initialization_script(controls::page_script())
+                    // Watches the page's own notification poll. It gives the page nothing to call.
+                    .initialization_script(watch::OBSERVER)
+                    .on_navigation(move |url| {
+                        let ok = address::same_origin(url, &allowed);
+                        if !ok {
+                            // Only the origin: a path or query can carry a token.
+                            eprintln!(
+                                "deorbital-desktop: refused to open a page on {}",
+                                url.origin().ascii_serialization()
+                            );
+                        }
+                        ok
+                    })
+                    // Pages that ask for a new window (an external link, the chat page's "New window")
+                    // get none: this first shell has one window and opens nothing else.
+                    .on_new_window(|_, _| NewWindowResponse::Deny)
+                    .build()?;
+            if let Err(e) = controls::install(&window) {
+                // A window with no frame and no buttons cannot be closed or minimized.
+                eprintln!("deorbital-desktop: could not add the window buttons: {e}");
+                let _ = window.set_decorations(true);
+            }
             start_notifications(app.handle());
             Ok(())
         })

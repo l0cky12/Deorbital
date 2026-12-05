@@ -30,6 +30,12 @@ It copies, for your user only and without sudo:
 
 Then pick Deorbital in your app launcher. Picking it again while the window is open asks the desktop to bring that window forward instead of opening a second one (on Hyprland, the `focus_on_activate` rule in [`hyprland.conf`](hyprland.conf) lets it). If picking it shows nothing at all, run `deorbital-desktop` in a terminal: every reason it stops is printed there.
 
+## The window
+
+The window has no title and no bar. The page fills it, and three small buttons (minimize, maximize or restore, close) float over its top-right corner. They use your GTK theme's colors, a little see-through until you point at them, and the close button turns red. The program tells every page how much room they take through two CSS variables, `--window-controls` and `--window-controls-h` ([`src/controls.js`](src/controls.js), sized in [`src/controls.rs`](src/controls.rs)), and the chat and settings pages keep their own controls, drawers and dialogs clear of that corner. Update the shell and the server together: an older server knows nothing of the variables, so its top-right button can sit under these.
+
+Without a title bar there is nothing to drag. Move and resize the window the way your desktop does for any window. On Hyprland a tiled window needs neither, and a floating one moves and resizes with Hyprland's own bindings (`bindm = SUPER, mouse:272, movewindow` and `bindm = SUPER, mouse:273, resizewindow`), because Hyprland resizes from a window's border only when `general:resize_on_border` is on. Hyprland ignores a client's request to minimize, so the minimize button does nothing there, as the title bar's did.
+
 ## Which server it opens
 
 1. `DEORBITAL_URL`, if set, such as `DEORBITAL_URL=http://127.0.0.1:3000 deorbital-desktop`.
