@@ -96,6 +96,10 @@
   .client p { margin: 0; max-width: 65ch; }
   .client .pf-field { margin-top: 8px; }
   .client-title { margin: 0; }
+  summary.client-title { cursor: pointer; padding: 10px 0; }
+  .client .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .waiting .paste summary { cursor: pointer; padding: 10px 0; font-size: 13px; line-height: 20px; }
+  .waiting .paste .pf-field { margin: 8px 0 12px; }
   .copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .copy-row code { min-width: 0; overflow-wrap: anywhere; }
   #d-title:focus { outline: none; } /* focus lands here when the page changes, for screen readers; it is not a control */
@@ -329,9 +333,9 @@ const CATALOG = [
     server: { name: "google-calendar", url: "https://calendarmcp.googleapis.com/mcp/v1" },
     // Google lists the tools to anyone and asks for a sign-in only when one is called, so connected means signed in.
     signInRequired: true,
-    // Google never registers Deorbital: its sign-in always needs the owner's own client, so the page asks for it up front.
-    needsClient: true,
-    clientHelp: "Google signs you in through an OAuth client in your own Google Cloud project. Turn on the Google Calendar API there, create a client of type Web application, add the redirect address below to its authorized redirect URIs, then paste its client ID and client secret here.",
+    // Google never registers Deorbital by itself. Deorbital signs in with its own Desktop client when the operator set one; the
+    // owner's own client is the Advanced way, and the page shows it only when asked or when none is set.
+    clientHelp: "Normally you only press Connect. Use your own sign-in app only if this Deorbital has none set up: in your own Google Cloud project, turn on the Google Calendar API, create a client of type Web application, add the redirect address below to its authorized redirect URIs, then paste its client ID and client secret here.",
   },
   { id: "google-drive", name: "Google Drive", mark: "Dr", color: "yellow", category: "productivity", tagline: "Find and read files in your Drive", developer: "Google", website: "https://drive.google.com" },
   { id: "google-docs", name: "Google Docs", mark: "Dc", color: "blue", category: "productivity", tagline: "Read and draft documents", developer: "Google", website: "https://docs.google.com" },
@@ -425,8 +429,11 @@ function route(hash) {
 // marketplace model: end
 
 const state = { tab: "all", category: null, query: "", servers: [], skills: [], bots: [], loaded: false, failed: [], serversServed: true,
-  busy: new Set(), clientNeeded: new Set(), notes: new Map(), homeScroll: 0, cameFromHome: false };
+  busy: new Set(), clientNeeded: new Set(), advanced: new Set(), waiting: new Map(), notes: new Map(), homeScroll: 0, cameFromHome: false };
 const CONNECT_TIMEOUT_MS = 45000;
+/** How long a sign-in waits for the browser to come back. The server forgets it after the same time. */
+const SIGN_IN_WAIT_MS = 10 * 60 * 1000;
+const SIGN_IN_POLL_MS = 2000;
 
 async function api(path, init) {
   const res = await fetch(path, init);
@@ -437,8 +444,8 @@ async function api(path, init) {
   }
   return res;
 }
-const send = (method, path, body) =>
-  api(path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+const send = (method, path, body, timeoutMs) =>
+  api(path, { method, headers: body === undefined ? {} : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined });
 
 /** Everything from the server goes in through textContent, never as HTML. */
 function el(tag, props, ...children) {
@@ -648,13 +655,15 @@ function detailHead(item, actions, sub) {
 function appActions(app) {
   const s = appState(app, state.servers);
   const busy = state.busy.has(app.id);
+  const waiting = state.waiting.has(app.id);
   if (s.kind === "soon") return [el("span", { className: "soon", textContent: "Soon" })];
   const settings = el("a", { className: "button", href: "/settings#/settings/servers", textContent: "Manage in Settings" });
   if (s.kind === "connected") return [el("span", { className: "state ok" }, icon("i-check"), "Connected"), settings];
   // A server that could not be reached is fixed or removed in Settings: signing in to it would not help.
   if (s.kind === "failed") return [el("span", { className: "state error" }, "Not connected"), settings];
-  const text = busy ? "Connecting…" : s.kind === "sign-in" ? "Sign in" : "Connect";
-  const b = el("button", { className: "primary", type: "button", id: "d-connect", disabled: busy, textContent: text });
+  const failed = (state.notes.get(app.id) || {}).tone === "error";
+  const text = busy ? "Connecting…" : waiting ? "Waiting for sign-in…" : failed ? "Retry" : s.kind === "sign-in" ? "Sign in" : "Connect";
+  const b = el("button", { className: "primary", type: "button", id: "d-connect", disabled: busy || waiting, textContent: text });
   b.addEventListener("click", () => connectApp(app, ...typedClient()));
   return s.server ? [b, settings] : [b];
 }
@@ -671,8 +680,9 @@ function renderApp(id) {
   const status = el("p", { className: "status d-status", role: "status", id: "d-status" });
   if (note) say(status, note.text, note.tone);
   parts.push(status);
-  if (!note && s.server && s.server.message && s.kind !== "connected") parts.push(el("p", { className: "d-desc help", textContent: "The server says: " + s.server.message }));
-  if (app.server && (s.kind === "sign-in" || (s.kind === "connect" && (app.needsClient || state.clientNeeded.has(app.id))))) parts.push(clientBox(app));
+  if (!note && s.server && s.server.message && s.kind !== "connected" && s.kind !== "sign-in") parts.push(el("p", { className: "d-desc help", textContent: "The server says: " + s.server.message }));
+  if (state.waiting.has(app.id)) parts.push(waitingPanel(app, state.waiting.get(app.id)));
+  else if (app.server && (s.kind === "sign-in" || (s.kind === "connect" && (app.signInRequired || state.clientNeeded.has(app.id))))) parts.push(clientBox(app));
   if (app.server) {
     parts.push(label("Includes"), el("div", { className: "card" },
       el("div", { className: "inc" }, icon("i-plug"), el("div", {}, el("code", { textContent: app.server.name }), el("span", { className: "help", textContent: "Connector · remote MCP server" + (s.kind === "connected" && s.server ? " · " + plural(s.server.tools, "tool", "tools") : "") })))));
@@ -695,8 +705,9 @@ function renderApp(id) {
 const typedClient = () => [$("d-client") ? $("d-client").value.trim() : "", $("d-secret") ? $("d-secret").value.trim() : ""];
 
 /**
- * The client box: shown for an app known to need the owner's own client, and for any saved server still waiting for a
- * sign-in, so a wrong id or secret can be typed again. Left empty, the kept client is used. The secret goes to Deorbital once
+ * The Advanced box: the owner's own sign-in app, for an app that signs in and for any saved server still waiting for a
+ * sign-in, so a wrong id or secret can be typed again. It is closed unless Deorbital has no sign-in app of its own for the
+ * server, or the owner opened it. Left empty, Deorbital's own app or the kept client is used. The secret goes to Deorbital once
  * and is never shown again.
  */
 function clientBox(app) {
@@ -710,13 +721,38 @@ function clientBox(app) {
     try { await navigator.clipboard.writeText(redirect); say($("d-status"), "Copied the redirect address.", "ok"); }
     catch { say($("d-status"), "Could not copy. Select the address and copy it yourself.", "error"); }
   });
-  return el("div", { className: "client" },
-    el("h2", { className: "client-title", textContent: "Your sign-in app" }),
+  const box = el("details", { className: "client", id: "d-advanced", open: state.clientNeeded.has(app.id) || state.advanced.has(app.id) },
+    el("summary", { className: "client-title", textContent: "Advanced: use your own sign-in app" }),
     el("p", { className: "help", textContent: app.clientHelp || "This server cannot register Deorbital by itself. Get a client ID from its own sign-in settings, with the redirect address below, and paste it here." }),
     el("div", { className: "copy-row" }, el("span", { className: "help", textContent: "Redirect address" }), el("code", { textContent: redirect }), copy),
     el("div", { className: "pf-field" }, el("label", { htmlFor: "d-client", textContent: "Client ID" }), input),
     el("div", { className: "pf-field" }, el("label", { htmlFor: "d-secret" }, "Client secret ", el("span", { className: "help", textContent: "(if the server gave one)" })), secret,
       el("p", { className: "help", textContent: "Kept encrypted on this computer and sent only to the server's own sign-in. It is never shown again." })));
+  box.addEventListener("toggle", () => { if (box.open) state.advanced.add(app.id); else state.advanced.delete(app.id); });
+  return box;
+}
+
+/** What shows while the owner finishes signing in in their own browser. The page stays here and updates by itself. */
+function waitingPanel(app, w) {
+  const paste = el("input", { id: "d-paste", maxLength: 4096, autocomplete: "off", spellcheck: false });
+  const finish = el("button", { type: "button", id: "d-finish", textContent: "Finish sign-in" });
+  const again = el("button", { type: "button", id: "d-open-again", textContent: "Open the sign-in page again" });
+  const cancel = el("button", { type: "button", id: "d-cancel", textContent: "Cancel" });
+  again.addEventListener("click", () => { openSignIn(w.url); });
+  cancel.addEventListener("click", () => { stopWaiting(app); note(app, "Sign-in cancelled. Press Connect to start it again.", ""); });
+  finish.addEventListener("click", () => finishPasted(app, paste.value));
+  paste.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); finishPasted(app, paste.value); } });
+  return el("div", { className: "client waiting" },
+    el("h2", { className: "client-title", textContent: "Finish signing in" }),
+    el("p", { className: "help", textContent: w.opened
+      ? "The sign-in page is open in your browser. Choose your account and allow access there. This page updates by itself when you are done."
+      : "Your browser did not open the sign-in page by itself. Press Open the sign-in page, choose your account and allow access there. This page updates by itself when you are done." }),
+    el("div", { className: "actions" }, again, cancel),
+    el("details", { className: "paste" },
+      el("summary", { textContent: "The browser is on another computer, or this page did not update" }),
+      el("p", { className: "help", textContent: "After you allow access, the browser may show a page that cannot be reached. Copy its full address from the address bar and paste it here." }),
+      el("div", { className: "pf-field" }, el("label", { htmlFor: "d-paste", textContent: "Address or code" }), paste),
+      finish));
 }
 
 function renderSkill(name) {
@@ -803,33 +839,108 @@ async function startSignIn(url, clientId, clientSecret = "") {
 }
 
 /**
- * Connect: save the app's server if it is not saved, then sign in to it. The browser goes to the server's sign-in page and
- * comes back here. A server that needs no sign-in is connected at once.
+ * Opens the sign-in page in the owner's own browser, and says whether it could. In the desktop window the window hands it to the
+ * default browser; in a browser it goes to `tab`, opened while the click was still fresh, or to a new tab. This page never
+ * navigates to the sign-in page itself, so it stays here and waits.
+ */
+function openSignIn(url, tab) {
+  if (typeof window.deorbitalOpenExternal === "function") { window.deorbitalOpenExternal(url); return true; }
+  if (tab && !tab.closed) { tab.location.href = url; return true; }
+  return window.open(url, "_blank") !== null;
+}
+
+/** A blank tab, opened inside the click so a browser does not block it; the sign-in page goes into it once it is known. */
+function preOpenTab() {
+  if (typeof window.deorbitalOpenExternal === "function") return null;
+  const tab = window.open("", "_blank");
+  if (tab) tab.opener = null; // the sign-in page gets no handle on this one
+  return tab;
+}
+
+/** Stops waiting for the browser to come back. */
+function stopWaiting(app) {
+  const w = state.waiting.get(app.id);
+  if (w) clearInterval(w.timer);
+  state.waiting.delete(app.id);
+}
+
+/** The sign-in page is open: wait here for how it ended, within SIGN_IN_WAIT_MS, so the button is never stuck. */
+function waitForSignIn(app, started, tab) {
+  stopWaiting(app);
+  const w = { url: started.go, opened: openSignIn(started.go, tab), deadline: Date.now() + SIGN_IN_WAIT_MS, timer: 0, polling: false };
+  w.timer = setInterval(() => pollSignIn(app), SIGN_IN_POLL_MS);
+  state.waiting.set(app.id, w);
+}
+
+/** Asks once how the sign-in ended. Nothing yet means keep waiting, until the deadline. */
+async function pollSignIn(app) {
+  const w = state.waiting.get(app.id);
+  if (!w || w.polling) return;
+  w.polling = true;
+  try {
+    let result = null;
+    try { ({ result } = await (await api("/api/mcp/sign-in/result?peek=1")).json()); } catch { /* the next poll tries again */ }
+    if (state.waiting.get(app.id) !== w) return;
+    if (result) {
+      stopWaiting(app);
+      applySignInResult(result);
+      fetch("/api/mcp/sign-in/result").catch(() => {}); // said once: clear it, so a reload does not say it again
+      await load();
+      return view();
+    }
+    if (Date.now() > w.deadline) {
+      stopWaiting(app);
+      note(app, "Sign-in did not finish in time. Press Retry to start it again.", "error");
+    }
+  } finally {
+    w.polling = false;
+  }
+}
+
+/** The owner pasted what the browser ended on, because it could not come back to Deorbital by itself. */
+async function finishPasted(app, text) {
+  if (!text.trim()) return say($("d-status"), "Paste the address from the browser first.", "error");
+  try {
+    const result = await (await send("POST", "/api/mcp/sign-in/complete", { redirect: text }, CONNECT_TIMEOUT_MS)).json();
+    stopWaiting(app);
+    applySignInResult({ ok: result.ok, message: result.message, serverUrl: app.server.url });
+    await load();
+    view();
+  } catch (err) {
+    say($("d-status"), err.name === "TimeoutError" ? "The server did not answer in time. Try again." : err.message, "error");
+  }
+}
+
+/**
+ * Connect: save the app's server if it is not saved, then sign in to it. The sign-in opens in the owner's own browser and this
+ * page waits for it to end. It always ends: connected, waiting for the browser (with Cancel, a timeout and Retry), or with a
+ * plain error and Retry. A server that needs no sign-in is connected at once.
  */
 async function connectApp(app, clientId = "", clientSecret = "") {
-  if (!app.server || state.busy.has(app.id) || appState(app, state.servers).kind === "failed") return;
+  if (!app.server || state.busy.has(app.id) || state.waiting.has(app.id) || appState(app, state.servers).kind === "failed") return;
   if (!state.serversServed) return note(app, "This Deorbital does not serve the MCP server list, so apps cannot be connected here.", "error");
+  const tab = app.signInRequired || appState(app, state.servers).kind === "sign-in" ? preOpenTab() : null;
   state.busy.add(app.id);
   state.notes.delete(app.id);
   if (sameApp(app.id)) renderApp(app.id); else render();
-  let leaving = false;
+  let opened = false;
   try {
     let server = appState(app, state.servers).server;
     if (!server) {
-      server = await (await send("POST", "/api/mcp-servers", { name: app.server.name, url: app.server.url })).json();
+      server = await (await send("POST", "/api/mcp-servers", { name: app.server.name, url: app.server.url }, CONNECT_TIMEOUT_MS)).json();
       state.servers = [...state.servers.filter((s) => s.id !== server.id), server];
     }
     if (appState(app, [server]).kind === "connected") return note(app, "Connected. Its tools are ready for your bots' next run.", "ok");
     if (clientSecret && !clientId) return note(app, "A client secret needs the client ID it belongs to. Enter both.", "error");
     const started = await startSignIn(server.url, clientId, clientSecret);
     if (started.go) {
-      leaving = true;
-      return location.assign(started.go);
+      opened = true;
+      return waitForSignIn(app, started, tab);
     }
     if (started.clientIdNeeded && !clientId) {
-      // Not a failure: this server needs one more thing from the owner, and its page asks for it.
+      // Not a failure: no sign-in app is set up on this Deorbital, and Advanced is how to use your own.
       state.clientNeeded.add(app.id);
-      state.notes.set(app.id, { text: "One more step: " + app.name + " needs a client ID before you can sign in.", tone: "" });
+      state.notes.set(app.id, { text: app.name + " cannot sign you in yet: no sign-in app is set up on this Deorbital. Open Advanced below to use your own.", tone: "" });
       if (sameApp(app.id)) return;
       location.hash = "#/apps/" + encodeURIComponent(app.id);
       return;
@@ -837,25 +948,31 @@ async function connectApp(app, clientId = "", clientSecret = "") {
     if (started.clientIdNeeded) state.clientNeeded.add(app.id);
     note(app, "Sign-in did not start: " + started.failed, "error");
   } catch (err) {
-    note(app, err.status === 409 ? "You already have a server with this name at another address. Rename or delete it in Settings, then try again." : "Could not connect: " + err.message, "error");
+    const why = err.name === "TimeoutError" ? "the server did not answer in time. Try again." : err.message;
+    note(app, err.status === 409 ? "You already have a server with this name at another address. Rename or delete it in Settings, then try again." : "Could not connect: " + why, "error");
   } finally {
-    if (!leaving) {
-      state.busy.delete(app.id);
-      if (sameApp(app.id)) renderApp(app.id); else render();
-    }
+    if (!opened && tab && !tab.closed) tab.close();
+    state.busy.delete(app.id);
+    if (sameApp(app.id)) renderApp(app.id); else render();
   }
 }
 
 /** After a sign-in, the server sent the browser back here; ask once how it went, and say so on the app it was for. */
 async function showSignInResult() {
+  // The tab a sign-in ended in has `?back=1`: it only looks, so the page that is waiting for the answer still gets it.
+  const landed = new URLSearchParams(location.search).has("back");
+  if (landed) history.replaceState(null, "", location.pathname + location.hash);
   let result = null;
-  try { ({ result } = await (await api("/api/mcp/sign-in/result")).json()); } catch { return; }
-  if (!result) return;
+  try { ({ result } = await (await api("/api/mcp/sign-in/result" + (landed ? "?peek=1" : ""))).json()); } catch { return; }
+  if (result) applySignInResult(result);
+}
+
+/** Says how a sign-in ended, on the app it was for. */
+function applySignInResult(result) {
   const app = result.serverUrl ? allApps().find((a) => a.server && sameUrl(a.server.url, result.serverUrl)) : null;
   const text = result.ok ? "Signed in. Its tools are ready for your bots' next run." : "Sign-in did not finish: " + result.message;
   if (app) {
     state.notes.set(app.id, { text, tone: result.ok ? "ok" : "error" });
-    if (!result.ok) state.clientNeeded.add(app.id);
     if (route(location.hash).view === "home") say($("status"), app.name + ": " + text, result.ok ? "ok" : "error");
   } else {
     say($("status"), result.ok ? result.message : text, result.ok ? "ok" : "error");
@@ -918,7 +1035,8 @@ document.addEventListener("keydown", (e) => {
 addEventListener("scroll", () => { $("top").toggleAttribute("data-scrolled", scrollY > 0); }, { passive: true });
 addEventListener("hashchange", () => view(true));
 document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState !== "visible" || !state.loaded || state.busy.size > 0 || $("custom").open) return;
+  if (document.visibilityState === "visible") for (const id of state.waiting.keys()) { const app = allApps().find((a) => a.id === id); if (app) pollSignIn(app); } // back from the browser: look now
+  if (document.visibilityState !== "visible" || !state.loaded || state.busy.size > 0 || state.waiting.size > 0 || $("custom").open) return;
   if (document.activeElement && document.activeElement.matches("#d-client")) return; // do not wipe a client id being typed
   await load();
   view();
@@ -1006,7 +1124,12 @@ $("custom-form").addEventListener("submit", async (e) => {
   if (saved.state === "needs-sign-in") {
     say($("custom-status"), "Added. Starting the sign-in…");
     const started = await startSignIn(saved.url, clientId, clientSecret);
-    if (started.go) return location.assign(started.go);
+    if (started.go) {
+      closeCustom();
+      waitForSignIn(app, started, null);
+      location.hash = "#/apps/" + encodeURIComponent(app.id);
+      return;
+    }
     if (started.clientIdNeeded) state.clientNeeded.add(app.id);
     state.notes.set(app.id, started.clientIdNeeded && !clientId
       ? { text: "Added. One more step: this server needs a client ID before you can sign in.", tone: "" }

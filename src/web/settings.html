@@ -1521,17 +1521,18 @@ const CONNECT_TIMEOUT_MS = 45000;
 
 /**
  * What a server's row shows: a badge, notes under its name, and its action. `row.phase` is what this page knows of the
- * row's sign-in: "idle", "connecting" (Connect was pressed), "failed" (it did not start or did not finish), "signed-in", or
- * "disconnecting" (Disconnect was pressed).
+ * row's sign-in: "idle", "connecting" (Connect was pressed), "waiting" (the sign-in page is open in the owner's browser),
+ * "failed" (it did not start or did not finish), "signed-in", or "disconnecting" (Disconnect was pressed).
  */
 function serverView(s, row) {
-  const [text, tone] = row.phase === "connecting" ? ["Connecting…", ""] : SERVER_BADGE[s.state] || SERVER_BADGE.failed;
+  const [text, tone] = row.phase === "connecting" ? ["Connecting…", ""] : row.phase === "waiting" ? ["Waiting for sign-in…", ""] : SERVER_BADGE[s.state] || SERVER_BADGE.failed;
   const notes = [];
   if (row.phase === "failed") notes.push({ text: "Sign-in did not finish: " + row.message, tone: "error" });
+  else if (row.phase === "waiting") notes.push({ text: row.opened ? "The sign-in page is open in your browser. This page updates by itself when you are done." : "Your browser did not open the sign-in page by itself. Press Open the sign-in page.", tone: "" });
   else if (row.phase === "signed-in" && s.state === "connected") notes.push({ text: "Signed in. Its tools are ready for the next run.", tone: "ok" });
   else if (row.phase === "signed-in") notes.push({ text: "Signed in, but the server still says: " + (s.message || "not connected"), tone: "error" });
   else if (s.message) notes.push({ text: s.message, tone: s.state === "needs-sign-in" ? "" : "error" });
-  const action = s.state === "connected" && row.phase !== "failed" ? null : row.phase === "connecting" ? "connecting" : "connect";
+  const action = s.state === "connected" && row.phase !== "failed" ? null : row.phase === "connecting" ? "connecting" : row.phase === "waiting" ? "waiting" : "connect";
   const disconnect = row.phase === "disconnecting" ? "disconnecting" : s.state === "connected" ? "disconnect" : null;
   return { badge: { text, tone }, tools: s.state === "connected" ? s.tools : null, notes, action, disconnect, clientIdNeeded: Boolean(row.clientIdNeeded) && action !== null };
 }
@@ -1576,9 +1577,17 @@ function renderServers() {
     const actions = [];
     let clientBox;
     if (v.action) {
-      const connect = el("button", { type: "button", textContent: v.action === "connecting" ? "Connecting…" : "Connect", disabled: v.action === "connecting" });
+      const busy = v.action === "connecting" || v.action === "waiting";
+      const connect = el("button", { type: "button", textContent: v.action === "connecting" ? "Connecting…" : v.action === "waiting" ? "Waiting for sign-in…" : rowOf(s.id).phase === "failed" ? "Retry" : "Connect", disabled: busy });
       connect.addEventListener("click", () => connectServer(s, clientBox ? clientBox.value.trim() : ""));
       actions.push(connect);
+    }
+    if (v.action === "waiting") {
+      const again = el("button", { type: "button", textContent: "Open the sign-in page" });
+      again.addEventListener("click", () => { openSignIn(rowOf(s.id).url); });
+      const cancel = el("button", { type: "button", textContent: "Cancel" });
+      cancel.addEventListener("click", () => { stopWaiting(s.id); serverRows.delete(s.id); renderServers(); });
+      actions.push(again, cancel);
     }
     if (v.disconnect) {
       const off = el("button", { type: "button", textContent: v.disconnect === "disconnecting" ? "Disconnecting…" : "Disconnect", disabled: v.disconnect === "disconnecting" });
@@ -1593,6 +1602,13 @@ function renderServers() {
         ...(v.tools === null ? [] : [el("span", { textContent: v.tools + (v.tools === 1 ? " tool" : " tools") })])],
       ...actions);
     for (const n of v.notes) li.querySelector(".row-main").append(el("span", { className: "row-note" + (n.tone ? " " + n.tone : ""), textContent: n.text }));
+    if (v.action === "waiting") {
+      const paste = el("input", { id: "srv-paste-" + s.id, maxLength: 4096, spellcheck: false, autocomplete: "off", value: typed.get("srv-paste-" + s.id) ?? "" });
+      const finish = el("button", { type: "button", textContent: "Finish sign-in" });
+      finish.addEventListener("click", () => finishPasted(s, paste.value));
+      li.append(el("details", { className: "client-id" }, el("summary", { textContent: "The browser is on another computer, or this page did not update" }),
+        el("label", { htmlFor: paste.id, textContent: "Address the browser ended on, or its code" }), paste, finish));
+    }
     if (v.clientIdNeeded) {
       clientBox = el("input", { id: "srv-client-" + s.id, maxLength: 256, spellcheck: false, autocomplete: "off", value: typed.get("srv-client-" + s.id) ?? (rowOf(s.id).clientId || "") });
       li.append(el("div", { className: "client-id" }, el("label", { htmlFor: clientBox.id, textContent: "Client id" }), clientBox));
@@ -1614,10 +1630,88 @@ function refreshServers() {
   loadServers().catch((err) => say($("srv-status"), "Could not load: " + err.message, "error"));
 }
 document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") for (const id of waits.keys()) { const s = servers.find((x) => x.id === id); if (s) pollSignIn(s); } // back from the browser: look now
   if (document.visibilityState === "visible" && current === "servers") refreshServers();
 });
 
+/**
+ * Opens the sign-in page in the owner's own browser, and says whether it could. In the desktop window the window hands it to the
+ * default browser; in a browser it goes to `tab`, opened while the click was still fresh, or to a new tab. This page never
+ * navigates to the sign-in page itself, so it stays here and waits.
+ */
+function openSignIn(url, tab) {
+  if (typeof window.deorbitalOpenExternal === "function") { window.deorbitalOpenExternal(url); return true; }
+  if (tab && !tab.closed) { tab.location.href = url; return true; }
+  return window.open(url, "_blank") !== null;
+}
+
+/** A blank tab, opened inside the click so a browser does not block it; the sign-in page goes into it once it is known. */
+function preOpenTab() {
+  if (typeof window.deorbitalOpenExternal === "function") return null;
+  const tab = window.open("", "_blank");
+  if (tab) tab.opener = null;
+  return tab;
+}
+
+/** How long a sign-in waits for the browser to come back. The server forgets it after the same time. */
+const SIGN_IN_WAIT_MS = 10 * 60 * 1000;
+const SIGN_IN_POLL_MS = 2000;
+const waits = new Map();
+
+function stopWaiting(id) {
+  const w = waits.get(id);
+  if (w) clearInterval(w.timer);
+  waits.delete(id);
+}
+
+/** The sign-in page is open: the row waits for how it ended, within SIGN_IN_WAIT_MS, so it is never stuck on Connecting. */
+function waitForSignIn(s, started, tab) {
+  stopWaiting(s.id);
+  const w = { deadline: Date.now() + SIGN_IN_WAIT_MS, timer: 0, polling: false };
+  serverRows.set(s.id, { phase: "waiting", url: started.go, opened: openSignIn(started.go, tab), clientId: rowOf(s.id).clientId });
+  w.timer = setInterval(() => pollSignIn(s), SIGN_IN_POLL_MS);
+  waits.set(s.id, w);
+  renderServers();
+}
+
+async function pollSignIn(s) {
+  const w = waits.get(s.id);
+  if (!w || w.polling) return;
+  w.polling = true;
+  try {
+    let result = null;
+    try { ({ result } = await (await api("/api/mcp/sign-in/result?peek=1")).json()); } catch { /* the next poll tries again */ }
+    if (waits.get(s.id) !== w) return;
+    if (result) {
+      stopWaiting(s.id);
+      fetch("/api/mcp/sign-in/result").catch(() => {}); // said once: clear it, so a reload does not say it again
+      await loadServers().catch(() => {});
+      applySignInResult(result);
+    } else if (Date.now() > w.deadline) {
+      stopWaiting(s.id);
+      serverRows.set(s.id, { phase: "failed", message: "it did not finish in time. Press Retry to start it again.", clientId: rowOf(s.id).clientId });
+      renderServers();
+    }
+  } finally {
+    w.polling = false;
+  }
+}
+
+/** The owner pasted what the browser ended on, because it could not come back to Deorbital by itself. */
+async function finishPasted(s, text) {
+  if (!text.trim()) return say($("srv-status"), "Paste the address from the browser first.", "error");
+  try {
+    const result = await (await send("POST", "/api/mcp/sign-in/complete", { redirect: text })).json();
+    stopWaiting(s.id);
+    await loadServers().catch(() => {});
+    applySignInResult({ ok: result.ok, message: result.message, serverUrl: s.url });
+  } catch (err) {
+    say($("srv-status"), err.message, "error");
+  }
+}
+
 async function connectServer(s, clientId) {
+  const tab = preOpenTab();
   serverRows.set(s.id, { ...rowOf(s.id), phase: "connecting", clientId });
   say($("srv-status"), "");
   renderServers();
@@ -1626,7 +1720,8 @@ async function connectServer(s, clientId) {
     if (res.status === 401) location.assign("/login");
     return { status: res.status, body: await res.json().catch(() => ({})) };
   });
-  if (started.go) return location.assign(started.go);
+  if (started.go) return waitForSignIn(s, started, tab);
+  if (tab && !tab.closed) tab.close();
   serverRows.set(s.id, { phase: "failed", message: started.failed, clientIdNeeded: started.clientIdNeeded || rowOf(s.id).clientIdNeeded, clientId });
   renderServers();
 }
@@ -1659,8 +1754,14 @@ async function removeServer(s) {
 
 /** After a sign-in, the server sent the browser back here; ask it once how that went, and say so on the server's row. */
 async function showSignInResult() {
-  const { result } = await (await api("/api/mcp/sign-in/result")).json();
-  if (!result) return;
+  // The tab a sign-in ended in has `?back=1`: it only looks, so the page that is waiting for the answer still gets it.
+  const landed = new URLSearchParams(location.search).has("back");
+  if (landed) history.replaceState(null, "", location.pathname + location.hash);
+  const { result } = await (await api("/api/mcp/sign-in/result" + (landed ? "?peek=1" : ""))).json();
+  if (result) applySignInResult(result);
+}
+
+function applySignInResult(result) {
   const { id, row } = resultRow(servers, result);
   if (id) serverRows.set(id, row);
   else say($("srv-status"), (result.ok ? "" : "Sign-in did not finish: ") + result.message, result.ok ? "ok" : "error");

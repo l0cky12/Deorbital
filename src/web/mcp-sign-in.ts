@@ -144,17 +144,23 @@ export function createMcpSignInApi({ signIn, loopback, publicUrl, onSignedIn }: 
       return { ok, message };
     },
 
-    /** The page this session's last sign-in started from, to send the browser back to. Reading it clears it. */
+    /**
+     * The page this session's last sign-in started from, to send the browser back to. Reading it clears it. The address says
+     * `back=1`, so a page that opens in the tab the sign-in ended in reads the result without clearing it, and the page that is
+     * waiting for it (in the desktop window, or the tab that opened the sign-in) still gets it.
+     */
     returnPath(session: string): string {
       const r = returns.get(session);
       returns.delete(session);
-      return r && r.at + RESULT_TTL_MS > now() ? r.path : RETURN_PATHS.settings;
+      const url = new URL(r && r.at + RESULT_TTL_MS > now() ? r.path : RETURN_PATHS.settings, "http://deorbital.invalid");
+      url.searchParams.set("back", "1");
+      return url.pathname + url.search + url.hash;
     },
 
-    /** How this session's last sign-in ended, or null. Reading it clears it, so a reload does not say it again. */
-    result(session: string): CallbackResult | null {
+    /** How this session's last sign-in ended, or null. Reading it clears it, so a reload does not say it again, unless `peek`. */
+    result(session: string, peek = false): CallbackResult | null {
       const r = results.get(session);
-      results.delete(session);
+      if (!peek) results.delete(session);
       if (!r || r.at + RESULT_TTL_MS <= now()) return null;
       return { ok: r.ok, message: r.message, serverUrl: r.serverUrl };
     },

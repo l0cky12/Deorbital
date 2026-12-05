@@ -203,7 +203,7 @@ test("over HTTP: add a server, press Connect, come back, and it is connected wit
   const started = await w.call("POST", "/api/mcp/sign-in", { serverUrl: added.json.url });
   assert.match(started.json.authorizationUrl, /^https:\/\/auth\.example\.com\/authorize\?/);
   const back = await w.call("GET", "/api/mcp/sign-in/callback?code=the-code&state=stub");
-  assert.deepEqual([back.status, back.location], [303, "/settings#/settings/servers"]);
+  assert.deepEqual([back.status, back.location], [303, "/settings?back=1#/settings/servers"]);
   const result = await w.call("GET", "/api/mcp/sign-in/result");
   assert.deepEqual(result.json.result, { ok: true, message: "Signed in to https://notes.example.com/mcp.", serverUrl: "https://notes.example.com/mcp" });
   const list = await w.call("GET", "/api/mcp-servers");
@@ -223,7 +223,7 @@ test("over HTTP: a refused or cancelled sign-in stores nothing, does not reconne
   });
   await w.call("POST", "/api/mcp-servers", { name: "notes", url: "https://notes.example.com/mcp" });
   const back = await w.call("GET", "/api/mcp/sign-in/callback?error=access_denied&state=stub");
-  assert.deepEqual([back.status, back.location], [303, "/settings#/settings/servers"]);
+  assert.deepEqual([back.status, back.location], [303, "/settings?back=1#/settings/servers"]);
   assert.deepEqual((await w.call("GET", "/api/mcp/sign-in/result")).json.result, { ok: false, message: "the sign-in was cancelled at the server", serverUrl: "https://notes.example.com/mcp" });
   assert.equal((await w.call("GET", "/api/mcp/sign-in/result")).json.result, null, "said once, so a reload does not say it again");
   assert.deepEqual((await w.call("GET", "/api/mcp-servers")).json.map((s: Server_) => s.state), ["needs-sign-in"]);

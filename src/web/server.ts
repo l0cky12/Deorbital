@@ -339,7 +339,7 @@ export function createWebServer(deps: WebDeps): Server {
       await mcpSignInApi().callback(owner, session, url.searchParams);
       res.writeHead(303, { Location: mcpSignInApi().returnPath(session), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }).end();
     } else if (at("GET", "/api/mcp/sign-in/result")) {
-      json(res, 200, { result: mcpSignInApi().result(auth.sessionKey(req)!) });
+      json(res, 200, { result: mcpSignInApi().result(auth.sessionKey(req)!, url.searchParams.get("peek") === "1") });
     } else if ((m = at("DELETE", `/api/providers/${ID}`))) {
       settings.removeProvider(owner, m[1] as ProviderId);
       json(res, 200, { removed: m[1] });
