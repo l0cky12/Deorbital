@@ -28,6 +28,7 @@ type Model = {
   githubBody(f: Record<string, string>): { name: string; source: string; prompt: string; filter: Record<string, unknown> };
   routinePath(kind: string, id: string): string;
   routineRows(s: unknown[], w: unknown[], t: unknown[], when: (iso: string) => string): Row[];
+  suggestRoutine(instructions: string): { when: string; time?: string; day?: number; hours?: number; prompt: string; reason: string } | null;
   EVERY_HOURS: number[];
   WATCH_EVERY: [number, string][];
 };
@@ -35,7 +36,7 @@ const model = (): Model => {
   const start = PAGE.indexOf("// routines model: start");
   const end = PAGE.indexOf("// routines model: end");
   assert.ok(start > 0 && end > start, "the page marks its routines model");
-  return runInNewContext(`${PAGE.slice(start, end)}\n({ presetCron, describeCron, everyText, watchBody, githubBody, routinePath, routineRows, EVERY_HOURS, WATCH_EVERY })`) as Model;
+  return runInNewContext(`${PAGE.slice(start, end)}\n({ presetCron, describeCron, everyText, watchBody, githubBody, routinePath, routineRows, suggestRoutine, EVERY_HOURS, WATCH_EVERY })`) as Model;
 };
 const m = model();
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -105,6 +106,25 @@ test("schedules, watches and triggers list together, newest first, saying whethe
   assert.equal(m.routineRows([{ id: "s", cron: "0 8 * * *", prompt: "p", enabled: true, nextRunAt: "2026-12-07T08:00:00Z", inLine: "running", createdAt: "2026-12-01T10:00:00Z" }], [], [], at)[0]!.note, "Running now");
 });
 
+test("a goal that names how often it runs, or is plainly a recurring report, gets one suggested routine, and any other goal gets none", () => {
+  const idea = (text: string) => plain(m.suggestRoutine(text));
+  const weekday = idea("Every weekday morning, send me a briefing of the new support tickets. Keep it short.")!;
+  assert.deepEqual([weekday.when, weekday.time], ["weekdays", "08:00"]);
+  assert.equal(weekday.prompt, "Do your job for today and tell me what needs my attention. Your goal: Every weekday morning, send me a briefing of the new support tickets.", "the goal's first sentence is what would run");
+  assert.deepEqual(idea("Post a weekly summary of merged pull requests.")!.when, "weekly");
+  assert.deepEqual(idea("Post a weekly summary of merged pull requests.")!.day, 1);
+  assert.equal(idea("Check the build every hour and say if it is red.")!.when, "hours");
+  assert.equal(idea("Tell me the news each morning.")!.when, "daily");
+  assert.equal(idea("Monitor our status page and report problems.")!.when, "weekdays", "a recurring job with no cadence starts on weekdays");
+  for (const none of ["Answer questions about cooking.", "Help me write emails in a friendly tone.", "", "   "]) assert.equal(idea(none), null, JSON.stringify(none));
+  assert.equal(m.suggestRoutine(undefined as never), null);
+  assert.ok(idea("Daily digest. " + "x".repeat(2000))!.prompt.length < 400, "a long goal is cut");
+  for (const text of ["Every weekday briefing.", "Weekly report.", "Hourly check, monitor it.", "Daily news."]) {
+    const i = idea(text)!;
+    assert.ok(m.presetCron(i as never), "every suggestion is a complete choice: " + text);
+  }
+});
+
 test("the Bot panel's Does group has a Routines row that opens a Routines page, and the old Settings pages stay gone", () => {
   const does = PAGE.slice(PAGE.indexOf('id="pg-does"'), PAGE.indexOf('data-pv="description"'));
   assert.match(does, /<button class="prow" type="button" data-open="routines">[^]*?<span class="prow-name">Routines<\/span>/);
@@ -120,6 +140,7 @@ describe("the Routines page creates, lists, pauses, resumes and deletes each kin
   let base = "";
   let botId = "";
   let otherId = "";
+  let providerId = "";
   let site: import("node:http").Server;
   let siteUrl = "";
 
@@ -128,6 +149,7 @@ describe("the Routines page creates, lists, pauses, resumes and deletes each kin
     const db = openDb(join(tmp, "app.db"));
     const provider = createVault(db, loadMasterKey(join(tmp, "vault.key"))).add(LOCAL_OWNER, { name: "alpha", kind: "openrouter", apiKey: "alpha" }).id;
     db.close();
+    providerId = provider;
     // A page for a watch to read. DEORBITAL_ALLOW_PRIVATE_NETWORKS lets the app reach this local one.
     const { createServer } = await import("node:http");
     site = createServer((_req, res) => res.writeHead(200, { "Content-Type": "text/html" }).end("<p>All systems normal</p>"));
@@ -345,6 +367,70 @@ describe("the Routines page creates, lists, pauses, resumes and deletes each kin
     assert.equal(bad.status, 400);
     assert.match(((await bad.json()) as { error: string }).error, /five fields/);
     assert.equal((await fetch(base + "/api/schedules/next")).status, 400, "no cron is a bad request, not a crash");
+  });
+
+  const goalBot = async (name: string, instructions: string) =>
+    ((await api("/api/bots", { method: "POST", body: JSON.stringify({ name, instructions, providerId, model: "acme/model", tools: [], skills: [] }) })) as { id: string }).id;
+  /** Setup saving the draft ends in afterSetupSaved(bot) on the page; the interview itself needs a model, so the test calls that end. */
+  const finishSetup = async (page: Page, id: string) => page.evaluate(async (botId) => (window as any).afterSetupSaved(await (await fetch("/api/bots/" + botId)).json()), id);
+  const openBot = async (id: string) => {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+    await page.goto(`${base}/?bot=${id}`);
+    await page.locator("#panel-fields:not([disabled])").waitFor();
+    return page;
+  };
+
+  test("when setup is saved for a goal that asks for it, a card suggests one routine, and it is saved only when the owner adds it", async () => {
+    const id = await goalBot("Briefer", "Every weekday morning, send me a briefing of the new support tickets.");
+    const page = await openBot(id);
+    assert.equal(await page.locator("#suggest").isHidden(), true, "nothing is offered before setup is saved");
+    await finishSetup(page, id);
+    await page.locator("#suggest:not([hidden])").waitFor();
+    assert.equal(await page.locator("#suggest-title").textContent(), "A routine for Briefer");
+    assert.equal(await page.locator("#suggest-when").inputValue(), "weekdays");
+    assert.equal(await page.locator("#suggest-time").inputValue(), "08:00");
+    assert.match((await page.locator("#suggest-note").textContent())!, /^Every weekday at 8:00 am\. Nothing is saved until you add it\.$/);
+    assert.deepEqual((await api(`/api/bots/${id}/schedules`)).schedules, [], "the suggestion is a draft: nothing is saved yet");
+
+    await page.locator("#suggest-time").fill("07:30");
+    await page.locator("#suggest-accept").click();
+    await page.locator("#suggest").waitFor({ state: "hidden" });
+    const saved = (await api(`/api/bots/${id}/schedules`)).schedules;
+    assert.deepEqual(saved.map((x: any) => [x.cron, x.enabled]), [["30 7 * * 1-5", true]]);
+    assert.match(saved[0].prompt, /Your goal: Every weekday morning, send me a briefing of the new support tickets\.$/);
+    assert.match((await page.locator("#toast").textContent())!, /Added a schedule to Briefer: Every weekday at 7:30 am\./);
+  });
+
+  test("Not now drops the suggestion and saves nothing, and a goal that asks for nothing gets no card", async () => {
+    const id = await goalBot("Skipper", "Post a weekly summary of merged pull requests.");
+    const page = await openBot(id);
+    await finishSetup(page, id);
+    await page.locator("#suggest:not([hidden])").waitFor();
+    assert.equal(await page.locator("#suggest-when").inputValue(), "weekly");
+    assert.equal(await page.locator("#suggest-day").inputValue(), "1");
+    await page.locator("#suggest-skip").click();
+    await page.locator("#suggest").waitFor({ state: "hidden" });
+    assert.deepEqual((await api(`/api/bots/${id}/schedules`)).schedules, []);
+
+    const plainBot = await goalBot("Cook", "Answer questions about cooking.");
+    const other = await openBot(plainBot);
+    await finishSetup(other, plainBot);
+    assert.equal(await other.locator("#suggest").isHidden(), true);
+    assert.deepEqual((await api(`/api/bots/${plainBot}/schedules`)).schedules, []);
+  });
+
+  test("the card belongs to its bot, and a refused add keeps it open with the reason", async () => {
+    const id = await goalBot("Owner", "Send a daily digest of the news.");
+    const page = await openBot(id);
+    await finishSetup(page, id);
+    await page.locator("#suggest:not([hidden])").waitFor();
+    await page.locator("#suggest-prompt").fill("");
+    await page.locator("#suggest-accept").click();
+    await page.getByText("Say what the bot should do.").waitFor();
+    assert.equal(await page.locator("#suggest").isVisible(), true);
+    await page.locator("#bots .bot-open", { hasText: "Scout" }).click();
+    await page.locator("#suggest").waitFor({ state: "hidden" });
+    assert.deepEqual((await api(`/api/bots/${id}/schedules`)).schedules, []);
   });
 
   test("the app answers a routine write made from a script, as a bot's tool would, with a refusal", async () => {

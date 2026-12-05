@@ -178,6 +178,12 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .approval .what span { white-space: pre-wrap; } /* a shell command's spaces and line breaks are part of what is approved */
   .approval .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .approval .deny-why { width: 100%; }
+  #suggest { margin-bottom: 8px; }
+  #suggest[hidden] { display: none; }
+  .suggest-fields { display: flex; flex-wrap: wrap; gap: 8px; }
+  .suggest-fields > * { min-width: 0; }
+  .suggest-fields > input { width: 9rem; }
+  #suggest textarea { width: 100%; min-height: 4lh; padding: 5px 12px; resize: vertical; }
   #approval-note { margin: 0; padding: 8px 12px; }
   /* One row: attach, the message, send. The row grows with the message and the two buttons stay on its last line. */
   #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
@@ -858,6 +864,26 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     </div>
     <div id="dock">
       <div id="approvals" role="region" aria-label="Waiting for your answer" aria-live="polite" hidden></div>
+      <section id="suggest" class="approval" aria-labelledby="suggest-title" hidden>
+        <div class="what">
+          <small id="suggest-title">A routine for this bot</small>
+          <span id="suggest-reason"></span>
+        </div>
+        <div class="suggest-fields">
+          <label class="sr" for="suggest-when">How often</label>
+          <span class="bf-select"><select id="suggest-when"><option value="daily">Every day at</option><option value="weekdays">Every weekday at</option><option value="weekly">Every week on</option><option value="hours">Every few hours</option></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          <label class="sr" for="suggest-day">Day</label>
+          <span class="bf-select" data-suggest-part="day"><select id="suggest-day"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+          <label class="sr" for="suggest-time">Time</label>
+          <input id="suggest-time" type="time" value="08:00" data-suggest-part="time">
+          <label class="sr" for="suggest-hours">Hours</label>
+          <span class="bf-select" data-suggest-part="hours"><select id="suggest-hours"></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+        </div>
+        <label class="sr" for="suggest-prompt">What the bot does</label>
+        <textarea id="suggest-prompt" rows="3" maxlength="2000"></textarea>
+        <p id="suggest-note" class="bf-help" role="status"></p>
+        <div class="actions options"><button id="suggest-accept" class="primary" type="button">Add this schedule</button><button id="suggest-skip" type="button">Not now</button></div>
+      </section>
       <form id="composer" tabindex="-1" aria-label="Write a message">
         <ul id="files" aria-label="Files to send" hidden></ul>
         <div class="composer-row">
@@ -1467,8 +1493,71 @@ function applySetupState(bot) {
   if ($("log").querySelector(".start")) showStart();
 }
 
-/** Called with the bot once its owner saved the interview's draft. What comes after setup, such as a suggested routine, plugs in here. */
-function afterSetupSaved(bot) {}
+// suggested routine: start
+const suggestion = { botId: null };
+function pickedSuggestion() {
+  return presetCron({ when: $("suggest-when").value, time: $("suggest-time").value, day: Number($("suggest-day").value), hours: Number($("suggest-hours").value) });
+}
+function syncSuggestion() {
+  const when = $("suggest-when").value;
+  $("suggest").querySelector('[data-suggest-part="day"]').hidden = when !== "weekly";
+  $("suggest").querySelector('[data-suggest-part="time"]').hidden = when === "hours";
+  $("suggest").querySelector('[data-suggest-part="hours"]').hidden = when !== "hours";
+  const cron = pickedSuggestion();
+  $("suggest-note").textContent = cron ? describeCron(cron) + ". Nothing is saved until you add it." : "Pick a time.";
+}
+/** The card is for the bot it was made for: it goes when another bot opens, so it never offers one bot's routine on another's page. */
+function hideSuggestion() {
+  suggestion.botId = null;
+  $("suggest").hidden = true;
+}
+function showSuggestion(bot, idea) {
+  fillWhenPickers($("suggest-day"), $("suggest-hours"));
+  suggestion.botId = bot.id;
+  $("suggest-title").textContent = "A routine for " + bot.name;
+  $("suggest-reason").textContent = idea.reason;
+  $("suggest-when").value = idea.when;
+  $("suggest-time").value = idea.time ?? "08:00";
+  if (idea.day !== undefined) $("suggest-day").value = String(idea.day);
+  if (idea.hours !== undefined) $("suggest-hours").value = String(idea.hours);
+  $("suggest-prompt").value = idea.prompt;
+  $("suggest-accept").disabled = false;
+  syncSuggestion();
+  $("suggest").hidden = false;
+}
+for (const id of ["suggest-when", "suggest-day", "suggest-time", "suggest-hours"]) $(id).addEventListener("input", syncSuggestion);
+$("suggest-skip").addEventListener("click", () => {
+  hideSuggestion();
+  focusInput();
+});
+/** Only this press saves anything, and it goes through the same owner-only route as the Routines page. */
+$("suggest-accept").addEventListener("click", async () => {
+  const botId = suggestion.botId;
+  const cron = pickedSuggestion();
+  const prompt = $("suggest-prompt").value.trim();
+  if (!botId || !cron) return void ($("suggest-note").textContent = "Pick a time.");
+  if (!prompt) return void ($("suggest-note").textContent = "Say what the bot should do.");
+  $("suggest-accept").disabled = true;
+  try {
+    await postJson("/api/bots/" + botId + "/schedules", { cron, prompt });
+    if (suggestion.botId !== botId) return;
+    hideSuggestion();
+    toast("Added a schedule to " + botName(botId) + ": " + (describeCron(cron) ?? cron) + ". Change it under Routines in the bot panel.");
+    if (panelBot?.id === botId && panelPage() === "routines") loadRoutines();
+    focusInput();
+  } catch (err) {
+    if (suggestion.botId !== botId) return;
+    $("suggest-accept").disabled = false;
+    $("suggest-note").textContent = err.message;
+  }
+});
+// suggested routine: end
+
+/** Called with the bot once its owner saved the interview's draft. It offers one routine when the saved goal asks for one. */
+function afterSetupSaved(bot) {
+  const idea = suggestRoutine(bot.instructions);
+  if (idea) showSuggestion(bot, idea);
+}
 
 /** The three answers to the plan the bot said back. Save has the server write the draft; Edit hands the draft to the instructions editor; Keep talking goes on. */
 async function answerDraft(q, answer) {
@@ -2420,6 +2509,7 @@ $("bots").addEventListener("pointerleave", () => {
 
 function renderHead() {
   const b = botOf(state.botId);
+  if (suggestion.botId !== null && suggestion.botId !== state.botId) hideSuggestion();
   $("head-avatar").replaceChildren(...(b ? [avatar(b.id)] : []));
   $("chat-name").textContent = b?.name ?? "";
   const trigger = $("model-trigger");
@@ -2598,6 +2688,29 @@ function routineRows(schedules, watches, triggers, when) {
       note: !t.enabled ? "Paused" : t.lastEventAt ? "Last event " + when(t.lastEventAt) : "Waiting for the first event", problem: false })),
   ];
   return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+}
+/**
+ * A routine worth suggesting for the goal a bot was just set up with, or null when nothing in the goal asks for one. It reads the
+ * words of the instructions, not a model, so it never costs a call. How often is the one the goal names, else weekdays at 8:00 for a job
+ * that is plainly a recurring report. The prompt is the goal's first sentence, so the owner can see what would run.
+ */
+function suggestRoutine(instructions) {
+  const text = String(instructions ?? "").trim();
+  const lower = text.toLowerCase();
+  const cadence = [
+    [/\bhourly\b|\b(every|each) hour\b/, { when: "hours", hours: 1 }],
+    [/\bweekly\b|\b(every|each|once a) week\b/, { when: "weekly", day: 1, time: "09:00" }],
+    [/\bweekdays?\b|\bwork ?days?\b|\bmonday (to|through|-) friday\b/, { when: "weekdays", time: "08:00" }],
+    [/\bdaily\b|\b(every|each) (day|morning)\b|\bmornings?\b/, { when: "daily", time: "08:00" }],
+  ].find(([pattern]) => pattern.test(lower))?.[1];
+  const recurringJob = /\b(briefing|digest|summar(y|ies|ise|ize)|report|monitor|remind|news|triage)\b/.test(lower);
+  if (!cadence && !recurringJob) return null;
+  const first = text.split(/(?<=[.!?])\s+|\n/)[0].trim().slice(0, 300);
+  return {
+    ...(cadence ?? { when: "weekdays", time: "08:00" }),
+    prompt: "Do your job for today and tell me what needs my attention. Your goal: " + first,
+    reason: cadence ? "Your instructions say how often this job comes round, so it could run on its own." : "Your instructions describe a job that comes round again and again, so it could run on its own.",
+  };
 }
 // routines model: end
 
@@ -3259,9 +3372,12 @@ function routineSay(text, kind) {
   $("rt-status").classList.toggle("error", kind === "error");
 }
 /** The pickers' options are the model's lists, so the page and its tests cannot disagree about them. */
+const fillWhenPickers = (day, hours) => {
+  day.replaceChildren(...WEEKDAY_NAMES.map((name, i) => el("option", { value: String(i), textContent: name, defaultSelected: i === 1 })));
+  hours.replaceChildren(...EVERY_HOURS.map((n) => el("option", { value: String(n), textContent: n === 1 ? "hour" : n + " hours", defaultSelected: n === 6 })));
+};
 function fillRoutinePickers() {
-  $("rt-day").replaceChildren(...WEEKDAY_NAMES.map((name, i) => el("option", { value: String(i), textContent: name, defaultSelected: i === 1 })));
-  $("rt-hours").replaceChildren(...EVERY_HOURS.map((n) => el("option", { value: String(n), textContent: n === 1 ? "hour" : n + " hours", defaultSelected: n === 6 })));
+  fillWhenPickers($("rt-day"), $("rt-hours"));
   $("rt-watch-every").replaceChildren(...WATCH_EVERY.map(([minutes, text]) => el("option", { value: String(minutes), textContent: "Every " + text, defaultSelected: minutes === 60 })));
 }
 fillRoutinePickers();
