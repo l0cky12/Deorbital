@@ -109,6 +109,17 @@
   .badge.error { background: var(--error-bg); color: var(--error-text); }
   .row-actions .danger { margin-left: 12px; }
 
+  /* Memories: a note is shown whole, in its own line breaks. Editing swaps the note for a box. */
+  #mem-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: 12px; background: var(--surface); }
+  .mem-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .rows > li > .mem-edit { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .mem-edit textarea { width: 100%; min-height: 96px; resize: vertical; }
+  .mem-edit-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .mem-edit-foot .count { flex: 1 1 8rem; margin: 0; }
+  .mem-edit .status { margin: 0; }
+  #mem-count { margin: 8px 0 0; }
+  .intro + .card { margin-top: 16px; }
+
   /* Providers: a grouped list that opens one page per provider. A provider shows its official icon, or its first letter when there is none. */
   #provider-search, #model-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: 12px; background: var(--surface); }
   .find-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 12px; margin-top: 24px; }
@@ -300,6 +311,7 @@
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
 </svg>
 <div id="app">
@@ -320,6 +332,7 @@
     </ul></div>
     <div class="group"><p class="group-label" id="g-tools">Tools</p><ul class="nav-list" aria-labelledby="g-tools">
       <li><a class="nav-row" href="#/settings/servers" data-slug="servers"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>MCP servers</a></li>
+      <li><a class="nav-row" href="#/settings/memories" data-slug="memories"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Memories</a></li>
     </ul></div>
   </div>
   <p id="nav-none" role="status" hidden></p>
@@ -515,6 +528,27 @@
     <p class="card-note">Servers in <code>mcp.json</code> are not listed here. A sign-in is stored encrypted, and this page never shows it.</p>
   </section>
 
+  <section class="sec" data-slug="memories" data-words="memory memories notes note remember recall forget saved edit delete search bot" aria-labelledby="mem-title" hidden>
+    <h1 id="mem-title" tabindex="-1">Memories</h1>
+    <p class="intro">Notes a bot saved in earlier chats. A new chat starts with the few that best match its first message. Edit or delete any of them here.</p>
+    <div class="card">
+      <div class="set">
+        <div class="set-name"><label for="mem-bot">Bot</label></div>
+        <span class="select"><select id="mem-bot" disabled></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+      </div>
+    </div>
+    <div class="find-row">
+      <div class="find" role="search">
+        <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="mem-search" type="search" placeholder="Search this bot's memories" aria-label="Search this bot's memories" autocomplete="off" spellcheck="false" disabled>
+      </div>
+    </div>
+    <h2 class="card-label" id="mem-label">Notes</h2>
+    <div class="card"><ul id="mem-list" class="rows" aria-labelledby="mem-label"><li class="empty-note">Loading…</li></ul></div>
+    <p id="mem-count" class="count" role="status"></p>
+    <p id="mem-status" class="status" role="status"></p>
+  </section>
+
 </main>
 </div>
 <dialog id="add-provider" aria-labelledby="add-provider-title">
@@ -675,6 +709,7 @@ function show(slug, providerId = null) {
   window.scrollTo(0, 0);
   if (currentProvider) openProviderPage();
   if (slug === "servers" && was !== null && was !== "servers") refreshServers();
+  if (slug === "memories" && was !== "memories") openMemories();
 }
 
 /**
@@ -1630,6 +1665,131 @@ $("srv-form").addEventListener("submit", async (e) => {
   } finally {
     $("srv-add").disabled = !srvFilled();
   }
+});
+
+// ---------- memories
+
+const memState = { botId: null, max: 2000 };
+let memSeq = 0;
+let memTimer;
+const memDate = (iso) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+const plural = (n, one, many) => n.toLocaleString() + " " + (n === 1 ? one : many);
+
+/** Opens the section: the bots are read again, so a new one shows, and the chosen bot (or `?bot=` from the chat page) is kept. */
+async function openMemories() {
+  say($("mem-status"), "");
+  let bots;
+  try {
+    bots = await (await api("/api/bots")).json();
+  } catch (err) {
+    return $("mem-list").replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load your bots: " + err.message }));
+  }
+  const asked = memState.botId ?? new URLSearchParams(location.search).get("bot");
+  $("mem-bot").replaceChildren(...bots.map((b) => el("option", { value: b.id, textContent: b.name })));
+  $("mem-bot").disabled = $("mem-search").disabled = bots.length === 0;
+  if (bots.length === 0) {
+    $("mem-count").textContent = "";
+    return $("mem-list").replaceChildren(empty("You have no bots yet. Create one on the chat page, and the notes it saves show up here."));
+  }
+  memState.botId = bots.some((b) => b.id === asked) ? asked : bots[0].id;
+  $("mem-bot").value = memState.botId;
+  await loadMemories();
+}
+
+async function loadMemories() {
+  const seq = ++memSeq;
+  const query = $("mem-search").value.trim();
+  try {
+    const got = await (await api("/api/bots/" + memState.botId + "/memories" + (query ? "?q=" + encodeURIComponent(query) : ""))).json();
+    if (seq === memSeq) renderMemories(got, query);
+  } catch (err) {
+    if (seq === memSeq) $("mem-list").replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load: " + err.message }));
+  }
+}
+
+function renderMemories(got, query) {
+  memState.max = got.maxEntryChars;
+  const n = got.memories.length;
+  $("mem-count").textContent = (query ? plural(n, "note matches", "notes match") + ", best match first. " : plural(n, "note", "notes") + ". ")
+    + got.usedChars.toLocaleString() + " of " + got.limitChars.toLocaleString() + " characters used.";
+  $("mem-list").replaceChildren(...(n === 0
+    ? [empty(query ? "No notes match “" + query + "”." : "This bot has not saved anything yet. Notes it saves in chats appear here.")]
+    : got.memories.map(memoryRow)));
+}
+
+function memoryRow(m) {
+  const edited = m.updatedAt !== m.createdAt;
+  const edit = el("button", { type: "button", textContent: "Edit" });
+  const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
+  const li = row(el("p", { className: "mem-text", textContent: m.content }),
+    [el("span", { textContent: "Saved " + memDate(m.createdAt) + (edited ? ", edited " + memDate(m.updatedAt) : "") })], edit, del);
+  edit.addEventListener("click", () => editMemory(li, m));
+  confirmClick(del, "Click again to delete", () => deleteMemory(m));
+  return li;
+}
+
+/** The note becomes a box with Save and Cancel. The server holds the cap and the bot's total, and its message is shown if either is hit. */
+function editMemory(li, m) {
+  const box = el("textarea", { value: m.content, maxLength: memState.max, rows: 4 });
+  box.setAttribute("aria-label", "Edit this note");
+  const count = el("span", { className: "count" });
+  const status = el("p", { className: "status", role: "status" });
+  const cancel = el("button", { type: "button", textContent: "Cancel" });
+  const save = el("button", { type: "button", className: "primary", textContent: "Save" });
+  const sync = () => {
+    count.textContent = box.value.length.toLocaleString() + " / " + memState.max.toLocaleString();
+    save.disabled = box.value.trim() === "" || box.value.trim() === m.content;
+  };
+  box.addEventListener("input", sync);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); loadMemories(); }
+    else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !save.disabled) save.click();
+  });
+  cancel.addEventListener("click", () => loadMemories());
+  save.addEventListener("click", async () => {
+    save.disabled = cancel.disabled = true;
+    try {
+      await send("PATCH", "/api/memories/" + m.id, { content: box.value });
+      say($("mem-status"), "Saved.", "ok");
+      await loadMemories();
+    } catch (err) {
+      say(status, err.message, "error");
+      cancel.disabled = false;
+      sync();
+    }
+  });
+  li.replaceChildren(el("div", { className: "mem-edit" }, box, el("div", { className: "mem-edit-foot" }, count, cancel, save), status));
+  sync();
+  box.focus();
+}
+
+async function deleteMemory(m) {
+  try {
+    await send("DELETE", "/api/memories/" + m.id);
+    say($("mem-status"), "Deleted.", "ok");
+  } catch (err) {
+    say($("mem-status"), "Could not delete: " + err.message, "error");
+  }
+  await loadMemories();
+}
+
+/** Read the notes again when the person comes back, since a bot saves them while they chat elsewhere. A note being edited, or a Delete waiting for its second click, is left alone. */
+function refreshMemories() {
+  if (memState.botId && !$("mem-list").querySelector("textarea, [data-armed]")) loadMemories();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && current === "memories") refreshMemories();
+});
+$("mem-bot").addEventListener("change", () => {
+  memState.botId = $("mem-bot").value;
+  say($("mem-status"), "");
+  $("mem-count").textContent = "";
+  $("mem-list").replaceChildren(empty("Loading…")); // the last bot's notes must not stay on screen, with Delete, while this bot's load
+  loadMemories();
+});
+$("mem-search").addEventListener("input", () => {
+  clearTimeout(memTimer);
+  memTimer = setTimeout(loadMemories, 200);
 });
 
 function openFromAddress() {
