@@ -42,7 +42,7 @@ describe("the page under the floating window buttons", { skip: browserMissing(),
     const dir = mkdtempSync(join(tmpdir(), "deorbital-window-controls-"));
     const providerId = seed?.(dir) ?? "";
     const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
-      env: { ...process.env, DEORBITAL_DATA_DIR: dir, HOST: "127.0.0.1", PORT: "0", ...env },
+      env: { ...process.env, DEORBITAL_DATA_DIR: dir, HOST: "127.0.0.1", PORT: "0", DEORBITAL_RELEASES_URL: "http://127.0.0.1:9/releases", ...env }, // no live release lookup
       stdio: ["ignore", "pipe", "inherit"],
     });
     apps.push({ child, dir });
