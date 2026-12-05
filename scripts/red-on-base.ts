@@ -21,13 +21,13 @@ export function changedTests(nameStatus: string): string[] {
 
 /** The parts of a node:test `test:fail` event that say what failed. */
 export type Failure = {
-  details?: { type?: string; error?: { failureType?: string; cause?: { code?: string } } };
+  details?: { type?: string; error?: { failureType?: string; cause?: unknown } };
   todo?: string | boolean;
 };
 
 /**
- * True when a test case ran and its own code failed: not a suite, a file that did not load (no cause), a timeout, a hook,
- * a todo, or an import the base lacks.
+ * True when a test case ran and its own code failed: its cause is the error it threw. Not a suite, a file that did not load
+ * (its cause is the string "test failed"), a timeout, a hook, a todo, or an import the base lacks.
  */
 export function isRealFailure(f: Failure): boolean {
   const error = f.details?.error;
@@ -35,8 +35,9 @@ export function isRealFailure(f: Failure): boolean {
     f.details?.type === "test" &&
     !f.todo &&
     error?.failureType === "testCodeFailure" &&
-    error.cause !== undefined &&
-    error.cause.code !== "ERR_MODULE_NOT_FOUND"
+    typeof error.cause === "object" &&
+    error.cause !== null &&
+    (error.cause as { code?: unknown }).code !== "ERR_MODULE_NOT_FOUND"
   );
 }
 

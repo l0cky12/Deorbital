@@ -63,12 +63,12 @@ test("changedTests keeps added, changed and renamed test files, and drops delete
 });
 
 // Shapes node:test gives a `test:fail` event for each kind of failure, as printed by a probe reporter on Node 24.
-const fail = (type: string, failureType: string, cause?: { code?: string }, todo?: string): Failure => ({ details: { type, error: { failureType, cause } }, todo });
+const fail = (type: string, failureType: string, cause?: unknown, todo?: string): Failure => ({ details: { type, error: { failureType, cause } }, todo });
 
 test("only a test case that ran and failed counts as red on the base", () => {
   assert.equal(isRealFailure(fail("test", "testCodeFailure", { code: "ERR_ASSERTION" })), true, "an assertion");
   assert.equal(isRealFailure(fail("test", "testCodeFailure", {})), true, "a thrown error, or a locator that never found its element");
-  assert.equal(isRealFailure(fail("test", "testCodeFailure", undefined)), false, "a file that did not load");
+  assert.equal(isRealFailure(fail("test", "testCodeFailure", "test failed")), false, "a file that did not load");
   assert.equal(isRealFailure(fail("test", "testCodeFailure", { code: "ERR_MODULE_NOT_FOUND" })), false, "an import the base lacks");
   assert.equal(isRealFailure(fail("test", "testTimeoutFailure", undefined)), false, "a timeout");
   assert.equal(isRealFailure(fail("test", "cancelledByParent", undefined)), false, "a test a failed hook never ran");
