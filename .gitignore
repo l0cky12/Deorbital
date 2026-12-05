@@ -4,3 +4,4 @@ node_modules/
 *.db-wal
 data/
 node_modules.update-*/
+test-results/

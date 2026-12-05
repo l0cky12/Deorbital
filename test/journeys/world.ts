@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import type { Browser, BrowserContext, Page } from "playwright";
+import { browserMissing, launchChromium } from "../browser.ts";
+import { putUpDesktopWalls, type Walls } from "./desktop-window.ts";
+
+// The world a journey runs in: the real app from this checkout on a throwaway data folder, a fake OpenRouter, and Chromium.
+// `journey` runs one person's path twice, in a plain browser window and in the desktop window's stand-in, and keeps a video
+// of every run under test-results/journeys/. Everything goes through the app's HTTP API and pages, never src/ imports, so
+// scripts/red-on-base.ts can run a journey against older code.
+
+const ROOT = join(import.meta.dirname, "../..");
+const VIDEOS = join(ROOT, "test-results/journeys");
+const SIZE = { width: 1200, height: 800 };
+
+export type WindowKind = "browser" | "desktop";
+export const WINDOWS: readonly WindowKind[] = ["browser", "desktop"];
+
+/** The reply the fake provider gives: the first half straight away, the second once released. */
+export const REPLY = { first: "The satellite dips into the thick air. ", second: "It burns up over the ocean." };
+
+export type FakeProvider = {
+  /** Chat calls the provider has had. */
+  calls(): number;
+  /** Resolves once the provider has had more than `seen` chat calls. */
+  calledAfter(seen: number): Promise<void>;
+  /** Lets every held reply finish. */
+  release(): void;
+};
+
+export type Window = {
+  kind: WindowKind;
+  page: Page;
+  context: BrowserContext;
+  /** Where Playwright writes this window's raw videos until `closeWindow` keeps the main one. */
+  rawVideos: string;
+  /** What the desktop window refused. Always empty in a browser window. */
+  refused: string[];
+  /** Addresses the desktop window handed to the person's own browser. Always empty in a browser window. */
+  openedOutside: string[];
+  /** Uncaught errors the page threw. */
+  errors: string[];
+};
+
+export type World = {
+  base: string;
+  provider: FakeProvider;
+  browser: Browser;
+  api(method: string, path: string, body?: unknown): Promise<{ status: number; json: any }>;
+  /** A bot on the fake provider, made through the API, with a number after the name so each run's bot is new. Returns its id. */
+  bot(name: string): Promise<string>;
+};
+
+function startProvider(): Promise<{ server: Server; provider: FakeProvider }> {
+  let calls = 0;
+  let held: Array<() => void> = [];
+  const delta = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+  const server = createServer((req, res) => {
+    if (!req.url?.includes("chat/completions")) return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: [] }));
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => {
+      calls++;
+      if (body.includes('"stream":true')) {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.write(delta(REPLY.first));
+        held.push(() => res.end(delta(REPLY.second) + "data: [DONE]\n\n"));
+      } else {
+        const message = { role: "assistant", content: REPLY.first + REPLY.second };
+        held.push(() => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ choices: [{ message }] })));
+      }
+    });
+  });
+  const provider: FakeProvider = {
+    calls: () => calls,
+    calledAfter: async (seen) => {
+      for (let i = 0; i < 400 && calls <= seen; i++) await new Promise((r) => setTimeout(r, 25));
+      assert.ok(calls > seen, "the bot never asked the provider for a reply");
+    },
+    release: () => {
+      for (const go of held) go();
+      held = [];
+    },
+  };
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, provider })));
+}
+
+function startApp(dir: string, providerUrl: string): Promise<{ child: ChildProcess; base: string }> {
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      DEORBITAL_DATA_DIR: dir,
+      HOST: "127.0.0.1",
+      PORT: "0",
+      DEORBITAL_NO_SIGN_IN: "1",
+      DEORBITAL_BACKUP_HOURS: "0",
+      DEORBITAL_ALLOW_PRIVATE_NETWORKS: "1",
+      DEORBITAL_OPENROUTER_URL: providerUrl,
+      DEORBITAL_GOOGLE_CLIENT_ID: "",
+      DEORBITAL_GOOGLE_CLIENT_SECRET: "",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  child.stderr!.on("data", (d) => (out += d));
+  return new Promise((resolve, reject) => {
+    child.stdout!.on("data", (d) => {
+      out += d;
+      const m = /running at (http:\/\/[^\s]+)/.exec(out);
+      if (m) resolve({ child, base: m[1]!.replace(/\/$/, "") });
+    });
+    child.on("exit", (code) => reject(new Error(`the app exited (${code}): ${out}`)));
+  });
+}
+
+/** Starts one world for the test file that calls it, in `before`, and stops it in `after`. */
+export function useWorld(): World {
+  const world = {} as World;
+  let dir = "";
+  let server: Server | undefined;
+  let app: ChildProcess | undefined;
+
+  before(async () => {
+    if (browserMissing()) return;
+    dir = mkdtempSync(join(tmpdir(), "deorbital-journey-"));
+    const started = await startProvider();
+    server = started.server;
+    world.provider = started.provider;
+    ({ child: app, base: world.base } = await startApp(dir, `http://127.0.0.1:${(server.address() as AddressInfo).port}`));
+    world.browser = await launchChromium();
+    world.api = async (method, path, body) => {
+      const res = await fetch(world.base + path, {
+        method,
+        headers: { "Content-Type": "application/json", origin: world.base },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    };
+    const provider = await world.api("POST", "/api/providers", { name: "Fake OpenRouter", kind: "openrouter", apiKey: "fake-key" });
+    assert.ok(provider.json?.id, `the provider was not added: HTTP ${provider.status} ${JSON.stringify(provider.json)}`);
+    let bots = 0;
+    world.bot = async (name) => {
+      const made = await world.api("POST", "/api/bots", { name: `${name} ${++bots}`, instructions: "Reply.", providerId: provider.json.id, model: "fake/model", tools: [], skills: [] });
+      assert.equal(made.status, 201, `the bot was not made: ${JSON.stringify(made.json)}`);
+      return made.json.id as string;
+    };
+  });
+
+  after(async () => {
+    world.provider?.release();
+    await world.browser?.close();
+    app?.kill();
+    server?.closeAllConnections();
+    await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  return world;
+}
+
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
+
+async function openWindow(world: World, kind: WindowKind): Promise<Window> {
+  const rawVideos = mkdtempSync(join(tmpdir(), "deorbital-journey-video-"));
+  const context = await world.browser.newContext({ viewport: SIZE, recordVideo: { dir: rawVideos, size: SIZE } });
+  const page = await context.newPage();
+  const walls: Walls = kind === "desktop" ? await putUpDesktopWalls(context, page, world.base) : { refused: [], openedOutside: [] };
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  return { kind, page, context, rawVideos, errors, ...walls };
+}
+
+/** Closes the window and keeps its video as test-results/journeys/<journey>--<window>.webm. */
+async function closeWindow(win: Window, name: string): Promise<void> {
+  const video = win.page.video();
+  await win.context.close();
+  if (video) {
+    mkdirSync(VIDEOS, { recursive: true });
+    await video.saveAs(join(VIDEOS, `${slug(name)}--${win.kind}.webm`));
+  }
+  rmSync(win.rawVideos, { recursive: true, force: true });
+}
+
+export type JourneyOptions = {
+  /** Marks the run in that window as a known failure, with the issue that tracks it. It still runs and keeps its video. */
+  todo?: Partial<Record<WindowKind, string>>;
+};
+
+/** One person's path through the app, run once per window kind. */
+export function journey(world: World, name: string, walk: (win: Window, world: World) => Promise<void>, options: JourneyOptions = {}): void {
+  for (const kind of WINDOWS) {
+    test(`${name} (${kind} window)`, { skip: browserMissing(), todo: options.todo?.[kind], timeout: 90_000 }, async () => {
+      const win = await openWindow(world, kind);
+      try {
+        await walk(win, world);
+        assert.deepEqual(win.errors, [], "the page threw");
+      } finally {
+        world.provider.release();
+        await closeWindow(win, name);
+      }
+    });
+  }
+}
