@@ -13,9 +13,12 @@ export type McpClientId = { clientId: string; clientSecret?: string; source: "re
 /**
  * The OAuth client of type Desktop app that Deorbital signs in to Google with, so an owner never types a client id (#411). Its
  * "secret" is not confidential by Google's own rules, but it is still kept out of the code and read from the environment.
- * `authorizationHost` names the one authorization server it is for.
+ * `hosts` are the only hosts it is for: a server's issuer, authorization endpoint and token endpoint must all be on them, so a
+ * server that names Google's sign-in page but its own token endpoint never receives the code, the verifier or the secret.
  */
-export type ShippedClient = { authorizationHost: string; clientId: string; clientSecret?: string };
+export type ShippedClient = { hosts: string[]; clientId: string; clientSecret?: string };
+
+const GOOGLE_HOSTS = ["accounts.google.com", "oauth2.googleapis.com"];
 
 /** Google's Desktop client from `DEORBITAL_GOOGLE_CLIENT_ID` and `DEORBITAL_GOOGLE_CLIENT_SECRET`, or undefined while the id is unset. */
 export function googleClientFromEnv(env: Record<string, string | undefined>): ShippedClient | undefined {
@@ -24,14 +27,14 @@ export function googleClientFromEnv(env: Record<string, string | undefined>): Sh
   if (!clientId) return undefined;
   if (!validClientId(clientId)) throw new Error("DEORBITAL_GOOGLE_CLIENT_ID must be 1 to 256 visible characters with no spaces");
   if (clientSecret && !validClientSecret(clientSecret)) throw new Error("DEORBITAL_GOOGLE_CLIENT_SECRET must be 1 to 512 visible characters with no spaces");
-  return { authorizationHost: "accounts.google.com", clientId, ...(clientSecret ? { clientSecret } : {}) };
+  return { hosts: GOOGLE_HOSTS, clientId, ...(clientSecret ? { clientSecret } : {}) };
 }
 
-/** The shipped client, when it is configured and is the one for this authorization server. It is never stored: a refresh asks again. */
-export function shippedClientFor(shipped: ShippedClient | undefined, discovery: Pick<Discovery, "authorizationEndpoint">): ShippedClient | undefined {
+/** The shipped client, when it is configured and every address in the server's sign-in details is on its hosts. It is never stored: a refresh asks again. */
+export function shippedClientFor(shipped: ShippedClient | undefined, discovery: Pick<Discovery, "issuer" | "authorizationEndpoint" | "tokenEndpoint">): ShippedClient | undefined {
   if (!shipped) return undefined;
   try {
-    return new URL(discovery.authorizationEndpoint).hostname === shipped.authorizationHost ? shipped : undefined;
+    return [discovery.issuer, discovery.authorizationEndpoint, discovery.tokenEndpoint].every((u) => shipped.hosts.includes(new URL(u).hostname)) ? shipped : undefined;
   } catch {
     return undefined;
   }

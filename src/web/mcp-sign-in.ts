@@ -9,7 +9,7 @@ import { HttpError } from "./http.ts";
 export const CALLBACK_PATH = "/api/mcp/sign-in/callback";
 
 export type McpSignInDeps = {
-  signIn: Pick<SignIn, "start" | "finish">;
+  signIn: Pick<SignIn, "start" | "finish"> & Partial<Pick<SignIn, "cancel">>;
   /** Opens the loopback address a sign-in with Deorbital's own Desktop client returns to. Without it, that sign-in cannot start. */
   loopback?: LoopbackListener;
   /** The address the owner's browser reaches Deorbital at, if it is not the address the request came to (behind a proxy). */
@@ -56,6 +56,9 @@ export function createMcpSignInApi({ signIn, loopback, publicUrl, onSignedIn }: 
     } catch (err) {
       const gone = err instanceof SignInGone;
       if (!gone) stopWaiting(session);
+      // A second hit with a state already used (a reload, a prefetch) must not replace the sign-in that finished.
+      const done = results.get(session);
+      if (gone && done?.ok && done.at + RESULT_TTL_MS > now()) return { ok: done.ok, message: done.message, serverUrl: done.serverUrl, gone };
       if (err instanceof SignInError) return { ...keep(session, { ok: false, message: err.message, serverUrl: err.serverUrl ?? null }), gone };
       if (err instanceof DiscoveryError) return { ...keep(session, { ok: false, message: err.message, serverUrl: null }), gone };
       throw err;
@@ -141,8 +144,15 @@ export function createMcpSignInApi({ signIn, loopback, publicUrl, onSignedIn }: 
         query = new URLSearchParams({ code: text, state: awaiting.get(session)?.state ?? "" });
       }
       const { ok, message } = await callback(owner, session, query);
-      results.delete(session);
       return { ok, message };
+    },
+
+    /** The owner pressed Cancel: stop waiting for this session's sign-in, so a late return stores nothing. */
+    cancel(owner: OwnerId, session: string): { cancelled: true } {
+      stopWaiting(session);
+      signIn.cancel?.(owner, session);
+      results.delete(session);
+      return { cancelled: true };
     },
 
     /**

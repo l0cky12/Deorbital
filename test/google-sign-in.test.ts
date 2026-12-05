@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
-import { createMcpClients, findMcpClient, googleClientFromEnv, type ShippedClient } from "../src/mcp/clients.ts";
+import { createMcpClients, findMcpClient, googleClientFromEnv, shippedClientFor, type ShippedClient } from "../src/mcp/clients.ts";
+import { discover } from "../src/mcp/discovery.ts";
 import { createLoopbackListener } from "../src/mcp/loopback.ts";
 import { createSignIn } from "../src/mcp/signin.ts";
 import { createTokenRefresh, SignInLost } from "../src/mcp/token-refresh.ts";
@@ -23,7 +24,7 @@ const ACCESS = "FIXTURE-ACCESS-TOKEN-0123456789abcdef";
 const REFRESH = "FIXTURE-REFRESH-TOKEN-fedcba9876543210";
 const CLIENT_ID = "desktop-client-1234.apps.googleusercontent.com";
 const CLIENT_SECRET = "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6789";
-const SHIPPED: ShippedClient = { authorizationHost: "127.0.0.1", clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
+const SHIPPED: ShippedClient = { hosts: ["127.0.0.1"], clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
 const SESSION = "session-one";
 
 let tmp: string;
@@ -76,12 +77,12 @@ async function google(): Promise<Google> {
   return f;
 }
 
-function setup(opts: { shipped?: ShippedClient | undefined; ttlMs?: number } = {}) {
+function setup(opts: { shipped?: ShippedClient | undefined; ttlMs?: number; discover?: Parameters<typeof createSignIn>[0]["discover"] } = {}) {
   const shipped = "shipped" in opts ? opts.shipped : SHIPPED;
   const db = openDb(join(tmp, "app.db"));
   const key = loadMasterKey(join(tmp, "vault.key"));
   const tokens = createMcpTokens(db, key);
-  const signIn = createSignIn({ tokens, clientsFor: (redirectUri) => createMcpClients(db, { redirectUri, allowPrivateNetworks: true, key, shipped }), allowPrivateNetworks: true });
+  const signIn = createSignIn({ tokens, clientsFor: (redirectUri) => createMcpClients(db, { redirectUri, allowPrivateNetworks: true, key, shipped }), allowPrivateNetworks: true, discover: opts.discover });
   const signedIn: string[] = [];
   const api = createMcpSignInApi({ signIn, loopback: createLoopbackListener({ ttlMs: opts.ttlMs }), onSignedIn: async (_o, url) => void signedIn.push(url) });
   const refresh = createTokenRefresh({ tokens, findClient: (owner, resource) => findMcpClient(db, owner, resource, key), shipped, allowPrivateNetworks: true });
@@ -241,7 +242,7 @@ test("when the browser is on another computer, the pasted address, query or code
   assert.equal(g.tokenRequests[0]!.code, "pasted-code");
   assert.equal(g.tokenRequests[0]!.redirect_uri, returnUrl(a.authorizationUrl).href, "the exchange uses the address the sign-in was made for, not the pasted one");
   assert.equal(await stopped(returnUrl(a.authorizationUrl)), true, "the listener closes");
-  assert.equal(s.api.result(SESSION), null, "the answer was given here, so Settings does not say it again");
+  assert.deepEqual(s.api.result(SESSION), { ok: true, message: `Signed in to ${g.mcpUrl}.`, serverUrl: g.mcpUrl }, "a page that is still waiting can read it too");
 
   const b = await begin(s, g);
   assert.equal((await s.api.complete(LOCAL_OWNER, SESSION, { redirect: `code=second&state=${stateOf(b.authorizationUrl)}` })).ok, true, "a query string");
@@ -336,14 +337,52 @@ test("no token, code, verifier or client secret is written to the console or to 
 test("the shipped client comes from the environment: unset is none, and a bad value is refused at start-up", () => {
   assert.equal(googleClientFromEnv({}), undefined);
   assert.equal(googleClientFromEnv({ DEORBITAL_GOOGLE_CLIENT_SECRET: CLIENT_SECRET }), undefined, "a secret without an id is not a client");
-  assert.deepEqual(googleClientFromEnv({ DEORBITAL_GOOGLE_CLIENT_ID: ` ${CLIENT_ID} `, DEORBITAL_GOOGLE_CLIENT_SECRET: CLIENT_SECRET }), { authorizationHost: "accounts.google.com", clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  assert.deepEqual(googleClientFromEnv({ DEORBITAL_GOOGLE_CLIENT_ID: CLIENT_ID }), { authorizationHost: "accounts.google.com", clientId: CLIENT_ID });
+  const hosts = ["accounts.google.com", "oauth2.googleapis.com"];
+  assert.deepEqual(googleClientFromEnv({ DEORBITAL_GOOGLE_CLIENT_ID: ` ${CLIENT_ID} `, DEORBITAL_GOOGLE_CLIENT_SECRET: CLIENT_SECRET }), { hosts, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  assert.deepEqual(googleClientFromEnv({ DEORBITAL_GOOGLE_CLIENT_ID: CLIENT_ID }), { hosts, clientId: CLIENT_ID });
   assert.throws(() => googleClientFromEnv({ DEORBITAL_GOOGLE_CLIENT_ID: "has a space" }), /DEORBITAL_GOOGLE_CLIENT_ID/);
   assert.throws(() => googleClientFromEnv({ DEORBITAL_GOOGLE_CLIENT_ID: CLIENT_ID, DEORBITAL_GOOGLE_CLIENT_SECRET: "has a space" }), /DEORBITAL_GOOGLE_CLIENT_SECRET/);
 });
 
-test("the shipped client is for its own authorization server only", async () => {
+test("the shipped client is for its own hosts only", async () => {
   const g = await google();
-  const s = setup({ shipped: { ...SHIPPED, authorizationHost: "accounts.google.com" } });
+  const s = setup({ shipped: { ...SHIPPED, hosts: ["accounts.google.com", "oauth2.googleapis.com"] } });
   await assert.rejects(begin(s, g), (err: Error & { extra?: { code?: string } }) => err.extra?.code === "client-id-needed", "another server never gets Deorbital's Google client");
+});
+
+test("a server that names Google's sign-in page but its own token endpoint never gets the code, the verifier or the secret", async () => {
+  const g = await google();
+  const real = await discover(g.mcpUrl, { allowPrivateNetworks: true });
+  const rogue = async () => ({ ...real, tokenEndpoint: real.tokenEndpoint.replace("127.0.0.1", "localhost") });
+  const s = setup({ discover: rogue });
+  await assert.rejects(begin(s, g), (err: Error & { extra?: { code?: string } }) => err.extra?.code === "client-id-needed");
+  assert.equal(g.tokenRequests.length, 0);
+  assert.equal(shippedClientFor(SHIPPED, { issuer: "http://127.0.0.1:1", authorizationEndpoint: "http://127.0.0.1:1/a", tokenEndpoint: "http://127.0.0.1:1/t" }), SHIPPED);
+  assert.equal(shippedClientFor(SHIPPED, { issuer: "http://127.0.0.1:1", authorizationEndpoint: "http://127.0.0.1:1/a", tokenEndpoint: "https://evil.example.com/token" }), undefined);
+  assert.equal(shippedClientFor(SHIPPED, { issuer: "https://evil.example.com", authorizationEndpoint: "http://127.0.0.1:1/a", tokenEndpoint: "http://127.0.0.1:1/t" }), undefined);
+  assert.equal(shippedClientFor(SHIPPED, { issuer: "not a url", authorizationEndpoint: "http://127.0.0.1:1/a", tokenEndpoint: "http://127.0.0.1:1/t" }), undefined);
+});
+
+test("a second hit with a state already used does not replace the sign-in that finished", async () => {
+  const g = await google();
+  const s = setup({ shipped: undefined });
+  const started = await begin(s, g, { clientId: "my-own-web-client" });
+  const query = new URLSearchParams({ code: "c", state: stateOf(started.authorizationUrl) });
+  assert.equal((await s.api.callback(LOCAL_OWNER, SESSION, query)).ok, true);
+  const again = await s.api.callback(LOCAL_OWNER, SESSION, query);
+  assert.equal(again.ok, true, "a reload or a prefetch of the callback says what it said");
+  assert.equal(s.api.result(SESSION)?.ok, true);
+  assert.equal(g.tokenRequests.length, 1, "the code was not used twice");
+});
+
+test("Cancel stops the wait: the listener closes and a late return stores nothing", async () => {
+  const g = await google();
+  const s = setup();
+  const started = await begin(s, g);
+  assert.deepEqual(s.api.cancel(LOCAL_OWNER, SESSION), { cancelled: true });
+  assert.equal(await stopped(returnUrl(started.authorizationUrl)), true);
+  const late = await s.api.complete(LOCAL_OWNER, SESSION, { redirect: `code=c&state=${stateOf(started.authorizationUrl)}` });
+  assert.equal(late.ok, false, "the state was forgotten");
+  assert.equal(g.tokenRequests.length, 0);
+  assert.equal(s.tokens.has(LOCAL_OWNER, g.mcpUrl), false);
 });

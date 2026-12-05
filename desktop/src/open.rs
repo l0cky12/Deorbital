@@ -6,7 +6,15 @@
 //! `on_navigation` sees that, hands the address to `xdg-open` and refuses the navigation, so the
 //! page stays where it is. No Tauri command is exposed: `gen/schemas/capabilities.json` stays `{}`.
 
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use url::Url;
+
+/// At most one address is opened in this time, so a page that asks in a loop cannot flood the browser with tabs.
+const MIN_GAP: Duration = Duration::from_secs(1);
+
+static LAST_OPENED: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The scheme of the request. Nothing is ever shown at it: the window refuses to go there.
 pub const SCHEME: &str = "deorbital-open";
@@ -47,9 +55,28 @@ fn percent_decode(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// True, and the time is noted, when `MIN_GAP` has passed since the last open.
+fn due(last: &mut Option<Instant>, now: Instant) -> bool {
+    if last.is_some_and(|t| now.duration_since(t) < MIN_GAP) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
 /// Hands `url` to the desktop's default browser. The address is one argument, never a shell line.
 /// Only the origin is printed on failure: the path and query of a sign-in address carry its state.
 pub fn open(url: &Url) {
+    let allowed = due(
+        &mut LAST_OPENED.lock().unwrap_or_else(|e| e.into_inner()),
+        Instant::now(),
+    );
+    if !allowed {
+        eprintln!(
+            "deorbital-desktop: ignored a request to open another address in the browser so soon after the last one"
+        );
+        return;
+    }
     match std::process::Command::new("xdg-open")
         .arg(url.as_str())
         .stdin(std::process::Stdio::null())
@@ -115,6 +142,15 @@ mod tests {
         assert!(target(&Url::parse("https://accounts.google.com/").unwrap()).is_none());
         assert!(target(&Url::parse("deorbital-open:%zz").unwrap()).is_none());
         assert!(target(&Url::parse("deorbital-open:%FF").unwrap()).is_none());
+    }
+
+    #[test]
+    fn a_second_open_within_a_second_is_ignored() {
+        let start = Instant::now();
+        let mut last = None;
+        assert!(due(&mut last, start));
+        assert!(!due(&mut last, start + Duration::from_millis(900)));
+        assert!(due(&mut last, start + Duration::from_millis(1100)));
     }
 
     #[test]

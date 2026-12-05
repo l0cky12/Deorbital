@@ -739,7 +739,11 @@ function waitingPanel(app, w) {
   const again = el("button", { type: "button", id: "d-open-again", textContent: "Open the sign-in page again" });
   const cancel = el("button", { type: "button", id: "d-cancel", textContent: "Cancel" });
   again.addEventListener("click", () => { openSignIn(w.url); });
-  cancel.addEventListener("click", () => { stopWaiting(app); note(app, "Sign-in cancelled. Press Connect to start it again.", ""); });
+  cancel.addEventListener("click", () => {
+    stopWaiting(app);
+    fetch("/api/mcp/sign-in/cancel", { method: "POST" }).catch(() => {});
+    note(app, "Sign-in cancelled. Press Connect to start it again.", "");
+  });
   finish.addEventListener("click", () => finishPasted(app, paste.value));
   paste.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); finishPasted(app, paste.value); } });
   return el("div", { className: "client waiting" },
@@ -903,6 +907,7 @@ async function finishPasted(app, text) {
     const result = await (await send("POST", "/api/mcp/sign-in/complete", { redirect: text }, CONNECT_TIMEOUT_MS)).json();
     stopWaiting(app);
     applySignInResult({ ok: result.ok, message: result.message, serverUrl: app.server.url });
+    fetch("/api/mcp/sign-in/result").catch(() => {});
     await load();
     view();
   } catch (err) {
@@ -1107,13 +1112,16 @@ $("custom-form").addEventListener("submit", async (e) => {
     say($("custom-status"), "A client secret needs the client ID it belongs to. Enter both, or leave the secret empty.", "error");
     return $("c-client").focus();
   }
+  const tab = preOpenTab(); // inside the submit, so the browser lets it open; the sign-in page goes into it if one is needed
+  const dropTab = () => { if (tab && !tab.closed) tab.close(); };
   $("custom-add").disabled = true;
   say($("custom-status"), "Adding and connecting…");
   let saved;
   try {
-    saved = await (await send("POST", "/api/mcp-servers", { name, url })).json();
+    saved = await (await send("POST", "/api/mcp-servers", { name, url }, CONNECT_TIMEOUT_MS)).json();
   } catch (err) {
-    say($("custom-status"), err.message, "error");
+    dropTab();
+    say($("custom-status"), err.name === "TimeoutError" ? "The server did not answer in time. Try again." : err.message, "error");
     if (/name/.test(err.message)) $("c-name").focus();
     else if (/address/.test(err.message)) $("c-url").focus();
     return syncCustom();
@@ -1125,7 +1133,7 @@ $("custom-form").addEventListener("submit", async (e) => {
     const started = await startSignIn(saved.url, clientId, clientSecret);
     if (started.go) {
       closeCustom();
-      waitForSignIn(app, started, null);
+      waitForSignIn(app, started, tab);
       location.hash = "#/apps/" + encodeURIComponent(app.id);
       return;
     }
@@ -1138,6 +1146,7 @@ $("custom-form").addEventListener("submit", async (e) => {
   } else {
     state.notes.set(app.id, { text: "Added, but it is not connected: " + (saved.message || "the server did not answer"), tone: "error" });
   }
+  dropTab();
   closeCustom();
   location.hash = "#/apps/" + encodeURIComponent(app.id);
 });

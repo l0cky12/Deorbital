@@ -1586,7 +1586,12 @@ function renderServers() {
       const again = el("button", { type: "button", textContent: "Open the sign-in page" });
       again.addEventListener("click", () => { openSignIn(rowOf(s.id).url); });
       const cancel = el("button", { type: "button", textContent: "Cancel" });
-      cancel.addEventListener("click", () => { stopWaiting(s.id); serverRows.delete(s.id); renderServers(); });
+      cancel.addEventListener("click", () => {
+        stopWaiting(s.id);
+        fetch("/api/mcp/sign-in/cancel", { method: "POST" }).catch(() => {});
+        serverRows.delete(s.id);
+        renderServers();
+      });
       actions.push(again, cancel);
     }
     if (v.disconnect) {
@@ -1682,7 +1687,7 @@ async function pollSignIn(s) {
     let result = null;
     try { ({ result } = await (await api("/api/mcp/sign-in/result?peek=1")).json()); } catch { /* the next poll tries again */ }
     if (waits.get(s.id) !== w) return;
-    if (result && (!result.serverUrl || result.serverUrl === s.url)) {
+    if (result && [null, s.id].includes(resultRow(servers, result).id)) {
       stopWaiting(s.id);
       fetch("/api/mcp/sign-in/result").catch(() => {}); // said once: clear it, so a reload does not say it again
       await loadServers().catch(() => {});
@@ -1705,12 +1710,14 @@ async function finishPasted(s, text) {
     stopWaiting(s.id);
     await loadServers().catch(() => {});
     applySignInResult({ ok: result.ok, message: result.message, serverUrl: s.url });
+    fetch("/api/mcp/sign-in/result").catch(() => {});
   } catch (err) {
     say($("srv-status"), err.message, "error");
   }
 }
 
 async function connectServer(s, clientId) {
+  if (waits.has(s.id)) return;
   const tab = preOpenTab();
   serverRows.set(s.id, { ...rowOf(s.id), phase: "connecting", clientId });
   say($("srv-status"), "");

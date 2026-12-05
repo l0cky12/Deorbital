@@ -334,6 +334,8 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, await mcpSignInApi().start(owner, auth.sessionKey(req)!, req.headers.host, await readJson(req)));
     } else if (at("POST", "/api/mcp/sign-in/complete")) {
       json(res, 200, await mcpSignInApi().complete(owner, auth.sessionKey(req)!, await readJson(req)));
+    } else if (at("POST", "/api/mcp/sign-in/cancel")) {
+      json(res, 200, mcpSignInApi().cancel(owner, auth.sessionKey(req)!));
     } else if (at("GET", "/api/mcp/sign-in/callback")) {
       const session = auth.sessionKey(req)!;
       await mcpSignInApi().callback(owner, session, url.searchParams);

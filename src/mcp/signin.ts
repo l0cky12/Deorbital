@@ -159,6 +159,11 @@ export function createSignIn(deps: SignInDeps) {
       }
     },
 
+    /** Forget every sign-in `owner` started from `session` that has not come back, so a late return finds nothing. */
+    cancel(owner: OwnerId, session: string): void {
+      for (const [state, p] of pending) if (p.owner === owner && p.session === session) pending.delete(state);
+    },
+
     /** How many sign-ins are waiting for their browser to come back. */
     pendingCount: (): number => (prune(), pending.size),
   };
