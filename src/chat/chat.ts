@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { asksForEveryTool, listRules, type RunSource } from "../approvals/approvals.ts";
+import { askQuestion, cancelPendingDrafts } from "../approvals/questions.ts";
 import type { Bot, BotId, Bots } from "../bots/bots.ts";
 import { toolsInScope } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
@@ -19,6 +20,7 @@ import {
   type AttachmentLimits,
 } from "./attachments.ts";
 import { recordUsage } from "../usage/usage.ts";
+import { extractDraft, SETUP_OPTIONS, SETUP_PROMPT, SETUP_QUESTION, SETUP_TTL_MS } from "./setup.ts";
 
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
@@ -54,12 +56,14 @@ const MAX_HISTORY_CHARS = 60_000;
 /**
  * The single prompt a driver receives: the bot's instructions, the memories recalled for this chat (if any), as much
  * recent conversation as fits, then the new message. Providers keep no session, so every reply is built from what is stored.
+ * `setup` adds the interview's rules after the instructions, for a bot whose first chat is still the interview.
  */
 export function buildPrompt(
   instructions: string,
   history: (Pick<Message, "role" | "content"> & { attachments?: Attachment[] })[],
   message: string,
   recalled = "",
+  setup = false,
 ): string {
   const turns = history.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${withAttachments(m.content, m.attachments ?? [])}`);
   const kept: string[] = [];
@@ -71,6 +75,7 @@ export function buildPrompt(
   }
   return [
     instructions.trim(),
+    setup ? SETUP_PROMPT : "",
     recalled,
     kept.length > 0 ? `Conversation so far:\n${kept.join("\n\n")}\n\nThe user's new message:` : "",
     message,
@@ -191,16 +196,19 @@ export function createChat(
       .get(owner, id) as { id: number } | undefined;
     if (job && job.id !== opts.jobId) throw new ChatError("busy", "a queued run has not answered in this chat yet");
 
+    // The interview runs only in a chat turn, and only while the bot has nothing written yet.
+    const setup = (opts.source ?? "chat") === "chat" && bot.setupState === "pending" && bot.instructions.trim() === "";
     const stopper = new AbortController();
     running.set(id, stopper);
     try {
       const { history, user, replaces } = prepare();
+      if (setup) cancelPendingDrafts(db, { ownerId: owner, botId }); // a draft the owner did not answer before talking on is out of date
       const signal = opts.signal ? AbortSignal.any([opts.signal, stopper.signal]) : stopper.signal;
       let partial = "";
       let text: string;
       try {
         const reply = await providers.run(owner, { ...bot.selection, effort: bot.effort }, {
-          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), recalled(owner, bot, { memory, source: opts.source ?? "chat" }, history, user)),
+          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), recalled(owner, bot, { memory, source: opts.source ?? "chat" }, history, user), setup),
           cwd: bot.workspacePath,
           signal,
           onText: (chunk) => {
@@ -225,7 +233,12 @@ export function createChat(
       }
       const assistant = inTransaction(db, () => {
         if (replaces !== undefined) truncate(owner, id, replaces);
-        return append(owner, id, "assistant", text, { stopped });
+        const reply = append(owner, id, "assistant", text, { stopped });
+        const draft = setup && !stopped ? extractDraft(text) : undefined;
+        if (draft !== undefined) {
+          askQuestion(db, { ownerId: owner, botId, question: SETUP_QUESTION, options: Object.values(SETUP_OPTIONS), draft, ttlMs: SETUP_TTL_MS });
+        }
+        return reply;
       });
       return { user, assistant };
     } finally {
