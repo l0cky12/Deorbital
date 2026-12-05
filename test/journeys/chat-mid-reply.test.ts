@@ -31,9 +31,12 @@ async function opensBesideReply(win: Window, world: World, place: string, path: 
   const repliesBefore = await startReply(win, world, await world.bot(`${place} reader`));
   await click();
   const open = () => win.opened.some((p) => !p.isClosed() && path.test(p.url())) || page.frames().some((f) => path.test(f.url()));
-  for (let i = 0; i < 50 && !open(); i++) await page.waitForTimeout(100);
   const toast = page.locator("#toast");
-  const said = (await toast.isVisible()) ? await toast.innerText() : "nothing";
+  let said = "nothing";
+  for (let i = 0; i < 50 && !open(); i++) {
+    if (await toast.isVisible()) said = await toast.innerText();
+    await page.waitForTimeout(100);
+  }
   assert.ok(open(), `${place} did not open. The page said: "${said}". The window refused: ${win.refused.join(", ") || "nothing"}`);
   for (const p of win.opened) await p.close();
 
