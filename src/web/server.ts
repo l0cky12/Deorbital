@@ -11,6 +11,7 @@ import type { Search } from "../search/search.ts";
 import type { ProviderId } from "../vault/vault.ts";
 import type { Asset } from "./assets.ts";
 import type { ApprovalsApi } from "./approvals.ts";
+import type { ImproveApi } from "./improve.ts";
 import type { AuthApi } from "./auth.ts";
 import { MAX_PICTURE_BYTES } from "../bots/picture.ts";
 import { HttpError, json, readBody, readJson } from "./http.ts";
@@ -49,6 +50,8 @@ export type WebDeps = {
   approvals: ApprovalsApi;
   transfer?: Pick<Transfer, "export" | "import">;
   memories: MemoriesApi;
+  /** "Review my work": proposals for a bot's instructions that its owner accepts or rejects. Without it the /api/bots/:id/review and /api/proposals routes are not served. */
+  improve?: ImproveApi;
   /** Starts a run from a signed outside call. Without it POST /api/bots/:id/wake is not served. */
   wake?: WakeApi;
   /** Pages the bots watch. Without it the /api/watches routes are not served. */
@@ -121,6 +124,10 @@ export function createWebServer(deps: WebDeps): Server {
   const watchesApi = (): WatchesApi => {
     if (!deps.watches) throw new HttpError(404, "not found");
     return deps.watches;
+  };
+  const improveApi = (): ImproveApi => {
+    if (!deps.improve) throw new HttpError(404, "not found");
+    return deps.improve;
   };
   const triggersApi = (): TriggersApi => {
     if (!deps.triggers) throw new HttpError(404, "not found");
@@ -253,7 +260,7 @@ export function createWebServer(deps: WebDeps): Server {
     } else if (at("POST", "/api/auth/logout-all")) {
       auth.logoutAll(req, res);
     } else if (at("GET", "/api/bots")) {
-      json(res, 200, bots.list(owner).map((b) => ({ id: b.id, name: b.name, model: b.selection.model, color: b.color, picture: toPictureView(b) })));
+      json(res, 200, bots.list(owner).map((b) => ({ id: b.id, name: b.name, model: b.selection.model, color: b.color, picture: toPictureView(b), setupState: b.setupState })));
     } else if (at("POST", "/api/bots")) {
       json(res, 201, await settings.createBot(owner, await readJson(req), abortOnClose(res)));
     } else if ((m = at("GET", `/api/bots/${ID}`))) {
@@ -401,6 +408,16 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, approvals.setRule(owner, m[1] as BotId, m[2]!, await readJson(req)));
     } else if ((m = at("DELETE", `/api/bots/${ID}/rules/([a-z_]+)`))) {
       json(res, 200, approvals.clearRule(owner, m[1] as BotId, m[2]!));
+    } else if ((m = at("GET", `/api/bots/${ID}/proposals`))) {
+      json(res, 200, await improveApi().proposals(owner, m[1] as BotId));
+    } else if ((m = at("POST", `/api/bots/${ID}/review`))) {
+      json(res, 200, await improveApi().review(owner, m[1] as BotId, abortOnClose(res)));
+    } else if ((m = at("PATCH", "/api/proposals/([0-9]+)"))) {
+      json(res, 200, await improveApi().edit(owner, Number(m[1]), await readJson(req)));
+    } else if ((m = at("POST", "/api/proposals/([0-9]+)/accept"))) {
+      json(res, 200, await improveApi().accept(owner, Number(m[1])));
+    } else if ((m = at("POST", "/api/proposals/([0-9]+)/reject"))) {
+      json(res, 200, await improveApi().reject(owner, Number(m[1])));
     } else if ((m = at("POST", `/api/bots/${ID}/wake`))) {
       if (!deps.wake) throw new HttpError(404, "not found");
       json(res, 202, deps.wake.wake(owner, m[1] as BotId, { headers: req.headers, path, body: await readBody(req) }));

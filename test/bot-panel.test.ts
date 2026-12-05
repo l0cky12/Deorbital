@@ -133,9 +133,9 @@ test("each setting on the list opens its own page in the panel, Back and Escape 
   const panel = section('<aside id="bot-panel"', "</aside>");
   const opens = [...panel.matchAll(/data-open="([a-z]+)"/g)].map((m) => m[1]);
   const pages = [...panel.matchAll(/class="pv[^"]*" data-pv="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(pages, ["home", "description", "instructions", "model", "backup", "tools", "routines", "picture", "color"]);
+  assert.deepEqual(pages, ["home", "description", "instructions", "model", "backup", "tools", "routines", "review", "picture", "color"]);
   assert.deepEqual([...opens].sort(), pages.filter((p) => p !== "home").sort(), "every page has a row, or the bot's mark, that opens it");
-  assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", routines: "Routines" \};/);
+  assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", routines: "Routines", review: "Review my work" \};/);
   assert.match(PAGE, /e\.key === "Escape" && !e\.isComposing && panelPage\(\) !== "home"/, "Escape goes back to the list before it closes the drawer, unless it is ending a composition");
 });
 

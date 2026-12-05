@@ -128,7 +128,7 @@ test("the page is served with a locked-down content security policy", async () =
 
 test("the bot list shows names and models and never the instructions", async () => {
   const bots = await getJson("/api/bots");
-  assert.deepEqual(bots, [{ id: bot.id, name: "Helper", model: "sonnet", color: null, picture: null }]);
+  assert.deepEqual(bots, [{ id: bot.id, name: "Helper", model: "sonnet", color: null, picture: null, setupState: "done" }]);
   assert.ok(!JSON.stringify(bots).includes("SECRET"));
 });
 

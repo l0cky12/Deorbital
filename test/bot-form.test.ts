@@ -341,11 +341,11 @@ test("the dialog's field rule leaves padding alone, so Provider and Model keep t
 });
 
 test("a new bot is sent with those fields and starts with empty instructions, no tools and no skills", () => {
-  assert.deepEqual(local(m.botBody(DIALOG)), { ...DIALOG, instructions: "", tools: [], skills: [] });
+  assert.deepEqual(local(m.botBody(DIALOG)), { ...DIALOG, instructions: "", setup: true, tools: [], skills: [] });
 });
 
 test("a picked color goes with a new bot, and None sends no color, so the bot keeps the one dealt by its place", () => {
-  assert.deepEqual(local(m.botBody({ ...DIALOG, color: "teal" })), { ...DIALOG, instructions: "", color: "teal", tools: [], skills: [] });
+  assert.deepEqual(local(m.botBody({ ...DIALOG, color: "teal" })), { ...DIALOG, instructions: "", setup: true, color: "teal", tools: [], skills: [] });
   assert.equal("color" in m.botBody({ ...DIALOG, color: null }), false);
 });
 
@@ -364,6 +364,7 @@ test("what the form sends is what the server stores: the bot is created with no 
     const stored = settings.getBot(LOCAL_OWNER, made.id);
     assert.equal(stored.name, "Helper");
     assert.equal(stored.instructions, "");
+    assert.equal(stored.setupState, "pending", "a bot made in the dialog lands in the setup interview");
     assert.equal(stored.model, "sonnet");
     assert.equal(stored.providerId, provider.id);
     assert.deepEqual([...stored.tools], []);
