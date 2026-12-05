@@ -31,7 +31,7 @@ export function saveLesson(db: DatabaseSync, memories: Pick<Memories, "add">, ap
     ownerId: approval.ownerId,
     botId: approval.botId,
     action: "lesson",
-    detail: { summary: `Saved a lesson after you denied "${clip(oneLine(approval.summary), 80)}": ${clip(oneLine(reason), 120)}`, outcome: "ran", approvalId: approval.id, memoryId: saved.id },
+    detail: { summary: `Saved a lesson after you denied "${clip(oneLine(approval.summary), 80)}": ${clip(oneLine(reason), 120)}`, approvalId: approval.id, memoryId: saved.id },
   });
   return { saved };
 }

@@ -91,13 +91,14 @@ export function createMemories(db: DatabaseSync) {
   return {
     /**
      * Newest first. With a `query`, only entries holding every word of it (the last may be a start of a word),
-     * best match first by bm25. A query with no word in it, such as "%", matches nothing.
+     * best match first by bm25. A query with no word in it, such as "%", matches nothing. `kind` limits a listing that has no query.
      */
-    list(owner: OwnerId, botId: string, opts: { query?: string; limit?: number } = {}): Memory[] {
+    list(owner: OwnerId, botId: string, opts: { query?: string; limit?: number; kind?: MemoryKind } = {}): Memory[] {
       const query = (opts.query ?? "").trim();
       const limit = opts.limit ?? -1;
       if (query === "") {
-        return (db.prepare(`SELECT ${COLUMNS} FROM memories WHERE owner_id = ? AND bot_id = ? ORDER BY id DESC LIMIT ?`).all(owner, botId, limit) as Row[]).map(toMemory);
+        const kind = opts.kind ?? null;
+        return (db.prepare(`SELECT ${COLUMNS} FROM memories WHERE owner_id = ? AND bot_id = ? AND (? IS NULL OR kind = ?) ORDER BY id DESC LIMIT ?`).all(owner, botId, kind, kind, limit) as Row[]).map(toMemory);
       }
       const match = toMatchQuery(query.normalize("NFC"));
       return match ? ranked(owner, botId, match, limit) : [];

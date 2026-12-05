@@ -17,6 +17,7 @@ import { createSignIn } from "./mcp/signin.ts";
 import { createTokenRefresh } from "./mcp/token-refresh.ts";
 import { createTokenRequests } from "./mcp/token-request.ts";
 import { createHandoffs, DEFAULT_LIMITS } from "./handoff/handoff.ts";
+import { createImprove } from "./improve/improve.ts";
 import { createMemories } from "./memory/memory.ts";
 import { createModelPrefs } from "./providers/model-prefs.ts";
 import { createProviders } from "./providers/providers.ts";
@@ -38,6 +39,7 @@ import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
 import { createAuthApi, newSetupCode } from "./web/auth.ts";
 import { loadAssets } from "./web/assets.ts";
+import { createImproveApi } from "./web/improve.ts";
 import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
@@ -240,6 +242,7 @@ const server = createWebServer({
   triggers: createTriggersApi({ triggers }),
   approvals: createApprovalsApi({ db, bots, memories }),
   memories: createMemoriesApi({ memories, bots }),
+  improve: createImproveApi({ improve: createImprove(db, { bots, memories, queue, vault, providers }) }),
   transfer: createTransfer({ db, vault, bots, providers }),
   wake: createWakeApi({ secret: wakeSecret, db, bots, chat, queue }),
   assets: loadAssets(),

@@ -599,6 +599,21 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
      the script takes that room back out of the side padding (--gutter), so rows stay 12px from each edge. */
   #panel-scroll { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; margin: 0 -12px; padding: 0 calc(12px - var(--gutter, 0px)) 12px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   /* A page of the panel: the list of settings, or one setting opened from it. */
+  /* Review my work: the proposals a review run leaves, one card each, with the change shown as a diff. */
+  .review-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+  .review-list:empty { display: none; }
+  .proposal { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .proposal h4 { margin: 0; font-size: 16px; font-weight: 600; }
+  .proposal p { margin: 0; overflow-wrap: anywhere; }
+  .proposal .p-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .proposal .suggestion { padding: 8px; border-radius: 8px; background: var(--bg); white-space: pre-wrap; }
+  .proposal textarea { width: 100%; min-height: 8lh; resize: vertical; }
+  .proposal .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .diff { margin: 0; padding: 8px 0; max-height: 40vh; overflow: auto; border-radius: 8px; background: var(--bg); font-family: var(--mono); font-size: 13px; line-height: 20px; }
+  .diff .line { display: block; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .diff .add { background: var(--ok-bg); color: var(--ok-text); }
+  .diff .del { background: var(--error-bg); color: var(--error-text); }
+  .diff .gap { color: var(--muted); }
   .pv { flex: 1 0 auto; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .pv[data-pv="home"] { gap: 0; }
   .pv > textarea, .pv-field :is(input, select) { width: 100%; min-height: 36px; padding: 5px 12px; }
@@ -869,6 +884,10 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
               <li title="Not yet. It needs a privacy review first."><button id="panel-publish" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg><span class="prow-name">Publish agent</span><span class="why">Not yet. It needs a privacy review first.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
               <li title="Not available yet: it is not defined."><button id="panel-notify" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="prow-name">Notify me</span><span class="why">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
             </ul>
+            <h3 class="pg-label" id="pg-improve">Improve</h3>
+            <ul class="pg" aria-labelledby="pg-improve">
+              <li><button class="prow" type="button" data-open="review"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg><span class="prow-name">Review my work</span><span id="panel-review-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
+            </ul>
           </div>
           <div class="pv grow" data-pv="description" hidden>
             <label class="sr" for="panel-description">Description</label>
@@ -909,6 +928,12 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
           <div class="pv" data-pv="tools" hidden>
             <p id="panel-tools-help" class="bf-help">The tools this bot is offered. One you switch off is left out from its next turn, and a call to it is refused. This limits OpenRouter bots only: Claude and Codex bots run their own tools.</p>
             <ul id="panel-tools" class="pg" role="group" aria-label="Tools" aria-describedby="panel-tools-help"></ul>
+          </div>
+          <div class="pv" data-pv="review" hidden>
+            <p id="review-help" class="bf-help">The bot looks at its recent activity, the reasons you gave when you denied a request, and its job results. It then suggests up to 3 changes. Nothing changes until you press Accept. Only a bot on an OpenRouter provider can be reviewed.</p>
+            <button id="review-run" class="primary" type="button" aria-describedby="review-help">Review my work</button>
+            <p id="review-status" class="bf-help" role="status"></p>
+            <ul id="review-list" class="review-list" aria-label="Proposals waiting for your answer"></ul>
           </div>
           <div class="pv" data-pv="picture" hidden>
             <div id="panel-picture"></div>
@@ -2962,7 +2987,7 @@ $("panel-face").addEventListener("click", () => {
 });
 panelForm.colors.addEventListener("change", showPanelPicker);
 /** The panel shows its list of settings, or one setting opened from a row of it. Back, or Escape, returns to the row. */
-const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools" };
+const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", review: "Review my work" };
 let panelOpener = null;
 let listScroll = 0; // where the list was scrolled when a row opened its page, so Back lands there
 const panelPage = () => $("panel-form").dataset.view;
@@ -2979,6 +3004,7 @@ function showPanelPage(page, focus) {
     refreshPictureAi();
     showPanelPicker();
   }
+  if (page === "review") loadProposals();
   $("panel-scroll").scrollTop = home ? listScroll : 0;
   if (home) showPanelSummary(); // a value the list could not measure while hidden gets its tooltip now
   if (focus) focusPanel();
@@ -2989,7 +3015,7 @@ function focusPanel() {
   const page = $("panel-form").querySelector('.pv[data-pv="' + panelPage() + '"]');
   const target = panelPage() === "home"
     ? (panelOpener && page.contains(panelOpener) ? panelOpener : page.querySelector(".prow[data-open]"))
-    : ["input:checked", "select", "textarea", "input"].map((x) => page.querySelector(x)).find(Boolean);
+    : ["input:checked", "select", "textarea", "input", "#review-run"].map((x) => page.querySelector(x)).find(Boolean);
   if (!target || target.matches(":disabled")) return $("panel-close").focus(); // while the bot loads its fields are locked
   target.focus({ preventScroll: true });
   if (panelPage() === "home") target.scrollIntoView({ block: "nearest" });
@@ -3013,6 +3039,168 @@ measureGutter();
 for (const row of $("panel-form").querySelectorAll('.prow[aria-disabled="true"]')) {
   row.addEventListener("click", () => row.classList.toggle("asked"));
 }
+// ---------- review my work
+/** Rows of the lines of `before` turned into the lines of `after`: "=" kept, "-" removed, "+" added. A pair of very long texts is shown as all removed then all added. */
+function diffLines(before, after) {
+  const a = before.split("\n"), b = after.split("\n");
+  if (a.length * b.length > 250000) return [...a.map((line) => ({ op: "-", line })), ...b.map((line) => ({ op: "+", line }))];
+  const common = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+  }
+  const rows = [];
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      rows.push({ op: "=", line: a[i] });
+      i++;
+      j++;
+    } else if (common[i + 1][j] >= common[i][j + 1]) rows.push({ op: "-", line: a[i++] });
+    else rows.push({ op: "+", line: b[j++] });
+  }
+  while (i < a.length) rows.push({ op: "-", line: a[i++] });
+  while (j < b.length) rows.push({ op: "+", line: b[j++] });
+  return rows;
+}
+/** The diff as lines with a - or + in front, so it reads without color. Runs of unchanged lines far from a change are folded to a count. */
+function diffEl(before, after) {
+  const rows = diffLines(before, after);
+  const near = rows.map((r, k) => rows.slice(Math.max(0, k - 2), k + 3).some((x) => x.op !== "="));
+  const pre = el("pre", { className: "diff", tabIndex: 0 });
+  pre.setAttribute("role", "group");
+  pre.setAttribute("aria-label", "The change to the instructions. A line starting with a minus is removed and one starting with a plus is added.");
+  let hidden = 0;
+  const flush = () => {
+    if (hidden) pre.append(el("span", { className: "line gap", textContent: "  … " + hidden + " unchanged line" + (hidden === 1 ? "" : "s") }));
+    hidden = 0;
+  };
+  rows.forEach((r, k) => {
+    if (!near[k]) return void hidden++;
+    flush();
+    pre.append(el("span", { className: "line " + { "=": "", "-": "del", "+": "add" }[r.op], textContent: { "=": "  ", "-": "- ", "+": "+ " }[r.op] + r.line }));
+  });
+  flush();
+  return pre;
+}
+let reviewBusy = false;
+const reviewSay = (text, kind) => {
+  $("review-status").textContent = text;
+  $("review-status").className = "bf-help" + (kind ? " " + kind : "");
+};
+function resetReview() {
+  $("review-list").replaceChildren();
+  $("panel-review-value").textContent = "";
+  reviewSay("");
+}
+/** One waiting proposal. Only Accept writes anything, and the server does it. Edit changes the proposal's text, which stays waiting. */
+function proposalCard(p) {
+  const instructions = p.kind === "instructions";
+  const body = el("div", { className: "p-body" });
+  const note = el("p", { className: "bf-help", role: "status" });
+  const actions = el("div", { className: "actions options" });
+  const button = (text, className, onClick) => {
+    const b = el("button", { type: "button", className, textContent: text });
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  const card = el("li", { className: "proposal" },
+    el("h4", { textContent: instructions ? "Change to the instructions" : "Routine idea" }),
+    el("p", { className: "reason", textContent: "Why: " + p.reason }),
+    body,
+    ...(instructions ? [] : [el("p", { className: "bf-help", textContent: "A suggestion only. Accepting it creates nothing, because routines are made on their own page." })]),
+    note, actions);
+  const locked = (on) => { for (const b of card.querySelectorAll("button, textarea")) b.disabled = on; };
+  const show = () => {
+    body.replaceChildren(instructions ? diffEl(p.base, p.text) : el("p", { className: "suggestion", textContent: p.text }));
+    actions.replaceChildren(button("Accept", "primary", accept), button("Edit", "", edit), button("Reject", "", reject));
+  };
+  async function decide(path, done) {
+    locked(true);
+    note.textContent = "";
+    try {
+      const out = await (await postJson("/api/proposals/" + p.id + "/" + path)).json();
+      await done(out);
+    } catch (err) {
+      note.textContent = err.message;
+      locked(false);
+    }
+  }
+  function accept() {
+    if (instructions && !$("panel-save").hidden) return void (note.textContent = "You have unsaved changes to this bot. Save or undo them first, then accept.");
+    return decide("accept", async () => {
+      const word = instructions ? "Accepted. The instructions are updated." : "Accepted. Nothing was created.";
+      if (instructions) {
+        await loadPanel(); // the Instructions row and page show what was just written
+        showPanelPage("review", false);
+      }
+      await loadProposals();
+      reviewSay(word, "ok");
+    });
+  }
+  function reject() {
+    return decide("reject", async () => {
+      await loadProposals();
+      reviewSay("Rejected. Nothing changed.");
+    });
+  }
+  function edit() {
+    const box = el("textarea", { value: p.text, maxLength: instructions ? 20000 : 2000 });
+    box.setAttribute("aria-label", instructions ? "The new instructions, as they will be if you accept" : "The routine suggestion");
+    body.replaceChildren(box);
+    actions.replaceChildren(
+      button("Save edit", "primary", async () => {
+        locked(true);
+        note.textContent = "";
+        try {
+          Object.assign(p, await (await patchJson("/api/proposals/" + p.id, { text: box.value })).json());
+          show();
+        } catch (err) {
+          note.textContent = err.message;
+          locked(false);
+        }
+      }),
+      button("Cancel", "", show),
+    );
+    box.focus();
+  }
+  show();
+  return card;
+}
+/** Shows the open bot's waiting proposals, from the server, so they are still here after a reload. */
+async function loadProposals() {
+  const botId = state.botId;
+  if (!botId) return;
+  try {
+    const found = await (await api("/api/bots/" + botId + "/proposals")).json();
+    if (botId !== state.botId) return;
+    $("review-list").replaceChildren(...found.map(proposalCard));
+    $("panel-review-value").textContent = found.length ? found.length + " waiting" : "";
+  } catch (err) {
+    if (botId === state.botId && panelPage() === "review") reviewSay("Could not load the proposals: " + err.message, "error");
+  }
+}
+$("review-run").addEventListener("click", async () => {
+  const botId = state.botId;
+  if (!botId || reviewBusy) return;
+  reviewBusy = true;
+  $("review-run").disabled = true;
+  $("review-run").textContent = "Reviewing…";
+  reviewSay("Reading recent activity. This can take a minute.");
+  try {
+    const found = await (await postJson("/api/bots/" + botId + "/review")).json();
+    if (botId === state.botId) {
+      await loadProposals();
+      reviewSay(found.length === 0 ? "Nothing to change. Nothing in the recent activity calls for it." : found.length + (found.length === 1 ? " proposal" : " proposals") + " below. Nothing changes until you accept.");
+    }
+  } catch (err) {
+    if (botId === state.botId) reviewSay(err.message, "error");
+  } finally {
+    reviewBusy = false;
+    $("review-run").disabled = false;
+    $("review-run").textContent = "Review my work";
+  }
+});
+
 /** Save checks the fields first. One left empty is shown on its page and named in the bar, in place of the browser's bubble. */
 $("panel-save").addEventListener("click", (e) => {
   for (const field of [panelForm.name, panelForm.model, backupForm.model]) if (field.required && !field.value.trim()) field.value = ""; // only spaces is empty, as the server sees it
@@ -3039,6 +3227,7 @@ async function loadPanel() {
   listScroll = 0;
   for (const row of $("panel-form").querySelectorAll(".prow.asked")) row.classList.remove("asked");
   for (const field of $("panel-form").querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
+  resetReview();
   showPanelPage("home", false);
   panelOpener = null;
   showDescriptionCount();
@@ -3065,6 +3254,7 @@ async function loadPanel() {
     showDescriptionCount();
     syncPanelSave();
     $("panel-fields").disabled = false;
+    loadProposals();
     panelSay("");
     if (panelIsOpen()) { // a model list can cost a request or a process, so a hidden panel waits until it shows
       loadBotModels(panelForm);
@@ -3415,7 +3605,7 @@ const ACTIVITY_CLIP = 280;
 /** A log can span years, so its times always carry the year. */
 const activityWhen = (iso) => new Date(iso).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const OUTCOME_WORDS = { ran: "Ran", failed: "Tool error", blocked: "Blocked by your settings", denied: "Not run: you denied it", timed_out: "Not run: nobody answered in time", refused: "Refused" };
-const RUN_START_WORDS = { wake: "Woken from outside", trigger: "Started by a trigger", trigger_limited: "Dropped: over the hourly limit" };
+const RUN_START_WORDS = { wake: "Woken from outside", trigger: "Started by a trigger", trigger_limited: "Dropped: over the hourly limit", lesson: "Saved as a lesson", review: "Reviewed", proposal: "Your answer" };
 function activityResult(e) {
   if (e.kind === "approval") return e.timedOut ? "Nobody answered in time" : e.decision === "approved" ? "You approved" : "You denied";
   return OUTCOME_WORDS[e.outcome] ?? RUN_START_WORDS[e.tool] ?? "";
