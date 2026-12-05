@@ -158,8 +158,13 @@ fn main() {
                     // The one thing a page can ask for: an https address opened in the default browser.
                     .initialization_script(open::PAGE_SCRIPT)
                     .on_navigation(move |url| {
-                        if let Some(target) = open::target(url) {
-                            open::open(&target);
+                        if url.scheme() == open::SCHEME {
+                            match open::target(url) {
+                                Some(target) => open::open(&target),
+                                None => eprintln!(
+                                    "deorbital-desktop: refused a request to open an address in the browser: only https addresses with no user name are opened"
+                                ),
+                            }
                             return false;
                         }
                         let ok = address::same_origin(url, &allowed);

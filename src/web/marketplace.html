@@ -857,7 +857,6 @@ function preOpenTab() {
   return tab;
 }
 
-/** Stops waiting for the browser to come back. */
 function stopWaiting(app) {
   const w = state.waiting.get(app.id);
   if (w) clearInterval(w.timer);
@@ -881,7 +880,7 @@ async function pollSignIn(app) {
     let result = null;
     try { ({ result } = await (await api("/api/mcp/sign-in/result?peek=1")).json()); } catch { /* the next poll tries again */ }
     if (state.waiting.get(app.id) !== w) return;
-    if (result) {
+    if (result && (!result.serverUrl || sameUrl(result.serverUrl, app.server.url))) {
       stopWaiting(app);
       applySignInResult(result);
       fetch("/api/mcp/sign-in/result").catch(() => {}); // said once: clear it, so a reload does not say it again

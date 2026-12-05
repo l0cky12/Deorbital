@@ -1682,7 +1682,7 @@ async function pollSignIn(s) {
     let result = null;
     try { ({ result } = await (await api("/api/mcp/sign-in/result?peek=1")).json()); } catch { /* the next poll tries again */ }
     if (waits.get(s.id) !== w) return;
-    if (result) {
+    if (result && (!result.serverUrl || result.serverUrl === s.url)) {
       stopWaiting(s.id);
       fetch("/api/mcp/sign-in/result").catch(() => {}); // said once: clear it, so a reload does not say it again
       await loadServers().catch(() => {});

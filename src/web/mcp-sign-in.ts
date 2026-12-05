@@ -87,7 +87,7 @@ export function createMcpSignInApi({ signIn, loopback, publicUrl, onSignedIn }: 
       }
       stopWaiting(session);
       results.delete(session); // an earlier attempt's answer is not this one's
-      let opened: Loopback | undefined;
+      const opened: { listener?: Loopback } = {};
       try {
         const started = await signIn.start(owner, session, {
           serverUrl: body.serverUrl,
@@ -96,17 +96,18 @@ export function createMcpSignInApi({ signIn, loopback, publicUrl, onSignedIn }: 
           clientSecret: body.clientSecret as string | undefined,
           scopes: body.scopes as string[] | undefined,
           loopback: loopback && (async () => {
-            opened = await loopback.listen(async (query) => {
+            opened.listener = await loopback.listen(async (query) => {
               const r = await callback(owner, session, query);
               return { ok: r.ok, message: r.message, finished: !r.gone };
             });
-            return opened.redirectUri;
+            return opened.listener.redirectUri;
           }),
         });
-        awaiting.set(session, { state: new URL(started.authorizationUrl).searchParams.get("state") ?? "", loopback: opened });
+        awaiting.set(session, { state: new URL(started.authorizationUrl).searchParams.get("state") ?? "", loopback: opened.listener });
+        for (const [old] of awaiting) if (awaiting.size > MAX_RESULTS) stopWaiting(old);
         return started;
       } catch (err) {
-        (opened as Loopback | undefined)?.close();
+        opened.listener?.close();
         if (err instanceof ClientIdNeeded) throw new HttpError(400, err.message, { code: "client-id-needed" });
         if (err instanceof DiscoveryError || err instanceof SignInError) throw new HttpError(400, err.message);
         throw err;
