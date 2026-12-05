@@ -326,7 +326,9 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
       const result = db
         .prepare("UPDATE bots SET instructions = ?, setup_state = 'done' WHERE owner_id = ? AND id = ? AND setup_state = 'pending' AND trim(instructions, ' ' || char(9) || char(10) || char(13)) = ''")
         .run(text, owner, id);
-      return result.changes === 1;
+      if (result.changes !== 1) return false;
+      cancelPendingDrafts(db, { ownerId: owner, botId: id }); // a second tab's confirmation for the same bot has nothing left to save
+      return true;
     },
 
     /**

@@ -99,7 +99,7 @@ export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
         const asked = answer === SETUP_OPTIONS.save ? getQuestion(db, { ownerId: owner, id }) : undefined;
         const recorded = answerQuestion(db, { ownerId: owner, id, answer });
         if (recorded.ok && asked?.draft != null && !bots.completeSetup(owner, asked.botId as BotId, asked.draft)) {
-          throw new HttpError(409, "this bot's setup is already over, so the draft was not saved");
+          throw !bots.get(owner, asked.botId as BotId) ? new HttpError(404, "no such bot") : new HttpError(409, "this bot's setup is already over, so the draft was not saved");
         }
         return recorded;
       });

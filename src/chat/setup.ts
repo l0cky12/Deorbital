@@ -30,6 +30,11 @@ When you know the goal and the plan, say them back:
 - Your owner can correct you in this chat, or use the buttons that appear under it. Only their Save button saves the instructions. Never say they are saved.
 - If they correct something, answer with the whole corrected draft in a new block.`;
 
+/** The reply without its instructions block: the card under the chat shows the draft, so the chat does not repeat it. */
+export function withoutDraft(reply: string): string {
+  return reply.replace(FENCE, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 /** The last instructions block in a reply, or undefined when there is none, it is empty, or it is longer than instructions can be. */
 export function extractDraft(reply: string): string | undefined {
   const found = [...reply.matchAll(FENCE)].at(-1)?.[1]?.trim();

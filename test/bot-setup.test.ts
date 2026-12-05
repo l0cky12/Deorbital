@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { getQuestion, listPendingQuestions } from "../src/approvals/questions.ts";
+import { askQuestion, getQuestion, listPendingQuestions } from "../src/approvals/questions.ts";
 import { createBots, type Bot } from "../src/bots/bots.ts";
 import { buildPrompt, createChat } from "../src/chat/chat.ts";
 import { extractDraft, SETUP_OPTIONS, SETUP_PROMPT } from "../src/chat/setup.ts";
@@ -44,8 +44,8 @@ function setup() {
   const chat = createChat(db, bots, providers);
   const approvals = createApprovalsApi({ db, bots });
   const settings = createSettingsApi({ vault, bots, providers: {} as never });
-  const interview = () => {
-    const bot = bots.create(LOCAL_OWNER, input({ setup: true }));
+  const interview = (name = "Reporter") => {
+    const bot = bots.create(LOCAL_OWNER, input({ name, setup: true }));
     return { bot, conv: chat.start(LOCAL_OWNER, bot.id) };
   };
   return { db, bots, chat, approvals, settings, input, prompts, interview, say: (text: string) => (reply = text) };
@@ -234,4 +234,48 @@ test("extractDraft takes the last instructions block and ignores empty, unclosed
   assert.equal(extractDraft("```instructions\nnever closed"), undefined);
   assert.equal(extractDraft("```js\nconsole.log(1)\n```"), undefined);
   assert.equal(extractDraft("```instructions\n" + "x".repeat(20_001) + "\n```"), undefined);
+});
+
+test("the chat shows the plan without its instructions block once the card holds it, and the bot still sees the block", async () => {
+  const { db, chat, interview, say, prompts } = setup();
+  const { conv } = interview();
+  say(SAY_BACK);
+  await chat.send(LOCAL_OWNER, conv.id, "go");
+
+  const shown = chat.messages(LOCAL_OWNER, conv.id).at(-1)!.content;
+  assert.equal(shown, "So the goal is the weekly report, sent on time. Here is how I would do it:\n\nIs that right?");
+  assert.ok(!shown.includes("```"));
+  assert.equal(pending(db)[0]!.draft, DRAFT);
+
+  await chat.send(LOCAL_OWNER, conv.id, "also cc my manager");
+  assert.ok(prompts.at(-1)!.includes(`\`\`\`instructions\n${DRAFT}\n\`\`\``), "the prompt history keeps the draft, so a correction can build on it");
+});
+
+test("an instructions block in an ordinary bot's reply is shown as written", async () => {
+  const { chat, bots, input, say } = setup();
+  const plain = bots.create(LOCAL_OWNER, input({ name: "Plain", instructions: "Help." }));
+  const conv = chat.start(LOCAL_OWNER, plain.id);
+  say(SAY_BACK);
+  await chat.send(LOCAL_OWNER, conv.id, "write me instructions");
+  assert.equal(chat.messages(LOCAL_OWNER, conv.id).at(-1)!.content, SAY_BACK);
+});
+
+test("Save withdraws the bot's other waiting drafts, and a Save for a bot that is gone is a 404 that keeps the question open", async () => {
+  const { db, bots, chat, approvals, interview, say } = setup();
+  const { bot, conv } = interview();
+  say(SAY_BACK);
+  await chat.send(LOCAL_OWNER, conv.id, "go");
+  const [first] = pending(db);
+  const second = askQuestion(db, { ownerId: LOCAL_OWNER, botId: bot.id, question: "Save this as my instructions?", options: ["Save", "Edit", "Keep talking"], draft: "Another tab's draft." });
+
+  approvals.answerQuestion(LOCAL_OWNER, first!.id, { answer: "Save" });
+  assert.equal(getQuestion(db, { ownerId: LOCAL_OWNER, id: second })!.status, "cancelled");
+
+  const gone = interview("Ghost");
+  say(SAY_BACK);
+  await chat.send(LOCAL_OWNER, gone.conv.id, "go");
+  const [orphan] = pending(db);
+  bots.remove(LOCAL_OWNER, gone.bot.id);
+  assert.throws(() => approvals.answerQuestion(LOCAL_OWNER, orphan!.id, { answer: "Save" }), (e) => e instanceof HttpError && e.status === 404);
+  assert.equal(getQuestion(db, { ownerId: LOCAL_OWNER, id: orphan!.id })!.status, "pending");
 });

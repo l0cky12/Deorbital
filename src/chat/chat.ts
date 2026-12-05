@@ -20,7 +20,7 @@ import {
   type AttachmentLimits,
 } from "./attachments.ts";
 import { recordUsage } from "../usage/usage.ts";
-import { extractDraft, SETUP_OPTIONS, SETUP_PROMPT, SETUP_QUESTION, SETUP_TTL_MS } from "./setup.ts";
+import { extractDraft, SETUP_OPTIONS, SETUP_PROMPT, SETUP_QUESTION, SETUP_TTL_MS, withoutDraft } from "./setup.ts";
 
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 export type Role = "user" | "assistant";
@@ -140,7 +140,8 @@ export function createChat(
     attachments,
   });
 
-  function messages(owner: OwnerId, id: ConversationId): Message[] {
+  /** Every message as stored: what the bot is prompted with, so it still sees the drafts it wrote. */
+  function stored(owner: OwnerId, id: ConversationId): Message[] {
     conversation(owner, id);
     const rows = db
       .prepare("SELECT id, role, content, created_at, stopped FROM messages WHERE owner_id = ? AND conversation_id = ? ORDER BY id")
@@ -155,6 +156,18 @@ export function createChat(
     return rows.map((r) =>
       toMessage(r, files.filter((f) => f.message_id === r.id).map(({ name, path, size }) => ({ name, path, size }))),
     );
+  }
+
+  /** What a page shows: a reply whose instructions block is held on a confirmation question loses the block, so the card is the one place the draft appears. */
+  function messages(owner: OwnerId, id: ConversationId): Message[] {
+    const all = stored(owner, id);
+    const { botId } = conversation(owner, id);
+    if (!all.some((m) => m.role === "assistant" && extractDraft(m.content) !== undefined)) return all;
+    const held = new Set((db.prepare("SELECT draft FROM questions WHERE owner_id = ? AND bot_id = ? AND draft IS NOT NULL").all(owner, botId) as { draft: string }[]).map((r) => r.draft));
+    return all.map((m) => {
+      const draft = m.role === "assistant" ? extractDraft(m.content) : undefined;
+      return draft !== undefined && held.has(draft) ? { ...m, content: withoutDraft(m.content) } : m;
+    });
   }
 
   /** Not atomic on its own: a message with attachments is stored inside the caller's transaction. */
@@ -395,7 +408,7 @@ export function createChat(
         return file;
       });
       return turn(owner, id, opts, () => {
-        const history = messages(owner, id);
+        const history = stored(owner, id);
         const user = inTransaction(db, () => append(owner, id, "user", text, { attachments: files }));
         for (const file of files) staged.get(id)?.delete(file.path);
         return { history, user };
@@ -408,7 +421,7 @@ export function createChat(
      */
     async regenerate(owner: OwnerId, id: ConversationId, opts: RunOpts = {}): Promise<Reply> {
       return turn(owner, id, opts, () => {
-        const all = messages(owner, id);
+        const all = stored(owner, id);
         const last = all.at(-1);
         if (!last) throw new ChatError("invalid", "there is nothing to answer yet");
         if (last.role === "user") return { history: all.slice(0, -1), user: last };
@@ -425,7 +438,7 @@ export function createChat(
     async edit(owner: OwnerId, id: ConversationId, messageId: number, content: string, opts: RunOpts = {}): Promise<Reply> {
       const text = validText(content);
       return turn(owner, id, opts, () => {
-        const all = messages(owner, id);
+        const all = stored(owner, id);
         const at = all.findIndex((m) => m.id === messageId);
         if (at < 0) throw new ChatError("not_found", "no such message");
         if (all[at]!.role !== "user") throw new ChatError("invalid", "only your own messages can be edited");
