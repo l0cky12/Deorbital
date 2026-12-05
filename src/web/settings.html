@@ -179,6 +179,8 @@
   .stt-name > span:first-child { font-weight: 600; }
   .badge.rec { background: var(--accent-soft); }
   .stt-act > button { display: inline-flex; align-items: center; gap: 8px; }
+  .stt-act > .icon-btn { justify-content: center; }
+  .stt-act > .icon-btn[data-armed] { width: auto; padding: 0 12px; color: var(--error-text); font-weight: var(--fw-strong); }
   .stt-act > .in-use, .stt-act > .in-use:disabled { border-color: transparent; background: var(--tint); opacity: 1; cursor: default; }
   .stt-prog { flex-basis: 100%; display: flex; align-items: center; gap: 12px; }
   .stt-prog progress { flex: 1; min-width: 0; height: 4px; appearance: none; border: 0; border-radius: 999px; background: var(--tint); overflow: hidden; }
@@ -390,6 +392,7 @@
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
   <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
 </svg>
 <div id="app">
@@ -757,11 +760,18 @@ const wordsOf = (text) => text.toLowerCase().split(/\s+/).filter(Boolean);
 
 /**
  * Deleting asks twice: the first click arms the button, the second does it. It disarms after a few seconds.
+ * An icon button shows the armed text in place of its icon, and gets its icon, aria-label and title back when it disarms.
  */
 function confirmClick(button, armedText, action) {
-  const label = button.textContent;
+  const content = [...button.childNodes];
+  const named = { "aria-label": button.getAttribute("aria-label"), title: button.getAttribute("title") };
   let timer;
-  const disarm = () => { delete button.dataset.armed; button.textContent = button.dataset.label || label; };
+  const disarm = () => {
+    delete button.dataset.armed;
+    if (button.dataset.label) button.textContent = button.dataset.label;
+    else button.replaceChildren(...content);
+    for (const [name, value] of Object.entries(named)) if (value !== null) button.setAttribute(name, value);
+  };
   button.addEventListener("click", async () => {
     if (button.dataset.armed) {
       clearTimeout(timer);
@@ -770,6 +780,7 @@ function confirmClick(button, armedText, action) {
     }
     button.dataset.armed = "1";
     button.textContent = armedText;
+    for (const name of Object.keys(named)) button.removeAttribute(name);
     timer = setTimeout(disarm, 4000);
   });
 }
@@ -1961,7 +1972,8 @@ function speechRow(m, data) {
       });
       actions.push(use);
     }
-    const remove = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    const remove = el("button", { type: "button", className: "icon-btn", title: "Delete" }, icon("i-bin"));
+    remove.setAttribute("aria-label", "Delete " + m.name);
     confirmClick(remove, "Click again to delete", speechAction("/api/speech/models/" + id, "DELETE", "Could not delete " + m.name));
     actions.push(remove);
   } else if (speechBusy(m)) {
