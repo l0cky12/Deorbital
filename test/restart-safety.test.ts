@@ -525,7 +525,7 @@ for (const [n, point] of QUEUE_POINTS.entries()) {
         const queue = createQueue(db, { onFinish: (job) => finishes.set(job.id, (finishes.get(job.id) ?? 0) + 1) });
 
         expireAllPending(db);
-        queue.cancelDelegated();
+        queue.failDelegated("interrupted by restart");
         queue.recover();
         const started = snapshot();
         assert.deepEqual(started.jobs.filter((j) => j.status === "running" || j.status === "awaiting_approval"), [], "nothing is left running");

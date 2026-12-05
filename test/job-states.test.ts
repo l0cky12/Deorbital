@@ -10,7 +10,7 @@ import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createQueue, type JobStatus } from "../src/queue/queue.ts";
 import { startWorker } from "../src/queue/worker.ts";
 
-// Every cell of the job-state tables: what recover(), cancelDelegated() and a worker tick do to a job in each state.
+// Every cell of the job-state tables: what recover(), failDelegated() and a worker tick do to a job in each state.
 
 let tmp: string;
 let db: DatabaseSync;
@@ -86,14 +86,14 @@ test("recover() requeues a running or awaiting job of either kind and leaves eve
   assert.deepEqual(await table("handoff", (q) => q.recover()), expected);
 });
 
-test("cancelDelegated() cancels a handed-over job that has not finished, and never touches a scheduled one", async () => {
+test("failDelegated() fails a handed-over job that has not finished, and never touches a scheduled one", async () => {
   const unchanged = Object.fromEntries(STATES.map((s) => [s, s]));
-  assert.deepEqual(await table("scheduled", (q) => q.cancelDelegated()), unchanged);
-  assert.deepEqual(await table("handoff", (q) => q.cancelDelegated()), {
+  assert.deepEqual(await table("scheduled", (q) => q.failDelegated("interrupted by restart").length), unchanged);
+  assert.deepEqual(await table("handoff", (q) => q.failDelegated("interrupted by restart").length), {
     ...unchanged,
-    queued: "cancelled",
-    running: "cancelled",
-    awaiting_approval: "cancelled",
+    queued: "failed",
+    running: "failed",
+    awaiting_approval: "failed",
   });
 });
 
@@ -122,15 +122,15 @@ test("a scheduled job behind a handed-over job runs once the handoff has run, an
 });
 
 test("a handed-over job cut off by a restart does not hold up the line, in either startup order", async () => {
-  for (const order of [["cancelDelegated", "recover"], ["recover", "cancelDelegated"]] as const) {
+  for (const order of [["failDelegated", "recover"], ["recover", "failDelegated"]] as const) {
     db.exec("DELETE FROM jobs");
     put("handoff", "running", "b1", "handed over");
     put("scheduled", "queued", "b1", "scheduled");
     const queue = createQueue(db);
-    for (const step of order) queue[step]();
-    assert.deepEqual(lineOf(), ["handed over:cancelled", "scheduled:queued"], order.join(" then "));
+    for (const step of order) (step === "recover" ? queue.recover() : queue.failDelegated("interrupted by restart"));
+    assert.deepEqual(lineOf(), ["handed over:failed", "scheduled:queued"], order.join(" then "));
     assert.deepEqual(await tick(queue), ["scheduled"], order.join(" then "));
-    assert.deepEqual(lineOf(), ["handed over:cancelled", "scheduled:succeeded"], order.join(" then "));
+    assert.deepEqual(lineOf(), ["handed over:failed", "scheduled:succeeded"], order.join(" then "));
   }
 });
 
@@ -138,7 +138,7 @@ test("a scheduled job cut off by a restart goes back to the front of its line, a
   put("scheduled", "running", "b1", "cut off");
   put("scheduled", "queued", "b1", "later");
   const queue = createQueue(db);
-  queue.cancelDelegated();
+  queue.failDelegated("interrupted by restart");
   assert.equal(queue.recover(), 1);
   assert.deepEqual(await tick(queue), ["cut off"]);
   assert.deepEqual(await tick(queue), ["later"]);

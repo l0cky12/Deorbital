@@ -151,7 +151,7 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
    * a streamed call arrives in fragments, and the user waits on the tools anyway. The last round sets
    * `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer.
    */
-  async function runWithTools(model: string, prompt: string, tools: ToolSet, signal?: AbortSignal): Promise<{ text: string; usage?: Usage }> {
+  async function runWithTools(model: string, prompt: string, tools: ToolSet, signal?: AbortSignal, onUsage?: (usage: Usage) => void): Promise<{ text: string; usage?: Usage }> {
     const functions = tools.definitions.map((d) => ({ type: "function", function: d }));
     const messages: WireMessage[] = [{ role: "user", content: prompt }];
     let usage: Usage | undefined;
@@ -161,13 +161,17 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
         const body = JSON.stringify({ model, messages, tools: functions, ...(final ? { tool_choice: "none" } : {}) });
         const turn = parseTurn(await call("/chat/completions", { method: "POST", body, signal }));
         usage = addUsage(usage, turn.usage);
+        if (turn.usage) onUsage?.(turn.usage);
         if (turn.calls.length === 0) {
           if (turn.text === "") throw new Error("OpenRouter reply has no text");
           return { text: turn.text, usage };
         }
         if (final) throw new Error(`the model was still calling tools after ${MAX_TOOL_ROUNDS} rounds`);
         messages.push(turn.message);
-        for (const c of turn.calls) messages.push({ role: "tool", tool_call_id: c.id, content: await runCall(tools, c) });
+        for (const c of turn.calls) {
+          signal?.throwIfAborted(); // a caller that stopped the run on this round's usage does not want its tools run
+          messages.push({ role: "tool", tool_call_id: c.id, content: await runCall(tools, c) });
+        }
       }
     } catch (err) {
       throw withSpent(err, usage); // the rounds before the failure were paid for
@@ -178,9 +182,9 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
     async listModels(signal) {
       return parseModels(await call("/models", { method: "GET", signal }));
     },
-    async run({ model, prompt, signal, onText, tools }) {
+    async run({ model, prompt, signal, onText, tools, onUsage }) {
       if (tools && tools.definitions.length > 0) {
-        const result = await runWithTools(model, prompt, tools, signal);
+        const result = await runWithTools(model, prompt, tools, signal, onUsage);
         onText?.(result.text);
         return result;
       }

@@ -2311,7 +2311,7 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 /** What the server takes for a new bot. Every bot has every tool and skill. */
 const botBody = (f, picture) => ({ name: f.name, instructions: "", providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), ...(picture?.kind === "preset" && { picture: { shape: picture.shape, color: picture.color } }), tools: [], skills: [] });
 /** Plain names for the tools the server offers, in the server's order. A test keeps this list in step with the server's, so no tool shows under its code word. */
-const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", run_command: "Run shell commands", mcp: "MCP servers" };
+const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", run_command: "Run shell commands", browser: "Use a web browser", mcp: "MCP servers" };
 /** A bot's tool scope as the panel compares it: no scope (null) and a list that names every tool are the same setting, so switching them all back on is no edit. */
 const normScope = (scope) => (scope === null || Object.keys(TOOL_LABEL).every((t) => scope.includes(t)) ? null : Object.keys(TOOL_LABEL).filter((t) => scope.includes(t)));
 const sameScope = (a, b) => JSON.stringify(normScope(a)) === JSON.stringify(normScope(b));
