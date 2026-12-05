@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, readdirSync, rmSync, statfsSync, statSync } from "node:fs";
+import { constants, createReadStream, existsSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { MODELS, RUNTIMES, RUNTIME_VERSION, type Archive, type SpeechModel } from "./catalog.ts";
 
 /**
@@ -20,6 +21,14 @@ export type ModelView = Omit<SpeechModel, "url" | "sha256"> & {
 export class SpeechUnsupported extends Error {}
 export class UnknownModel extends Error {}
 export class DownloadFailed extends Error {}
+/** A part's body ended before its last byte. Like a network error, the part tries again from where it stopped. */
+class Dropped extends DownloadFailed {}
+/** GitHub answered 429 or 5xx, which a moment later it may not. The part tries again. */
+class Busy extends DownloadFailed {}
+/** The server sent more than a part asked for. The partial file is thrown away. */
+class TooBig extends DownloadFailed {}
+/** The server answered a Range request with the whole file, so the download falls back to one connection from the start. */
+class RangeIgnored extends DownloadFailed {}
 
 export type SpeechStoreDeps = {
   /** The speech folder in the data folder. It holds runtime/<version>, models/<id> and tmp. */
@@ -33,7 +42,44 @@ export type SpeechStoreDeps = {
   unpack?: (file: string, into: string, signal: AbortSignal) => Promise<void>;
   /** Bytes free on the disk that holds `root`. */
   freeBytes?: (dir: string) => number;
+  /** How many Range requests run at once for one file. GitHub's release CDN caps each one at a few hundred KB/s. */
+  connections?: number;
+  /**
+   * The most bytes one part asks for. A file splits into `connections` parts, or more when they would be bigger than this. GitHub's
+   * CDN sends a stretch it has cached at several MB/s and one it must fetch first at about 110 KB/s, so small parts keep every
+   * connection busy to the end instead of leaving one slow part to finish alone.
+   */
+  partBytes?: number;
+  /** The wait before a dropped part tries again, times the try. */
+  retryMs?: number;
 };
+
+/** How often a part whose connection drops, or whose server is busy, tries again before the download fails, counted from its last progress. */
+const RETRIES = 3;
+
+/**
+ * Which bytes of a partial file are real. The file splits into parts of `part` bytes (the last one shorter), and `done[i]` bytes
+ * from the start of part i are on disk. It lives in tmp/<name>.parts beside tmp/<name>.partial, and is written before any byte
+ * lands in the partial, so a partial with no record is one the one-connection downloads of 0.2.0 left: a run from the start.
+ */
+type Parts = { bytes: number; part: number; done: number[] };
+
+const partLen = (p: Parts, i: number) => Math.min(p.part, p.bytes - i * p.part);
+const sum = (done: readonly number[]) => done.reduce((a, b) => a + b, 0);
+
+/** A record whose shape fits `bytes`, so a damaged or foreign file is never trusted. */
+function fits(p: unknown, bytes: number): p is Parts {
+  const q = p as Parts;
+  if (!q || q.bytes !== bytes || !Number.isInteger(q.part) || q.part <= 0 || !Array.isArray(q.done)) return false;
+  if (q.done.length !== Math.ceil(bytes / q.part)) return false;
+  return q.done.every((d, i) => Number.isInteger(d) && d >= 0 && d <= partLen(q, i));
+}
+
+/** Parts with `prefix` bytes on disk from the start of the file. */
+function layout(bytes: number, part: number, prefix: number): Parts {
+  const done = Array.from({ length: Math.ceil(bytes / part) }, (_, i) => Math.max(0, Math.min(part, bytes - i * part, prefix - i * part)));
+  return { bytes, part, done };
+}
 
 /** Room a download needs on disk besides what it has fetched already: the rest of the file and its unpacked copy. */
 const roomFor = (archive: Archive, have: number) => archive.bytes - have + Math.ceil(archive.bytes * 1.5);
@@ -83,15 +129,27 @@ async function sha256Of(file: string): Promise<string> {
 
 const NETWORK = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "EPIPE", "ENETUNREACH", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 
+const codeOf = (err: unknown) => {
+  const e = err as { cause?: { code?: string }; code?: string };
+  return e?.cause?.code ?? e?.code;
+};
+
+/** A connection that dropped or never came, or a busy server, which is worth another try. */
+function transient(err: unknown): boolean {
+  if (err instanceof Dropped || err instanceof Busy) return true;
+  if (err instanceof DownloadFailed) return false;
+  const code = codeOf(err);
+  return (code !== undefined && NETWORK.has(code)) || (err instanceof TypeError && err.message === "fetch failed");
+}
+
 /** The words a failed row shows after "stopped at 62 MB:" or "failed:". */
 function reason(err: unknown): string {
   if (err instanceof DownloadFailed) return err.message;
-  const e = err as { cause?: { code?: string }; code?: string; message?: string };
-  const code = e?.cause?.code ?? e?.code;
+  const code = codeOf(err);
   if (code === "ENOSPC") return "the disk is full";
   if (code === "EACCES" || code === "EPERM") return "Deorbital may not write to its speech folder";
-  if ((code && NETWORK.has(code)) || (err instanceof TypeError && e.message === "fetch failed")) return "the connection dropped";
-  return `something went wrong (${e?.message ?? String(err)})`;
+  if (transient(err)) return "the connection dropped";
+  return `something went wrong (${(err as { message?: string })?.message ?? String(err)})`;
 }
 
 /**
@@ -108,14 +166,48 @@ export function createSpeechStore({
   models = MODELS,
   unpack = tarUnpack,
   freeBytes = diskFree,
+  connections = 8,
+  partBytes = 1024 * 1024,
+  retryMs = 1000,
 }: SpeechStoreDeps) {
   const runtime = runtimes[platform];
   const tmp = join(root, "tmp");
   const runtimeDir = join(root, "runtime", RUNTIME_VERSION);
   const modelDir = (id: string) => join(root, "models", id);
   const partialOf = (name: string) => join(tmp, `${name}.partial`);
+  const partsOf = (name: string) => join(tmp, `${name}.parts`);
 
-  if (existsSync(tmp)) for (const name of readdirSync(tmp)) if (name.endsWith(".unpack")) rmSync(join(tmp, name), { recursive: true, force: true });
+  if (existsSync(tmp)) {
+    for (const name of readdirSync(tmp)) if (name.endsWith(".unpack") || name.endsWith(".parts.tmp")) rmSync(join(tmp, name), { recursive: true, force: true });
+  }
+
+  /** What of `archive` is on disk: its record, or a run from the start for a partial with none, or nothing. */
+  function loadParts(name: string, archive: Archive): Parts {
+    const fresh = () => layout(archive.bytes, Math.min(partBytes, Math.ceil(archive.bytes / connections)), 0);
+    if (!existsSync(partialOf(name))) return fresh();
+    let text: string;
+    try {
+      text = readFileSync(partsOf(name), "utf8");
+    } catch {
+      const prefix = sizeOf(partialOf(name));
+      return prefix > archive.bytes ? fresh() : layout(archive.bytes, fresh().part, prefix);
+    }
+    try {
+      const p: unknown = JSON.parse(text);
+      return fits(p, archive.bytes) ? p : fresh();
+    } catch {
+      return fresh();
+    }
+  }
+
+  /** Bytes of `archive` on disk to resume from. */
+  const kept = (name: string, archive: Archive) => sum(loadParts(name, archive).done);
+
+  /** Throws away a partial file and its record. */
+  const discard = (name: string) => {
+    rmSync(partialOf(name), { force: true });
+    rmSync(partsOf(name), { force: true });
+  };
 
   type Job = { controller: AbortController; state: "downloading" | "unpacking"; step: "runtime" | "model"; got: number; total: number };
   const jobs = new Map<string, Job>();
@@ -141,11 +233,9 @@ export function createSpeechStore({
 
   async function fetchCheckUnpack(name: string, archive: Archive, final: string, signal: AbortSignal, progress: (got: number) => void, unpacking: () => void): Promise<void> {
     const partial = partialOf(name);
-    let have = sizeOf(partial);
-    if (have > archive.bytes) {
-      rmSync(partial, { force: true });
-      have = 0;
-    }
+    let parts = loadParts(name, archive);
+    const have = sum(parts.done);
+    if (have === 0) discard(name); // nothing worth keeping, so no stray bytes from an older file stay in it
     if (have < archive.bytes) {
       const need = roomFor(archive, have);
       await mkdir(tmp, { recursive: true });
@@ -153,33 +243,19 @@ export function createSpeechStore({
       for (const [other, bytes] of reserved) if (other !== name) free -= bytes;
       if (free < need) throw new DownloadFailed(`it needs about ${mb(need)} free, and the disk has ${mb(Math.max(0, free))} to spare`);
       reserved.set(name, need);
-      const res = await fetchFn(archive.url, { headers: { "user-agent": "deorbital", ...(have > 0 ? { range: `bytes=${have}-` } : {}) }, signal, redirect: "follow" });
-      if (res.status === 200) have = 0;
-      else if (res.status !== 206) throw new DownloadFailed(`GitHub answered ${res.status}`);
-      if (!res.body) throw new DownloadFailed("GitHub sent no file");
-      progress(have);
-      // Each piece is on disk before the next is read, so a dropped connection keeps everything that came and a retry resumes there.
-      const file = await open(partial, have > 0 ? "a" : "w");
       try {
-        for await (const chunk of res.body as AsyncIterable<Uint8Array>) {
-          have += chunk.length;
-          if (have > archive.bytes) throw new DownloadFailed("the file is bigger than it should be, so it was thrown away");
-          await file.write(chunk);
-          progress(have);
-        }
+        await fetchParts(name, archive, parts, signal, progress);
       } catch (err) {
-        await file.close();
-        if (err instanceof DownloadFailed && !signal.aborted) rmSync(partial, { force: true });
-        throw err;
+        if (!(err instanceof RangeIgnored)) throw err;
+        parts = layout(archive.bytes, archive.bytes, 0); // one part, the whole file, which a server that ignores Range sends
+        await fetchParts(name, archive, parts, signal, progress);
       }
-      await file.close();
-      if (have < archive.bytes) throw new DownloadFailed("the connection dropped");
     }
     unpacking();
-    const sum = await sha256Of(partial);
+    const hash = await sha256Of(partial);
     signal.throwIfAborted(); // after Cancel the partial file may already be a new download's
-    if (sum !== archive.sha256) {
-      rmSync(partial, { force: true });
+    if (hash !== archive.sha256) {
+      discard(name);
       throw new DownloadFailed("the file did not match its checksum, so it was thrown away");
     }
     const staging = join(tmp, `${name}.${randomUUID().slice(0, 8)}.unpack`); // its own, so a run that is winding down never empties a new one's
@@ -199,6 +275,93 @@ export function createSpeechStore({
       throw err;
     }
     await rm(partial, { force: true });
+    await rm(partsOf(name), { force: true });
+  }
+
+  /**
+   * Fetches the parts of `archive` still missing, `connections` at a time, each with its own Range request, into their places in
+   * the partial file. Each piece is on disk before `parts` counts it, and `parts` is saved now and then, so a dropped connection or
+   * a restart keeps everything that came. A dropped part, or one GitHub was too busy for, tries again where it stopped; any other
+   * failure stops every part.
+   */
+  async function fetchParts(name: string, archive: Archive, parts: Parts, signal: AbortSignal, progress: (got: number) => void): Promise<void> {
+    const record = partsOf(name);
+    let have = sum(parts.done);
+    let savedAt = 0;
+    const save = (now: boolean) => {
+      if (signal.aborted) return; // Cancel threw these files away, and a new download may own the names by now
+      if (!now && Date.now() - savedAt < 500) return;
+      savedAt = Date.now();
+      writeFileSync(`${record}.tmp`, JSON.stringify(parts));
+      renameSync(`${record}.tmp`, record);
+    };
+    signal.throwIfAborted();
+    save(true);
+    progress(have);
+    const file = await open(partialOf(name), constants.O_RDWR | constants.O_CREAT); // never truncates: the parts on disk stay
+    const stop = new AbortController();
+    const onAbort = () => stop.abort(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) stop.abort(signal.reason);
+    const queue = parts.done.flatMap((d, i) => (d < partLen(parts, i) ? [i] : []));
+    let failure: unknown = null;
+
+    const fetchPart = async (i: number) => {
+      const start = i * parts.part;
+      const end = start + partLen(parts, i);
+      const from = start + parts.done[i]!;
+      const res = await fetchFn(archive.url, { headers: { "user-agent": "deorbital", range: `bytes=${from}-${end - 1}` }, signal: stop.signal, redirect: "follow" });
+      const whole = res.status === 200 && from === 0 && end === archive.bytes;
+      if (res.status !== 206 && !whole) {
+        await res.body?.cancel().catch(() => {});
+        if (res.status === 200) throw new RangeIgnored("the connection dropped");
+        if (res.status === 429 || res.status >= 500) throw new Busy(`GitHub answered ${res.status}`);
+        throw new DownloadFailed(`GitHub answered ${res.status}`);
+      }
+      if (!res.body) throw new DownloadFailed("GitHub sent no file");
+      let at = from;
+      for await (const chunk of res.body as AsyncIterable<Uint8Array>) {
+        if (at + chunk.length > end) throw new TooBig("the file is bigger than it should be, so it was thrown away");
+        await file.write(chunk, 0, chunk.length, at);
+        at += chunk.length;
+        parts.done[i]! += chunk.length;
+        have += chunk.length;
+        progress(have);
+        save(false);
+      }
+      if (at < end) throw new Dropped("the connection dropped");
+    };
+
+    const worker = async () => {
+      for (let i = queue.shift(); i !== undefined && !stop.signal.aborted; i = queue.shift()) {
+        for (let tries = 0; ; tries++) {
+          const before = parts.done[i]!;
+          try {
+            await fetchPart(i);
+            break;
+          } catch (err) {
+            if (parts.done[i]! > before) tries = 0;
+            if (stop.signal.aborted || tries >= RETRIES || !transient(err)) throw err;
+            save(true);
+            await sleep(retryMs * (tries + 1), undefined, { signal: stop.signal });
+          }
+        }
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(connections, queue.length) }, () => worker().catch((err: unknown) => {
+        failure ??= err;
+        stop.abort(err);
+      })));
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+      await file.close();
+      save(true);
+    }
+    signal.throwIfAborted();
+    if (failure instanceof TooBig) discard(name);
+    if (failure) throw failure;
   }
 
   /** One fetch of the runtime however many models wait for it. A model's Cancel stops its wait, not the runtime's download. */
@@ -207,7 +370,7 @@ export function createSpeechStore({
     const archive = runtime!;
     job.step = "runtime";
     job.total = archive.bytes;
-    job.got = sizeOf(partialOf(`runtime-${RUNTIME_VERSION}`));
+    job.got = kept(`runtime-${RUNTIME_VERSION}`, archive);
     fetchingRuntime ??= install(`runtime-${RUNTIME_VERSION}`, archive, runtimeDir, new AbortController().signal, (got) => {
       for (const j of jobs.values()) if (j.step === "runtime") j.got = got;
     }, () => {}).finally(() => {
@@ -226,7 +389,7 @@ export function createSpeechStore({
       await ensureRuntime(job);
       job.step = "model";
       job.total = m.bytes;
-      job.got = sizeOf(partialOf(m.id));
+      job.got = kept(m.id, m);
       await install(m.id, m, modelDir(m.id), job.controller.signal, (got) => (job.got = got), () => (job.state = "unpacking"));
     } catch (err) {
       if (!job.controller.signal.aborted) failures.set(m.id, reason(err));
@@ -239,7 +402,7 @@ export function createSpeechStore({
     jobs.get(m.id)?.controller.abort();
     jobs.delete(m.id);
     failures.delete(m.id);
-    rmSync(partialOf(m.id), { force: true });
+    discard(m.id);
     if (andModel) rmSync(modelDir(m.id), { recursive: true, force: true });
     return view(m);
   }
@@ -249,7 +412,7 @@ export function createSpeechStore({
     const job = jobs.get(m.id);
     if (job) return { ...shown, state: job.state, step: job.step, got: job.got, total: job.total, error: null };
     if (existsSync(modelDir(m.id))) return { ...shown, state: "ready", step: null, got: 0, total: 0, error: null };
-    const got = sizeOf(partialOf(m.id));
+    const got = kept(m.id, m);
     const error = failures.get(m.id) ?? (got > 0 ? "it stopped when Deorbital closed" : null);
     return { ...shown, state: error ? "failed" : "none", step: null, got, total: m.bytes, error };
   }
@@ -266,7 +429,7 @@ export function createSpeechStore({
       if (!runtime) throw new SpeechUnsupported(`there is no speech runtime for ${platform}`);
       if (!jobs.has(id) && !existsSync(modelDir(id))) {
         failures.delete(id);
-        const job: Job = { controller: new AbortController(), state: "downloading", step: "model", got: sizeOf(partialOf(id)), total: m.bytes };
+        const job: Job = { controller: new AbortController(), state: "downloading", step: "model", got: kept(id, m), total: m.bytes };
         jobs.set(id, job);
         void run(m, job);
       }
