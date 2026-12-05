@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
 import { exchange, isBlockedAddress, type Exchange, type Received } from "../tools/public-net.ts";
-import { ClientIdNeeded, type McpClients } from "./clients.ts";
+import { ClientIdNeeded, type McpClientId, type McpClients } from "./clients.ts";
 import { discover, DiscoveryError, type Discovery, type DiscoveryOptions } from "./discovery.ts";
 import { remoteUrl } from "./http.ts";
 import type { McpTokens } from "../vault/mcp-tokens.ts";
@@ -11,6 +11,9 @@ import type { McpTokens } from "../vault/mcp-tokens.ts";
  * Signing in to a remote MCP server from the owner's browser (#271): the authorization code flow with PKCE (S256), a one-time
  * `state` and an RFC 8707 resource indicator that names the one server the token is for. Pending sign-ins live in memory only:
  * a restart cancels them. A sign-in either ends with a token stored through the vault's `store` or stores nothing.
+ *
+ * A sign-in made with Deorbital's own Desktop client (#411) returns to a loopback address that `loopback` opens, because
+ * Google allows nothing else for that kind of client.
  */
 
 /**
@@ -20,6 +23,9 @@ import type { McpTokens } from "../vault/mcp-tokens.ts";
 export class SignInError extends Error {
   serverUrl?: string;
 }
+
+/** The state is not one this session started, or it expired. Nothing was used up, so a sign-in that is still waiting can finish. */
+export class SignInGone extends SignInError {}
 
 const GONE = "this sign-in is not one Deorbital started, or it has expired. Start it again.";
 const MAX_TOKEN_CHARS = 8192;
@@ -89,8 +95,13 @@ export function createSignIn(deps: SignInDeps) {
     /**
      * Begin a sign-in to `serverUrl` for `owner`, from the browser session `session`. Returns the address to send the owner's
      * browser to. `scopes` may only name scopes the server offers; with none given, the server's own list is asked for.
+     * `loopback` opens the listener a shipped client returns to and says its address; it is called only for that client.
      */
-    async start(owner: OwnerId, session: string, input: { serverUrl: string; redirectUri: string; clientId?: string; clientSecret?: string; scopes?: string[] }): Promise<{ authorizationUrl: string; clientIdSource: "registered" | "typed" }> {
+    async start(
+      owner: OwnerId,
+      session: string,
+      input: { serverUrl: string; redirectUri: string; clientId?: string; clientSecret?: string; scopes?: string[]; loopback?: () => Promise<string> },
+    ): Promise<{ authorizationUrl: string; clientIdSource: McpClientId["source"]; flow: "loopback" | "web" }> {
       let server: string;
       try {
         server = remoteUrl(input.serverUrl).href;
@@ -103,13 +114,16 @@ export function createSignIn(deps: SignInDeps) {
       for (const scope of asked) if (!offered.has(scope)) throw new SignInError(`the server does not offer the scope "${plain(scope)}"`);
       if (asked.length > MAX_SCOPES) throw new SignInError("too many scopes");
       const client = await deps.clientsFor(input.redirectUri).resolve(owner, discovery, input.clientId, input.clientSecret);
+      const flow = client.source === "shipped" ? "loopback" : "web";
+      const redirectUri = flow === "loopback" ? await input.loopback?.() : input.redirectUri;
+      if (!redirectUri) throw new SignInError("this Deorbital cannot receive the sign-in's return on this computer. Use Advanced to sign in with your own client");
 
       const verifier = b64url(randomBytes(32));
       const state = b64url(randomBytes(32));
       const url = new URL(discovery.authorizationEndpoint);
       url.searchParams.set("response_type", "code");
       url.searchParams.set("client_id", client.clientId);
-      url.searchParams.set("redirect_uri", input.redirectUri);
+      url.searchParams.set("redirect_uri", redirectUri);
       url.searchParams.set("state", state);
       url.searchParams.set("code_challenge", b64url(createHash("sha256").update(verifier).digest()));
       url.searchParams.set("code_challenge_method", "S256");
@@ -123,8 +137,8 @@ export function createSignIn(deps: SignInDeps) {
       prune();
       const mine = [...pending].filter(([, p]) => p.owner === owner);
       for (const [oldest] of mine.slice(0, Math.max(0, mine.length - maxPendingPerOwner + 1))) pending.delete(oldest);
-      pending.set(state, { owner, session, resource: discovery.resource, clientId: client.clientId, clientSecret: client.clientSecret, redirectUri: input.redirectUri, verifier, tokenEndpoint: discovery.tokenEndpoint, expiresAt: now() + ttlMs });
-      return { authorizationUrl: url.href, clientIdSource: client.source };
+      pending.set(state, { owner, session, resource: discovery.resource, clientId: client.clientId, clientSecret: client.clientSecret, redirectUri, verifier, tokenEndpoint: discovery.tokenEndpoint, expiresAt: now() + ttlMs });
+      return { authorizationUrl: url.href, clientIdSource: client.source, flow };
     },
 
     /**
@@ -135,7 +149,7 @@ export function createSignIn(deps: SignInDeps) {
       prune();
       const p = typeof query.state === "string" ? pending.get(query.state) : undefined;
       // Someone else's state is refused the same way as an unknown one, and is not used up, so it does not cancel their sign-in.
-      if (!p || p.owner !== owner || p.session !== session) throw new SignInError(GONE);
+      if (!p || p.owner !== owner || p.session !== session) throw new SignInGone(GONE);
       pending.delete(query.state!);
       try {
         return await exchangeCode(owner, p, query);

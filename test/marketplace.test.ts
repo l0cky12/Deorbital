@@ -173,7 +173,7 @@ async function app(opts: { skills?: boolean } = {}) {
   };
   const signIn: Pick<SignIn, "start" | "finish"> = {
     async start(_owner, _session, input) {
-      return { authorizationUrl: `https://auth.example.com/authorize?resource=${encodeURIComponent(input.serverUrl)}`, clientIdSource: "typed" };
+      return { authorizationUrl: `https://auth.example.com/authorize?resource=${encodeURIComponent(input.serverUrl)}`, clientIdSource: "typed", flow: "web" };
     },
     async finish() {
       tokens.add(GCAL);

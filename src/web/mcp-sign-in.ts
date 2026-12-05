@@ -1,7 +1,8 @@
 import type { OwnerId } from "../db/owner.ts";
 import { ClientIdNeeded } from "../mcp/clients.ts";
 import { DiscoveryError } from "../mcp/discovery.ts";
-import { SignInError, type SignIn } from "../mcp/signin.ts";
+import type { Loopback, LoopbackListener } from "../mcp/loopback.ts";
+import { SignInError, SignInGone, type SignIn } from "../mcp/signin.ts";
 import { isRecord } from "../providers/types.ts";
 import { HttpError } from "./http.ts";
 
@@ -9,6 +10,8 @@ export const CALLBACK_PATH = "/api/mcp/sign-in/callback";
 
 export type McpSignInDeps = {
   signIn: Pick<SignIn, "start" | "finish">;
+  /** Opens the loopback address a sign-in with Deorbital's own Desktop client returns to. Without it, that sign-in cannot start. */
+  loopback?: LoopbackListener;
   /** The address the owner's browser reaches Deorbital at, if it is not the address the request came to (behind a proxy). */
   publicUrl?: string;
   /** A token was just stored for `serverUrl`: connect the owner's saved servers at that address again, so it is used now. */
@@ -26,7 +29,7 @@ const RESULT_TTL_MS = 10 * 60_000;
 const MAX_RESULTS = 50;
 
 /** The calls behind signing in to a remote MCP server. Each needs the owner's own signed-in session. */
-export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInDeps, now: () => number = Date.now) {
+export function createMcpSignInApi({ signIn, loopback, publicUrl, onSignedIn }: McpSignInDeps, now: () => number = Date.now) {
   // The callback sends the browser back to Settings, which reads how the sign-in ended from here, once. The words stay out of
   // the address, so a link cannot make Settings show a message of someone else's choosing.
   const results = new Map<string, CallbackResult & { at: number }>();
@@ -38,9 +41,37 @@ export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInD
     return result;
   };
 
+  // The sign-in each session is waiting on, so a pasted code finds its state and a new sign-in closes the old one's listener.
+  const awaiting = new Map<string, { state: string; loopback?: Loopback }>();
+  const stopWaiting = (session: string): void => {
+    awaiting.get(session)?.loopback?.close();
+    awaiting.delete(session);
+  };
+
+  /** The browser's return, from the callback route, the loopback listener or a pasted address. `gone` is true when the state was not one waiting, so nothing was used up. */
+  async function callback(owner: OwnerId, session: string, query: URLSearchParams): Promise<CallbackResult & { gone: boolean }> {
+    let serverUrl: string;
+    try {
+      ({ serverUrl } = await signIn.finish(owner, session, { code: query.get("code"), state: query.get("state"), error: query.get("error"), error_description: query.get("error_description") }));
+    } catch (err) {
+      const gone = err instanceof SignInGone;
+      if (!gone) stopWaiting(session);
+      if (err instanceof SignInError) return { ...keep(session, { ok: false, message: err.message, serverUrl: err.serverUrl ?? null }), gone };
+      if (err instanceof DiscoveryError) return { ...keep(session, { ok: false, message: err.message, serverUrl: null }), gone };
+      throw err;
+    }
+    stopWaiting(session);
+    await onSignedIn?.(owner, serverUrl);
+    return { ...keep(session, { ok: true, message: `Signed in to ${serverUrl}.`, serverUrl }), gone: false };
+  }
+
   return {
-    /** Body `{ serverUrl, clientId?, clientSecret?, scopes?, returnTo? }`. Returns the address to send the owner's browser to. The secret is never sent back. */
-    async start(owner: OwnerId, session: string, host: string | undefined, body: unknown): Promise<{ authorizationUrl: string; clientIdSource: string }> {
+    /**
+     * Body `{ serverUrl, clientId?, clientSecret?, scopes?, returnTo? }`. Returns the address to send the owner's browser to, and
+     * `flow`: "loopback" when the browser comes back to this computer's own listener, "web" when it comes back to the callback route.
+     * The secret is never sent back.
+     */
+    async start(owner: OwnerId, session: string, host: string | undefined, body: unknown): Promise<{ authorizationUrl: string; clientIdSource: string; flow: "loopback" | "web" }> {
       if (!isRecord(body) || typeof body.serverUrl !== "string") throw new HttpError(400, "send a serverUrl");
       if (body.clientId !== undefined && typeof body.clientId !== "string") throw new HttpError(400, "clientId must be text");
       if (body.clientSecret !== undefined && typeof body.clientSecret !== "string") throw new HttpError(400, "clientSecret must be text");
@@ -54,9 +85,28 @@ export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInD
         returns.set(session, { path: RETURN_PATHS.marketplace, at: now() });
         for (const [old, r] of returns) if (returns.size > MAX_RESULTS || r.at + RESULT_TTL_MS <= now()) returns.delete(old);
       }
+      stopWaiting(session);
+      results.delete(session); // an earlier attempt's answer is not this one's
+      let opened: Loopback | undefined;
       try {
-        return await signIn.start(owner, session, { serverUrl: body.serverUrl, redirectUri, clientId: body.clientId as string | undefined, clientSecret: body.clientSecret as string | undefined, scopes: body.scopes as string[] | undefined });
+        const started = await signIn.start(owner, session, {
+          serverUrl: body.serverUrl,
+          redirectUri,
+          clientId: body.clientId as string | undefined,
+          clientSecret: body.clientSecret as string | undefined,
+          scopes: body.scopes as string[] | undefined,
+          loopback: loopback && (async () => {
+            opened = await loopback.listen(async (query) => {
+              const r = await callback(owner, session, query);
+              return { ok: r.ok, message: r.message, finished: !r.gone };
+            });
+            return opened.redirectUri;
+          }),
+        });
+        awaiting.set(session, { state: new URL(started.authorizationUrl).searchParams.get("state") ?? "", loopback: opened });
+        return started;
       } catch (err) {
+        (opened as Loopback | undefined)?.close();
         if (err instanceof ClientIdNeeded) throw new HttpError(400, err.message, { code: "client-id-needed" });
         if (err instanceof DiscoveryError || err instanceof SignInError) throw new HttpError(400, err.message);
         throw err;
@@ -65,16 +115,33 @@ export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInD
 
     /** The browser's return from the server. Never throws for a sign-in that did not finish: the result says why. */
     async callback(owner: OwnerId, session: string, query: URLSearchParams): Promise<CallbackResult> {
-      let serverUrl: string;
-      try {
-        ({ serverUrl } = await signIn.finish(owner, session, { code: query.get("code"), state: query.get("state"), error: query.get("error"), error_description: query.get("error_description") }));
-      } catch (err) {
-        if (err instanceof SignInError) return keep(session, { ok: false, message: err.message, serverUrl: err.serverUrl ?? null });
-        if (err instanceof DiscoveryError) return keep(session, { ok: false, message: err.message, serverUrl: null });
-        throw err;
+      const { gone: _gone, ...result } = await callback(owner, session, query);
+      return result;
+    },
+
+    /**
+     * Body `{ redirect }`: what the owner pastes when the browser could not come back by itself (it was on another computer): the
+     * address it ended on, a query string, or just the code. Answers how the sign-in ended. Never throws for one that did not finish.
+     */
+    async complete(owner: OwnerId, session: string, body: unknown): Promise<{ ok: boolean; message: string }> {
+      if (!isRecord(body) || typeof body.redirect !== "string") throw new HttpError(400, "paste the address the browser ended on, or its code");
+      const text = body.redirect.trim();
+      if (text === "" || text.length > 4096) throw new HttpError(400, "paste the address the browser ended on, or its code");
+      let query: URLSearchParams;
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+        try {
+          query = new URL(text).searchParams;
+        } catch {
+          throw new HttpError(400, "that is not a complete address");
+        }
+      } else if (/(^|[?&])(code|error)=/.test(text)) {
+        query = new URLSearchParams(text.replace(/^\?/, ""));
+      } else {
+        query = new URLSearchParams({ code: text, state: awaiting.get(session)?.state ?? "" });
       }
-      await onSignedIn?.(owner, serverUrl);
-      return keep(session, { ok: true, message: `Signed in to ${serverUrl}.`, serverUrl });
+      const { ok, message } = await callback(owner, session, query);
+      results.delete(session);
+      return { ok, message };
     },
 
     /** The page this session's last sign-in started from, to send the browser back to. Reading it clears it. */

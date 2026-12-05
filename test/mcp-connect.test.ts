@@ -165,7 +165,7 @@ async function app(finish: (query: { code?: string | null; state?: string | null
   };
   const signIn: Pick<SignIn, "start" | "finish"> = {
     async start(_owner, _session, input) {
-      return { authorizationUrl: `https://auth.example.com/authorize?state=stub&resource=${encodeURIComponent(input.serverUrl)}`, clientIdSource: "registered" };
+      return { authorizationUrl: `https://auth.example.com/authorize?state=stub&resource=${encodeURIComponent(input.serverUrl)}`, clientIdSource: "registered", flow: "web" };
     },
     async finish(_owner, _session, query) {
       const done = await finish(query);
