@@ -25,6 +25,7 @@ import { startWorker } from "./queue/worker.ts";
 import { createSkills } from "./skills/skills.ts";
 import { createSearch } from "./search/search.ts";
 import { createScheduler } from "./scheduler/scheduler.ts";
+import { openBrowser } from "./tools/browser.ts";
 import { createToolbox } from "./tools/toolbox.ts";
 import { startShell } from "./tools/run-command.ts";
 import { createTriggers } from "./triggers/triggers.ts";
@@ -179,9 +180,12 @@ queue.recover(); // any other job left running was cut off, so it goes back to t
 // `run_command` is offered only if bubblewrap can start a sandbox here. If it cannot, bots simply do not get the tool.
 const shell = await startShell({ workspacesRoot });
 if (!shell) console.error("Deorbital: bubblewrap (bwrap) is missing or cannot start here, so bots are not offered run_command");
+// The browser tool needs Playwright and its Chromium, which are optional: without them `browser` is undefined and no bot is offered the tool.
+const browser = await openBrowser({ profilesRoot: join(dataDir, "browser-profiles"), allowPrivateNetworks: privateNetworks });
 const toolbox = createToolbox(db, {
   shell,
   mcp,
+  browser,
   memories,
   skills,
   handoffs,
@@ -193,10 +197,14 @@ const scheduler = createScheduler(db, queue, bots);
 const triggers = createTriggers(db, { key: vaultKey, queue, bots });
 const watches = createWatches(db, { queue, bots, check: createCheck({ allowPrivateNetworks: privateNetworks }) });
 
-const chat = createChat(db, bots, providers, toolbox, {
-  maxFiles: attachmentMaxFiles,
-  maxBytes: Math.floor(attachmentMaxMb * 1024 * 1024),
-});
+const chat = createChat(
+  db,
+  bots,
+  providers,
+  toolbox,
+  { maxFiles: attachmentMaxFiles, maxBytes: Math.floor(attachmentMaxMb * 1024 * 1024) },
+  memories,
+);
 
 // With no password yet, a code printed here is needed to set one, so whoever reaches the port first cannot claim the app.
 const auth = createAuth(db, mode);
@@ -259,7 +267,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stopWatches();
     stopWorker();
     backups?.stop();
-    const mcpClosed = Promise.resolve(mcp.close());
+    const mcpClosed = Promise.all([mcp.close(), browser?.close()]);
     server.close(() => {
       // A remote MCP server gets up to 2 seconds to hear that its session ended.
       void mcpClosed.finally(() => {

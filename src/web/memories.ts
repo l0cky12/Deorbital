@@ -1,6 +1,6 @@
 import type { BotId, Bots } from "../bots/bots.ts";
 import type { OwnerId } from "../db/owner.ts";
-import { MemoryError, type Memories, type Memory } from "../memory/memory.ts";
+import { MAX_ENTRY_CHARS, MemoryError, type Memories, type Memory } from "../memory/memory.ts";
 import { isRecord } from "../providers/types.ts";
 import { HttpError } from "./http.ts";
 
@@ -19,9 +19,10 @@ function asRequest<T>(fn: () => T): T {
 /** The calls behind the memories section of the settings page. Each only touches the given owner's records. */
 export function createMemoriesApi({ memories, bots }: { memories: Memories; bots: Pick<Bots, "get"> }) {
   return {
-    list(owner: OwnerId, botId: BotId): { memories: Memory[]; usedChars: number; limitChars: number } {
+    /** `query` searches the bot's notes, best match first. Without one, they come newest first. */
+    list(owner: OwnerId, botId: BotId, query?: string): { memories: Memory[]; usedChars: number; limitChars: number; maxEntryChars: number } {
       if (!bots.get(owner, botId)) throw new HttpError(404, "no such bot");
-      return { memories: memories.list(owner, botId), ...memories.usage(owner, botId) };
+      return { memories: memories.list(owner, botId, { query }), ...memories.usage(owner, botId), maxEntryChars: MAX_ENTRY_CHARS };
     },
 
     update(owner: OwnerId, id: number, body: unknown): Memory {

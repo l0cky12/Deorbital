@@ -395,7 +395,7 @@ export function createWebServer(deps: WebDeps): Server {
       if (!deps.wake) throw new HttpError(404, "not found");
       json(res, 202, deps.wake.wake(owner, m[1] as BotId, { headers: req.headers, path, body: await readBody(req) }));
     } else if ((m = at("GET", `/api/bots/${ID}/memories`))) {
-      json(res, 200, memories.list(owner, m[1] as BotId));
+      json(res, 200, memories.list(owner, m[1] as BotId, url.searchParams.get("q") ?? undefined));
     } else if ((m = at("PATCH", "/api/memories/([0-9]+)"))) {
       json(res, 200, memories.update(owner, Number(m[1]), await readJson(req)));
     } else if ((m = at("DELETE", "/api/memories/([0-9]+)"))) {
