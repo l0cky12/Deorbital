@@ -215,6 +215,8 @@ export function createSpeechStore({
   /** Disk room each running install still needs, so two downloads at once cannot each count the same free space. */
   const reserved = new Map<string, number>();
   let fetchingRuntime: Promise<void> | null = null;
+  /** Writes one running download's record now. Each fetch adds its own while it runs. */
+  const savers = new Set<() => void>();
 
   const model = (id: string): SpeechModel => {
     const found = models.find((m) => m.id === id);
@@ -297,6 +299,8 @@ export function createSpeechStore({
     };
     signal.throwIfAborted();
     save(true);
+    const saveNow = () => save(true);
+    savers.add(saveNow);
     progress(have);
     const file = await open(partialOf(name), constants.O_RDWR | constants.O_CREAT); // never truncates: the parts on disk stay
     const stop = new AbortController();
@@ -355,6 +359,7 @@ export function createSpeechStore({
         stop.abort(err);
       })));
     } finally {
+      savers.delete(saveNow);
       signal.removeEventListener("abort", onAbort);
       await file.close();
       save(true);
@@ -439,6 +444,19 @@ export function createSpeechStore({
     cancel: (id: string): ModelView => stop(model(id), false),
     /** Deletes a downloaded model, or stops and throws away one on its way. */
     remove: (id: string): ModelView => stop(model(id), true),
+    /**
+     * Writes every running download's record now, so a quit keeps all the bytes already on disk instead of those up to the last
+     * half-second save. For the quit handler: it never throws, and a record it cannot write only costs that part a refetch.
+     */
+    saveProgress(): void {
+      for (const saveNow of savers) {
+        try {
+          saveNow();
+        } catch {
+          // the next start trusts the older record, which never counts a byte that is not on disk
+        }
+      }
+    },
     /** Bytes the runtime and the downloaded models take on disk. */
     diskBytes(): number {
       let total = existsSync(runtimeDir) ? folderBytes(runtimeDir) : 0;

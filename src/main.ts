@@ -256,6 +256,8 @@ const updates = createUpdatesApi({
   blocked: updateBlocked,
 });
 
+const speechStore = createSpeechStore({ root: join(dataDir, "speech") });
+
 const server = createWebServer({
   owner: LOCAL_OWNER,
   auth: createAuthApi({ auth, owner: LOCAL_OWNER, setupCode }),
@@ -273,7 +275,7 @@ const server = createWebServer({
   pictureAi: createPictureAiApi({ vault, openRouter: openRouterOptions }),
   mcpServers: mcpServersApi,
   updates,
-  speech: createSpeechApi({ store: createSpeechStore({ root: join(dataDir, "speech") }), prefs: createSpeechPrefs(db) }),
+  speech: createSpeechApi({ store: speechStore, prefs: createSpeechPrefs(db) }),
   about: () => about(appVersion, readInstall({ root: appRoot, dataDir, user: serverUser(), service, env })),
   mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, loopback: createLoopbackListener(), publicUrl, onSignedIn: mcpServersApi.reconnect }),
   schedules: createSchedulesApi({ scheduler }),
@@ -308,6 +310,7 @@ server.listen(port, host, () => {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    speechStore.saveProgress();
     stopScheduler();
     stopWatches();
     stopWorker();
