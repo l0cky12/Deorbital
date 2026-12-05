@@ -23,6 +23,8 @@ export class UnknownModel extends Error {}
 export class DownloadFailed extends Error {}
 /** A part's body ended before its last byte. Like a network error, the part tries again from where it stopped. */
 class Dropped extends DownloadFailed {}
+/** GitHub answered 429 or 5xx, which a moment later it may not. The part tries again. */
+class Busy extends DownloadFailed {}
 /** The server sent more than a part asked for. The partial file is thrown away. */
 class TooBig extends DownloadFailed {}
 /** The server answered a Range request with the whole file, so the download falls back to one connection from the start. */
@@ -42,13 +44,17 @@ export type SpeechStoreDeps = {
   freeBytes?: (dir: string) => number;
   /** How many Range requests run at once for one file. GitHub's release CDN caps each one at a few hundred KB/s. */
   connections?: number;
-  /** The most bytes one part asks for. A file splits into `connections` parts, or more when they would be bigger than this. */
+  /**
+   * The most bytes one part asks for. A file splits into `connections` parts, or more when they would be bigger than this. GitHub's
+   * CDN sends a stretch it has cached at several MB/s and one it must fetch first at about 110 KB/s, so small parts keep every
+   * connection busy to the end instead of leaving one slow part to finish alone.
+   */
   partBytes?: number;
   /** The wait before a dropped part tries again, times the try. */
   retryMs?: number;
 };
 
-/** How often a part whose connection drops tries again before the download fails, counted from its last progress. */
+/** How often a part whose connection drops, or whose server is busy, tries again before the download fails, counted from its last progress. */
 const RETRIES = 3;
 
 /**
@@ -128,9 +134,9 @@ const codeOf = (err: unknown) => {
   return e?.cause?.code ?? e?.code;
 };
 
-/** A connection that dropped or never came, which is worth another try. */
-function dropped(err: unknown): boolean {
-  if (err instanceof Dropped) return true;
+/** A connection that dropped or never came, or a busy server, which is worth another try. */
+function transient(err: unknown): boolean {
+  if (err instanceof Dropped || err instanceof Busy) return true;
   if (err instanceof DownloadFailed) return false;
   const code = codeOf(err);
   return (code !== undefined && NETWORK.has(code)) || (err instanceof TypeError && err.message === "fetch failed");
@@ -142,7 +148,7 @@ function reason(err: unknown): string {
   const code = codeOf(err);
   if (code === "ENOSPC") return "the disk is full";
   if (code === "EACCES" || code === "EPERM") return "Deorbital may not write to its speech folder";
-  if (dropped(err)) return "the connection dropped";
+  if (transient(err)) return "the connection dropped";
   return `something went wrong (${(err as { message?: string })?.message ?? String(err)})`;
 }
 
@@ -161,7 +167,7 @@ export function createSpeechStore({
   unpack = tarUnpack,
   freeBytes = diskFree,
   connections = 8,
-  partBytes = 16 * 1024 * 1024,
+  partBytes = 1024 * 1024,
   retryMs = 1000,
 }: SpeechStoreDeps) {
   const runtime = runtimes[platform];
@@ -275,7 +281,8 @@ export function createSpeechStore({
   /**
    * Fetches the parts of `archive` still missing, `connections` at a time, each with its own Range request, into their places in
    * the partial file. Each piece is on disk before `parts` counts it, and `parts` is saved now and then, so a dropped connection or
-   * a restart keeps everything that came. A dropped part tries again where it stopped; any other failure stops every part.
+   * a restart keeps everything that came. A dropped part, or one GitHub was too busy for, tries again where it stopped; any other
+   * failure stops every part.
    */
   async function fetchParts(name: string, archive: Archive, parts: Parts, signal: AbortSignal, progress: (got: number) => void): Promise<void> {
     const record = partsOf(name);
@@ -308,6 +315,7 @@ export function createSpeechStore({
       if (res.status !== 206 && !whole) {
         await res.body?.cancel().catch(() => {});
         if (res.status === 200) throw new RangeIgnored("the connection dropped");
+        if (res.status === 429 || res.status >= 500) throw new Busy(`GitHub answered ${res.status}`);
         throw new DownloadFailed(`GitHub answered ${res.status}`);
       }
       if (!res.body) throw new DownloadFailed("GitHub sent no file");
@@ -333,7 +341,7 @@ export function createSpeechStore({
             break;
           } catch (err) {
             if (parts.done[i]! > before) tries = 0;
-            if (stop.signal.aborted || tries >= RETRIES || !dropped(err)) throw err;
+            if (stop.signal.aborted || tries >= RETRIES || !transient(err)) throw err;
             save(true);
             await sleep(retryMs * (tries + 1), undefined, { signal: stop.signal });
           }

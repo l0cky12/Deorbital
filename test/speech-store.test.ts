@@ -160,18 +160,36 @@ test("the parts download at once, and progress counts every part as it comes", a
 });
 
 test("a part whose connection drops tries again from where it stopped, and the download finishes in one go", async () => {
-  const { pin } = setup();
-  const part = Math.ceil(pin.bytes / 8);
-  assert.ok(part > 512, "the test model is big enough to cut a part partway");
+  let part = 0; // set from this setup's own archive: tar stamps mtimes, so another build of it can differ by a byte
   let cut = true;
-  const { store, github } = setup({
+  const { store, github, pin } = setup({
     plan: (url, range) => (url.includes("model") && range === `bytes=${2 * part}-${3 * part - 1}` && cut ? ((cut = false), { cutAfter: 512 }) : {}),
   });
+  part = Math.ceil(pin.bytes / 8);
+  assert.ok(part > 512, "the test model is big enough to cut a part partway");
   store.download("tiny");
   const row = await settled(store);
   assert.equal(row.state, "ready", row.error ?? "");
+  assert.equal(cut, false, "the part was cut");
   assert.ok(github.asked.some((a) => a.range === `bytes=${2 * part + 512}-${3 * part - 1}`), "the part asked only for the rest");
   assert.equal(github.sent[pin.url], pin.bytes, "no byte came twice");
+});
+
+test("a part GitHub is too busy for tries again, and the download finishes", async () => {
+  let busy = 2;
+  const { store, root, github, pin } = setup({ plan: (url, range) => (url.includes("model") && range?.startsWith("bytes=0-") && busy-- > 0 ? { status: 503 } : {}) });
+  store.download("tiny");
+  const row = await settled(store);
+  assert.equal(row.state, "ready", row.error ?? "");
+  assert.equal(github.asked.filter((a) => a.url === pin.url && a.range?.startsWith("bytes=0-")).length, 3, "the first part asked three times");
+  assert.ok(existsSync(join(root, "models", "tiny", "encoder.onnx")));
+});
+
+test("a part GitHub refuses fails the download without asking again", async () => {
+  const { store, github, pin } = setup({ plan: (url, range) => (url.includes("model") && range?.startsWith("bytes=0-") ? { status: 404 } : {}) });
+  store.download("tiny");
+  assert.equal((await settled(store)).error, "GitHub answered 404");
+  assert.equal(github.asked.filter((a) => a.url === pin.url && a.range?.startsWith("bytes=0-")).length, 1);
 });
 
 /** A plan that lets about 3000 bytes of the model through, in pieces of 512 or less, then drops every connection at once. */
