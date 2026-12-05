@@ -3,7 +3,8 @@ import { stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
 import { PROVIDER_KINDS, type ProviderKind } from "../vault/vault.ts";
 
-export type Asset = { type: string; body: string | Buffer };
+/** `cache` is a Cache-Control value for a file that never changes under its name; without it the server sends `no-store`. */
+export type Asset = { type: string; body: string | Buffer; cache?: string };
 
 /** Each provider kind's official icon, as the page asks for it: `/icons/<kind>.png`, from `src/web/icons/`. */
 export const PROVIDER_ICONS: Record<ProviderKind, string> = Object.fromEntries(
@@ -25,6 +26,12 @@ export function loadAssets(dir: string = import.meta.dirname): Record<string, As
   const logos = readdirSync(join(dir, "logos"))
     .filter((f) => f.endsWith(".svg"))
     .map((f): [string, Asset] => [`/logos/${f}`, { type: "image/svg+xml", body: readFileSync(join(dir, "logos", f)) }]);
+  // The one bundled font: Inter's Latin and Latin Extended ranges as two variable files (weight and optical size), under the SIL Open Font License, `fonts/LICENSE-Inter.txt`.
+  // Public and cacheable, because the sign-in page uses it before anyone is signed in.
+  const fonts: [string, Asset][] = ["inter-latin", "inter-latin-ext"].map((name): [string, Asset] => [
+    `/fonts/${name}.woff2`,
+    { type: "font/woff2", body: readFileSync(join(dir, "fonts", `${name}.woff2`)), cache: "public, max-age=604800" },
+  ]);
   return {
     "/": { type: "text/html; charset=utf-8", body: read("chat.html").replace("/*MODEL_PICKER*/", () => pickerScript(dir)) },
     "/settings": { type: "text/html; charset=utf-8", body: read("settings.html") },
@@ -33,5 +40,6 @@ export function loadAssets(dir: string = import.meta.dirname): Record<string, As
     "/app.css": { type: "text/css; charset=utf-8", body: read("app.css") },
     ...Object.fromEntries(icons),
     ...Object.fromEntries(logos),
+    ...Object.fromEntries(fonts),
   };
 }

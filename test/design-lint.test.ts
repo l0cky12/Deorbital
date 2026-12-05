@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { loadAssets } from "../src/web/assets.ts";
 
 // The visual rules for the pages, as checks. A blinded eval showed an agent needs no design prose beside them.
 // A new violation fails here with the file and the value. To allow a legacy
@@ -13,12 +14,14 @@ const read = (name: string) => readFileSync(join(WEB, name), "utf8");
 
 /** Values that predate the rule. Each entry is `file value` and may not be used by a new page. */
 const LEGACY = new Set([
-  "app.css font-size 1.05rem",
   "chat.html border-radius 10px",
 ]);
 
-const WEIGHTS = new Set(["400", "600"]);
-const SIZES = new Set(["13px", "14px", "16px", "18px", "24px"]);
+// Type comes from the tokens in app.css (--fs-*, --fw-*). A page writes `var(--fs-ui)`, never a number, so the scale is checked where it is defined.
+// The one number a page may write is 16px, on a phone's inputs, so iOS does not zoom the page.
+const WEIGHTS = new Set(["400", "500", "600"]);
+const SIZES = new Set(["0.8125rem", "0.875rem", "1rem", "1.125rem", "1.75rem"]);
+const RAW_SIZES = new Set(["16px"]);
 const RADII = new Set(["0", "4px", "8px", "12px", "14px", "999px", "50%", "inherit"]);
 
 function declared(css: string, prop: string): string[] {
@@ -28,7 +31,7 @@ function declared(css: string, prop: string): string[] {
 function violations(prop: string, allowed: Set<string>): string[] {
   const out: string[] = [];
   for (const file of FILES) {
-    for (const value of declared(read(file), prop)) {
+    for (const value of declared(read(file).replace(/@font-face\s*\{[^}]*\}/g, ""), prop)) { // the font file's own weight range is not a page's weight
       if (value.startsWith("var(") || value === "inherit") continue;
       for (const token of prop === "border-radius" ? value.split(/\s+/) : [value]) {
         if (!allowed.has(token) && !LEGACY.has(`${file} ${prop} ${token}`)) out.push(`${file}: ${prop}: ${token}`);
@@ -38,12 +41,33 @@ function violations(prop: string, allowed: Set<string>): string[] {
   return [...new Set(out)];
 }
 
-test("font weights are regular or semibold", () => {
+/** The values of the `--<prefix>-*` tokens defined in app.css's type `:root` block. */
+function typeTokens(prefix: string): Map<string, string> {
+  return new Map([...read("app.css").matchAll(new RegExp(`(--${prefix}-[\\w-]+):\\s*([^;]+);`, "g"))].map((m) => [m[1]!, m[2]!.trim()]));
+}
+
+test("font weights are regular, medium or semibold, and pages use the --fw tokens", () => {
   assert.deepEqual(violations("font-weight", WEIGHTS), []);
+  const weights = typeTokens("fw");
+  assert.deepEqual([...weights.keys()].sort(), ["--fw-medium", "--fw-regular", "--fw-strong"]);
+  assert.deepEqual([...weights.values()].filter((v) => !WEIGHTS.has(v)), []);
 });
 
-test("font sizes come from the type scale 13, 14, 16, 18, 24", () => {
-  assert.deepEqual(violations("font-size", SIZES), []);
+test("font sizes come from the five --fs tokens; a page writes no size of its own except 16px on inputs", () => {
+  assert.deepEqual(violations("font-size", RAW_SIZES), []);
+  const sizes = typeTokens("fs");
+  assert.deepEqual([...sizes.keys()].sort(), ["--fs-display", "--fs-prose", "--fs-sm", "--fs-title", "--fs-ui"]);
+  assert.deepEqual([...sizes.values()].filter((v) => !SIZES.has(v)), []);
+  const used = new Set(FILES.flatMap((file) => [...read(file).matchAll(/var\((--fs-[\w-]+)\)/g)].map((m) => m[1]!)));
+  assert.deepEqual([...used].filter((name) => !sizes.has(name)), [], "a page uses a size token app.css does not define");
+});
+
+test("line heights in the type scale are unitless", () => {
+  assert.deepEqual([...typeTokens("lh").values()].filter((v) => !/^\d(\.\d+)?$/.test(v)), []);
+});
+
+test("the Marketplace's no-match line wraps a long search instead of widening the page", () => {
+  assert.match(read("marketplace.html"), /\.none \{[^}]*overflow-wrap: anywhere/);
 });
 
 test("radii come from the radius set", () => {
@@ -75,7 +99,26 @@ test("no gradients, no inline style attributes, no emoji, no icon fonts", () => 
     assert.doesNotMatch(text, /gradient\(/, `${file} has a gradient`);
     assert.doesNotMatch(text, /\sstyle=["']/, `${file} has an inline style attribute`);
     assert.doesNotMatch(text, /\p{Extended_Pictographic}/u, `${file} has an emoji`);
-    assert.doesNotMatch(text, /@font-face/, `${file} loads a font`);
+    if (file !== "app.css") assert.doesNotMatch(text, /@font-face/, `${file} loads a font`);
+  }
+});
+
+test("the one bundled font is Inter, in two files declared in app.css, served by the app itself and let through by the CSP", () => {
+  const faces = read("app.css").match(/@font-face\s*\{[^}]*\}/g) ?? [];
+  assert.equal(faces.length, 2, "app.css declares the Latin and the Latin Extended file, and no other");
+  const urls = faces.flatMap((face) => [...face.matchAll(/url\(["']?([^"')]+)["']?\)/g)].map((m) => m[1]!));
+  assert.deepEqual(urls, ["/fonts/inter-latin.woff2", "/fonts/inter-latin-ext.woff2"], "the fonts come from this server, not another origin");
+  for (const face of faces) assert.match(face, /unicode-range:/, "each file says which letters it covers, so the second loads only when needed");
+  for (const url of urls) {
+    const asset = loadAssets()[url];
+    assert.equal(asset?.type, "font/woff2", url);
+    assert.ok(asset!.body.length > 10_000 && asset!.body.length < 200_000, `${url} is a real subset, not a stub or the full set`);
+  }
+  const server = readFileSync(join(WEB, "server.ts"), "utf8");
+  assert.match(server, /"font-src 'self'"/, "the CSP lets pages load the font from this server only");
+  assert.match(server, /\^\\\/fonts\\\/inter-latin\(-ext\)\?\\\.woff2\$/, "the sign-in page loads the font before anyone is signed in");
+  for (const file of FILES.filter((f) => f.endsWith(".html"))) {
+    assert.match(read(file), /<link rel="preload" href="\/fonts\/inter-latin\.woff2" as="font" type="font\/woff2" crossorigin>/, `${file} preloads the font`);
   }
 });
 

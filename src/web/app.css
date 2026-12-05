@@ -1,6 +1,34 @@
-/* Shared by every page: colours, base text, the header bar, and the look of controls.
+/* Shared by every page: type, colours, base text, the header bar, and the look of controls.
    Two palettes in neutral greys. The script in each page's head sets data-theme on <html> to the one picked in
    Settings > Appearance, or to the device's. .theme-light and .theme-dark draw a preview in either. */
+/* The one bundled font: Inter, as two variable files that each cover every weight and optical size (SIL Open Font License, fonts/LICENSE-Inter.txt).
+   The browser fetches the second only when a page shows a letter that is in it, such as an accented name. Cyrillic, Greek and the rest, and the moment
+   before a file arrives, fall back to the device's own sans. */
+@font-face {
+  font-family: "Inter Variable"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter Variable"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/fonts/inter-latin-ext.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* The type scale. Five roles, each a size and a unitless line height; every font-size in the pages is one of these (or 16px on a phone's fields).
+   rem, so a person's browser font size still scales the page. The line heights give the 20px, 24px and 32px lines the layout is built on.
+   Weights: 400 body, 500 the middle step (primary buttons, current page, badges), 600 headings and labels. */
+:root {
+  --font-ui: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
+  --fs-sm: 0.8125rem;    --lh-sm: 1.54;      /* 13px/20px  meta, hints, chips, code */
+  --fs-ui: 0.875rem;     --lh-ui: 1.43;      /* 14px/20px  rows, buttons, fields, Settings and Marketplace text */
+  --fs-prose: 1rem;      --lh-prose: 1.5;    /* 16px/24px  chat text, section headings, the composer */
+  --fs-title: 1.125rem;  --lh-title: 1.33;   /* 18px/24px  dialog and panel titles */
+  --fs-display: 1.75rem; --lh-display: 1.15; /* 28px/32px  page title */
+  --lh-read: 1.6;                            /* a message or an intro, read at length */
+  --fw-regular: 400; --fw-medium: 500; --fw-strong: 600;
+  --ls-display: -0.02em; --ls-title: -0.01em;
+  --measure: 55ch; /* the cap on a line of prose; about 70 characters in Inter at 16px */
+}
 :root, .theme-light {
   color-scheme: light;
   --bg: #fafafa; --surface: #ffffff; --text: #171717; --muted: #696969; --line: #e5e5e5;
@@ -13,7 +41,7 @@
   /* The only shadow, for things that float over the page (menus, the search palette, the drawer), and the dim behind them. */
   --shadow: 0 8px 24px rgb(0 0 0 / .12); --scrim: rgb(0 0 0 / .4);
   /* Machine text: model ids, times, keys. */
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
   /* Bot identity: each bot's avatar takes one body colour from its id. Bright enough to read on either scheme, so one set serves both. */
   --bot-1: #e5484d; --bot-2: #f76b15; --bot-3: #f2c200; --bot-4: #30a46c;
   --bot-5: #12a594; --bot-6: #3e8ce0; --bot-7: #8e4ec6; --bot-8: #e93d82; --bot-eye: #171717;
@@ -33,17 +61,17 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-size-adjust: 100%; }
 body {
   background: var(--bg); color: var(--text);
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: var(--fs-prose)/var(--lh-prose) var(--font-ui);
 }
 header {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
   padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface);
 }
-header h1 { margin: 0 8px 0 0; font-size: 1.05rem; letter-spacing: .02em; }
 select, button, textarea, input {
-  font: inherit; font-size: 14px; line-height: 20px; color: inherit; background: var(--surface);
+  font: inherit; font-size: var(--fs-ui); line-height: var(--lh-ui); color: inherit; background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
 }
 /* A phone zooms the page when a field under 16px is focused, so fields keep 16px there. */
@@ -52,11 +80,11 @@ button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 a.nav {
-  font-size: 14px; color: inherit; text-decoration: none; background: var(--surface);
+  font-size: var(--fs-ui); color: inherit; text-decoration: none; background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
 }
 a.nav:hover { border-color: var(--accent); }
-a.nav[aria-current="page"] { font-weight: 600; background: transparent; border-color: transparent; }
+a.nav[aria-current="page"] { font-weight: var(--fw-medium); background: transparent; border-color: transparent; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* A switch is a checkbox with role="switch": 28 by 16, ringed in muted when off, filled with the text colour when on. Its label is the target, so a row that holds one is at least 44px on a touch screen. */
 input[role="switch"] { appearance: none; position: relative; flex: none; width: 28px; height: 16px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--muted); cursor: pointer; }
