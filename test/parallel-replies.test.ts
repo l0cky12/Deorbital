@@ -169,7 +169,8 @@ describe("several replies at once in the chat page", { skip: browserMissing(), t
     await page.waitForFunction(() => document.querySelectorAll(".msg.user[data-id] + .msg.live").length === 10);
     for (let i = 1; i <= 10; i++) finish(`task ${i}`);
     await page.waitForFunction(() => document.querySelectorAll(".msg.live").length === 0 && document.querySelectorAll(".msg.assistant").length === 10);
-    assert.equal(await page.locator(".msg.user", { hasText: "task 11" }).count(), 0, "the refused message was never stored");
+    // The body alone, matched whole: a row's text also holds its time, so "task 1" sent at 10:17 reads "task 110:17".
+    assert.equal(await page.locator(".msg.user .body", { hasText: /^task 11$/ }).count(), 0, "the refused message was never stored");
     await page.context().close();
   });
 });
