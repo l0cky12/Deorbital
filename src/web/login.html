@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · Deorbital</title>
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
 <script>
 // Before the first paint: the theme picked in Settings > Appearance, or the device's. It follows a change made in another tab.
@@ -23,17 +24,17 @@
 <style>
   main { width: 100%; max-width: 400px; margin: 0 auto; padding: 32px 16px; }
   .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
-  h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
-  h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+  h1 { margin: 0 0 4px; font-size: var(--fs-display); line-height: var(--lh-display); font-weight: var(--fw-strong); letter-spacing: var(--ls-display); text-wrap: balance; }
+  h2 { margin: 0 0 8px; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-strong); letter-spacing: var(--ls-title); }
   .lede { margin: 0 0 24px; color: var(--muted); }
-  .hint { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+  .hint { margin: 0 0 16px; color: var(--muted); font-size: var(--fs-sm); line-height: 20px; }
   label { display: block; margin: 16px 0 4px; }
   input { display: block; width: 100%; }
   input.code { font-family: var(--mono); letter-spacing: .08em; text-transform: uppercase; }
   input[aria-invalid="true"] { border-color: var(--error-text); }
-  .error { margin: 8px 0 0; padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); font-size: 13px; }
+  .error { margin: 8px 0 0; padding: 4px 8px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); font-size: var(--fs-sm); line-height: 20px; }
   .error:empty { display: none; }
-  .primary { width: 100%; margin-top: 24px; background: var(--accent); color: var(--accent-text); border-color: transparent; font-weight: 600; }
+  .primary { width: 100%; margin-top: 24px; background: var(--accent); color: var(--accent-text); border-color: transparent; font-weight: var(--fw-medium); }
   .primary:disabled { background: var(--tint); color: var(--text); opacity: 1; }
   .loading { color: var(--muted); }
   [hidden] { display: none !important; }

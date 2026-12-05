@@ -80,6 +80,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
 const PUBLIC_ROUTES: readonly (readonly [method: string, path: RegExp])[] = [
   ["GET", /^\/login$/],
   ["GET", /^\/app\.css$/],
+  ["GET", /^\/fonts\/inter-latin(-ext)?\.woff2$/],
   ["GET", /^\/api\/auth\/status$/],
   ["POST", /^\/api\/auth\/login$/],
   ["POST", /^\/api\/auth\/setup$/],
@@ -101,6 +102,7 @@ const CSP_RULES = [
   "script-src 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
   "connect-src 'self'",
+  "font-src 'self'",
   "img-src 'self'",
   "form-action 'none'",
   "base-uri 'none'",
@@ -257,7 +259,7 @@ export function createWebServer(deps: WebDeps): Server {
     const asset = req.method === "GET" ? deps.assets[path] : undefined;
     if (asset) {
       res
-        .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": cspFor(path), "X-Content-Type-Options": "nosniff" })
+        .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": cspFor(path), "X-Content-Type-Options": "nosniff", ...(asset.cache ? { "Cache-Control": asset.cache } : {}) })
         .end(asset.body);
     } else if (at("GET", "/api/auth/status")) {
       json(res, 200, auth.status(req));

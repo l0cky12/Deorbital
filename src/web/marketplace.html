@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Marketplace · Deorbital</title>
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
 <script>
 // Before the first paint: the theme picked in Settings > Appearance, or the device's. It follows a change made in another tab.
@@ -61,7 +62,7 @@
   .item-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item-act { flex: none; display: flex; align-items: center; padding-right: 8px; }
   .item-act > button { display: inline-flex; align-items: center; gap: 4px; }
-  .none { margin: 0; padding: 8px; }
+  .none { margin: 0; padding: 8px; overflow-wrap: anywhere; }
 
   /* A tile stands in for an app's logo: its short mark on one of the bot colours. A skill gets its icon on the tint. */
   .tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; }
@@ -98,7 +99,7 @@
   .client-title { margin: 0; }
   summary.client-title { cursor: pointer; padding: 10px 0; }
   .client .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .waiting .paste summary { cursor: pointer; padding: 10px 0; font-size: 13px; line-height: 20px; }
+  .waiting .paste summary { cursor: pointer; padding: 10px 0; font-size: var(--fs-sm); line-height: 20px; }
   .waiting .paste .pf-field { margin: 8px 0 12px; }
   .copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .copy-row code { min-width: 0; overflow-wrap: anywhere; }
@@ -121,18 +122,22 @@
   .pf-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
 
 
-  /* 2. Type: 13 / 14 / 16 / 18 / 24, regular and semibold. Machine text (addresses, server names) is mono. */
-  body { font-size: 14px; line-height: 20px; }
-  h1 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
-  .item-name { font-size: 14px; line-height: 20px; font-weight: 600; }
-  .sec-head h2, .pf-head h2, .client-title { font-size: 16px; line-height: 24px; font-weight: 600; }
-  .pf-head h2 { font-size: 18px; }
-  .card-label, .sec-head .count, .item-line, .soon, .state, .status, .help, .field-error, .info, .back, .more, .tab, .chip, .none, .tagline, .copy-row, .pf-type { font-size: 13px; line-height: 20px; }
-  .card-label, .tab[aria-pressed="true"], .chip[aria-pressed="true"], .tile { font-weight: 600; }
-  .tile { font-size: 16px; letter-spacing: -0.02em; }
-  .tile.lg { font-size: 18px; }
-  .tagline { font-size: 16px; line-height: 24px; }
-  code { font-family: var(--mono); font-size: 13px; }
+  /* 2. Type: the role tokens in app.css (sm 13, ui 14, prose 16, title 18, display 28), weights 400, 500 and 600. Machine text (addresses, server names) is mono. */
+  body { font-size: var(--fs-ui); line-height: 20px; }
+  h1 { margin: 0; font-size: var(--fs-display); line-height: var(--lh-display); font-weight: var(--fw-strong); letter-spacing: var(--ls-display); }
+  .item-name { font-size: var(--fs-ui); line-height: 20px; font-weight: var(--fw-strong); }
+  .sec-head h2, .pf-head h2, .client-title { font-size: var(--fs-prose); line-height: 24px; font-weight: var(--fw-strong); }
+  .pf-head h2 { font-size: var(--fs-title); line-height: var(--lh-title); letter-spacing: var(--ls-title); }
+  .sec-head .count, .item-line, .soon, .state, .status, .help, .field-error, .info, .back, .more, .tab, .chip, .none, .tagline, .copy-row, .pf-type { font-size: var(--fs-sm); line-height: 20px; }
+  .card-label { font-size: var(--fs-ui); line-height: 20px; }
+  .card-label, .tab[aria-pressed="true"], .chip[aria-pressed="true"], .tile { font-weight: var(--fw-strong); }
+  .primary { font-weight: var(--fw-medium); }
+  .intro { text-wrap: pretty; }
+  h1 { text-wrap: balance; }
+  .tile { font-size: var(--fs-prose); letter-spacing: -0.02em; }
+  .tile.lg { font-size: var(--fs-title); }
+  .tagline { font-size: var(--fs-prose); line-height: 24px; }
+  code { font-family: var(--mono); font-size: var(--fs-sm); }
   .tab .n, .sec-head .count { font-variant-numeric: tabular-nums; }
 
   /* 3. Colour. The page is the bench (bg); cards are surface. The accent is for the one primary action and focus.
