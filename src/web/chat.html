@@ -694,6 +694,16 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .rt-advanced[open] summary { margin-bottom: 8px; }
   #rt-new-label { margin-top: 16px; }
   #rt-status.error { color: var(--error-text); }
+  /* The Memories page: a note shows whole, in its own line breaks. Editing swaps the note for a box. */
+  .pm-row { display: flex; flex-direction: column; gap: 4px; padding: 12px; min-width: 0; }
+  .pm-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pm-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .pm-kind { padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; line-height: 18px; }
+  .pm-row textarea { width: 100%; min-height: 6lh; padding: 5px 12px; resize: vertical; }
+  .pm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+  .pm-actions .bf-count { flex: 1 1 auto; }
+  #pm-list[hidden], #pm-empty[hidden] { display: none; }
+  #pm-status.error, .pm-row .error { color: var(--error-text); }
   #panel-status { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
@@ -922,7 +932,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
             <h3 class="pg-label" id="pg-knows">Knows</h3>
             <ul class="pg" aria-labelledby="pg-knows">
               <li><button class="prow" type="button" data-open="instructions"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg><span class="prow-name">Instructions</span><span id="panel-instructions-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
-              <li><a id="panel-memories" class="prow" href="/settings#/settings/memories"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span class="prow-name">Memories</span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></a></li>
+              <li><button class="prow" type="button" data-open="memories"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span class="prow-name">Memories</span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
               <li title="Not available yet: what Files does is still to be decided."><button id="panel-files" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="prow-name">Files</span><span class="why">Not available yet: what Files does is still to be decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
               <li title="Not available yet: it is not defined."><button id="panel-tables" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-table"/></svg><span class="prow-name">Tables</span><span class="why">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
             </ul>
@@ -949,6 +959,17 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
             <label class="sr" for="panel-instructions">Instructions</label>
             <p id="panel-instructions-help" class="bf-help">This bot reads these before every reply.</p>
             <textarea id="panel-instructions" aria-describedby="panel-instructions-help" placeholder="What this bot is for and how it should answer."></textarea>
+          </div>
+          <div class="pv" data-pv="memories" hidden>
+            <p id="pm-help" class="bf-help">Notes this bot saved in earlier chats. A new chat starts with the few that best match its first message.</p>
+            <div class="pv-field">
+              <label class="sr" for="pm-search">Search this bot's memories</label>
+              <input id="pm-search" type="search" placeholder="Search memories" autocomplete="off" spellcheck="false" aria-describedby="pm-help">
+            </div>
+            <ul id="pm-list" class="pg" aria-label="Memories" hidden></ul>
+            <p id="pm-empty" class="bf-help" role="status">Loading…</p>
+            <p id="pm-count" class="bf-help" role="status"></p>
+            <p id="pm-status" class="bf-help" role="status"></p>
           </div>
           <div class="pv" data-pv="model" hidden>
             <div class="pv-field">
@@ -3317,7 +3338,7 @@ $("panel-face").addEventListener("click", () => {
 });
 panelForm.colors.addEventListener("change", showPanelPicker);
 /** The panel shows its list of settings, or one setting opened from a row of it. Back, or Escape, returns to the row. */
-const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", routines: "Routines", review: "Review my work" };
+const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", routines: "Routines", memories: "Memories", review: "Review my work" };
 let panelOpener = null;
 let listScroll = 0; // where the list was scrolled when a row opened its page, so Back lands there
 const panelPage = () => $("panel-form").dataset.view;
@@ -3340,6 +3361,7 @@ function showPanelPage(page, focus) {
     loadRoutines();
     previewRoutine();
   }
+  if (page === "memories") loadNotes();
   if (home) showPanelSummary(); // a value the list could not measure while hidden gets its tooltip now
   if (focus) focusPanel();
 }
@@ -3576,6 +3598,147 @@ function resetRoutines() {
   syncRoutineCron(false); // the server is asked when the page opens, not for every bot that loads
 }
 // routines page: end
+// memories page: start
+const memPage = { loads: 0, max: 2000, searchTimer: 0, deleting: null, deleteTimer: 0 };
+const noteDate = (iso) => new Date(iso).toLocaleDateString([], { dateStyle: "medium" });
+const plural = (n, one, many) => n.toLocaleString("en-US") + " " + (n === 1 ? one : many);
+function noteSay(text, kind) {
+  $("pm-status").textContent = text;
+  $("pm-status").classList.toggle("error", kind === "error");
+}
+/** A newer load, from typing or another bot, wins. */
+async function loadNotes(focusId) {
+  const mine = ++memPage.loads;
+  const botId = state.botId;
+  const query = $("pm-search").value.trim();
+  try {
+    const got = await (await api("/api/bots/" + encodeURIComponent(botId) + "/memories" + (query ? "?q=" + encodeURIComponent(query) : ""))).json();
+    if (mine !== memPage.loads || botId !== state.botId) return;
+    renderNotes(got, query, focusId);
+  } catch (err) {
+    if (mine !== memPage.loads) return;
+    $("pm-list").hidden = true;
+    $("pm-empty").hidden = false;
+    $("pm-empty").textContent = "Could not load memories: " + err.message;
+    $("pm-count").textContent = "";
+  }
+}
+function renderNotes(got, query, focusId) {
+  memPage.max = got.maxEntryChars;
+  const n = got.memories.length;
+  $("pm-list").hidden = n === 0;
+  $("pm-empty").hidden = n > 0;
+  $("pm-empty").textContent = query ? "No notes match “" + query + "”." : "This bot has not saved anything yet. Notes it saves in chats appear here.";
+  $("pm-count").textContent = (query ? plural(n, "note matches", "notes match") + ", best match first. " : plural(n, "note", "notes") + ". ")
+    + got.usedChars.toLocaleString("en-US") + " of " + got.limitChars.toLocaleString("en-US") + " characters used.";
+  $("pm-list").replaceChildren(...got.memories.map(noteRow));
+  if (focusId) $("pm-list").querySelector('button[data-id="' + focusId + '"]')?.focus();
+}
+const noteLabel = (m) => m.content.slice(0, 60);
+function noteRow(m) {
+  const edited = m.updatedAt !== m.createdAt;
+  const edit = el("button", { type: "button", textContent: "Edit" });
+  edit.dataset.id = String(m.id);
+  edit.setAttribute("aria-label", "Edit note: " + noteLabel(m));
+  const remove = el("button", { type: "button", className: "danger", textContent: "Delete" });
+  remove.setAttribute("aria-label", "Delete note: " + noteLabel(m));
+  const li = el("li", {}, el("div", { className: "pm-row" },
+    el("p", { className: "pm-text", textContent: m.content }),
+    el("div", { className: "pm-meta" },
+      ...(m.kind === "lesson" ? [el("span", { className: "pm-kind", textContent: "Lesson" })] : []),
+      el("span", { textContent: "Saved " + noteDate(m.createdAt) + (edited ? ", edited " + noteDate(m.updatedAt) : "") })),
+    el("div", { className: "pm-actions" }, edit, remove)));
+  edit.addEventListener("click", () => editNote(li, m));
+  remove.addEventListener("click", () => deleteNote(m, remove));
+  return li;
+}
+/** The note becomes a box with Save and Cancel. The server holds the cap and the bot's total, and its message is shown if either is hit. */
+function editNote(li, m) {
+  const box = el("textarea", { value: m.content, maxLength: memPage.max, rows: 4 });
+  box.setAttribute("aria-label", "Edit this note");
+  const count = el("span", { className: "bf-help bf-count" });
+  const status = el("p", { className: "bf-help", role: "status" });
+  const cancel = el("button", { type: "button", textContent: "Cancel" });
+  const save = el("button", { type: "button", className: "primary", textContent: "Save" });
+  const sync = () => {
+    count.textContent = box.value.length.toLocaleString("en-US") + " / " + memPage.max.toLocaleString("en-US");
+    save.disabled = box.value.trim() === "" || box.value.trim() === m.content;
+  };
+  box.addEventListener("input", sync);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); loadNotes(m.id); }
+    else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !save.disabled) save.click();
+  });
+  cancel.addEventListener("click", () => loadNotes(m.id));
+  save.addEventListener("click", async () => {
+    save.disabled = cancel.disabled = true;
+    try {
+      await patchJson("/api/memories/" + m.id, { content: box.value });
+      noteSay("Saved.");
+      await loadNotes(m.id);
+    } catch (err) {
+      status.textContent = err.message;
+      status.classList.add("error");
+      cancel.disabled = false;
+      sync();
+    }
+  });
+  li.replaceChildren(el("div", { className: "pm-row" }, box, el("div", { className: "pm-actions" }, count, cancel, save), status));
+  noteSay("");
+  sync();
+  box.focus();
+}
+/** Deleting takes two presses within a few seconds, so a stray tap removes nothing. */
+async function deleteNote(m, button) {
+  if (memPage.deleting !== m.id) {
+    memPage.deleting = m.id;
+    button.textContent = "Delete for good?";
+    button.setAttribute("aria-label", "Delete for good? Note: " + noteLabel(m));
+    clearTimeout(memPage.deleteTimer);
+    memPage.deleteTimer = setTimeout(() => {
+      memPage.deleting = null;
+      if (!button.isConnected) return;
+      button.textContent = "Delete";
+      button.setAttribute("aria-label", "Delete note: " + noteLabel(m));
+    }, 4000);
+    return;
+  }
+  clearTimeout(memPage.deleteTimer);
+  memPage.deleting = null;
+  button.disabled = true;
+  try {
+    await sendJson("DELETE", "/api/memories/" + m.id);
+    noteSay("Deleted.");
+  } catch (err) {
+    noteSay("Could not delete: " + err.message, "error");
+  }
+  await loadNotes();
+  if (!$("pm-list").contains(document.activeElement)) ($("pm-list").querySelector("button") ?? $("pm-search")).focus();
+}
+$("pm-search").addEventListener("input", () => {
+  clearTimeout(memPage.searchTimer);
+  memPage.searchTimer = setTimeout(loadNotes, 200);
+});
+$("pm-search").addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); }); // Enter here searches; it must not save the bot
+/** A bot saves notes while the person chats elsewhere, so they are read again on return. A note being edited, or a Delete waiting for its second press, is left alone. */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && panelPage() === "memories" && memPage.deleting === null && !$("pm-list").querySelector("textarea")) loadNotes();
+});
+/** Another bot's notes, search and status must not stay on screen. */
+function resetNotes() {
+  memPage.loads++;
+  memPage.deleting = null;
+  clearTimeout(memPage.searchTimer);
+  clearTimeout(memPage.deleteTimer);
+  $("pm-search").value = "";
+  $("pm-list").replaceChildren();
+  $("pm-list").hidden = true;
+  $("pm-empty").hidden = false;
+  $("pm-empty").textContent = "Loading…";
+  $("pm-count").textContent = "";
+  noteSay("");
+}
+// memories page: end
 /** The width the scrollbar gutter takes on each side: 0 where scrollbars overlay the page. Read once the panel is laid out. */
 function measureGutter() {
   const box = $("panel-scroll");
@@ -3777,6 +3940,7 @@ async function loadPanel() {
   panelForm.toolList.replaceChildren(); // before the reset, so no switch of the last bot stays
   $("panel-form").reset(); // the last bot's values do not stay up while this one loads
   resetRoutines();
+  resetNotes();
   panelForm.name.value = botOf(state.botId)?.name ?? ""; // the list already knows the name, so the head does not blink empty
   listScroll = 0;
   for (const row of $("panel-form").querySelectorAll(".prow.asked")) row.classList.remove("asked");
@@ -3801,7 +3965,6 @@ async function loadPanel() {
     if (mine !== panelLoads) return;
     fillForm(panelForm, providers, stored);
     fillBackup(backupForm, providers, stored);
-    $("panel-memories").href = "/settings?bot=" + encodeURIComponent(state.botId) + "#/settings/memories"; // opens this bot's notes
     showToolSwitches(panelForm, stored.toolScope);
     panelBot = stored;
     showPanelPicker();

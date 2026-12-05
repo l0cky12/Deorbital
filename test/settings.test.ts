@@ -990,11 +990,11 @@ test("old Devices links open Providers and put the address right", () => {
 test("plain Settings, removed pages and unknown addresses open Providers, which leads the Models group", () => {
   const { html, slugs } = settingsRoute();
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["appearance", "providers", "fallback", "servers", "memories"]);
+  assert.deepEqual(rows, ["appearance", "providers", "fallback", "servers"]);
   assert.deepEqual([...rows].sort(), [...slugs].sort(), "every row opens a section and every section has a row");
   assert.match(html, /const DEFAULT_SECTION = "providers";/);
   assert.deepEqual(landing(""), { slug: "providers", id: null, provider: null, unknown: false }, "plain /settings");
-  for (const old of ["about", "devices", "schedules", "watches", "triggers", "data", "permissions", "bots", "nonsense", "account"]) {
+  for (const old of ["about", "devices", "schedules", "watches", "triggers", "data", "permissions", "bots", "memories", "nonsense", "account"]) {
     assert.ok(!slugs.includes(old), `no section answers #/settings/${old}`);
     assert.deepEqual(landing(`#/settings/${old}`), { slug: "providers", id: null, provider: null, unknown: true }, `#/settings/${old}`);
   }
@@ -1005,7 +1005,7 @@ test("plain Settings, removed pages and unknown addresses open Providers, which 
 });
 
 test("Settings links to pages that still ship open those pages", () => {
-  for (const slug of ["appearance", "providers", "fallback", "servers", "memories"]) {
+  for (const slug of ["appearance", "providers", "fallback", "servers"]) {
     assert.deepEqual(landing(`#/settings/${slug}`), { slug, id: null, provider: null }, `#/settings/${slug}`);
   }
   const id = "0123abcd-0000-4000-8000-00000000abcd";
