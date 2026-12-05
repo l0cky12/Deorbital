@@ -90,7 +90,7 @@ test("the round trip: a fresh install imported from an export exports the same d
   const a = install("a");
   populate(a);
   const exported = a.transfer.export(LOCAL_OWNER);
-  assert.equal(exported.version, EXPORT_VERSION);
+  assert.equal(exported.version, 1, "no bot has a tool scope, so older builds can still read it");
   assert.equal(exported.bots.length, 2);
   assert.equal(exported.conversations.length, 2);
   assert.deepEqual(exported.bots.find((b) => b.name === "Helper")!.toolRules, { web_search: "block" });

@@ -1,4 +1,4 @@
-import { InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type NewBot } from "../bots/bots.ts";
+import { BotChanged, InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type NewBot } from "../bots/bots.ts";
 import { InvalidPicture, type PicturePreset } from "../bots/picture.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
@@ -25,6 +25,8 @@ export type BotView = {
   backupProviderId: ProviderId | null;
   backupModel: string | null;
   tools: ToolName[];
+  /** The tools the bot may use: null for every tool, an empty list for none. */
+  toolScope: ToolName[] | null;
   skills: string[];
   workspacePath: string;
   /** The bot's chat color, or null for None. */
@@ -77,6 +79,10 @@ function parseTools(value: unknown): ToolName[] {
   return value as ToolName[]; // the bots module rejects names it does not know
 }
 
+function parseToolScope(value: unknown): ToolName[] | null {
+  return value === null ? null : parseTools(value);
+}
+
 function parseColor(value: unknown): BotColor | null {
   if (value !== null && typeof value !== "string") throw new HttpError(400, "color must be a color name or null");
   return value as BotColor | null; // the bots module rejects names it does not know
@@ -117,6 +123,7 @@ function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
     instructions: text(body.instructions ?? "", "instructions", 20_000),
     selection: { providerId: text(body.providerId, "providerId", 100) as ProviderId, model: text(body.model, "model", 200) },
     tools: parseTools(body.tools ?? []),
+    ...(body.toolScope === undefined ? {} : { toolScope: parseToolScope(body.toolScope) }),
     skills: parseSkillNames(body.skills ?? [], known),
     ...(backup === undefined ? {} : { backup }),
     ...(body.color === undefined ? {} : { color: parseColor(body.color) }),
@@ -138,6 +145,7 @@ const toBotView = (b: Bot): BotView => ({
   backupProviderId: b.backup?.providerId ?? null,
   backupModel: b.backup?.model ?? null,
   tools: b.tools,
+  toolScope: b.toolScope,
   skills: b.skills,
   workspacePath: b.workspacePath,
   color: b.color,
@@ -162,6 +170,7 @@ function asRequest<T>(fn: () => T): T {
     return fn();
   } catch (err) {
     if (err instanceof InvalidBot) throw new HttpError(400, err.message);
+    if (err instanceof BotChanged) throw new HttpError(409, err.message);
     throw err;
   }
 }
@@ -345,6 +354,8 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       if (body.description !== undefined) patch.description = text(body.description, "description", MAX_DESCRIPTION);
       if (body.instructions !== undefined) patch.instructions = text(body.instructions, "instructions", 20_000);
       if (body.tools !== undefined) patch.tools = parseTools(body.tools);
+      if (body.toolScope !== undefined) patch.toolScope = parseToolScope(body.toolScope);
+      if (body.expectToolScope !== undefined) patch.expectToolScope = parseToolScope(body.expectToolScope);
       if (body.skills !== undefined) patch.skills = parseSkillNames(body.skills, knownSkills());
       if (body.color !== undefined) patch.color = parseColor(body.color);
       const backup = parseBackup(body);
