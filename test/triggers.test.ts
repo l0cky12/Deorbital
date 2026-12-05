@@ -355,7 +355,7 @@ test("a webhook trigger uses the wake signature: stale and replayed calls are re
 test("the secret is shown once, kept sealed, and never listed", async () => {
   const create = await fetch(`${base}/api/bots/${bot.id}/triggers`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin" },
     body: JSON.stringify({ name: "Review PRs", source: "github", prompt: "Review it.", filter: { event: "pull_request", actions: ["opened"] } }),
   });
   assert.equal(create.status, 201);
