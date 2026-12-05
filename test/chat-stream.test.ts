@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import type { Browser } from "playwright";
+import type { Browser, Locator } from "playwright";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
@@ -62,7 +62,7 @@ describe("a streamed reply in the chat page", { skip: browserMissing(), timeout:
   });
 
   /** Send "go" and answer the message request with these server-sent events; returns what the page shows when the reply ends. */
-  async function reply(events: object[]): Promise<{ text: string; atBottom: boolean }> {
+  async function reply(events: object[], look?: (shown: Locator) => Promise<void>): Promise<{ text: string; atBottom: boolean }> {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
     await page.route(/\/api\/conversations\/[^/]+\/messages$/, (route) =>
       route.fulfill({ status: 200, contentType: "text/event-stream", body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") }),
@@ -72,7 +72,8 @@ describe("a streamed reply in the chat page", { skip: browserMissing(), timeout:
     await page.locator("#send").click();
     const shown = page.locator(".msg.assistant.error .body");
     await shown.waitFor({ timeout: 30_000 });
-    const text = (await shown.textContent()) ?? "";
+    const text = await shown.innerText();
+    await look?.(shown);
     const atBottom = await page.locator("#log").evaluate((log) => log.scrollHeight - log.scrollTop - log.clientHeight < 2);
     await page.context().close();
     return { text, atBottom };
@@ -82,7 +83,27 @@ describe("a streamed reply in the chat page", { skip: browserMissing(), timeout:
 
   test("every text event reaches the reply, in order, and the log ends scrolled to the bottom when the stream breaks", async () => {
     const { text, atBottom } = await reply([...words.map((w) => ({ type: "text", text: w })), { type: "error", message: "the provider hung up" }]);
-    assert.equal(text, `${words.join("")}\n\nThe reply stopped: the provider hung up`);
+    assert.equal(text, `${words.join("").trimEnd()}\n\nThe reply stopped: the provider hung up`);
     assert.equal(atBottom, true);
+  });
+
+  test("a streamed reply shows as its markdown, and nothing in it becomes markup or a link that runs code", async () => {
+    const markdown = [
+      "### What I'd build\n\n",
+      "| App | Notes |\n|---|---|\n| Grok | [Docs](https://docs.example.com/x) |\n| Evil | [click](javascript:window.pwned=1) |\n\n",
+      "<img src=x onerror=\"window.pwned=1\"> and **bold**",
+    ];
+    await reply([...markdown.map((text) => ({ type: "text", text })), { type: "error", message: "the provider hung up" }], async (shown) => {
+      assert.equal(await shown.locator("h5").innerText(), "What I'd build", "### is a heading, with no hashes");
+      assert.deepEqual(await shown.locator("th").allInnerTexts(), ["App", "Notes"]);
+      assert.equal(await shown.locator("tbody tr").count(), 2);
+      assert.deepEqual(await shown.locator("a").evaluateAll((links) => links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel")])), [
+        ["Docs", "https://docs.example.com/x", "_blank", "noopener noreferrer"],
+      ]);
+      assert.match(await shown.locator("tbody tr").last().innerText(), /click/, "the unsafe link stays as its words");
+      assert.equal(await shown.locator("img").count(), 0);
+      assert.match(await shown.innerText(), /<img src=x onerror="window\.pwned=1"> and bold/);
+      assert.equal(await shown.evaluate(() => (window as { pwned?: number }).pwned), undefined);
+    });
   });
 });

@@ -151,8 +151,27 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #log > * { flex: none; width: 100%; max-width: var(--col); margin-inline: auto; }
   .msg { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 24px; }
   .msg.user { align-items: flex-end; }
-  .msg .body { max-width: var(--measure); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg .body { max-width: min(var(--measure), 100%); white-space: pre-wrap; overflow-wrap: anywhere; }
   .msg.user .body { max-width: min(var(--measure), 85%); padding: 8px 12px; }
+  /* A message's markdown: blocks 12px apart, 24px above a heading. A wide table or code block scrolls inside the message, never the page. */
+  .msg .body :where(p, h3, h4, h5, h6, ul, ol, pre, blockquote, .table) { margin: 0; }
+  .msg .body > * + *, .msg .body :is(li, blockquote) > * + * { margin-top: 12px; }
+  .msg .body > * + :is(h3, h4, h5, h6) { margin-top: 24px; }
+  .msg .body :is(ul, ol) { padding-left: 24px; }
+  .msg .body li + li, .msg .body li > :is(ul, ol) { margin-top: 4px; }
+  .msg .body .loose > li + li { margin-top: 12px; }
+  .msg .body li.task { list-style: none; }
+  .msg .body li.task input { appearance: auto; width: 16px; height: 16px; min-height: 0; margin: 0 8px 0 -24px; padding: 0; vertical-align: -2px; }
+  .msg .body code { padding: 2px 4px; }
+  .msg .body pre { padding: 12px 16px; overflow-x: auto; white-space: pre; overflow-wrap: normal; }
+  .msg .body pre code { padding: 0; }
+  .msg .body blockquote { padding-left: 12px; }
+  .msg .body hr { margin: 24px 0; border: 0; }
+  .msg .body .table { overflow-x: auto; }
+  .msg .body table { width: 100%; border-collapse: collapse; overflow-wrap: break-word; }
+  .msg .body :is(th, td) { padding: 8px 12px; text-align: left; vertical-align: top; }
+  .msg .body [data-align="center"] { text-align: center; }
+  .msg .body [data-align="right"] { text-align: right; }
   .msg .attached { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .msg .note { margin-top: 4px; }
   .tools { position: absolute; bottom: 0; left: 0; display: flex; align-items: center; gap: 4px; height: 24px; }
@@ -275,6 +294,10 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #chat-title { font-size: var(--fs-prose); line-height: 24px; }
   #chat-meta, .msg .note, #approval-note, #toast, #activity-note, #activity-about, .act-head, #palette-hint, #results small { font-size: var(--fs-sm); line-height: 20px; }
   .start h2, dialog h2 { font-size: var(--fs-title); line-height: var(--lh-title); letter-spacing: var(--ls-title); }
+  .msg .body :is(h3, h4) { font-size: var(--fs-title); line-height: var(--lh-title); letter-spacing: var(--ls-title); font-weight: var(--fw-strong); }
+  .msg .body :is(h5, h6) { font-size: var(--fs-prose); line-height: var(--lh-prose); font-weight: var(--fw-strong); }
+  .msg .body table { font-size: var(--fs-ui); line-height: var(--lh-ui); font-variant-numeric: tabular-nums; }
+  .msg .body th { font-weight: var(--fw-medium); }
   .menu { font-size: var(--fs-ui); }
   .welcome-main h1 { font-size: var(--fs-display); line-height: var(--lh-display); letter-spacing: var(--ls-display); text-wrap: balance; }
   .brand { font-weight: var(--fw-strong); }
@@ -313,6 +336,20 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #activity-about, .act-head time { color: var(--muted); }
   .act-result { font-weight: var(--fw-strong); }
   .msg.user .body { background: var(--tint); }
+  .msg .body li::marker { color: var(--muted); }
+  .msg .body li.task input { accent-color: var(--accent); }
+  .msg .body code { background: var(--tint); }
+  .msg .body pre { border: 1px solid var(--line); background: var(--hover); }
+  .msg .body pre code { background: none; }
+  .msg .body blockquote { border-left: 2px solid var(--line); }
+  .msg .body hr { border-top: 1px solid var(--line); }
+  .msg .body .table { border: 1px solid var(--line); }
+  .msg .body th { background: var(--hover); }
+  .msg .body tbody td { border-top: 1px solid var(--line); }
+  .msg .body :is(th, td) + :is(th, td) { border-left: 1px solid var(--line); }
+  .msg .body a { text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  .msg .body a:hover { text-decoration-thickness: 2px; }
+  .msg.error .body a { color: inherit; }
   .msg.error .body, #approval-note, #toast, .problem p { background: var(--error-bg); color: var(--error-text); }
   .approval { background: var(--accent-soft); border: 1px solid var(--accent); }
   .approval small { color: var(--text); font-weight: var(--fw-strong); }
@@ -391,6 +428,8 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #thread.scrolled .bar { border-bottom-color: var(--line); }
   .msg.user .body, .msg.error .body { border-radius: 14px; }
   .msg.error .body { padding: 8px 12px; }
+  .msg .body code { border-radius: 4px; }
+  .msg .body pre, .msg .body .table { border-radius: 8px; }
   .msg.found .body { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
   .msg.user.found .body { border-radius: 14px; }
   .msg.pending .body::after { content: "…"; color: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
@@ -1937,15 +1976,464 @@ async function pickFiles(picked) {
       renderFiles();
     }),
   );
-  if (notes.length > 0) addMessage("assistant", "Not attached: " + [...new Set(notes)].join("; ") + ".", "error");
+  if (notes.length > 0) addMessage("assistant", "Not attached: " + [...new Set(notes)].join("; ") + ".", "error", { plain: true });
 }
 
-/** Bot replies are untrusted text, so everything goes in through textContent, never as markup. */
+// message markdown model: start. Functions of their arguments only, so the tests run this block as the page has it.
+/*
+ * A message's markdown as a tree of plain objects. The page builds the tree with createElement and puts every piece of
+ * text in as text, so nothing a bot writes is ever read as markup. Blocks:
+ *   { type: "p", kids }, { type: "h", level, kids }, { type: "code", lang, text }, { type: "quote", blocks },
+ *   { type: "list", ordered, start, loose, items: [{ checked, blocks }] }, { type: "table", align, head, rows }, { type: "hr" }.
+ * Inline kids are strings and { type: "code", text }, { type: "strong" | "em" | "del", kids }, { type: "link", href, kids },
+ * { type: "br" }. A line break inside a paragraph is kept, as the plain text showed it. A link whose address the page
+ * would not open safely (javascript:, data:, a relative path) stays as its words. Quotes, lists, emphasis and links
+ * nest at most MD_DEPTH deep, and deeper text stays as text, so no message can run the page out of stack.
+ */
+const MD_DEPTH = 16;
+const MD_BLANK = /^[ \t]*$/;
+const MD_FENCE = /^( {0,3})(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/;
+const MD_HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
+const MD_HR = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const MD_ITEM = /^( *)([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*)|[ \t]*$)/;
+const MD_QUOTE = /^ {0,3}>[ \t]?/;
+const MD_DEF = /^ {0,3}\[([^\]]+)\]:[ \t]*<?([^\s>]+)>?(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$/;
+const MD_DEST = /\([ \t]*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*))(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*\)/y;
+const MD_AUTOLINK = /<((?:https?:\/\/|mailto:)[^\s<>]+)>/iy;
+const MD_BARE_URL = /(?:https?:\/\/|www\.)[^\s<>]+/iy;
+const MD_BR = /<br[ \t]*\/?>/iy;
+const MD_PUNCT = /[!-/:-@[-`{-~]/;
+const MD_WORD = /[\p{L}\p{N}]/u;
+
+function markdownBlocks(text) {
+  const refs = Object.create(null);
+  const lines = [];
+  let fence = null;
+  for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = raw.replace(/^[ \t]+/, (s) => s.replace(/\t/g, "    "));
+    const f = /^ *(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && MD_BLANK.test(f[2])) fence = null;
+    } else if (f) {
+      fence = f[1];
+    } else {
+      const d = MD_DEF.exec(line);
+      if (d && mdHref(d[2])) {
+        refs[mdLabel(d[1])] ??= d[2];
+        continue;
+      }
+    }
+    lines.push(line);
+  }
+  return mdBlocks(lines, refs);
+}
+
+const mdIndent = (line) => /^ */.exec(line)[0].length;
+const mdLabel = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Whether a line ends the paragraph above it. */
+const mdInterrupts = (lines, i) =>
+  MD_FENCE.test(lines[i]) || MD_HEADING.test(lines[i]) || MD_HR.test(lines[i]) || MD_QUOTE.test(lines[i]) || MD_ITEM.test(lines[i]) || mdTableStart(lines, i);
+
+function mdTableStart(lines, i) {
+  if (!lines[i].includes("|") || i + 1 >= lines.length || !/^[ \t|:-]+$/.test(lines[i + 1]) || !lines[i + 1].includes("-")) return false;
+  const delim = mdCells(lines[i + 1]);
+  return delim.every((c) => /^:?-+:?$/.test(c)) && mdCells(lines[i]).length === delim.length;
+}
+
+/** A table row's cells. `\|` is a pipe inside a cell, and so is a pipe inside a code span. */
+function mdCells(row) {
+  let s = row.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const cells = [];
+  let cell = "";
+  for (let j = 0; j < s.length; j++) {
+    const c = s[j];
+    if (c === "\\" && s[j + 1] === "|") {
+      cell += "|";
+      j++;
+    } else if (c === "`") {
+      const n = mdRun(s, j, "`");
+      const close = mdFindRun(s, j + n, "`", n);
+      const stop = close < 0 ? j + n : close + n;
+      cell += s.slice(j, stop).replace(/\\\|/g, "|");
+      j = stop - 1;
+    } else if (c === "|") {
+      cells.push(cell.trim());
+      cell = "";
+    } else {
+      cell += c;
+    }
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+function mdBlocks(lines, refs, depth = 0) {
+  if (depth > MD_DEPTH) return [{ type: "p", kids: [lines.join("\n").trim()] }];
+  const out = [];
+  const inline = (s) => markdownInline(s, refs);
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    let m;
+    if (MD_BLANK.test(line)) {
+      i++;
+    } else if ((m = MD_FENCE.exec(line))) {
+      const [, indent, fence, lang] = m;
+      const body = [];
+      for (i++; i < lines.length; i++) {
+        const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(lines[i]);
+        if (close && close[1][0] === fence[0] && close[1].length >= fence.length) {
+          i++;
+          break;
+        }
+        body.push(lines[i].slice(Math.min(mdIndent(lines[i]), indent.length)));
+      }
+      out.push({ type: "code", lang, text: body.join("\n") });
+    } else if ((m = MD_HEADING.exec(line))) {
+      out.push({ type: "h", level: m[1].length, kids: inline(m[2] ?? "") });
+      i++;
+    } else if (MD_HR.test(line)) {
+      out.push({ type: "hr" });
+      i++;
+    } else if (MD_QUOTE.test(line)) {
+      const inner = [];
+      while (i < lines.length && MD_QUOTE.test(lines[i])) inner.push(lines[i++].replace(MD_QUOTE, ""));
+      out.push({ type: "quote", blocks: mdBlocks(inner, refs, depth + 1) });
+    } else if (mdTableStart(lines, i)) {
+      const head = mdCells(line);
+      const align = mdCells(lines[i + 1]).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : ""));
+      const rows = [];
+      for (i += 2; i < lines.length && lines[i].includes("|") && !MD_BLANK.test(lines[i]); i++) {
+        const cells = mdCells(lines[i]);
+        rows.push(head.map((_, k) => inline(cells[k] ?? "")));
+      }
+      out.push({ type: "table", align, head: head.map(inline), rows });
+    } else if ((m = MD_ITEM.exec(line))) {
+      i = mdList(lines, i, refs, depth, out);
+    } else {
+      const para = [line.trim()];
+      let level = 0;
+      for (i++; i < lines.length && !MD_BLANK.test(lines[i]); i++) {
+        const underline = /^ {0,3}(=+|-+)[ \t]*$/.exec(lines[i]);
+        if (underline) {
+          level = underline[1][0] === "=" ? 1 : 2;
+          i++;
+          break;
+        }
+        if (mdInterrupts(lines, i)) break;
+        para.push(lines[i].trim());
+      }
+      out.push(level ? { type: "h", level, kids: inline(para.join(" ")) } : { type: "p", kids: inline(para.join("\n")) });
+    }
+  }
+  return out;
+}
+
+/**
+ * A list from line `i`; returns the line after it. A line indented past an item's marker belongs to that item, so a
+ * list nested two spaces under `1.` is nested, as a writer means it, though CommonMark would want three.
+ */
+function mdList(lines, i, refs, depth, out) {
+  const first = MD_ITEM.exec(lines[i]);
+  const ordered = /\d/.test(first[2]);
+  const list = { type: "list", ordered, start: ordered ? parseInt(first[2], 10) : 1, loose: false, items: [] };
+  while (i < lines.length) {
+    const m = MD_ITEM.exec(lines[i]);
+    const indent = m[1].length;
+    const offset = indent + m[2].length + Math.min((m[3] ?? " ").length, 4);
+    const body = [m[4] ?? ""];
+    for (i++; i < lines.length; i++) {
+      const l = lines[i];
+      if (MD_BLANK.test(l)) {
+        let k = i;
+        while (k < lines.length && MD_BLANK.test(lines[k])) k++;
+        if (k >= lines.length || mdIndent(lines[k]) <= indent) break;
+        for (; i < k; i++) body.push("");
+        i--;
+      } else if (mdIndent(l) > indent) {
+        body.push(l.slice(Math.min(mdIndent(l), offset)));
+      } else if (mdInterrupts(lines, i)) {
+        break;
+      } else {
+        body.push(l.trim());
+      }
+    }
+    const task = /^\[([ xX])\][ \t]+/.exec(body[0]);
+    if (task) body[0] = body[0].slice(task[0].length);
+    list.items.push({ checked: task ? task[1] !== " " : null, blocks: mdBlocks(body, refs, depth + 1) });
+    let k = i;
+    while (k < lines.length && MD_BLANK.test(lines[k])) k++;
+    const next = k < lines.length ? MD_ITEM.exec(lines[k]) : null;
+    if (!next || /\d/.test(next[2]) !== ordered) break;
+    if (k > i) list.loose = true;
+    i = k;
+  }
+  out.push(list);
+  return i;
+}
+
+const mdRun = (s, i, c) => {
+  let j = i;
+  while (s[j] === c) j++;
+  return j - i;
+};
+/** Where the next run of exactly `n` of `c` starts at or after `from`, or -1. */
+function mdFindRun(s, from, c, n) {
+  for (let j = s.indexOf(c, from); j >= 0; j = s.indexOf(c, j)) {
+    const run = mdRun(s, j, c);
+    if (run === n) return j;
+    j += run;
+  }
+  return -1;
+}
+const mdAt = (re, s, i) => {
+  re.lastIndex = i;
+  return re.exec(s);
+};
+
+/**
+ * Searches over one stretch of inline text. A search that found nothing from one place finds nothing from a later
+ * place, so each failure is remembered: text full of unmatched `*`, `_`, `[` or backticks (a pasted JSON blob with
+ * "_id" keys) parses in one pass instead of rescanning to the end for every one.
+ */
+function mdScanner(src) {
+  const noRun = Object.create(null);
+  const noCloser = Object.create(null);
+  let brackets = null;
+  const findRun = (from, c, n) => {
+    if (from >= (noRun[c + n] ?? Infinity)) return -1;
+    const at = mdFindRun(src, from, c, n);
+    if (at < 0) noRun[c + n] = from;
+    return at;
+  };
+  /** Skips a code span at `j` so a delimiter inside it is not read; returns the index of its last character. */
+  const skipCode = (j) => {
+    const n = mdRun(src, j, "`");
+    const close = findRun(j + n, "`", n);
+    return (close < 0 ? j + n : close + n) - 1;
+  };
+  /** The `]` that closes the `[` at `i`, or -1. */
+  const closeBracket = (i) => {
+    if (!brackets) {
+      brackets = new Map();
+      const open = [];
+      for (let j = 0; j < src.length; j++) {
+        const c = src[j];
+        if (c === "\\") j++;
+        else if (c === "`") j = skipCode(j);
+        else if (c === "[") open.push(j);
+        else if (c === "]" && open.length > 0) brackets.set(open.pop(), j);
+      }
+    }
+    return brackets.get(i) ?? -1;
+  };
+  /** Where the run of `n` of `c` that closes the one at `i` starts, or -1. */
+  const closeEmphasis = (i, c, n) => {
+    if (i >= (noCloser[c + n] ?? Infinity)) return -1;
+    for (let j = i + n; j < src.length; j++) {
+      const d = src[j];
+      if (d === "\\") j++;
+      else if (d === "`") j = skipCode(j);
+      else if (d === c) {
+        const run = mdRun(src, j, c);
+        if (run === n && j > i + n && !/\s/.test(src[j - 1]) && (c !== "_" || !MD_WORD.test(src[j + n] ?? ""))) return j;
+        j += run - 1;
+      }
+    }
+    noCloser[c + n] = i;
+    return -1;
+  };
+  return { findRun, closeBracket, closeEmphasis };
+}
+
+/** The address a link may open, or null: http, https and mailto only. A bare www. address gets https. */
+function mdHref(url) {
+  const u = url.trim().replace(/\\([!-/:-@[-`{-~])/g, "$1");
+  if (/^www\.[^\s\x00-\x1f\x7f]+$/i.test(u)) return "https://" + u;
+  return /^(?:https?:\/\/|mailto:)[^\s\x00-\x1f\x7f]+$/i.test(u) ? u : null;
+}
+
+/** A bare address without the punctuation that ends the sentence around it, or an unmatched closing bracket. */
+function mdTrimUrl(url) {
+  for (;;) {
+    if (/[.,:;!?'"*_~]$/.test(url)) url = url.slice(0, -1);
+    else if (url.endsWith(")") && (url.match(/\(/g) ?? []).length < (url.match(/\)/g) ?? []).length) url = url.slice(0, -1);
+    else return url;
+  }
+}
+
+/** `[text](url)`, `[text][ref]` or `[ref]` at `i` (the `[`): where its text is, its address, and where it ends; or null. */
+function mdLink(src, i, refs, scan) {
+  const j = scan.closeBracket(i);
+  if (j < 0) return null;
+  const link = { from: i + 1, to: j };
+  const after = j + 1;
+  const dest = src[after] === "(" ? mdAt(MD_DEST, src, after) : null;
+  if (dest) return { ...link, href: dest[1] ?? dest[2], end: after + dest[0].length };
+  if (src[after] === "[") {
+    const close = src.indexOf("]", after + 1);
+    const name = close > 0 ? src.slice(after + 1, close) || src.slice(link.from, link.to) : "";
+    if (close > 0 && refs[mdLabel(name)]) return { ...link, href: refs[mdLabel(name)], end: close + 1 };
+  }
+  const href = refs[mdLabel(src.slice(link.from, link.to))];
+  return href ? { ...link, href, end: after } : null;
+}
+
+/** A `*`, `_` or `~~` run at `i` that opens emphasis: where its text is and where the closing run ends; or null. */
+function mdEmphasis(src, i, c, scan) {
+  const n = mdRun(src, i, c);
+  if (n > 3 || (c === "~" && n !== 2) || /\s/.test(src[i + n] ?? " ")) return null;
+  if (c === "_" && MD_WORD.test(src[i - 1] ?? "")) return null;
+  const j = scan.closeEmphasis(i, c, n);
+  return j < 0 ? null : { n, from: i + n, to: j, end: j + n };
+}
+
+function markdownInline(src, refs = {}, inLink = false, depth = 0) {
+  if (depth > MD_DEPTH) return src ? [src] : [];
+  const scan = mdScanner(src);
+  const out = [];
+  let text = "";
+  const put = (...nodes) => {
+    if (text) out.push(text);
+    text = "";
+    out.push(...nodes);
+  };
+  let i = 0;
+  let m;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === "\\" && src[i + 1] === "\n") {
+      put({ type: "br" });
+      i += 2;
+    } else if (c === "\\" && MD_PUNCT.test(src[i + 1] ?? "")) {
+      text += src[i + 1];
+      i += 2;
+    } else if (c === "\n") {
+      text = text.replace(/[ \t]+$/, "");
+      put({ type: "br" });
+      i++;
+    } else if (c === "`") {
+      const n = mdRun(src, i, "`");
+      const close = scan.findRun(i + n, "`", n);
+      if (close < 0) {
+        text += src.slice(i, i + n);
+        i += n;
+      } else {
+        let code = src.slice(i + n, close).replace(/\n/g, " ");
+        if (/[^ ]/.test(code) && code.startsWith(" ") && code.endsWith(" ")) code = code.slice(1, -1);
+        put({ type: "code", text: code });
+        i = close + n;
+      }
+    } else if (c === "<" && !inLink && (m = mdAt(MD_AUTOLINK, src, i)) && mdHref(m[1])) {
+      put({ type: "link", href: mdHref(m[1]), kids: [m[1].replace(/^mailto:/i, "")] });
+      i += m[0].length;
+    } else if (c === "<" && (m = mdAt(MD_BR, src, i))) {
+      put({ type: "br" });
+      i += m[0].length;
+    } else if (!inLink && (c === "[" || (c === "!" && src[i + 1] === "[")) && (m = mdLink(src, c === "!" ? i + 1 : i, refs, scan))) {
+      const label = src.slice(m.from, m.to);
+      const kids = c === "!" && !label.trim() ? [m.href] : markdownInline(label, refs, true, depth + 1);
+      const href = mdHref(m.href);
+      if (href) put({ type: "link", href, kids });
+      else put(...kids);
+      i = m.end;
+    } else if ((c === "*" || c === "_" || c === "~") && (m = mdEmphasis(src, i, c, scan))) {
+      const kids = markdownInline(src.slice(m.from, m.to), refs, inLink, depth + 1);
+      const type = c === "~" ? "del" : m.n === 1 ? "em" : "strong";
+      put(m.n === 3 ? { type: "strong", kids: [{ type: "em", kids }] } : { type, kids });
+      i = m.end;
+    } else if (c === "*" || c === "_" || c === "~") {
+      const n = mdRun(src, i, c);
+      text += src.slice(i, i + n);
+      i += n;
+    } else if (!inLink && /[hHwW]/.test(c) && (i === 0 || /[\s(*_~"']/.test(src[i - 1])) && (m = mdAt(MD_BARE_URL, src, i)) && /^(?:https?:\/\/|www\.)\S/i.test(mdTrimUrl(m[0])) && mdHref(mdTrimUrl(m[0]))) {
+      const url = mdTrimUrl(m[0]);
+      put({ type: "link", href: mdHref(url), kids: [url] });
+      i += url.length;
+    } else {
+      text += c;
+      i++;
+    }
+  }
+  if (text) out.push(text);
+  return out;
+}
+// message markdown model: end
+
+/** A message's markdown as nodes. Text goes in as text; only an address mdHref allowed becomes a link. */
+function markdownNodes(text) {
+  try {
+    return markdownBlocks(text).map(mdBlockNode);
+  } catch {
+    return [text]; // a message the parser cannot read still shows, as it was written
+  }
+}
+function mdBlockNode(b) {
+  const kids = (list) => list.map(mdInlineNode);
+  switch (b.type) {
+    case "p":
+      return el("p", {}, ...kids(b.kids));
+    case "h":
+      return el("h" + Math.min(6, b.level + 2), {}, ...kids(b.kids));
+    case "code": {
+      const code = el("code", { textContent: b.text });
+      if (b.lang) code.dataset.lang = b.lang;
+      return el("pre", {}, code);
+    }
+    case "quote":
+      return el("blockquote", {}, ...b.blocks.map(mdBlockNode));
+    case "list": {
+      const list = el(b.ordered ? "ol" : "ul", { className: b.loose ? "loose" : "" });
+      if (b.ordered && b.start !== 1) list.start = b.start;
+      for (const item of b.items) {
+        const li = el("li", {}, ...item.blocks.map(mdBlockNode));
+        if (item.checked !== null) {
+          li.className = "task";
+          const box = el("input", { type: "checkbox", checked: item.checked, disabled: true });
+          if (li.firstChild?.tagName === "P") li.firstChild.prepend(box);
+          else li.prepend(box);
+        }
+        list.append(li);
+      }
+      return list;
+    }
+    case "table": {
+      const cell = (tag, content, k) => {
+        const node = el(tag, {}, ...kids(content));
+        if (b.align[k]) node.dataset.align = b.align[k];
+        return node;
+      };
+      const table = el("table", {},
+        el("thead", {}, el("tr", {}, ...b.head.map((c, k) => cell("th", c, k)))),
+        el("tbody", {}, ...b.rows.map((row) => el("tr", {}, ...row.map((c, k) => cell("td", c, k))))),
+      );
+      return el("div", { className: "table" }, table);
+    }
+    default:
+      return el("hr");
+  }
+}
+function mdInlineNode(n) {
+  if (typeof n === "string") return n;
+  if (n.type === "br") return el("br");
+  if (n.type === "code") return el("code", { textContent: n.text });
+  if (n.type === "link") return el("a", { href: n.href, target: "_blank", rel: "noopener noreferrer" }, ...n.kids.map(mdInlineNode));
+  return el(n.type, {}, ...n.kids.map(mdInlineNode));
+}
+
+/**
+ * Bot replies are untrusted text. A message shows as its markdown, built from text nodes (markdownNodes), never parsed
+ * as HTML. A note the page writes itself (`message.plain`) goes in as it is, so a file name's underscores stay.
+ */
 function addMessage(role, text, extraClass, message) {
   const log = $("log");
   if (!log.querySelector(".msg")) log.replaceChildren(); // the loading shapes, the first-message offer, or a problem
   const row = el("div", { className: "msg " + role + (extraClass ? " " + extraClass : "") });
-  row.body = el("div", { className: "body", textContent: text });
+  row.text = text;
+  row.body = message?.plain ? el("div", { className: "body plain", textContent: text }) : el("div", { className: "body" }, ...markdownNodes(text));
   row.append(row.body);
   const attached = message?.attachments ?? [];
   if (attached.length > 0) row.append(el("div", { className: "attached" }, ...attached.map((a) => fileChip(a.name, a.size))));
@@ -1994,10 +2482,18 @@ function addTools(row, m, isLast) {
 }
 $("log").addEventListener("scroll", () => $("thread").classList.toggle("scrolled", $("log").scrollTop > 0), { passive: true });
 $("log").addEventListener("click", (e) => {
-  if (!matchMedia("(hover: none)").matches || e.target.closest("button, textarea")) return;
+  if (!matchMedia("(hover: none)").matches || e.target.closest("a, button, textarea")) return;
   const row = e.target.closest(".msg");
   for (const other of $("log").querySelectorAll(".msg.tapped")) if (other !== row) other.classList.remove("tapped");
   row?.classList.toggle("tapped");
+});
+/** A link in a message opens in a new tab. The desktop window opens no tabs, so there it goes to the default browser, which takes https only. */
+$("log").addEventListener("click", (e) => {
+  const link = e.target instanceof Element ? e.target.closest(".body a[href]") : null;
+  if (!link || typeof window.deorbitalOpenExternal !== "function") return;
+  e.preventDefault();
+  if (link.protocol === "https:") window.deorbitalOpenExternal(link.href);
+  else toast("This window opens only https links in your browser. Copy the link to open it.");
 });
 
 function startEdit(row, m) {
@@ -4496,7 +4992,8 @@ async function run(path, body, prepare) {
     if (queued.length === 0) return;
     const log = $("log");
     const follow = queued.length > 1 && log.scrollHeight - log.scrollTop - log.clientHeight < 120;
-    reply.body.textContent += queued.join("");
+    reply.text += queued.join("");
+    reply.body.replaceChildren(...markdownNodes(reply.text));
     queued = [];
     if (follow) log.scrollTop = log.scrollHeight;
     else stickToBottom();
@@ -4542,7 +5039,7 @@ async function run(path, body, prepare) {
     if (document.activeElement === $("stop") && !$("stop").disabled) holdFocus(true); // tabbed to Stop: it is about to go, so the form takes the focus
     $("send").hidden = false;
     $("stop").hidden = true;
-    const partial = reply.body.textContent;
+    const partial = reply.text;
     if (state.conversationId) {
       await refreshConversations(state.conversationId).catch(() => {});
       await loadMessages().catch(() => {});
