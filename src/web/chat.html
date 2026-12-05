@@ -656,9 +656,9 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .rt-row { display: flex; flex-direction: column; gap: 4px; padding: 12px; min-width: 0; }
   .rt-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .rt-kind { flex: none; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; line-height: 18px; color: var(--muted); }
-  .rt-title { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+  .rt-title { min-width: 0; overflow-wrap: anywhere; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .rt-row p { margin: 0; overflow-wrap: anywhere; }
-  .rt-prompt { color: var(--muted); font-size: 13px; line-height: 20px; }
+  .rt-prompt { color: var(--muted); font-size: 13px; line-height: 20px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .rt-note { font-size: 13px; line-height: 20px; }
   .rt-note.paused { color: var(--muted); }
   .rt-note.problem { color: var(--error-text); }
@@ -748,6 +748,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     #bot-form :is(input, select, button), #panel-form :is(input:not([type="checkbox"]), select, button) { min-height: 44px; }
     .swatch .chip { min-width: 44px; height: 44px; }
     .pv .swatches { --chip: 44px; }
+    .rt-advanced summary { display: flex; align-items: center; min-height: 44px; }
     .model-trigger::after { content: ""; position: absolute; inset: -12px -8px; }
   }
   @media (pointer: coarse), (max-width: 719.98px) {
@@ -960,7 +961,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
               <p id="rt-next" class="bf-help" role="status"></p>
               <details id="rt-advanced" class="rt-advanced">
                 <summary>Advanced</summary>
-                <div class="pv-field"><label for="rt-cron">Cron expression</label><input id="rt-cron" spellcheck="false" autocomplete="off" aria-describedby="rt-cron-help"><p id="rt-cron-help" class="bf-help">Five fields: minute, hour, day of month, month, day of week. Example: 0 9 * * 1-5. Editing it replaces the choices above.</p></div>
+                <div class="pv-field"><label for="rt-cron">Cron expression</label><input id="rt-cron" spellcheck="false" autocomplete="off" aria-describedby="rt-cron-help"><p id="rt-cron-help" class="bf-help">Five fields: minute, hour, day of month, month, day of week. Example: 0 9 * * 1-5. This is what is saved, and picking from the choices above rewrites it.</p></div>
               </details>
               <div class="pv-field"><label for="rt-schedule-prompt">What should the bot do?</label><textarea id="rt-schedule-prompt" rows="3" maxlength="2000" placeholder="Check the nightly build and tell me what failed."></textarea></div>
               <div class="rt-actions"><button id="rt-schedule-add" type="button" class="primary">Add schedule</button></div>
@@ -2444,7 +2445,6 @@ function everyText(minutes) {
   const [n, unit] = minutes % 10080 === 0 ? [minutes / 10080, "week"] : minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
   return n === 1 ? "Every " + unit : "Every " + n + " " + unit + "s";
 }
-/** What the server takes for a new watch. The must-contain text is optional. */
 const watchBody = (f) => ({ url: f.url.trim(), intervalMinutes: f.intervalMinutes, prompt: f.prompt.trim(), ...(f.contains.trim() && { mustContain: f.contains.trim() }) });
 /** What the server takes for a new GitHub trigger: the event, action, repository and pull request filters of its filter.ts. A pull request that is no number goes as typed, so the server says why. */
 function githubBody(f) {
@@ -2462,7 +2462,6 @@ function describeTrigger(t) {
   const f = t.filter;
   return f.event + (f.actions.length ? " " + f.actions.join(" or ") : "") + (f.repository ? " in " + f.repository : "") + (f.pullRequest ? ", #" + f.pullRequest : "");
 }
-/** The path that changes or removes one routine. */
 const routinePath = (kind, id) => "/api/" + (kind === "schedule" ? "schedules" : kind === "watch" ? "watches" : "triggers") + "/" + id;
 const RUN_STATE = { queued: "Waiting its turn", running: "Running now", awaiting_approval: "Waiting for your approval" };
 const WATCH_RESULT = { baseline: "Page read", unchanged: "No change at the last check", changed: "Changed at the last check", filtered: "Changed, but without the text it needs", failed: "Could not read the page" };
@@ -3238,8 +3237,8 @@ function renderRoutines(rows, focusKey) {
     remove.setAttribute("aria-label", deleteLabel(r, routines.deleting === key));
     remove.addEventListener("click", () => deleteRoutine(r, key, remove));
     return el("li", {}, el("div", { className: "rt-row" },
-      el("div", { className: "rt-top" }, el("span", { className: "rt-kind", textContent: KIND_NAME[r.kind] }), el("span", { className: "rt-title", textContent: r.title })),
-      el("p", { className: "rt-prompt", textContent: r.detail }),
+      el("div", { className: "rt-top" }, el("span", { className: "rt-kind", textContent: KIND_NAME[r.kind] }), el("span", { className: "rt-title", textContent: r.title, title: r.title })),
+      el("p", { className: "rt-prompt", textContent: r.detail, title: r.detail }),
       el("p", { className: "rt-note" + (r.problem ? " problem" : !r.enabled ? " paused" : ""), textContent: r.note }),
       el("div", { className: "rt-actions" }, pause, remove)));
   }));
@@ -3250,8 +3249,8 @@ async function changeRoutine(r, key, body, button) {
   button.disabled = true;
   try {
     await patchJson(routinePath(r.kind, r.id), body);
-    routineSay(body.enabled ? "Resumed." : "Paused.");
     await loadRoutines(key);
+    routineSay(body.enabled ? "Resumed." : "Paused.");
   } catch (err) {
     button.disabled = false;
     routineSay(err.message, "error");
@@ -3277,8 +3276,8 @@ async function deleteRoutine(r, key, button) {
   button.disabled = true;
   try {
     await sendJson("DELETE", routinePath(r.kind, r.id));
-    routineSay("Deleted.");
     await loadRoutines();
+    routineSay("Deleted.");
     if (!$("panel-form").contains(document.activeElement) || document.activeElement === document.body) ($("rt-list").querySelector("button") ?? $("rt-kind")).focus();
   } catch (err) {
     button.disabled = false;
@@ -3296,8 +3295,8 @@ async function addRoutine(button, path, body, reset) {
     const made = await (await postJson("/api/bots/" + botId + path, body)).json();
     if (botId !== state.botId) return;
     reset();
-    routineSay("Added.");
     await loadRoutines();
+    routineSay("Added.");
     return made;
   } catch (err) {
     if (botId === state.botId) routineSay(err.message, "error");
