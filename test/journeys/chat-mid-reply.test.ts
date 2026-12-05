@@ -22,16 +22,21 @@ async function startReply(win: Window, world: World, botId: string): Promise<num
   return replies;
 }
 
-/** Waits up to 5 s for `open()` to see the place open, and fails with what the page said instead. */
-async function expectOpened(win: Window, place: string, open: () => boolean): Promise<void> {
-  for (let i = 0; i < 50 && !open(); i++) await win.page.waitForTimeout(100);
-  const toast = win.page.locator("#toast");
-  const said = (await toast.isVisible()) ? await toast.innerText() : "nothing";
-  assert.ok(open(), `${place} did not open. The page said: ${said}. The window refused: ${win.refused.join(", ") || "nothing"}`);
-}
-
-async function comeBackToWholeReply(win: Window, world: World, repliesBefore: number): Promise<void> {
+/**
+ * While a reply is held mid-stream, `click` opens `place`. It must open beside the chat, in a frame or an allowed new window,
+ * within 5 s, and the reply must be whole, and shown once, after the person comes back.
+ */
+async function opensBesideReply(win: Window, world: World, place: string, path: RegExp, click: () => Promise<void>): Promise<void> {
   const { page } = win;
+  const repliesBefore = await startReply(win, world, await world.bot(`${place} reader`));
+  await click();
+  const open = () => win.opened.some((p) => !p.isClosed() && path.test(p.url())) || page.frames().some((f) => path.test(f.url()));
+  for (let i = 0; i < 50 && !open(); i++) await page.waitForTimeout(100);
+  const toast = page.locator("#toast");
+  const said = (await toast.isVisible()) ? await toast.innerText() : "nothing";
+  assert.ok(open(), `${place} did not open. The page said: "${said}". The window refused: ${win.refused.join(", ") || "nothing"}`);
+  for (const p of win.opened) await p.close();
+
   world.provider.release();
   const back = page.getByRole("button", { name: /back to chat/i });
   if (await back.isVisible()) await back.click();
@@ -45,28 +50,14 @@ async function comeBackToWholeReply(win: Window, world: World, repliesBefore: nu
 describe("journeys: the chat while a bot replies", { timeout: 300_000 }, () => {
   const world = useWorld();
 
-  journey(world, "while a bot replies, the person opens the Marketplace and comes back to the whole reply", async (win, w) => {
-    const repliesBefore = await startReply(win, w, await w.bot("Market reader"));
-    const popups: Page[] = [];
-    win.page.on("popup", (p) => popups.push(p));
-    await win.page.getByRole("link", { name: "Marketplace" }).click();
-    await expectOpened(win, "The Marketplace", () => popups.some((p) => !p.isClosed()) || win.page.frames().some((f) => /\/marketplace/.test(f.url())));
-    for (const p of popups) await p.close();
-    await comeBackToWholeReply(win, w, repliesBefore);
-  });
+  journey(world, "while a bot replies, the person opens the Marketplace and comes back to the whole reply", (win, w) =>
+    opensBesideReply(win, w, "The Marketplace", /\/marketplace/, () => win.page.getByRole("link", { name: "Marketplace" }).click()),
+  );
 
   journey(
     world,
     "while a bot replies, the person opens Settings and comes back to the whole reply",
-    async (win, w) => {
-      const repliesBefore = await startReply(win, w, await w.bot("Settings reader"));
-      const popups: Page[] = [];
-      win.page.on("popup", (p) => popups.push(p));
-      await win.page.locator('a[href^="/settings"]').first().click();
-      await expectOpened(win, "Settings", () => popups.some((p) => !p.isClosed()) || win.page.frames().some((f) => /\/settings/.test(f.url())));
-      for (const p of popups) await p.close();
-      await comeBackToWholeReply(win, w, repliesBefore);
-    },
+    (win, w) => opensBesideReply(win, w, "Settings", /\/settings/, () => win.page.locator('a[href^="/settings"]').first().click()),
     { todo: { desktop: "the desktop window cannot open Settings mid-reply; fixed in its own PR" } },
   );
 });

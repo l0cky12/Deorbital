@@ -38,8 +38,8 @@ export type Window = {
   kind: WindowKind;
   page: Page;
   context: BrowserContext;
-  /** Where Playwright writes this window's raw videos until `closeWindow` keeps the main one. */
-  rawVideos: string;
+  /** New windows the page opened and the window allowed. Always empty in the desktop window, which allows none. */
+  opened: Page[];
   /** What the desktop window refused. Always empty in a browser window. */
   refused: string[];
   /** Addresses the desktop window handed to the person's own browser. Always empty in a browser window. */
@@ -52,7 +52,6 @@ export type World = {
   base: string;
   provider: FakeProvider;
   browser: Browser;
-  api(method: string, path: string, body?: unknown): Promise<{ status: number; json: any }>;
   /** A bot on the fake provider, made through the API, with a number after the name so each run's bot is new. Returns its id. */
   bot(name: string): Promise<string>;
 };
@@ -135,21 +134,17 @@ export function useWorld(): World {
     world.provider = started.provider;
     ({ child: app, base: world.base } = await startApp(dir, `http://127.0.0.1:${(server.address() as AddressInfo).port}`));
     world.browser = await launchChromium();
-    world.api = async (method, path, body) => {
-      const res = await fetch(world.base + path, {
-        method,
-        headers: { "Content-Type": "application/json", origin: world.base },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
+    const post = async (path: string, body: unknown): Promise<{ status: number; json: { id?: string } | null }> => {
+      const res = await fetch(world.base + path, { method: "POST", headers: { "Content-Type": "application/json", origin: world.base }, body: JSON.stringify(body) });
       return { status: res.status, json: await res.json().catch(() => null) };
     };
-    const provider = await world.api("POST", "/api/providers", { name: "Fake OpenRouter", kind: "openrouter", apiKey: "fake-key" });
+    const provider = await post("/api/providers", { name: "Fake OpenRouter", kind: "openrouter", apiKey: "fake-key" });
     assert.ok(provider.json?.id, `the provider was not added: HTTP ${provider.status} ${JSON.stringify(provider.json)}`);
     let bots = 0;
     world.bot = async (name) => {
-      const made = await world.api("POST", "/api/bots", { name: `${name} ${++bots}`, instructions: "Reply.", providerId: provider.json.id, model: "fake/model", tools: [], skills: [] });
-      assert.equal(made.status, 201, `the bot was not made: ${JSON.stringify(made.json)}`);
-      return made.json.id as string;
+      const made = await post("/api/bots", { name: `${name} ${++bots}`, instructions: "Reply.", providerId: provider.json!.id, model: "fake/model", tools: [], skills: [] });
+      assert.ok(made.status === 201 && made.json?.id, `the bot was not made: HTTP ${made.status} ${JSON.stringify(made.json)}`);
+      return made.json.id;
     };
   });
 
@@ -167,25 +162,26 @@ export function useWorld(): World {
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
 
-async function openWindow(world: World, kind: WindowKind): Promise<Window> {
+/** Opens a window, and returns it with the step that closes it and keeps its video as test-results/journeys/<journey>--<window>.webm. */
+async function openWindow(world: World, kind: WindowKind, name: string): Promise<{ win: Window; close: () => Promise<void> }> {
   const rawVideos = mkdtempSync(join(tmpdir(), "deorbital-journey-video-"));
   const context = await world.browser.newContext({ viewport: SIZE, recordVideo: { dir: rawVideos, size: SIZE } });
   const page = await context.newPage();
+  const opened: Page[] = [];
   const walls: Walls = kind === "desktop" ? await putUpDesktopWalls(context, page, world.base) : { refused: [], openedOutside: [] };
+  if (kind === "browser") page.on("popup", (p) => opened.push(p));
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  return { kind, page, context, rawVideos, errors, ...walls };
-}
-
-/** Closes the window and keeps its video as test-results/journeys/<journey>--<window>.webm. */
-async function closeWindow(win: Window, name: string): Promise<void> {
-  const video = win.page.video();
-  await win.context.close();
-  if (video) {
-    mkdirSync(VIDEOS, { recursive: true });
-    await video.saveAs(join(VIDEOS, `${slug(name)}--${win.kind}.webm`));
-  }
-  rmSync(win.rawVideos, { recursive: true, force: true });
+  const close = async () => {
+    const video = page.video();
+    await context.close();
+    if (video) {
+      mkdirSync(VIDEOS, { recursive: true });
+      await video.saveAs(join(VIDEOS, `${slug(name)}--${kind}.webm`));
+    }
+    rmSync(rawVideos, { recursive: true, force: true });
+  };
+  return { win: { kind, page, context, opened, errors, ...walls }, close };
 }
 
 export type JourneyOptions = {
@@ -197,13 +193,13 @@ export type JourneyOptions = {
 export function journey(world: World, name: string, walk: (win: Window, world: World) => Promise<void>, options: JourneyOptions = {}): void {
   for (const kind of WINDOWS) {
     test(`${name} (${kind} window)`, { skip: browserMissing(), todo: options.todo?.[kind], timeout: 90_000 }, async () => {
-      const win = await openWindow(world, kind);
+      const { win, close } = await openWindow(world, kind, name);
       try {
         await walk(win, world);
         assert.deepEqual(win.errors, [], "the page threw");
       } finally {
         world.provider.release();
-        await closeWindow(win, name);
+        await close();
       }
     });
   }
