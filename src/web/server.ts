@@ -112,10 +112,6 @@ const CSP_RULES = [
   "base-uri 'none'",
 ];
 const CSP = [...CSP_RULES, "frame-ancestors 'none'"].join("; ");
-/** The chat page frames the Marketplace while a reply streams. It may frame this app's own pages, and only this app may frame the Marketplace. */
-const CSP_CHAT = [...CSP_RULES, "frame-src 'self'", "frame-ancestors 'none'"].join("; ");
-const CSP_MARKETPLACE = [...CSP_RULES, "frame-ancestors 'self'"].join("; ");
-const cspFor = (path: string): string => (path === "/" ? CSP_CHAT : path === "/marketplace" ? CSP_MARKETPLACE : CSP);
 
 /** The paths `POST .../attachments` answered with. The chat checks that each one is waiting for this conversation. */
 function parseAttachments(value: unknown): string[] {
@@ -292,7 +288,7 @@ export function createWebServer(deps: WebDeps): Server {
     const asset = req.method === "GET" ? deps.assets[path] : undefined;
     if (asset) {
       res
-        .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": cspFor(path), "X-Content-Type-Options": "nosniff", ...(asset.cache ? { "Cache-Control": asset.cache } : {}) })
+        .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", ...(asset.cache ? { "Cache-Control": asset.cache } : {}) })
         .end(asset.body);
     } else if (at("GET", "/api/auth/status")) {
       json(res, 200, auth.status(req));

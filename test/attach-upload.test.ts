@@ -88,7 +88,7 @@ describe("attaching files in the chat page", { skip: browserMissing(), timeout: 
     page.on("request", (r) => {
       if (/\/attachments$/.test(r.url()) && r.method() === "POST") uploads.push(r.url());
     });
-    await page.route(/\/api\/conversations\/[^/]+\/messages$/, (route) => {
+    await page.route(/\/api\/conversations\/[^/]+\/messages\?stream=0$/, (route) => {
       if (route.request().method() !== "POST") return route.continue();
       messages.push({ body: route.request().postDataJSON(), bytes: route.request().postDataBuffer()?.length }); // never answered: the sent message stays on screen
     });

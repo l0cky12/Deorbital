@@ -162,7 +162,8 @@ test("with no session every route except the public ones answers 401, and with o
   let cookie = await signIn();
   for (const r of [...protectedRoutes].sort((a, b) => last(a) - last(b))) {
     const res = await call(r, cookie);
-    assert.notEqual(res.status, 401, `${r.method} ${r.path} with a session: ${await res.text()}`);
+    if (res.status === 401) assert.fail(`${r.method} ${r.path} with a session: ${await res.text()}`);
+    await res.body?.cancel(); // /api/events never ends on its own
     if (last(r)) cookie = await signIn();
   }
 });

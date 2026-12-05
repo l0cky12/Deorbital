@@ -36,7 +36,8 @@ test("a database with a paired laptop upgrades, loses the six computer use table
     const was = Object.keys(kept.bots[0]!); // a later migration may add columns to bots; the ones that were there keep their values
     assert.deepEqual(rows(db, "SELECT * FROM bots ORDER BY id").map((r) => Object.fromEntries(was.map((c) => [c, r[c]]))), kept.bots);
     assert.deepEqual(rows(db, "SELECT * FROM conversations ORDER BY id"), kept.chats);
-    assert.deepEqual(rows(db, "SELECT * FROM messages ORDER BY id"), kept.messages);
+    const said = Object.keys(kept.messages[0]!); // a later migration adds reply_to to messages
+    assert.deepEqual(rows(db, "SELECT * FROM messages ORDER BY id").map((r) => Object.fromEntries(said.map((c) => [c, r[c]]))), kept.messages);
     assert.deepEqual(rows(db, "SELECT * FROM approvals ORDER BY id"), kept.approvals, "approvals, including their detail, are unchanged");
     assert.deepEqual(rows(db, "SELECT * FROM sessions"), kept.sessions);
     assert.deepEqual(rows(db, "SELECT bot_id, tool FROM bot_tools ORDER BY bot_id, tool"), [
