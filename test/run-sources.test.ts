@@ -74,7 +74,7 @@ function setup(rule: Rule) {
     },
   };
   const queue = createQueue(db);
-  const handoffs = createHandoffs(db, { queue, bots, vault, providers, pollMs: 5, toolsFor: (o, b, signal) => toolbox.forBot(o, b, signal, { source: "handoff" }) });
+  const handoffs = createHandoffs(db, { queue, bots, vault, providers, pollMs: 5, toolsFor: (o, b, signal, delegation) => toolbox.forBot(o, b, signal, { source: "handoff", delegation }) });
   const toolbox = createToolbox(db, { handoffs, approvalPollMs: 5 });
   const chat = createChat(db, bots, providers, toolbox);
   const wakeApi = createWakeApi({ secret: SECRET, db, bots, chat, queue });
@@ -130,7 +130,7 @@ function setup(rule: Rule) {
     },
     /** Boss hands Builder `task`. */
     async handoff(task: string): Promise<Outcome> {
-      await handoffs.delegate({ owner, from: boss, helperId: builder.id, task });
+      await handoffs.start({ owner, from: boss, helperId: builder.id, task }).finished;
       return outcomeOf(task);
     },
   };
@@ -232,7 +232,7 @@ test("the worker hands the chat turn the job's id and stored source, for a new p
   stops.push(() => db.close());
   const queue = createQueue(db);
   const seen: { call: string; opts: unknown }[] = [];
-  const chat = (last: { role: "user" } | undefined) =>
+  const chat = (last: { role: "user"; content: string } | undefined) =>
     ({
       start: () => ({ id: "c1" as ConversationId }),
       update: () => undefined,
@@ -252,7 +252,7 @@ test("the worker hands the chat turn the job's id and stored source, for a new p
   await new Promise((r) => setTimeout(r, 20));
   stopFirst();
   const second = queue.enqueue({ ownerId: owner, botId: "b1", prompt: "posted before a restart", source: "schedule" });
-  const stopSecond = startWorker({ db, queue, chat: chat({ role: "user" }) }, 1_000_000);
+  const stopSecond = startWorker({ db, queue, chat: chat({ role: "user", content: "posted before a restart" }) }, 1_000_000);
   await new Promise((r) => setTimeout(r, 20));
   stopSecond();
 

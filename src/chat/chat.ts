@@ -215,7 +215,7 @@ export function createChat(
             partial += chunk;
             opts.onText?.(chunk);
           },
-          tools: toolbox?.forBot(owner, bot, signal, { memory, source: opts.source ?? "chat" }),
+          tools: toolbox?.forBot(owner, bot, signal, { memory, source: opts.source ?? "chat", conversationId: id }),
         }, { botId, jobId: opts.jobId, openRouterOnly: asksForEveryTool(opts.source ?? "chat") || bot.toolScope !== null, backup: bot.backup });
         recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         text = reply.text;

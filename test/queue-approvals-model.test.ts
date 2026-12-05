@@ -239,8 +239,8 @@ function run(r: Rng, steps: number): void {
           assert.equal(expireAllPending(db, new Date(clock)), pending, "expireAllPending closes exactly the pending requests");
           for (const a of approvals.values()) if (a.status === "pending") a.status = "timed_out";
           const delegated = jobList().filter((j) => j.delegated && (j.status === "queued" || ACTIVE.includes(j.status)));
-          assert.equal(queue.cancelDelegated(), delegated.length);
-          for (const j of delegated) j.status = "cancelled";
+          assert.equal(queue.failDelegated("interrupted by restart").length, delegated.length);
+          for (const j of delegated) j.status = "failed";
           const stuck = jobList().filter((j) => ACTIVE.includes(j.status));
           assert.equal(queue.recover(), stuck.length, "recover requeues every active job");
           for (const j of stuck) j.status = "queued";
