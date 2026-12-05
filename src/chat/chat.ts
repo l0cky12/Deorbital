@@ -85,7 +85,7 @@ export function buildPrompt(
     recalled,
     kept.length > 0 ? `Conversation so far:\n${kept.join("\n\n")}` : "",
     inProgress.length > 0
-      ? `The user's other messages below are being answered in separate replies right now. Leave them to those replies:\n${inProgress.map((m) => `- ${oneLine(m)}`).join("\n")}`
+      ? `The user's other messages below are being answered in separate replies right now. Leave them to those replies:\n${inProgress.map((m) => `- ${oneLine(m, IN_PROGRESS_CHARS)}`).join("\n")}`
       : "",
     kept.length > 0 || inProgress.length > 0 ? "The user's new message:" : "",
     message,
@@ -94,9 +94,9 @@ export function buildPrompt(
     .join("\n\n");
 }
 
-function oneLine(text: string): string {
+function oneLine(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > IN_PROGRESS_CHARS ? `${flat.slice(0, IN_PROGRESS_CHARS)}…` : flat;
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
 }
 
 type MessageRow = { id: number; role: Role; content: string; created_at: string; stopped: number };
@@ -264,7 +264,7 @@ export function createChat(
       botId,
       turn: user.id,
       replaces,
-      question: oneLine(user.content).slice(0, QUESTION_CHARS),
+      question: oneLine(user.content, QUESTION_CHARS),
       text: "",
       startedAt: new Date().toISOString(),
       stopper: new AbortController(),
