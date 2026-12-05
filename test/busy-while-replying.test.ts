@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
@@ -15,7 +15,8 @@ import { browserMissing, launchChromium } from "./browser.ts";
 
 // While a bot writes a reply, only that chat's composer and the controls that would swap the chat under the reply are busy.
 // Adding a bot, searching, and saving a setting still work, and the reply arrives whole (#378). The stub provider holds each
-// reply until the test lets it go, so "mid-reply" is a state the test sits in, not a race.
+// reply until the test lets it go, so "mid-reply" is a state the test sits in, not a race. The Marketplace opens in the chat page
+// while a reply streams (#410): the desktop window has no second window, and leaving the page would stop the bot.
 
 const FIRST_HALF = "The satellite dips into the thick air. ";
 const SECOND_HALF = "It burns up over the ocean.";
@@ -170,5 +171,65 @@ describe("the app while a bot is replying", { timeout: 120_000 }, () => {
     assert.equal(await last.textContent(), FIRST_HALF + SECOND_HALF, "the reply is whole");
     assert.equal(await page.locator("#input").isDisabled(), false, "and the composer is free again");
     assert.match((await page.locator("#palette-hint").textContent()) ?? "", /^Searches every bot's chats/, "and search stops saying results wait");
+  });
+
+  const composerFree = (page: Page) => page.waitForFunction(() => !(document.querySelector("#input") as HTMLTextAreaElement).disabled);
+
+  /** A chat page in a window that cannot open a second one, as the desktop shell is, with a reply held mid-stream. */
+  const replyingInDesktopWindow = async () => {
+    browser ??= await launchChromium();
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    await page.addInitScript(() => {
+      window.open = () => null;
+    });
+    await page.goto(`${base}/?bot=${botId}`);
+    await composerFree(page);
+    const before = await page.locator(".msg.assistant").count();
+    const asked = waiting;
+    await page.locator("#input").fill("tell the satellite story for the marketplace");
+    await page.locator("#send").click();
+    await until("the provider to be asked", () => waiting > asked);
+    await page.locator("#stop").waitFor();
+    await page.locator("#marketplace").click();
+    return { page, before };
+  };
+
+  test("the Marketplace opens beside a reply in a window that cannot open another, and the reply is whole on the way back", { skip: browserMissing(), timeout: 90_000 }, async () => {
+    const { page, before } = await replyingInDesktopWindow();
+    const frame = page.frameLocator("#market-frame");
+    await frame.locator("#home").waitFor();
+    assert.equal(await page.locator("#toast").isVisible(), false, "no toast says the window cannot open it");
+    assert.match(page.url(), /\/\?bot=/, "the chat page did not leave");
+    assert.equal(await page.locator("#market").isVisible(), true);
+    assert.equal(await page.locator("#market-stop").isVisible(), true, "Stop stays reachable");
+
+    release();
+    await page.locator("#market-stop").waitFor({ state: "hidden" });
+    await page.locator("#market-back").click();
+    await composerFree(page);
+    assert.equal(await page.locator("#market").isVisible(), false);
+    assert.equal(await page.locator("#market-frame").count(), 0, "the frame is gone");
+    const replies = page.locator(".msg.assistant .body");
+    assert.equal(await replies.last().textContent(), FIRST_HALF + SECOND_HALF, "the reply is whole");
+    assert.equal(await page.locator(".msg.assistant").count(), before + 1, "and appears once");
+  });
+
+  test("Stop works with the Marketplace open and after coming back from it", { skip: browserMissing(), timeout: 90_000 }, async () => {
+    const first = await replyingInDesktopWindow();
+    await first.page.frameLocator("#market-frame").locator("#home").waitFor();
+    await first.page.locator("#market-stop").click();
+    await first.page.locator("#market-stop").waitFor({ state: "hidden" });
+    await first.page.locator("#market-back").click();
+    await composerFree(first.page);
+    assert.equal(await first.page.locator("#stop").isVisible(), false, "the reply ended and the composer is free");
+
+    const second = await replyingInDesktopWindow();
+    await second.page.frameLocator("#market-frame").locator("#home").waitFor();
+    await second.page.locator("#market-back").click();
+    assert.equal(await second.page.locator("#stop").isVisible(), true, "the reply is still going");
+    await second.page.locator("#stop").click();
+    await second.page.locator("#stop").waitFor({ state: "hidden" });
+    await composerFree(second.page);
+    release();
   });
 });
