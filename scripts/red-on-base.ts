@@ -114,7 +114,7 @@ if (import.meta.main) {
   const named = args.filter((_, i) => i !== at && i !== at + 1);
   if (named.length) {
     const failed = runOnBase(base, named);
-    console.log(failed ? `Red on base: at least one test fails on ${base}.` : `Every test passes on ${base}.`);
+    console.log(failed ? `Red on base: at least one test fails on ${base}.` : `No test case failed on ${base}. A file that did not load, a timeout or a todo does not count.`);
     process.exit(failed ? 0 : 1);
   }
   // --no-renames: a file moved out of src/ shows as a deletion under src/, so it still counts.
