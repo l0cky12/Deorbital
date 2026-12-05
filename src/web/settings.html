@@ -1739,7 +1739,8 @@ function memoryRow(m) {
   const edit = el("button", { type: "button", textContent: "Edit" });
   const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
   const li = row(el("p", { className: "mem-text", textContent: m.content }),
-    [el("span", { textContent: "Saved " + memDate(m.createdAt) + (edited ? ", edited " + memDate(m.updatedAt) : "") })], edit, del);
+    [...(m.kind === "lesson" ? [el("span", { className: "badge", textContent: "Lesson" })] : []),
+      el("span", { textContent: "Saved " + memDate(m.createdAt) + (edited ? ", edited " + memDate(m.updatedAt) : "") })], edit, del);
   edit.addEventListener("click", () => editMemory(li, m));
   confirmClick(del, "Click again to delete", () => deleteMemory(m));
   return li;

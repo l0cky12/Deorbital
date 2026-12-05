@@ -17,6 +17,7 @@ import { createSignIn } from "./mcp/signin.ts";
 import { createTokenRefresh } from "./mcp/token-refresh.ts";
 import { createTokenRequests } from "./mcp/token-request.ts";
 import { createHandoffs, DEFAULT_LIMITS } from "./handoff/handoff.ts";
+import { createImprove } from "./improve/improve.ts";
 import { createMemories } from "./memory/memory.ts";
 import { createModelPrefs } from "./providers/model-prefs.ts";
 import { createProviders } from "./providers/providers.ts";
@@ -38,6 +39,7 @@ import { createVault } from "./vault/vault.ts";
 import { createApprovalsApi } from "./web/approvals.ts";
 import { createAuthApi, newSetupCode } from "./web/auth.ts";
 import { loadAssets } from "./web/assets.ts";
+import { createImproveApi } from "./web/improve.ts";
 import { createMemoriesApi } from "./web/memories.ts";
 import { createSchedulesApi } from "./web/schedules.ts";
 import { createWebServer } from "./web/server.ts";
@@ -153,7 +155,7 @@ const skills = createSkills(join(dataDir, "skills"));
 // An owner's sign-in tokens for their remote MCP servers: sent only with requests for the server each was stored for, and
 // renewed at that server's own token endpoint when they run out (#208).
 const mcpTokens = createMcpTokens(db, vaultKey);
-const mcpTokenRefresh = createTokenRefresh({ tokens: mcpTokens, findClient: (owner, resource) => findMcpClient(db, owner, resource), allowPrivateNetworks: privateNetworks });
+const mcpTokenRefresh = createTokenRefresh({ tokens: mcpTokens, findClient: (owner, resource) => findMcpClient(db, owner, resource, vaultKey), allowPrivateNetworks: privateNetworks });
 // MCP servers listed in <data dir>/mcp.json start now, and stop with the app. A server that fails is logged and skipped.
 const mcp = await startMcp(loadMcpConfig(join(dataDir, "mcp.json")), {
   allowPrivateNetworks: privateNetworks,
@@ -168,7 +170,7 @@ await restoreMcpServers(mcpServers, mcp, (server, message) => console.error(`Deo
 const publicUrl = env.DEORBITAL_PUBLIC_URL ? new URL(env.DEORBITAL_PUBLIC_URL).origin : undefined;
 const mcpSignIn = createSignIn({
   tokens: createMcpTokens(db, vaultKey),
-  clientsFor: (redirectUri) => createMcpClients(db, { redirectUri, allowPrivateNetworks: privateNetworks }),
+  clientsFor: (redirectUri) => createMcpClients(db, { redirectUri, allowPrivateNetworks: privateNetworks, key: vaultKey }),
   allowPrivateNetworks: privateNetworks,
 });
 const mcpServersApi = createMcpServersApi({
@@ -179,6 +181,7 @@ const mcpServersApi = createMcpServersApi({
     const hadClient = forgetMcpClient(db, owner, tokenUrl(url));
     return hadTokens || hadClient;
   },
+  signedIn: (owner, url) => mcpTokens.has(owner, url),
 });
 const workspacesRoot = join(dataDir, "workspaces");
 const bots = createBots(db, vault, { workspacesRoot, picturesRoot: join(dataDir, "bot-pictures") });
@@ -253,10 +256,12 @@ const server = createWebServer({
   updates,
   mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, publicUrl, onSignedIn: mcpServersApi.reconnect }),
   schedules: createSchedulesApi({ scheduler }),
+  skills,
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),
-  approvals: createApprovalsApi({ db, bots }),
+  approvals: createApprovalsApi({ db, bots, memories }),
   memories: createMemoriesApi({ memories, bots }),
+  improve: createImproveApi({ improve: createImprove(db, { bots, memories, queue, vault, providers }) }),
   transfer: createTransfer({ db, vault, bots, providers }),
   wake: createWakeApi({ secret: wakeSecret, db, bots, chat, queue }),
   assets: loadAssets(),
