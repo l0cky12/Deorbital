@@ -154,7 +154,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .msg .body { max-width: min(var(--measure), 100%); white-space: pre-wrap; overflow-wrap: anywhere; }
   .msg.user .body { max-width: min(var(--measure), 85%); padding: 8px 12px; }
   /* A message's markdown: blocks 12px apart, 24px above a heading. A wide table or code block scrolls inside the message, never the page. */
-  .msg .body :where(p, h3, h4, h5, h6, ul, ol, pre, blockquote, .table) { margin: 0; }
+  .msg .body :where(p, h3, h4, h5, h6, ul, ol, pre, blockquote, .table, .code) { margin: 0; }
   .msg .body > * + *, .msg .body :is(li, blockquote) > * + * { margin-top: 12px; }
   .msg .body > * + :is(h3, h4, h5, h6) { margin-top: 24px; }
   .msg .body :is(ul, ol) { padding-left: 24px; }
@@ -163,6 +163,11 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .msg .body li.task { list-style: none; }
   .msg .body li.task input { appearance: auto; width: 16px; height: 16px; min-height: 0; margin: 0 8px 0 -24px; padding: 0; vertical-align: -2px; }
   .msg .body code { padding: 2px 4px; }
+  .msg .body .code { overflow: hidden; }
+  .msg .body .code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 16px; }
+  .msg .body .code-lang { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg .body .code-copy { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; }
+  @media (pointer: coarse) { .msg .body .code-copy { min-height: 44px; padding-inline: 12px; } }
   .msg .body pre { padding: 12px 16px; overflow-x: auto; white-space: pre; overflow-wrap: normal; }
   .msg .body pre code { padding: 0; }
   .msg .body blockquote { padding-left: 12px; }
@@ -298,6 +303,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .msg .body :is(h5, h6) { font-size: var(--fs-prose); line-height: var(--lh-prose); font-weight: var(--fw-strong); }
   .msg .body table { font-size: var(--fs-ui); line-height: var(--lh-ui); font-variant-numeric: tabular-nums; }
   .msg .body th { font-weight: var(--fw-medium); }
+  .msg .body .code-head, .msg .body .code-copy { font-size: var(--fs-sm); line-height: 20px; }
   .menu { font-size: var(--fs-ui); }
   .welcome-main h1 { font-size: var(--fs-display); line-height: var(--lh-display); letter-spacing: var(--ls-display); text-wrap: balance; }
   .brand { font-weight: var(--fw-strong); }
@@ -339,7 +345,18 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .msg .body li::marker { color: var(--muted); }
   .msg .body li.task input { accent-color: var(--accent); }
   .msg .body code { background: var(--tint); }
-  .msg .body pre { border: 1px solid var(--line); background: var(--hover); }
+  .msg .body .code { border: 1px solid var(--line); background: var(--hover-bg); }
+  .msg .body .code-head { border-bottom: 1px solid var(--line); color: var(--muted); }
+  .msg .body .code-copy { border-color: transparent; background: transparent; color: inherit; }
+  .msg .body .code-copy:hover:not(:disabled) { border-color: transparent; background: var(--tint); color: var(--text); }
+  .msg .body .tok-keyword { color: var(--code-keyword); }
+  .msg .body .tok-string { color: var(--code-string); }
+  .msg .body .tok-comment { color: var(--code-comment); }
+  .msg .body .tok-number { color: var(--code-number); }
+  .msg .body .tok-function { color: var(--code-function); }
+  .msg .body .tok-type { color: var(--code-type); }
+  .msg .body .tok-add { color: var(--ok-text); }
+  .msg .body .tok-del { color: var(--error-text); }
   .msg .body pre code { background: none; }
   .msg .body blockquote { border-left: 2px solid var(--line); }
   .msg .body hr { border-top: 1px solid var(--line); }
@@ -429,7 +446,8 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .msg.user .body, .msg.error .body { border-radius: 14px; }
   .msg.error .body { padding: 8px 12px; }
   .msg .body code { border-radius: 4px; }
-  .msg .body pre, .msg .body .table { border-radius: 8px; }
+  .msg .body .code, .msg .body .table { border-radius: 8px; }
+  .msg .body .code-copy { border-radius: 4px; }
   .msg.found .body { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
   .msg.user.found .body { border-radius: 14px; }
   .msg.pending .body::after { content: "…"; color: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
@@ -2361,6 +2379,208 @@ function markdownInline(src, refs = {}, inLink = false, depth = 0) {
   if (text) out.push(text);
   return out;
 }
+/*
+ * A fenced code block's colours: its text as pieces, each a string or { kind, text }, where kind is one of "keyword",
+ * "string", "comment", "number", "function", "type", "add" or "del". One scanner reads the common languages from a
+ * small table. A language it does not know gets strings, numbers and comments; plain text, logs and a block with no
+ * language get no colour. The pieces join back to the exact text, so Copy and the colours never disagree.
+ */
+const CODE_WORDS = {
+  js: "abstract as async await break case catch class const continue debugger declare default delete do else enum export extends finally for from function get if implements import in instanceof interface keyof let namespace new of private protected public readonly return satisfies set static super switch this throw try type typeof var void while with yield",
+  python: "and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return self try while with yield",
+  shell: "alias case cd do done echo elif else esac exit export fi for function if in local read readonly return set shift source sudo then trap unset until while",
+  c: "abstract async auto await bool boolean break byte case catch chan char class const continue crate def default defer delete do double dyn else enum extends extern final finally float fn for func fun go goto if impl implements import in instanceof int interface internal let long loop match mod move mut namespace new object override package private protected pub public range ref return sealed select self short signed sizeof static string struct super switch template this throw throws trait try type typedef typename union unsafe unsigned use using val var virtual void volatile when where while yield",
+  ruby: "alias and begin break case class def defined do else elsif end ensure for if in module next not or puts raise redo require rescue retry return self super then unless until when while yield",
+  sql: "add all alter and as asc begin between by case check column commit constraint create cross default delete desc distinct drop else end exists foreign from full group having if in index inner insert into is join key left like limit not null offset on or order outer primary references returning right rollback select set table then union unique update values view when where with",
+  lua: "and break do else elseif end for function goto if in local not or repeat return then until while",
+  docker: "add arg cmd copy entrypoint env expose from healthcheck label maintainer onbuild run shell stopsignal user volume workdir",
+};
+const CODE_SETS = Object.fromEntries(Object.entries(CODE_WORDS).map(([k, v]) => [k, new Set(v.split(" "))]));
+const CODE_LITERALS = new Set(["true", "false", "null", "undefined", "None", "True", "False", "nil", "NaN", "Infinity", "TRUE", "FALSE", "NULL"]);
+const CODE_SPECS = {
+  js: { line: ["//"], block: ["/*", "*/"], quotes: "\"'`", words: "js", types: true },
+  python: { line: ["#"], quotes: "\"'", triple: true, words: "python", types: true },
+  shell: { line: ["#"], quotes: "\"'`", words: "shell", vars: true },
+  c: { line: ["//"], block: ["/*", "*/"], quotes: "\"'`", words: "c", types: true },
+  ruby: { line: ["#"], quotes: "\"'", words: "ruby", types: true },
+  sql: { line: ["--"], block: ["/*", "*/"], quotes: "\"'", words: "sql", nocase: true },
+  lua: { line: ["--"], quotes: "\"'", words: "lua" },
+  docker: { line: ["#"], quotes: "\"'", words: "docker", nocase: true, vars: true },
+  css: { block: ["/*", "*/"], quotes: "\"'", css: true },
+  json: { line: ["//"], block: ["/*", "*/"], quotes: "\"", keys: "quoted" },
+  yaml: { line: ["#"], quotes: "\"'", keys: "line" },
+  toml: { line: ["#", ";"], quotes: "\"'", keys: "line" },
+  generic: { line: ["//", "#"], block: ["/*", "*/"], quotes: "\"'" },
+};
+const CODE_ALIASES = {
+  js: "js", javascript: "js", jsx: "js", mjs: "js", cjs: "js", node: "js", ts: "js", typescript: "js", tsx: "js", mts: "js",
+  py: "python", python: "python", python3: "python", py3: "python", gyp: "python",
+  sh: "shell", bash: "shell", zsh: "shell", shell: "shell", console: "shell", shellscript: "shell", fish: "shell", ksh: "shell", powershell: "shell", ps1: "shell", pwsh: "shell", bat: "shell", cmd: "shell", makefile: "shell", make: "shell",
+  c: "c", h: "c", cpp: "c", "c++": "c", cc: "c", cxx: "c", hpp: "c", cs: "c", csharp: "c", "c#": "c", java: "c", kotlin: "c", kt: "c", kts: "c", go: "c", golang: "c", rust: "c", rs: "c", swift: "c", scala: "c", dart: "c", php: "c", groovy: "c", gradle: "c", objc: "c", "objective-c": "c", zig: "c", solidity: "c", sol: "c", v: "c", d: "c", proto: "c", protobuf: "c", graphql: "c", gql: "c", hcl: "c", terraform: "c", tf: "c",
+  rb: "ruby", ruby: "ruby", erb: "ruby", crystal: "ruby", elixir: "ruby", ex: "ruby", exs: "ruby", perl: "ruby", pl: "ruby", r: "ruby",
+  sql: "sql", mysql: "sql", postgres: "sql", postgresql: "sql", psql: "sql", sqlite: "sql", plsql: "sql", tsql: "sql",
+  lua: "lua", luau: "lua", haskell: "lua", hs: "lua", elm: "lua",
+  dockerfile: "docker", docker: "docker", containerfile: "docker",
+  css: "css", scss: "css", sass: "css", less: "css", stylus: "css",
+  json: "json", jsonc: "json", json5: "json", jsonl: "json", ndjson: "json", geojson: "json",
+  yaml: "yaml", yml: "yaml",
+  toml: "toml", ini: "toml", cfg: "toml", conf: "toml", properties: "toml", env: "toml", dotenv: "toml", editorconfig: "toml",
+  html: "markup", htm: "markup", xhtml: "markup", xml: "markup", svg: "markup", vue: "markup", svelte: "markup", astro: "markup", markup: "markup", plist: "markup", xaml: "markup", jsp: "markup",
+  diff: "diff", patch: "diff", udiff: "diff",
+  text: null, txt: null, plain: null, plaintext: null, output: null, log: null, logs: null, none: null, nohighlight: null, ansi: null,
+};
+/** The language a fence names, as the scanner reads it: a spec name, "markup", "diff", or null for no colour. */
+const codeLang = (lang) => {
+  const name = (lang ?? "").toLowerCase();
+  if (!name) return null;
+  return name in CODE_ALIASES ? CODE_ALIASES[name] : "generic";
+};
+
+function codeTokens(text, lang) {
+  const kind = codeLang(lang);
+  if (!kind) return [text];
+  if (kind === "diff") return codeDiff(text);
+  if (kind === "markup") return codeMarkup(text);
+  const spec = CODE_SPECS[kind];
+  const words = spec.words ? CODE_SETS[spec.words] : null;
+  const out = [];
+  let plain = "";
+  const put = (k, t) => {
+    if (plain) out.push(plain);
+    plain = "";
+    out.push({ kind: k, text: t });
+  };
+  const blocked = Object.create(null); // a quote that found no close from `from` finds none before `to` either
+  let depth = 0;
+  let lineStart = 0;
+  let i = 0;
+  let m;
+  while (i < text.length) {
+    const c = text[i];
+    const before = i === 0 ? "\n" : text[i - 1];
+    const marker = spec.line?.find((x) => text.startsWith(x, i));
+    if (c === "\n") {
+      plain += c;
+      lineStart = ++i;
+    } else if (marker && /[\s;{}()[\],]/.test(before)) {
+      const end = text.indexOf("\n", i);
+      const stop = end < 0 ? text.length : end;
+      put("comment", text.slice(i, stop));
+      i = stop;
+    } else if (spec.block && text.startsWith(spec.block[0], i)) {
+      const end = text.indexOf(spec.block[1], i + spec.block[0].length);
+      const stop = end < 0 ? text.length : end + spec.block[1].length;
+      put("comment", text.slice(i, stop));
+      i = stop;
+    } else if (spec.quotes.includes(c)) {
+      const q = spec.triple && text.startsWith(c + c + c, i) ? c + c + c : c;
+      const multi = q.length === 3 || c === "`";
+      const block = blocked[q];
+      let close = -1;
+      if (!block || i < block.from || i >= block.to) {
+        let j = i + q.length;
+        for (; j < text.length; j++) {
+          if (text[j] === "\\") j++;
+          else if (text.startsWith(q, j)) break;
+          else if (text[j] === "\n" && !multi) break;
+        }
+        if (j < text.length && text.startsWith(q, j)) close = j;
+        else blocked[q] = { from: i, to: j };
+      }
+      if (close < 0) {
+        plain += c;
+        i++;
+      } else {
+        const str = text.slice(i, close + q.length);
+        i = close + q.length;
+        put(spec.keys === "quoted" && /^[ \t]*:/.test(text.slice(i, i + 40)) ? "type" : "string", str);
+      }
+    } else if (spec.vars && c === "$" && (m = mdAt(/\$(?:\{[^}\n]*\}|[A-Za-z_]\w*|[0-9#?@*!$-])/y, text, i))) {
+      put("type", m[0]);
+      i += m[0].length;
+    } else if (/[0-9]/.test(c) && !/[\w$.-]/.test(before) && (m = mdAt(/0[xob][\da-f_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?[a-z%]*/iy, text, i))) {
+      put("number", m[0]);
+      i += m[0].length;
+    } else if (spec.css && c === "#" && (m = mdAt(/#[\da-f]{3,8}\b/iy, text, i)) && depth > 0) {
+      put("number", m[0]);
+      i += m[0].length;
+    } else if (c === "@" && /[A-Za-z]/.test(text[i + 1] ?? "") && !/\w/.test(before) && (m = mdAt(/@[A-Za-z][\w.-]*/y, text, i))) {
+      put(spec.css ? "keyword" : "function", m[0]);
+      i += m[0].length;
+    } else if (/[A-Za-z_$]/.test(c) && !/[\w$]/.test(before) && (m = mdAt(spec.css ? /-?[A-Za-z_][\w-]*/y : /[A-Za-z_$][\w$]*/y, text, i))) {
+      const word = m[0];
+      const after = text.slice(i + word.length, i + word.length + 40);
+      i += word.length;
+      if (words?.has(spec.nocase ? word.toLowerCase() : word)) put("keyword", word);
+      else if (CODE_LITERALS.has(word)) put("number", word);
+      else if (spec.css) {
+        if (depth > 0 && /^[ \t]*:/.test(after)) put("type", word);
+        else plain += word;
+      } else if (spec.keys === "line" && /^[ \t]*[:=]/.test(after) && /^[ \t]*(?:- )?$/.test(text.slice(lineStart, i - word.length))) put("type", word);
+      else if (/^[ \t]*\(/.test(after)) put("function", word);
+      else if (spec.types && /^[A-Z][a-z0-9]/.test(word)) put("type", word);
+      else plain += word;
+    } else {
+      if (c === "{") depth++;
+      else if (c === "}") depth = Math.max(0, depth - 1);
+      plain += c;
+      i++;
+    }
+  }
+  if (plain) out.push(plain);
+  return out;
+}
+
+function codeDiff(text) {
+  return text.split(/(?<=\n)/).map((line) => {
+    if (/^(?:\+\+\+|---)(?:\s|$)/.test(line)) return { kind: "keyword", text: line };
+    if (line.startsWith("+")) return { kind: "add", text: line };
+    if (line.startsWith("-")) return { kind: "del", text: line };
+    if (line.startsWith("@@")) return { kind: "function", text: line };
+    return line;
+  });
+}
+
+/** HTML and XML: tag names, attribute names, their quoted values, and comments. */
+function codeMarkup(text) {
+  const out = [];
+  let plain = "";
+  const put = (k, t) => {
+    if (plain) out.push(plain);
+    plain = "";
+    out.push({ kind: k, text: t });
+  };
+  let inTag = false;
+  let i = 0;
+  let m;
+  while (i < text.length) {
+    if (!inTag && text.startsWith("<!--", i)) {
+      const end = text.indexOf("-->", i + 4);
+      const stop = end < 0 ? text.length : end + 3;
+      put("comment", text.slice(i, stop));
+      i = stop;
+    } else if (!inTag && (m = mdAt(/<(\/?)([A-Za-z][\w:.-]*)/y, text, i))) {
+      plain += "<" + m[1];
+      put("keyword", m[2]);
+      inTag = true;
+      i += m[0].length;
+    } else if (inTag && (text[i] === ">" || text.startsWith("/>", i))) {
+      inTag = false;
+      plain += text[i] === ">" ? ">" : "/>";
+      i += text[i] === ">" ? 1 : 2;
+    } else if (inTag && (m = mdAt(/"[^"]*"|'[^']*'|(?<==)[^\s>"'=]+/y, text, i))) {
+      put("string", m[0]);
+      i += m[0].length;
+    } else if (inTag && (m = mdAt(/[^\s=>/"']+/y, text, i))) {
+      put("function", m[0]);
+      i += m[0].length;
+    } else {
+      plain += text[i++];
+    }
+  }
+  if (plain) out.push(plain);
+  return out;
+}
 // message markdown model: end
 
 /** A message's markdown as nodes. Text goes in as text; only an address mdHref allowed becomes a link. */
@@ -2378,11 +2598,8 @@ function mdBlockNode(b) {
       return el("p", {}, ...kids(b.kids));
     case "h":
       return el("h" + Math.min(6, b.level + 2), {}, ...kids(b.kids));
-    case "code": {
-      const code = el("code", { textContent: b.text });
-      if (b.lang) code.dataset.lang = b.lang;
-      return el("pre", {}, code);
-    }
+    case "code":
+      return codeBlock(b);
     case "quote":
       return el("blockquote", {}, ...b.blocks.map(mdBlockNode));
     case "list": {
@@ -2415,6 +2632,24 @@ function mdBlockNode(b) {
     default:
       return el("hr");
   }
+}
+/** A code block: its language, a Copy button for the exact text, and the text coloured by codeTokens, all as text nodes. */
+function codeBlock(b) {
+  const code = el("code", {}, ...codeTokens(b.text, b.lang).map((t) => (typeof t === "string" ? t : el("span", { className: "tok-" + t.kind, textContent: t.text }))));
+  const copy = el("button", { type: "button", className: "code-copy" }, icon("copy"), el("span", { textContent: "Copy" }));
+  copy.addEventListener("click", async () => {
+    let done = "Copied";
+    try {
+      await navigator.clipboard.writeText(b.text);
+    } catch {
+      done = "Copy failed";
+    }
+    copy.replaceChildren(icon(done === "Copied" ? "check" : "x"), el("span", { textContent: done }));
+    say(done);
+    setTimeout(() => copy.replaceChildren(icon("copy"), el("span", { textContent: "Copy" })), 1500);
+  });
+  copy.setAttribute("aria-label", "Copy " + (b.lang || "code"));
+  return el("div", { className: "code" }, el("div", { className: "code-head" }, el("span", { className: "code-lang", textContent: b.lang || "code" }), copy), el("pre", {}, code));
 }
 function mdInlineNode(n) {
   if (typeof n === "string") return n;
