@@ -105,7 +105,7 @@
   .row-actions .danger { margin-left: 12px; }
 
   /* Providers: a grouped list that opens one page per provider. A provider shows its official icon, or its first letter when there is none. */
-  #provider-search, #model-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: 12px; background: var(--surface); }
+  #provider-search, #model-search, #stt-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: 12px; background: var(--surface); }
   .find-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px 12px; margin-top: 24px; }
   .find-row > .find { flex: 1 1 12rem; }
   .find-row > button { flex: none; }
@@ -166,6 +166,28 @@
   .model-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; }
   .model-tools .count { flex: 1 1 14rem; margin: 0; }
   .models-list > li { padding: 0; }
+
+  /* Transcription: one row per speech model, its words on the left and its action on the right. The model in use is tinted. */
+  .stt-find { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
+  .stt-find > .find { flex: 1 1 14rem; }
+  .stt-find > .select { flex: 0 1 12rem; }
+  .stt-find > .select > select { height: 100%; }
+  .stt-row.on { background: var(--hover); }
+  .stt-main { flex: 1 1 18rem; min-width: 0; display: flex; flex-direction: column; }
+  .stt-main > p { margin: 0; }
+  .stt-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .stt-name > span:first-child { font-weight: 600; }
+  .badge.rec { background: var(--accent-soft); }
+  .stt-act > button { display: inline-flex; align-items: center; gap: 8px; }
+  .stt-act > .in-use, .stt-act > .in-use:disabled { border-color: transparent; background: var(--tint); opacity: 1; cursor: default; }
+  .stt-prog { flex-basis: 100%; display: flex; align-items: center; gap: 12px; }
+  .stt-prog progress { flex: 1; min-width: 0; height: 4px; appearance: none; border: 0; border-radius: 999px; background: var(--tint); overflow: hidden; }
+  .stt-prog progress::-webkit-progress-bar { background: var(--tint); }
+  .stt-prog progress::-webkit-progress-value { background: var(--accent); }
+  .stt-prog progress::-moz-progress-bar { background: var(--accent); }
+  .stt-prog .row-meta { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .stt-err { flex-basis: 100%; display: flex; align-items: flex-start; gap: 8px; margin: 0; }
+  .stt-err > .i { margin-top: 2px; }
   .model-row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 40px; padding: 8px 16px; cursor: pointer; }
   .model-row:hover { background: var(--hover); }
   .model-row .set-name { flex: 1 1 auto; }
@@ -338,7 +360,7 @@
     .update-line a { padding-block: 12px; } /* a 44px target without a tall row of its own */
     .icon-btn { width: 44px; min-height: 44px; }
     button, input:not([type="checkbox"]), .select > select { min-height: 44px; }
-    #provider-search, #model-search { height: 44px; }
+    #provider-search, #model-search, #stt-search { height: 44px; }
     .model-row { min-height: 44px; }
     .sec #provider-title { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
   }
@@ -366,6 +388,8 @@
   <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
 </svg>
 <div id="app">
@@ -388,6 +412,7 @@
       <li><a class="nav-row" href="#/settings/servers" data-slug="servers"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>MCP servers</a></li>
     </ul></div>
     <div class="group"><p class="group-label" id="g-app">App</p><ul class="nav-list" aria-labelledby="g-app">
+      <li><a class="nav-row" href="#/settings/transcription" data-slug="transcription"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg>Transcription</a></li>
       <li><a class="nav-row" href="#/settings/about" data-slug="about" data-label="About"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>About<span id="about-badge" class="nav-badge" aria-hidden="true" hidden>Update</span></a></li>
     </ul></div>
   </div>
@@ -579,6 +604,25 @@
     <p class="card-note">Servers in <code>mcp.json</code> are not listed here. A sign-in is stored encrypted, and this page never shows it.</p>
   </section>
 
+  <section class="sec" data-slug="transcription" data-words="speech voice mic microphone dictate dictation talk transcribe whisper parakeet moonshine model models download" aria-labelledby="stt-title" hidden>
+    <h1 id="stt-title" tabindex="-1">Transcription</h1>
+    <p class="intro">Download a speech model to talk instead of typing. It runs on this machine, so your voice never leaves it.</p>
+    <p id="stt-unsupported" class="card-note" hidden>This machine has no speech runtime to download. It needs Linux or macOS on an x64 or ARM processor.</p>
+    <h2 class="card-label" id="stt-models-label">Models</h2>
+    <div class="card" role="group" aria-labelledby="stt-models-label">
+      <div class="stt-find">
+        <div class="find" role="search">
+          <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="stt-search" type="search" placeholder="Search models" aria-label="Search models" autocomplete="off" spellcheck="false">
+        </div>
+        <span class="select"><select id="stt-lang" aria-label="Languages"><option value="all">All languages</option><option value="en">English only</option><option value="multi">Many languages</option></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
+      </div>
+      <ul id="stt-models" class="rows" aria-labelledby="stt-models-label"><li class="empty-note">Loading…</li></ul>
+    </div>
+    <p id="stt-status" class="status" role="status"></p>
+    <p id="stt-note" class="card-note"></p>
+  </section>
+
   <section class="sec" data-slug="about" data-words="about version versions update updates upgrade check release releases new github source code project repository license uninstall remove delete" aria-labelledby="about-title" hidden>
     <h1 id="about-title" tabindex="-1">About</h1>
     <p class="intro">The version you run, where the code lives, and how to take Deorbital off this machine.</p>
@@ -617,7 +661,7 @@
     <h2 class="card-label" id="rm-label">Uninstall</h2>
     <div class="card" role="group" aria-labelledby="rm-label">
       <div class="set status-row">
-        <div class="set-name"><span id="rm-data-label">Your data</span><span class="help" id="rm-data-help">Everything Deorbital keeps: bots, chats, memories, provider keys, bot workspaces and backups<span id="rm-data-where"></span>.</span></div>
+        <div class="set-name"><span id="rm-data-label">Your data</span><span class="help" id="rm-data-help">Everything Deorbital keeps: bots, chats, memories, provider keys, bot workspaces, speech models and backups<span id="rm-data-where"></span>.</span></div>
         <div class="seg" role="radiogroup" aria-labelledby="rm-data-label" aria-describedby="rm-data-help">
           <label><input class="sr" type="radio" name="rm-data" value="keep" checked>Keep it</label>
           <label><input class="sr" type="radio" name="rm-data" value="wipe">Delete it</label>
@@ -798,6 +842,7 @@ function show(slug, providerId = null) {
   if (currentProvider) openProviderPage();
   if (slug === "servers" && was !== null && was !== "servers") refreshServers();
   if (slug === "about" && was !== null && was !== "about") loadAbout().catch(aboutFailed);
+  if (slug === "transcription" && was !== "transcription") loadSpeech().catch(speechFailed);
 }
 
 /**
@@ -1862,6 +1907,163 @@ $("srv-form").addEventListener("submit", async (e) => {
     $("srv-add").disabled = !srvFilled();
   }
 });
+
+// ---------- transcription
+
+const speech = { data: null, polling: false, rows: new Map() };
+const sizeText = (bytes) => (bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(bytes / 1e6)) + " MB");
+const speechBusy = (m) => m.state === "downloading" || m.state === "unpacking";
+
+function speechMatches(m) {
+  const lang = $("stt-lang").value;
+  if ((lang === "en" && m.multilingual) || (lang === "multi" && !m.multilingual)) return false;
+  const words = wordsOf($("stt-search").value);
+  const text = (m.name + " " + m.tag + " " + m.description + " " + m.languages).toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+function speechProgressText(m) {
+  if (m.state === "unpacking") return "Checking and unpacking";
+  const of = sizeText(m.got) + " of " + sizeText(m.total);
+  return m.step === "runtime" ? "Getting the speech runtime first, " + of : of;
+}
+
+function speechAction(path, method, status) {
+  return async () => {
+    say($("stt-status"), "");
+    try {
+      renderSpeech(await (await send(method, path)).json());
+    } catch (err) {
+      say($("stt-status"), status + ": " + err.message, "error");
+    }
+  };
+}
+
+function speechRow(m, data) {
+  const inUse = data.inUse === m.id;
+  const id = encodeURIComponent(m.id);
+  const meta = [m.languages, sizeText(m.bytes), ...(m.state === "ready" ? ["On this machine"] : [])];
+  const metaNodes = meta.flatMap((text, i) => (i ? [el("span", { textContent: "·", ariaHidden: "true" })] : []).concat(el("span", { textContent: text })));
+  const actions = [];
+  const iconButton = (id, text, props) => el("button", { type: "button", ...props }, icon(id), text);
+  if (m.state === "ready") {
+    if (inUse) actions.push(iconButton("i-check", "In use", { className: "in-use", disabled: true }));
+    else {
+      const use = el("button", { type: "button", textContent: "Use" });
+      use.setAttribute("aria-label", "Use " + m.name);
+      use.addEventListener("click", async () => {
+        say($("stt-status"), "");
+        try {
+          renderSpeech(await (await send("PUT", "/api/speech/model", { id: m.id })).json());
+        } catch (err) {
+          say($("stt-status"), "Could not switch to " + m.name + ": " + err.message, "error");
+        }
+      });
+      actions.push(use);
+    }
+    const remove = el("button", { type: "button", className: "danger", textContent: "Delete" });
+    confirmClick(remove, "Click again to delete", speechAction("/api/speech/models/" + id, "DELETE", "Could not delete " + m.name));
+    actions.push(remove);
+  } else if (speechBusy(m)) {
+    const cancel = el("button", { type: "button", className: "quiet", textContent: "Cancel" });
+    cancel.setAttribute("aria-label", "Cancel the download of " + m.name);
+    cancel.addEventListener("click", speechAction("/api/speech/models/" + id + "/cancel", "POST", "Could not cancel"));
+    actions.push(cancel);
+  } else {
+    const again = m.state === "failed";
+    const get = iconButton(again ? "i-redo" : "i-dl", again ? "Try again" : "Download", { disabled: !data.supported });
+    get.setAttribute("aria-label", (again ? "Try again to download " : "Download ") + m.name);
+    get.addEventListener("click", speechAction("/api/speech/models/" + id + "/download", "POST", "Could not start the download"));
+    actions.push(get);
+    if (again && m.got > 0) {
+      const discard = el("button", { type: "button", className: "quiet", textContent: "Discard" });
+      discard.setAttribute("aria-label", "Throw away the part of " + m.name + " already downloaded");
+      discard.addEventListener("click", speechAction("/api/speech/models/" + id + "/cancel", "POST", "Could not throw it away"));
+      actions.push(discard);
+    }
+  }
+  const name = el("p", { className: "stt-name" }, el("span", { textContent: m.name }));
+  if (m.tag) name.append(el("span", { className: "badge" + (m.tag === "Recommended" ? " rec" : ""), textContent: m.tag }));
+  const li = el("li", { className: "stt-row" + (inUse ? " on" : "") },
+    el("div", { className: "stt-main" }, name, el("p", { className: "help", textContent: m.description }), el("p", { className: "row-meta" }, ...metaNodes)),
+    el("span", { className: "row-actions stt-act" }, ...actions));
+  li.dataset.id = m.id;
+  if (speechBusy(m)) {
+    const bar = el("progress", { max: Math.max(1, m.total) });
+    bar.setAttribute("aria-label", "Downloading " + m.name);
+    li.append(el("div", { className: "stt-prog" }, bar, el("span", { className: "row-meta" })));
+    speechProgress(li, m);
+  }
+  if (m.state === "failed") {
+    const words = m.got > 0
+      ? "The download stopped at " + sizeText(m.got) + ": " + m.error + ". Try again picks up where it stopped."
+      : "The download failed: " + m.error + ".";
+    li.append(el("p", { className: "stt-err row-note error" }, icon("i-alert"), el("span", { textContent: words })));
+  }
+  return li;
+}
+
+function speechProgress(li, m) {
+  const bar = li.querySelector("progress");
+  if (!bar) return;
+  if (m.state === "unpacking") bar.removeAttribute("value");
+  else { bar.max = Math.max(1, m.total); bar.value = m.got; }
+  li.querySelector(".stt-prog .row-meta").textContent = speechProgressText(m);
+}
+
+/** Rows are kept by model and redrawn only when their state changes, so a download's progress never takes the focus off a button. */
+function renderSpeech(data) {
+  speech.data = data;
+  $("stt-unsupported").hidden = data.supported;
+  const list = $("stt-models");
+  const shown = data.models.filter(speechMatches);
+  const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest(".stt-row");
+  const sameRows = shown.length > 0 && shown.length === list.children.length && shown.every((m, i) => list.children[i].dataset.id === m.id);
+  const rowFor = (m) => {
+    const sig = [m.state, m.step, m.error, m.got > 0 && m.state === "failed", data.inUse === m.id, data.supported].join("|");
+    const kept = speech.rows.get(m.id);
+    if (kept && kept.sig === sig) { speechProgress(kept.li, m); return kept.li; }
+    const li = speechRow(m, data);
+    speech.rows.set(m.id, { li, sig });
+    return li;
+  };
+  if (!shown.length) list.replaceChildren(empty("No model matches."));
+  else if (sameRows) shown.forEach((m, i) => { const li = rowFor(m); if (list.children[i] !== li) list.children[i].replaceWith(li); });
+  else list.replaceChildren(...shown.map(rowFor));
+  if (focused && !focused.isConnected) {
+    const again = list.querySelector('.stt-row[data-id="' + focused.dataset.id + '"] button:not(:disabled)');
+    if (again) again.focus();
+  }
+  const here = data.models.filter((m) => m.state === "ready").length;
+  $("stt-note").textContent = "Download as many as you like and switch with Use. They are kept in the speech folder of Deorbital's data folder" +
+    (here ? ", take " + sizeText(data.diskBytes) + " now," : "") + " and are left out of backups.";
+  if (data.models.some(speechBusy)) followSpeech();
+}
+
+/** While a download runs and this section is open, the rows are read again every second. */
+async function followSpeech() {
+  if (speech.polling) return;
+  speech.polling = true;
+  try {
+    while (current === "transcription" && speech.data && speech.data.models.some(speechBusy)) {
+      await sleep(1000);
+      if (current !== "transcription") break;
+      renderSpeech(await (await api("/api/speech")).json());
+    }
+  } catch (err) {
+    say($("stt-status"), "Could not follow the download: " + err.message + ". Reload the page to see how it is going.", "error");
+  } finally {
+    speech.polling = false;
+  }
+}
+
+async function loadSpeech() {
+  renderSpeech(await (await api("/api/speech")).json());
+}
+function speechFailed(err) {
+  $("stt-models").replaceChildren(empty("Could not load the speech models: " + err.message));
+}
+for (const id of ["stt-search", "stt-lang"]) $(id).addEventListener("input", () => { if (speech.data) renderSpeech(speech.data); });
 
 function openFromAddress() {
   const { slug, target, unknown, provider } = route(location.hash);

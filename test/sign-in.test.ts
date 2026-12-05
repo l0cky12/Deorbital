@@ -130,7 +130,7 @@ function routesFromSource(): Route[] {
   const everyAt = server.match(/\bat\(/g)?.length ?? 0;
   assert.equal(calls.length, everyAt, "every at(...) call in server.ts has a literal method and path this test can read");
   const routes = calls.map(([, method, plain, template]) => {
-    const path = (plain ?? template!).replaceAll("${ID}", UUID).replaceAll("([0-9]+)", "1").replaceAll("([a-z_]+)", "web").replaceAll("([^/]+)", "name");
+    const path = (plain ?? template!).replaceAll("${ID}", UUID).replaceAll("${SPEECH_MODEL}", "moonshine-tiny").replaceAll("([0-9]+)", "1").replaceAll("([a-z_]+)", "web").replaceAll("([^/]+)", "name");
     if (/[()[\]{}$\\*+?|^]/.test(path)) throw new Error(`cannot turn ${method} ${plain ?? template} into a path: teach this test its pattern`);
     return { method: method!, path };
   });
