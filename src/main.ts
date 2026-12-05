@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { userInfo } from "node:os";
 import { recordJobFailure } from "./alerts/alerts.ts";
 import { createAuth, signInMode } from "./auth/auth.ts";
 import { expireAllPending } from "./approvals/approvals.ts";
@@ -50,6 +51,7 @@ import { createModelsApi } from "./web/models.ts";
 import { createPictureAiApi } from "./web/picture-ai.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUpdatesApi } from "./web/updates.ts";
+import { about, findService, readInstall } from "./web/about.ts";
 import { startUpdate } from "./updates/apply.ts";
 import { confirmUpdate, settleInterrupted } from "./updates/confirm.ts";
 import { readJournal } from "./updates/journal.ts";
@@ -228,6 +230,17 @@ const chat = createChat(
 const auth = createAuth(db, mode);
 const setupCode = mode.required && !auth.hasPassword(LOCAL_OWNER) ? newSetupCode() : undefined;
 
+/** The user this process runs as. A uid with no passwd entry, as in some containers, has no name to look up. */
+const serverUser = () => {
+  try {
+    return userInfo().username;
+  } catch {
+    return env.USER || String(process.getuid?.() ?? "");
+  }
+};
+// Settings > About builds the uninstall command from these. The service is looked up once: it does not change while this process runs.
+const service = findService(env, appRoot);
+
 const updates = createUpdatesApi({
   current: appVersion,
   latest: () => fetchLatestRelease(releasesUrl),
@@ -254,6 +267,7 @@ const server = createWebServer({
   pictureAi: createPictureAiApi({ vault, openRouter: openRouterOptions }),
   mcpServers: mcpServersApi,
   updates,
+  about: () => about(appVersion, readInstall({ root: appRoot, dataDir, user: serverUser(), service, env })),
   mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, publicUrl, onSignedIn: mcpServersApi.reconnect }),
   schedules: createSchedulesApi({ scheduler }),
   skills,
