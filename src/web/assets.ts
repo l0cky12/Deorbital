@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
 import { PROVIDER_KINDS, type ProviderKind } from "../vault/vault.ts";
@@ -21,6 +21,10 @@ export function loadAssets(dir: string = import.meta.dirname): Record<string, As
     path,
     { type: "image/png", body: readFileSync(join(dir, path)) },
   ]);
+  // The Marketplace's app logos, `/logos/<app id>.svg`. Each was checked when added: no script, no outside reference.
+  const logos = readdirSync(join(dir, "logos"))
+    .filter((f) => f.endsWith(".svg"))
+    .map((f): [string, Asset] => [`/logos/${f}`, { type: "image/svg+xml", body: readFileSync(join(dir, "logos", f)) }]);
   return {
     "/": { type: "text/html; charset=utf-8", body: read("chat.html").replace("/*MODEL_PICKER*/", () => pickerScript(dir)) },
     "/settings": { type: "text/html; charset=utf-8", body: read("settings.html") },
@@ -28,5 +32,6 @@ export function loadAssets(dir: string = import.meta.dirname): Record<string, As
     "/login": { type: "text/html; charset=utf-8", body: read("login.html") },
     "/app.css": { type: "text/css; charset=utf-8", body: read("app.css") },
     ...Object.fromEntries(icons),
+    ...Object.fromEntries(logos),
   };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -128,6 +128,20 @@ test("the sidebar's store button opens the Marketplace, and opens it beside a ru
   assert.match(CHAT, /closest\('a\[href\^="\/settings"\], a\[href\^="\/marketplace"\]'\)/);
 });
 
+test("every listed app has its brand logo, and no logo can run or load anything", () => {
+  const m = model();
+  const dir = join(WEB, "logos");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".svg"));
+  assert.deepEqual(files.map((f) => f.slice(0, -4)).sort(), plain(m.CATALOG.map((a) => a.id)).sort(), "one logo per app, and none left over");
+  for (const f of files) {
+    const svg = readFileSync(join(dir, f), "utf8");
+    assert.match(svg, /^<svg\b[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/, `${f} is a bare SVG`);
+    assert.doesNotMatch(svg, /<script|<foreignObject|<image|<iframe|\son[a-z]+\s*=|javascript:|<!ENTITY|@import|url\((?!#)|href\s*=\s*"(?!#)/i, `${f} holds nothing that runs or loads`);
+  }
+  const assets = loadAssets();
+  assert.equal(assets["/logos/google-calendar.svg"]?.type, "image/svg+xml");
+});
+
 // ---------- over HTTP
 
 let tmp = "";
@@ -208,6 +222,7 @@ test("over HTTP: Connect on Google Calendar saves it, it is not signed in yet, a
   const bad = await w.call("POST", "/api/mcp/sign-in", { serverUrl: GCAL, returnTo: "https://evil.example.com/" });
   assert.deepEqual([bad.status, bad.json.error], [400, "returnTo must be settings or marketplace"], "the way back is one of two pages, never an address");
   assert.equal((await w.call("POST", "/api/mcp/sign-in", { serverUrl: GCAL, returnTo: ["marketplace"] })).status, 400);
+  assert.deepEqual((await w.call("POST", "/api/mcp/sign-in", { serverUrl: GCAL, clientId: "id", clientSecret: 7 })).json, { error: "clientSecret must be text" });
   const started = await w.call("POST", "/api/mcp/sign-in", { serverUrl: GCAL, clientId: "abc.apps.googleusercontent.com", returnTo: "marketplace" });
   assert.equal(started.status, 200);
   const back = await w.call("GET", "/api/mcp/sign-in/callback?code=c&state=s");

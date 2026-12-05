@@ -67,6 +67,9 @@
   .tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; }
   .tile.lg { width: 56px; height: 56px; }
   .tile > img { width: 100%; height: 100%; object-fit: cover; }
+  /* An app's own logo sits on a white tile in either theme, as the brands draw them, with a hairline so it holds its edge on a light page. */
+  .tile.logo { padding: 8px; }
+  .tile.logo > img { object-fit: contain; }
   .tile .i { width: 20px; height: 20px; }
   .tile.lg .i { width: 28px; height: 28px; }
 
@@ -91,8 +94,8 @@
   .info dd a { display: inline-flex; align-items: center; gap: 4px; }
   .client { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .client p { margin: 0; max-width: 65ch; }
-  .client-row { display: flex; flex-wrap: wrap; gap: 8px; }
-  .client-row > input { flex: 1 1 16rem; min-width: 0; }
+  .client .pf-field { margin-top: 8px; }
+  .client-title { margin: 0; }
   .copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .copy-row code { min-width: 0; overflow-wrap: anywhere; }
   #d-title:focus { outline: none; } /* focus lands here when the page changes, for screen readers; it is not a control */
@@ -116,7 +119,7 @@
 
   /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (addresses, server names) is mono. */
   h1 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
-  .sec-head h2, .item-name, .pf-head h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+  .sec-head h2, .item-name, .pf-head h2, .client-title { font-size: 16px; line-height: 24px; font-weight: 600; }
   .pf-head h2 { font-size: 18px; }
   .card-label, .sec-head .count, .item-line, .soon, .state, .status, .help, .field-error, .info, .back, .more, .tab, .chip, .none, .tagline, .copy-row, .pf-type { font-size: 13px; line-height: 20px; }
   .card-label, .tab[aria-pressed="true"], .chip[aria-pressed="true"], .tile { font-weight: 600; }
@@ -148,6 +151,7 @@
   .tile.c-green { background: var(--bot-4); } .tile.c-teal { background: var(--bot-5); } .tile.c-blue { background: var(--bot-6); }
   .tile.c-violet { background: var(--bot-7); } .tile.c-pink { background: var(--bot-8); } .tile.c-grey { background: var(--bot-mark-grey); }
   .tile.c-ink { background: var(--text); color: var(--bg); }
+  .tile.logo { background: var(--bot-mark-white); box-shadow: inset 0 0 0 1px var(--line); }
   .tile:is(.c-red, .c-orange, .c-green, .c-teal, .c-blue, .c-violet, .c-pink, .c-grey) { color: var(--bot-mark-white); }
   .tile.c-yellow { color: var(--bot-eye); }
   a { color: var(--accent); }
@@ -282,6 +286,11 @@
         <input id="c-client" maxlength="256" autocomplete="off" spellcheck="false" aria-describedby="c-client-help">
         <p id="c-client-help" class="help">Only for a server that cannot register Deorbital by itself. Leave it empty to let Deorbital register.</p>
       </div>
+      <div class="pf-field">
+        <label for="c-secret">Client secret <span class="help">(optional)</span></label>
+        <input id="c-secret" type="password" maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="c-secret-help">
+        <p id="c-secret-help" class="help">Only with a client ID, when the server gave you a secret for it. Kept encrypted and never shown again.</p>
+      </div>
       <p id="custom-status" class="status" role="status"></p>
     </div>
     <div class="pf-actions">
@@ -320,7 +329,9 @@ const CATALOG = [
     server: { name: "google-calendar", url: "https://calendarmcp.googleapis.com/mcp/v1" },
     // Google lists the tools to anyone and asks for a sign-in only when one is called, so connected means signed in.
     signInRequired: true,
-    clientHelp: "Google asks for an OAuth client from your own Google Cloud project. Create one of type Web application, add the redirect address below to it, then paste its client ID here.",
+    // Google never registers Deorbital: its sign-in always needs the owner's own client, so the page asks for it up front.
+    needsClient: true,
+    clientHelp: "Google signs you in through an OAuth client in your own Google Cloud project. Turn on the Google Calendar API there, create a client of type Web application, add the redirect address below to its authorized redirect URIs, then paste its client ID and client secret here.",
   },
   { id: "google-drive", name: "Google Drive", mark: "Dr", color: "yellow", category: "productivity", tagline: "Find and read files in your Drive", developer: "Google", website: "https://drive.google.com" },
   { id: "google-docs", name: "Google Docs", mark: "Dc", color: "blue", category: "productivity", tagline: "Read and draft documents", developer: "Google", website: "https://docs.google.com" },
@@ -460,6 +471,13 @@ function tile(item, large) {
   t.setAttribute("aria-hidden", "true");
   if (item.kind === "skill") return t.append(icon("i-spark")), t;
   if (item.kind === "bot" && item.picture && item.picture.kind === "upload") return t.append(el("img", { src: item.picture.url, alt: "" })), t;
+  if (item.kind === "app" && !item.custom) {
+    // The brand's logo. Should the file not load, the tile falls back to the app's mark on its colour.
+    const img = el("img", { src: "/logos/" + item.id + ".svg", alt: "", decoding: "async" });
+    img.addEventListener("error", () => { t.className = "tile" + (large ? " lg" : "") + (COLOR_OK.has(item.color) ? " c-" + item.color : ""); t.replaceChildren(item.mark); }, { once: true });
+    t.classList.add("logo");
+    return t.append(img), t;
+  }
   if (COLOR_OK.has(item.color)) t.classList.add("c-" + item.color);
   if (item.kind === "bot" && !item.color) return t.append(icon("i-bot")), t;
   t.textContent = item.mark || item.name.slice(0, 1).toUpperCase();
@@ -493,7 +511,7 @@ function rowAction(item) {
   const label = busy ? "Connecting…" : s.kind === "sign-in" ? "Sign in" : "Connect";
   const b = el("button", { type: "button", disabled: busy }, s.kind === "connect" && !busy ? icon("i-plus") : null, label);
   b.setAttribute("aria-label", label + " " + item.name);
-  b.addEventListener("click", () => connectApp(item, ""));
+  b.addEventListener("click", () => connectApp(item));
   return b;
 }
 
@@ -637,7 +655,7 @@ function appActions(app) {
   if (s.kind === "failed") return [el("span", { className: "state error" }, "Not connected"), settings];
   const text = busy ? "Connecting…" : s.kind === "sign-in" ? "Sign in" : "Connect";
   const b = el("button", { className: "primary", type: "button", id: "d-connect", disabled: busy, textContent: text });
-  b.addEventListener("click", () => connectApp(app, $("d-client") ? $("d-client").value.trim() : ""));
+  b.addEventListener("click", () => connectApp(app, ...typedClient()));
   return s.server ? [b, settings] : [b];
 }
 
@@ -654,7 +672,7 @@ function renderApp(id) {
   if (note) say(status, note.text, note.tone);
   parts.push(status);
   if (!note && s.server && s.server.message && s.kind !== "connected") parts.push(el("p", { className: "d-desc help", textContent: "The server says: " + s.server.message }));
-  if (app.server && s.kind !== "connected" && state.clientNeeded.has(app.id)) parts.push(clientBox(app));
+  if (app.server && (s.kind === "sign-in" || (s.kind === "connect" && (app.needsClient || state.clientNeeded.has(app.id))))) parts.push(clientBox(app));
   if (app.server) {
     parts.push(label("Includes"), el("div", { className: "card" },
       el("div", { className: "inc" }, icon("i-plug"), el("div", {}, el("code", { textContent: app.server.name }), el("span", { className: "help", textContent: "Connector · remote MCP server" + (s.kind === "connected" && s.server ? " · " + plural(s.server.tools, "tool", "tools") : "") })))));
@@ -673,11 +691,19 @@ function renderApp(id) {
   show("detail", parts);
 }
 
-/** The client id box: shown once the server has said it cannot register Deorbital, so a client id has to be typed. */
+/** What is typed in the client box, if it shows: the client id and its secret. */
+const typedClient = () => [$("d-client") ? $("d-client").value.trim() : "", $("d-secret") ? $("d-secret").value.trim() : ""];
+
+/**
+ * The client box: shown for an app known to need the owner's own client, and for any saved server still waiting for a
+ * sign-in, so a wrong id or secret can be typed again. Left empty, the kept client is used. The secret goes to Deorbital once
+ * and is never shown again.
+ */
 function clientBox(app) {
   const redirect = location.origin + "/api/mcp/sign-in/callback";
-  const input = el("input", { id: "d-client", maxLength: 256, autocomplete: "off", spellcheck: false, placeholder: "Client ID" });
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); connectApp(app, input.value.trim()); } });
+  const input = el("input", { id: "d-client", maxLength: 256, autocomplete: "off", spellcheck: false });
+  const secret = el("input", { id: "d-secret", type: "password", maxLength: 512, autocomplete: "off", spellcheck: false });
+  for (const box of [input, secret]) box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); connectApp(app, ...typedClient()); } });
   const copy = el("button", { className: "icon-btn", type: "button", title: "Copy the redirect address" }, icon("i-copy"));
   copy.setAttribute("aria-label", "Copy the redirect address");
   copy.addEventListener("click", async () => {
@@ -685,10 +711,12 @@ function clientBox(app) {
     catch { say($("d-status"), "Could not copy. Select the address and copy it yourself.", "error"); }
   });
   return el("div", { className: "client" },
-    el("label", { htmlFor: "d-client", textContent: "Client ID" }),
+    el("h2", { className: "client-title", textContent: "Your sign-in app" }),
     el("p", { className: "help", textContent: app.clientHelp || "This server cannot register Deorbital by itself. Get a client ID from its own sign-in settings, with the redirect address below, and paste it here." }),
     el("div", { className: "copy-row" }, el("span", { className: "help", textContent: "Redirect address" }), el("code", { textContent: redirect }), copy),
-    el("div", { className: "client-row" }, input));
+    el("div", { className: "pf-field" }, el("label", { htmlFor: "d-client", textContent: "Client ID" }), input),
+    el("div", { className: "pf-field" }, el("label", { htmlFor: "d-secret" }, "Client secret ", el("span", { className: "help", textContent: "(if the server gave one)" })), secret,
+      el("p", { className: "help", textContent: "Kept encrypted on this computer and sent only to the server's own sign-in. It is never shown again." })));
 }
 
 function renderSkill(name) {
@@ -757,12 +785,12 @@ function note(app, text, tone) {
 }
 
 /** Starts the sign-in for a saved server. Comes back with where to send the browser, or why it cannot start, within the timeout. */
-async function startSignIn(url, clientId) {
+async function startSignIn(url, clientId, clientSecret = "") {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), CONNECT_TIMEOUT_MS);
   try {
     const res = await fetch("/api/mcp/sign-in", { method: "POST", signal: abort.signal, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(clientId ? { serverUrl: url, clientId, returnTo: "marketplace" } : { serverUrl: url, returnTo: "marketplace" }) });
+      body: JSON.stringify({ serverUrl: url, returnTo: "marketplace", ...(clientId ? { clientId } : {}), ...(clientSecret ? { clientSecret } : {}) }) });
     if (res.status === 401) location.assign("/login");
     const body = await res.json().catch(() => ({}));
     if (res.ok && typeof body.authorizationUrl === "string") return { go: body.authorizationUrl };
@@ -778,7 +806,7 @@ async function startSignIn(url, clientId) {
  * Connect: save the app's server if it is not saved, then sign in to it. The browser goes to the server's sign-in page and
  * comes back here. A server that needs no sign-in is connected at once.
  */
-async function connectApp(app, clientId) {
+async function connectApp(app, clientId = "", clientSecret = "") {
   if (!app.server || state.busy.has(app.id) || appState(app, state.servers).kind === "failed") return;
   if (!state.serversServed) return note(app, "This Deorbital does not serve the MCP server list, so apps cannot be connected here.", "error");
   state.busy.add(app.id);
@@ -792,7 +820,8 @@ async function connectApp(app, clientId) {
       state.servers = [...state.servers.filter((s) => s.id !== server.id), server];
     }
     if (appState(app, [server]).kind === "connected") return note(app, "Connected. Its tools are ready for your bots' next run.", "ok");
-    const started = await startSignIn(server.url, clientId);
+    if (clientSecret && !clientId) return note(app, "A client secret needs the client ID it belongs to. Enter both.", "error");
+    const started = await startSignIn(server.url, clientId, clientSecret);
     if (started.go) {
       leaving = true;
       return location.assign(started.go);
@@ -826,6 +855,7 @@ async function showSignInResult() {
   const text = result.ok ? "Signed in. Its tools are ready for your bots' next run." : "Sign-in did not finish: " + result.message;
   if (app) {
     state.notes.set(app.id, { text, tone: result.ok ? "ok" : "error" });
+    if (!result.ok) state.clientNeeded.add(app.id);
     if (route(location.hash).view === "home") say($("status"), app.name + ": " + text, result.ok ? "ok" : "error");
   } else {
     say($("status"), result.ok ? result.message : text, result.ok ? "ok" : "error");
@@ -896,7 +926,7 @@ document.addEventListener("visibilitychange", async () => {
 
 // ---------- Add custom
 
-const customFields = () => ({ name: $("c-name").value.trim(), url: $("c-url").value.trim(), clientId: $("c-client").value.trim() });
+const customFields = () => ({ name: $("c-name").value.trim(), url: $("c-url").value.trim(), clientId: $("c-client").value.trim(), clientSecret: $("c-secret").value.trim() });
 function fieldError(input, errorId, text) {
   input.setAttribute("aria-invalid", String(Boolean(text)));
   $(errorId).textContent = text || "";
@@ -955,7 +985,11 @@ $("custom-form").addEventListener("submit", async (e) => {
   const nameOk = checkName();
   const urlOk = checkUrl(true);
   if (!nameOk || !urlOk) return (nameOk ? $("c-url") : $("c-name")).focus();
-  const { name, url, clientId } = customFields();
+  const { name, url, clientId, clientSecret } = customFields();
+  if (clientSecret && !clientId) {
+    say($("custom-status"), "A client secret needs the client ID it belongs to. Enter both, or leave the secret empty.", "error");
+    return $("c-client").focus();
+  }
   $("custom-add").disabled = true;
   say($("custom-status"), "Adding and connecting…");
   let saved;
@@ -971,10 +1005,12 @@ $("custom-form").addEventListener("submit", async (e) => {
   const app = customApps([saved])[0];
   if (saved.state === "needs-sign-in") {
     say($("custom-status"), "Added. Starting the sign-in…");
-    const started = await startSignIn(saved.url, clientId);
+    const started = await startSignIn(saved.url, clientId, clientSecret);
     if (started.go) return location.assign(started.go);
     if (started.clientIdNeeded) state.clientNeeded.add(app.id);
-    state.notes.set(app.id, { text: "Added, but the sign-in did not start: " + started.failed, tone: "error" });
+    state.notes.set(app.id, started.clientIdNeeded && !clientId
+      ? { text: "Added. One more step: this server needs a client ID before you can sign in.", tone: "" }
+      : { text: "Added, but the sign-in did not start: " + started.failed, tone: "error" });
   } else if (saved.state === "connected") {
     state.notes.set(app.id, { text: "Added and connected. Its tools are ready for your bots' next run.", tone: "ok" });
   } else {
