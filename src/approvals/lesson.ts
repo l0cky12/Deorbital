@@ -5,14 +5,15 @@ import type { Approval } from "./approvals.ts";
 
 /** Why the owner said no, at most this long. A lesson is one short note. */
 export const MAX_REASON_CHARS = 500;
-const MAX_ASKED_CHARS = 200;
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
-/** The note a denial leaves: what the bot asked to do and the owner's reason, in plain words the bot reads later as a background fact. */
-export const lessonText = (a: Pick<Approval, "tool" | "summary">, reason: string): string =>
-  `Lesson: my owner denied a request to use ${a.tool} (${clip(oneLine(a.summary), MAX_ASKED_CHARS)}). Their reason: ${oneLine(reason)}`;
+/**
+ * The note a denial leaves: which tool was refused and the owner's reason, in plain words the bot reads later as a background fact.
+ * The request's summary is left out. The bot wrote it, from whatever was in its context, and a note reaches later chats without the untrusted label.
+ */
+export const lessonText = (a: Pick<Approval, "tool">, reason: string): string => `Lesson: my owner denied a request to use ${a.tool}. Their reason: ${oneLine(reason)}`;
 
 /**
  * Saves the reason an owner gave for denying `approval` as a memory note of kind lesson, and logs that to the bot's activity.

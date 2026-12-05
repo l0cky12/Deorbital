@@ -61,7 +61,7 @@ test("denying with a reason saves a lesson note, shows it in activity, and a lat
   assert.equal(lesson!.kind, "lesson");
   assert.match(lesson!.content, /^Lesson: /);
   assert.match(lesson!.content, /web_browse/);
-  assert.match(lesson!.content, /Open https:\/\/example\.com\/pricing/);
+  assert.doesNotMatch(lesson!.content, /example\.com/, "what the bot wrote about the request is not copied into a note later chats read");
   assert.match(lesson!.content, /Never open pricing pages for me\.$/);
 
   const logged = listActivity(db, { ownerId: LOCAL_OWNER, botId: bot.id, kind: "action" });
@@ -112,7 +112,7 @@ test("a bot whose memory is full still has its request denied, and the answer sa
   assert.match((answered.lesson as { message: string }).message, /memory is full/);
 });
 
-test("a long request summary is cut so the lesson always fits", () => {
+test("a long request summary never reaches the lesson, so the lesson always fits", () => {
   const { bot, memories, api, ask } = setup();
   api.answer(LOCAL_OWNER, ask("run_command", `echo ${"a".repeat(5000)}`), { decision: "denied", reason: "r".repeat(MAX_REASON_CHARS) });
   const [lesson] = memories.list(LOCAL_OWNER, bot.id);

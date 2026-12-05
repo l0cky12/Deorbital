@@ -262,14 +262,17 @@ export function createImprove(db: DatabaseSync, deps: ImproveDeps) {
       if (row.kind === "instructions") {
         const bot = ownedBot(owner, row.bot_id);
         if (bot.instructions !== row.base) throw new ImproveError("stale", "this bot's instructions changed after this was proposed. Reject it and review again.");
+        decide(owner, id, "accepted");
         try {
           deps.bots.update(owner, bot.id, { instructions: row.text });
         } catch (err) {
+          db.prepare("UPDATE proposals SET status = 'pending', decided_at = NULL WHERE owner_id = ? AND id = ?").run(owner, id);
           if (err instanceof InvalidBot) throw new ImproveError("invalid", err.message);
           throw err;
         }
+      } else {
+        decide(owner, id, "accepted");
       }
-      decide(owner, id, "accepted");
       recordAction(db, {
         ownerId: owner,
         botId: row.bot_id,

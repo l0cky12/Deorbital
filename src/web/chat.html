@@ -1327,7 +1327,7 @@ async function refreshWaiting() {
     const deny = () => answerWaiting("a" + a.id, path, why.value.trim() ? { decision: "denied", reason: why.value.trim() } : { decision: "denied" });
     why.addEventListener("input", () => denyReasons.set(a.id, why.value));
     why.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter") return;
+      if (e.key !== "Enter" || e.isComposing) return; // Enter that ends a word in an input method is not a denial
       e.preventDefault();
       deny();
     });
@@ -1355,7 +1355,7 @@ async function refreshWaiting() {
 }
 
 async function answerWaiting(cardKey, path, body) {
-  for (const b of $("approvals").querySelectorAll("button")) b.disabled = true;
+  for (const b of $("approvals").querySelectorAll("button, .deny-why")) b.disabled = true;
   const mine = ++answerSeq;
   try {
     const answered = await (await postJson(path, body)).json();
@@ -3082,7 +3082,12 @@ function diffEl(before, after) {
   flush();
   return pre;
 }
-let reviewBusy = false;
+let reviewBusy = null; // the id of the bot being reviewed, so another bot can still be
+const syncReviewButton = () => {
+  const busy = reviewBusy !== null && reviewBusy === state.botId;
+  $("review-run").disabled = busy;
+  $("review-run").textContent = busy ? "Reviewing…" : "Review my work";
+};
 const reviewSay = (text, kind) => {
   $("review-status").textContent = text;
   $("review-status").className = "bf-help" + (kind ? " " + kind : "");
@@ -3091,6 +3096,7 @@ function resetReview() {
   $("review-list").replaceChildren();
   $("panel-review-value").textContent = "";
   reviewSay("");
+  syncReviewButton();
 }
 /** One waiting proposal. Only Accept writes anything, and the server does it. Edit changes the proposal's text, which stays waiting. */
 function proposalCard(p) {
@@ -3181,10 +3187,9 @@ async function loadProposals() {
 }
 $("review-run").addEventListener("click", async () => {
   const botId = state.botId;
-  if (!botId || reviewBusy) return;
-  reviewBusy = true;
-  $("review-run").disabled = true;
-  $("review-run").textContent = "Reviewing…";
+  if (!botId || reviewBusy === botId) return;
+  reviewBusy = botId;
+  syncReviewButton();
   reviewSay("Reading recent activity. This can take a minute.");
   try {
     const found = await (await postJson("/api/bots/" + botId + "/review")).json();
@@ -3195,9 +3200,8 @@ $("review-run").addEventListener("click", async () => {
   } catch (err) {
     if (botId === state.botId) reviewSay(err.message, "error");
   } finally {
-    reviewBusy = false;
-    $("review-run").disabled = false;
-    $("review-run").textContent = "Review my work";
+    reviewBusy = null;
+    syncReviewButton();
   }
 });
 
