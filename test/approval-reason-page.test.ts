@@ -102,9 +102,9 @@ describe("an approval card takes an optional reason that is saved as a lesson", 
     assert.match(memories[0].content, /Never open pricing pages for me\.$/);
 
     const notes = await visit();
-    await notes.goto(`${base}/settings?bot=${botId}#/settings/memories`);
-    await notes.locator("#mem-list .badge", { hasText: "Lesson" }).waitFor();
-    assert.match((await notes.locator("#mem-list .mem-text").textContent())!, /Never open pricing pages/);
+    await notes.locator('.prow[data-open="memories"]').click();
+    await notes.locator("#pm-list .pm-kind", { hasText: "Lesson" }).waitFor();
+    assert.match((await notes.locator("#pm-list .pm-text").textContent())!, /Never open pricing pages/);
   });
 
   test("Enter in the box denies, and what was typed survives a new request arriving", async () => {

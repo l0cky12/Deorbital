@@ -86,7 +86,7 @@
   /* Lists inside cards: one row per item, quiet actions on the right. */
   .rows { list-style: none; margin: 0; padding: 0; }
   .rows > li.empty-note { align-items: center; }
-  .rows > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 48px; padding: 12px 16px; }
+  .rows > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 44px; padding: 12px 16px; }
   .rows > li + li { border-top: 1px solid var(--line); }
   .row-main { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
   .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -102,17 +102,6 @@
   .badge.ok { background: var(--ok-bg); color: var(--ok-text); }
   .badge.error { background: var(--error-bg); color: var(--error-text); }
   .row-actions .danger { margin-left: 12px; }
-
-  /* Memories: a note is shown whole, in its own line breaks. Editing swaps the note for a box. */
-  #mem-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: 12px; background: var(--surface); }
-  .mem-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .rows > li > .mem-edit { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-  .mem-edit textarea { width: 100%; min-height: 96px; resize: vertical; }
-  .mem-edit-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-  .mem-edit-foot .count { flex: 1 1 8rem; margin: 0; }
-  .mem-edit .status { margin: 0; }
-  #mem-count { margin: 8px 0 0; }
-  .intro + .card { margin-top: 16px; }
 
   /* Providers: a grouped list that opens one page per provider. A provider shows its official icon, or its first letter when there is none. */
   #provider-search, #model-search { display: block; width: 100%; height: 40px; padding: 0 12px 0 36px; border-radius: 12px; background: var(--surface); }
@@ -275,7 +264,8 @@
   .leave p { flex: 1 1 16rem; margin: 0; }
   .leave-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-  /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
+  body { font-size: 14px; line-height: 20px; }
+  /* 2. Type: 13 / 14 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
   .sec h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
   .card-label, .group-label, .help, .card-note, .status, .field-error, .back, .badge, .row-meta, #nav-none, .empty-note, .count, .chips { font-size: 13px; line-height: 20px; }
   .card-label { font-weight: 600; }
@@ -392,7 +382,6 @@
     </ul></div>
     <div class="group"><p class="group-label" id="g-tools">Tools</p><ul class="nav-list" aria-labelledby="g-tools">
       <li><a class="nav-row" href="#/settings/servers" data-slug="servers"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>MCP servers</a></li>
-      <li><a class="nav-row" href="#/settings/memories" data-slug="memories"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Memories</a></li>
     </ul></div>
     <div class="group"><p class="group-label" id="g-app">App</p><ul class="nav-list" aria-labelledby="g-app">
       <li><a class="nav-row" href="#/settings/about" data-slug="about" data-label="About"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>About<span id="about-badge" class="nav-badge" aria-hidden="true" hidden>Update</span></a></li>
@@ -584,27 +573,6 @@
       </div>
     </form>
     <p class="card-note">Servers in <code>mcp.json</code> are not listed here. A sign-in is stored encrypted, and this page never shows it.</p>
-  </section>
-
-  <section class="sec" data-slug="memories" data-words="memory memories notes note remember recall forget saved edit delete search bot" aria-labelledby="mem-title" hidden>
-    <h1 id="mem-title" tabindex="-1">Memories</h1>
-    <p class="intro">Notes a bot saved in earlier chats. A new chat starts with the few that best match its first message. Edit or delete any of them here.</p>
-    <div class="card">
-      <div class="set">
-        <div class="set-name"><label for="mem-bot">Bot</label></div>
-        <span class="select"><select id="mem-bot" disabled></select><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></span>
-      </div>
-    </div>
-    <div class="find-row">
-      <div class="find" role="search">
-        <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="mem-search" type="search" placeholder="Search this bot's memories" aria-label="Search this bot's memories" autocomplete="off" spellcheck="false" disabled>
-      </div>
-    </div>
-    <h2 class="card-label" id="mem-label">Notes</h2>
-    <div class="card"><ul id="mem-list" class="rows" aria-labelledby="mem-label"><li class="empty-note">Loading…</li></ul></div>
-    <p id="mem-count" class="count" role="status"></p>
-    <p id="mem-status" class="status" role="status"></p>
   </section>
 
   <section class="sec" data-slug="about" data-words="about version versions update updates upgrade check release releases new github source code project repository license uninstall remove delete" aria-labelledby="about-title" hidden>
@@ -825,7 +793,6 @@ function show(slug, providerId = null) {
   window.scrollTo(0, 0);
   if (currentProvider) openProviderPage();
   if (slug === "servers" && was !== null && was !== "servers") refreshServers();
-  if (slug === "memories" && was !== "memories") openMemories();
   if (slug === "about" && was !== null && was !== "about") loadAbout().catch(aboutFailed);
 }
 
@@ -1621,17 +1588,18 @@ const CONNECT_TIMEOUT_MS = 45000;
 
 /**
  * What a server's row shows: a badge, notes under its name, and its action. `row.phase` is what this page knows of the
- * row's sign-in: "idle", "connecting" (Connect was pressed), "failed" (it did not start or did not finish), "signed-in", or
- * "disconnecting" (Disconnect was pressed).
+ * row's sign-in: "idle", "connecting" (Connect was pressed), "waiting" (the sign-in page is open in the owner's browser),
+ * "failed" (it did not start or did not finish), "signed-in", or "disconnecting" (Disconnect was pressed).
  */
 function serverView(s, row) {
-  const [text, tone] = row.phase === "connecting" ? ["Connecting…", ""] : SERVER_BADGE[s.state] || SERVER_BADGE.failed;
+  const [text, tone] = row.phase === "connecting" ? ["Connecting…", ""] : row.phase === "waiting" ? ["Waiting for sign-in…", ""] : SERVER_BADGE[s.state] || SERVER_BADGE.failed;
   const notes = [];
   if (row.phase === "failed") notes.push({ text: "Sign-in did not finish: " + row.message, tone: "error" });
+  else if (row.phase === "waiting") notes.push({ text: row.opened ? "The sign-in page is open in your browser. This page updates by itself when you are done." : "Your browser did not open the sign-in page by itself. Press Open the sign-in page.", tone: "" });
   else if (row.phase === "signed-in" && s.state === "connected") notes.push({ text: "Signed in. Its tools are ready for the next run.", tone: "ok" });
   else if (row.phase === "signed-in") notes.push({ text: "Signed in, but the server still says: " + (s.message || "not connected"), tone: "error" });
   else if (s.message) notes.push({ text: s.message, tone: s.state === "needs-sign-in" ? "" : "error" });
-  const action = s.state === "connected" && row.phase !== "failed" ? null : row.phase === "connecting" ? "connecting" : "connect";
+  const action = s.state === "connected" && row.phase !== "failed" ? null : row.phase === "connecting" ? "connecting" : row.phase === "waiting" ? "waiting" : "connect";
   const disconnect = row.phase === "disconnecting" ? "disconnecting" : s.state === "connected" ? "disconnect" : null;
   return { badge: { text, tone }, tools: s.state === "connected" ? s.tools : null, notes, action, disconnect, clientIdNeeded: Boolean(row.clientIdNeeded) && action !== null };
 }
@@ -1676,9 +1644,22 @@ function renderServers() {
     const actions = [];
     let clientBox;
     if (v.action) {
-      const connect = el("button", { type: "button", textContent: v.action === "connecting" ? "Connecting…" : "Connect", disabled: v.action === "connecting" });
+      const busy = v.action === "connecting" || v.action === "waiting";
+      const connect = el("button", { type: "button", textContent: v.action === "connecting" ? "Connecting…" : v.action === "waiting" ? "Waiting for sign-in…" : rowOf(s.id).phase === "failed" ? "Retry" : "Connect", disabled: busy });
       connect.addEventListener("click", () => connectServer(s, clientBox ? clientBox.value.trim() : ""));
       actions.push(connect);
+    }
+    if (v.action === "waiting") {
+      const again = el("button", { type: "button", textContent: "Open the sign-in page" });
+      again.addEventListener("click", () => { openSignIn(rowOf(s.id).url); });
+      const cancel = el("button", { type: "button", textContent: "Cancel" });
+      cancel.addEventListener("click", () => {
+        stopWaiting(s.id);
+        fetch("/api/mcp/sign-in/cancel", { method: "POST" }).catch(() => {});
+        serverRows.delete(s.id);
+        renderServers();
+      });
+      actions.push(again, cancel);
     }
     if (v.disconnect) {
       const off = el("button", { type: "button", textContent: v.disconnect === "disconnecting" ? "Disconnecting…" : "Disconnect", disabled: v.disconnect === "disconnecting" });
@@ -1693,6 +1674,13 @@ function renderServers() {
         ...(v.tools === null ? [] : [el("span", { textContent: v.tools + (v.tools === 1 ? " tool" : " tools") })])],
       ...actions);
     for (const n of v.notes) li.querySelector(".row-main").append(el("span", { className: "row-note" + (n.tone ? " " + n.tone : ""), textContent: n.text }));
+    if (v.action === "waiting") {
+      const paste = el("input", { id: "srv-paste-" + s.id, maxLength: 4096, spellcheck: false, autocomplete: "off", value: typed.get("srv-paste-" + s.id) ?? "" });
+      const finish = el("button", { type: "button", textContent: "Finish sign-in" });
+      finish.addEventListener("click", () => finishPasted(s, paste.value));
+      li.append(el("details", { className: "client-id" }, el("summary", { textContent: "The browser is on another computer, or this page did not update" }),
+        el("label", { htmlFor: paste.id, textContent: "Address the browser ended on, or its code" }), paste, finish));
+    }
     if (v.clientIdNeeded) {
       clientBox = el("input", { id: "srv-client-" + s.id, maxLength: 256, spellcheck: false, autocomplete: "off", value: typed.get("srv-client-" + s.id) ?? (rowOf(s.id).clientId || "") });
       li.append(el("div", { className: "client-id" }, el("label", { htmlFor: clientBox.id, textContent: "Client id" }), clientBox));
@@ -1714,10 +1702,90 @@ function refreshServers() {
   loadServers().catch((err) => say($("srv-status"), "Could not load: " + err.message, "error"));
 }
 document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") for (const id of waits.keys()) { const s = servers.find((x) => x.id === id); if (s) pollSignIn(s); } // back from the browser: look now
   if (document.visibilityState === "visible" && current === "servers") refreshServers();
 });
 
+/**
+ * Opens the sign-in page in the owner's own browser, and says whether it could. In the desktop window the window hands it to the
+ * default browser; in a browser it goes to `tab`, opened while the click was still fresh, or to a new tab. This page never
+ * navigates to the sign-in page itself, so it stays here and waits.
+ */
+function openSignIn(url, tab) {
+  if (typeof window.deorbitalOpenExternal === "function") { window.deorbitalOpenExternal(url); return true; }
+  if (tab && !tab.closed) { tab.location.href = url; return true; }
+  return window.open(url, "_blank") !== null;
+}
+
+/** A blank tab, opened inside the click so a browser does not block it; the sign-in page goes into it once it is known. */
+function preOpenTab() {
+  if (typeof window.deorbitalOpenExternal === "function") return null;
+  const tab = window.open("", "_blank");
+  if (tab) tab.opener = null;
+  return tab;
+}
+
+/** How long a sign-in waits for the browser to come back. The server forgets it after the same time. */
+const SIGN_IN_WAIT_MS = 10 * 60 * 1000;
+const SIGN_IN_POLL_MS = 2000;
+const waits = new Map();
+
+function stopWaiting(id) {
+  const w = waits.get(id);
+  if (w) clearInterval(w.timer);
+  waits.delete(id);
+}
+
+/** The sign-in page is open: the row waits for how it ended, within SIGN_IN_WAIT_MS, so it is never stuck on Connecting. */
+function waitForSignIn(s, started, tab) {
+  stopWaiting(s.id);
+  const w = { deadline: Date.now() + SIGN_IN_WAIT_MS, timer: 0, polling: false };
+  serverRows.set(s.id, { phase: "waiting", url: started.go, opened: openSignIn(started.go, tab), clientId: rowOf(s.id).clientId });
+  w.timer = setInterval(() => pollSignIn(s), SIGN_IN_POLL_MS);
+  waits.set(s.id, w);
+  renderServers();
+}
+
+async function pollSignIn(s) {
+  const w = waits.get(s.id);
+  if (!w || w.polling) return;
+  w.polling = true;
+  try {
+    let result = null;
+    try { ({ result } = await (await api("/api/mcp/sign-in/result?peek=1")).json()); } catch { /* the next poll tries again */ }
+    if (waits.get(s.id) !== w) return;
+    if (result && [null, s.id].includes(resultRow(servers, result).id)) {
+      stopWaiting(s.id);
+      fetch("/api/mcp/sign-in/result").catch(() => {}); // said once: clear it, so a reload does not say it again
+      await loadServers().catch(() => {});
+      applySignInResult(result);
+    } else if (Date.now() > w.deadline) {
+      stopWaiting(s.id);
+      serverRows.set(s.id, { phase: "failed", message: "it did not finish in time. Press Retry to start it again.", clientId: rowOf(s.id).clientId });
+      renderServers();
+    }
+  } finally {
+    w.polling = false;
+  }
+}
+
+/** The owner pasted what the browser ended on, because it could not come back to Deorbital by itself. */
+async function finishPasted(s, text) {
+  if (!text.trim()) return say($("srv-status"), "Paste the address from the browser first.", "error");
+  try {
+    const result = await (await send("POST", "/api/mcp/sign-in/complete", { redirect: text })).json();
+    stopWaiting(s.id);
+    await loadServers().catch(() => {});
+    applySignInResult({ ok: result.ok, message: result.message, serverUrl: s.url });
+    fetch("/api/mcp/sign-in/result").catch(() => {});
+  } catch (err) {
+    say($("srv-status"), err.message, "error");
+  }
+}
+
 async function connectServer(s, clientId) {
+  if (waits.has(s.id)) return;
+  const tab = preOpenTab();
   serverRows.set(s.id, { ...rowOf(s.id), phase: "connecting", clientId });
   say($("srv-status"), "");
   renderServers();
@@ -1726,7 +1794,8 @@ async function connectServer(s, clientId) {
     if (res.status === 401) location.assign("/login");
     return { status: res.status, body: await res.json().catch(() => ({})) };
   });
-  if (started.go) return location.assign(started.go);
+  if (started.go) return waitForSignIn(s, started, tab);
+  if (tab && !tab.closed) tab.close();
   serverRows.set(s.id, { phase: "failed", message: started.failed, clientIdNeeded: started.clientIdNeeded || rowOf(s.id).clientIdNeeded, clientId });
   renderServers();
 }
@@ -1759,8 +1828,14 @@ async function removeServer(s) {
 
 /** After a sign-in, the server sent the browser back here; ask it once how that went, and say so on the server's row. */
 async function showSignInResult() {
-  const { result } = await (await api("/api/mcp/sign-in/result")).json();
-  if (!result) return;
+  // The tab a sign-in ended in has `?back=1`: it only looks, so the page that is waiting for the answer still gets it.
+  const landed = new URLSearchParams(location.search).has("back");
+  if (landed) history.replaceState(null, "", location.pathname + location.hash);
+  const { result } = await (await api("/api/mcp/sign-in/result" + (landed ? "?peek=1" : ""))).json();
+  if (result) applySignInResult(result);
+}
+
+function applySignInResult(result) {
   const { id, row } = resultRow(servers, result);
   if (id) serverRows.set(id, row);
   else say($("srv-status"), (result.ok ? "" : "Sign-in did not finish: ") + result.message, result.ok ? "ok" : "error");
@@ -1782,132 +1857,6 @@ $("srv-form").addEventListener("submit", async (e) => {
   } finally {
     $("srv-add").disabled = !srvFilled();
   }
-});
-
-// ---------- memories
-
-const memState = { botId: null, max: 2000 };
-let memSeq = 0;
-let memTimer;
-const memDate = (iso) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
-const plural = (n, one, many) => n.toLocaleString() + " " + (n === 1 ? one : many);
-
-/** Opens the section: the bots are read again, so a new one shows, and the chosen bot (or `?bot=` from the chat page) is kept. */
-async function openMemories() {
-  say($("mem-status"), "");
-  let bots;
-  try {
-    bots = await (await api("/api/bots")).json();
-  } catch (err) {
-    return $("mem-list").replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load your bots: " + err.message }));
-  }
-  const asked = memState.botId ?? new URLSearchParams(location.search).get("bot");
-  $("mem-bot").replaceChildren(...bots.map((b) => el("option", { value: b.id, textContent: b.name })));
-  $("mem-bot").disabled = $("mem-search").disabled = bots.length === 0;
-  if (bots.length === 0) {
-    $("mem-count").textContent = "";
-    return $("mem-list").replaceChildren(empty("You have no bots yet. Create one on the chat page, and the notes it saves show up here."));
-  }
-  memState.botId = bots.some((b) => b.id === asked) ? asked : bots[0].id;
-  $("mem-bot").value = memState.botId;
-  await loadMemories();
-}
-
-async function loadMemories() {
-  const seq = ++memSeq;
-  const query = $("mem-search").value.trim();
-  try {
-    const got = await (await api("/api/bots/" + memState.botId + "/memories" + (query ? "?q=" + encodeURIComponent(query) : ""))).json();
-    if (seq === memSeq) renderMemories(got, query);
-  } catch (err) {
-    if (seq === memSeq) $("mem-list").replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load: " + err.message }));
-  }
-}
-
-function renderMemories(got, query) {
-  memState.max = got.maxEntryChars;
-  const n = got.memories.length;
-  $("mem-count").textContent = (query ? plural(n, "note matches", "notes match") + ", best match first. " : plural(n, "note", "notes") + ". ")
-    + got.usedChars.toLocaleString() + " of " + got.limitChars.toLocaleString() + " characters used.";
-  $("mem-list").replaceChildren(...(n === 0
-    ? [empty(query ? "No notes match “" + query + "”." : "This bot has not saved anything yet. Notes it saves in chats appear here.")]
-    : got.memories.map(memoryRow)));
-}
-
-function memoryRow(m) {
-  const edited = m.updatedAt !== m.createdAt;
-  const edit = el("button", { type: "button", textContent: "Edit" });
-  const del = el("button", { type: "button", className: "danger", textContent: "Delete" });
-  const li = row(el("p", { className: "mem-text", textContent: m.content }),
-    [...(m.kind === "lesson" ? [el("span", { className: "badge", textContent: "Lesson" })] : []),
-      el("span", { textContent: "Saved " + memDate(m.createdAt) + (edited ? ", edited " + memDate(m.updatedAt) : "") })], edit, del);
-  edit.addEventListener("click", () => editMemory(li, m));
-  confirmClick(del, "Click again to delete", () => deleteMemory(m));
-  return li;
-}
-
-/** The note becomes a box with Save and Cancel. The server holds the cap and the bot's total, and its message is shown if either is hit. */
-function editMemory(li, m) {
-  const box = el("textarea", { value: m.content, maxLength: memState.max, rows: 4 });
-  box.setAttribute("aria-label", "Edit this note");
-  const count = el("span", { className: "count" });
-  const status = el("p", { className: "status", role: "status" });
-  const cancel = el("button", { type: "button", textContent: "Cancel" });
-  const save = el("button", { type: "button", className: "primary", textContent: "Save" });
-  const sync = () => {
-    count.textContent = box.value.length.toLocaleString() + " / " + memState.max.toLocaleString();
-    save.disabled = box.value.trim() === "" || box.value.trim() === m.content;
-  };
-  box.addEventListener("input", sync);
-  box.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.stopPropagation(); loadMemories(); }
-    else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !save.disabled) save.click();
-  });
-  cancel.addEventListener("click", () => loadMemories());
-  save.addEventListener("click", async () => {
-    save.disabled = cancel.disabled = true;
-    try {
-      await send("PATCH", "/api/memories/" + m.id, { content: box.value });
-      say($("mem-status"), "Saved.", "ok");
-      await loadMemories();
-    } catch (err) {
-      say(status, err.message, "error");
-      cancel.disabled = false;
-      sync();
-    }
-  });
-  li.replaceChildren(el("div", { className: "mem-edit" }, box, el("div", { className: "mem-edit-foot" }, count, cancel, save), status));
-  sync();
-  box.focus();
-}
-
-async function deleteMemory(m) {
-  try {
-    await send("DELETE", "/api/memories/" + m.id);
-    say($("mem-status"), "Deleted.", "ok");
-  } catch (err) {
-    say($("mem-status"), "Could not delete: " + err.message, "error");
-  }
-  await loadMemories();
-}
-
-/** Read the notes again when the person comes back, since a bot saves them while they chat elsewhere. A note being edited, or a Delete waiting for its second click, is left alone. */
-function refreshMemories() {
-  if (memState.botId && !$("mem-list").querySelector("textarea, [data-armed]")) loadMemories();
-}
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && current === "memories") refreshMemories();
-});
-$("mem-bot").addEventListener("change", () => {
-  memState.botId = $("mem-bot").value;
-  say($("mem-status"), "");
-  $("mem-count").textContent = "";
-  $("mem-list").replaceChildren(empty("Loading…")); // the last bot's notes must not stay on screen, with Delete, while this bot's load
-  loadMemories();
-});
-$("mem-search").addEventListener("input", () => {
-  clearTimeout(memTimer);
-  memTimer = setTimeout(loadMemories, 200);
 });
 
 function openFromAddress() {

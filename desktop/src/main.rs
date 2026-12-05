@@ -2,11 +2,13 @@
 //! It does not start, bundle or proxy the server, and it stores no password: sign-in is the
 //! server's normal sign-in page, and the session cookie lives in the webview like in a browser.
 //! When a bot asks for an approval or a question, it shows a desktop notification (`watch`,
-//! `notify`); a click on it brings the window forward.
+//! `notify`); a click on it brings the window forward. A page can also ask for an https address
+//! to be opened in the default browser (`open`), which is how signing in to a service works.
 
 mod address;
 mod controls;
 mod notify;
+mod open;
 mod watch;
 
 use std::path::PathBuf;
@@ -153,7 +155,18 @@ fn main() {
                     .initialization_script(controls::page_script())
                     // Watches the page's own notification poll. It gives the page nothing to call.
                     .initialization_script(watch::OBSERVER)
+                    // The one thing a page can ask for: an https address opened in the default browser.
+                    .initialization_script(open::PAGE_SCRIPT)
                     .on_navigation(move |url| {
+                        if url.scheme() == open::SCHEME {
+                            match open::target(url) {
+                                Some(target) => open::open(&target),
+                                None => eprintln!(
+                                    "deorbital-desktop: refused a request to open an address in the browser: only https addresses with no user name are opened"
+                                ),
+                            }
+                            return false;
+                        }
                         let ok = address::same_origin(url, &allowed);
                         if !ok {
                             // Only the origin: a path or query can carry a token.

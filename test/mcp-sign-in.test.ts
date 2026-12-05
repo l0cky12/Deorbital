@@ -306,12 +306,12 @@ test("over HTTP: only the signed-in owner can start or finish, and the whole flo
 
   // The same owner's other session cannot finish it, and that does not cancel it.
   const other = await w.call("GET", `/api/mcp/sign-in/callback?code=c&state=${state}`, w.two);
-  assert.deepEqual([other.status, other.location], [303, "/settings#/settings/servers"], "the browser goes back to Settings either way");
+  assert.deepEqual([other.status, other.location], [303, "/settings?back=1#/settings/servers"], "the browser goes back to Settings either way");
   assert.match((await w.result(w.two)).message, /not one Deorbital started/);
   assert.equal(w.s.tokens.has(LOCAL_OWNER, w.o.mcpUrl), false);
 
   const done = await w.call("GET", `/api/mcp/sign-in/callback?code=the-code&state=${state}`, w.one);
-  assert.deepEqual([done.status, done.location], [303, "/settings#/settings/servers"]);
+  assert.deepEqual([done.status, done.location], [303, "/settings?back=1#/settings/servers"]);
   const said = await w.result(w.one);
   assert.deepEqual(said, { ok: true, message: `Signed in to ${w.o.mcpUrl}.`, serverUrl: w.o.mcpUrl });
   assert.equal(await w.result(w.one), null, "it is said once");
@@ -324,7 +324,7 @@ test("over HTTP: a failed sign-in says why to Settings, with the server's words 
   const w = await web();
   const state = stateOf((await w.call("POST", "/api/mcp/sign-in", w.one, { serverUrl: w.o.mcpUrl })).json.authorizationUrl);
   const failed = await w.call("GET", `/api/mcp/sign-in/callback?error=server_error&error_description=${encodeURIComponent("<script>alert(1)</script>")}&state=${state}`, w.one);
-  assert.deepEqual([failed.status, failed.location, failed.text], [303, "/settings#/settings/servers", ""], "the server's words are not in the answer or the address");
+  assert.deepEqual([failed.status, failed.location, failed.text], [303, "/settings?back=1#/settings/servers", ""], "the server's words are not in the answer or the address");
   assert.deepEqual(await w.result(w.one), { ok: false, message: "the server refused the sign-in (server_error: <script>alert(1)</script>)", serverUrl: w.o.mcpUrl });
   assert.equal(w.s.tokens.has(LOCAL_OWNER, w.o.mcpUrl), false);
 

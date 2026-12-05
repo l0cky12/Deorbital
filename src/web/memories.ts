@@ -16,7 +16,7 @@ function asRequest<T>(fn: () => T): T {
   }
 }
 
-/** The calls behind the memories section of the settings page. Each only touches the given owner's records. */
+/** The calls behind the Memories page in the bot panel. Each only touches the given owner's records. */
 export function createMemoriesApi({ memories, bots }: { memories: Memories; bots: Pick<Bots, "get"> }) {
   return {
     /** `query` searches the bot's notes, best match first. Without one, they come newest first. */

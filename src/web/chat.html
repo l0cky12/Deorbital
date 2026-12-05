@@ -27,7 +27,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 <script>
 // sidebar layout model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** The sidebar's width in px: it starts at `start`, and a drag or a key stays between `min` and `max`. */
-const SIDE_WIDTH = { min: 240, max: 480, start: 320 };
+const SIDE_WIDTH = { min: 240, max: 480, start: 280 };
 const SIDE_KEY = "deorbital.sidebarLayout";
 const clampSideWidth = (width) => (Number.isFinite(width) ? Math.min(SIDE_WIDTH.max, Math.max(SIDE_WIDTH.min, Math.round(width))) : SIDE_WIDTH.start);
 /** What the browser remembered about the sidebar. A damaged or out-of-range value is pulled back, so it never hides the list. */
@@ -47,12 +47,12 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
 </script>
 <style>
   /* 1. Structure: where things sit and how far apart. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
-  :root { --col: 44rem; --side: 320px; }
+  :root { --col: 42.5rem; --side: 280px; }
   html, body { height: 100%; }
   body { overflow: hidden; }
   [hidden] { display: none !important; }
   .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
-  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
   .sr, :is(#bot-form-earlier, #bot-form-status):empty { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   #app { display: flex; height: 100%; }
@@ -63,7 +63,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   /* The sidebar is the list of bots: two small icon buttons on top, the bots in groups, then the footer. Sized from
      the reference screenshots: rows 52px tall and 56px apart, the avatar's shape about 35px, the name and preview on 20px lines,
      13px group labels lined up with the avatars. */
-  #sidebar { --row: 52px; flex: none; width: var(--side); min-height: 0; display: flex; flex-direction: column; padding: 12px 8px 8px; }
+  #sidebar { --row: 46px; flex: none; width: var(--side); min-height: 0; display: flex; flex-direction: column; padding: 12px 8px 8px; }
   .side-top { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 0 4px; }
   #bots { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -8px; padding: 3px 8px 8px; }
   .group-label { margin: 16px 0 8px; padding: 0 8px; }
@@ -138,20 +138,23 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .head-avatar .avatar { width: 32px; height: 32px; }
   #chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  #thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #thread { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #market { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); }
+  #market-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+  #market-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
   .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px calc(16px + var(--window-controls, 0px)) 8px 24px; border-bottom: 1px solid transparent; }
   .title-block { flex: 1; min-width: 0; }
   #chat-title, #chat-meta { margin: 0; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #open-nav { display: none; }
   #log { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; display: flex; flex-direction: column; gap: 4px; padding: 24px 16px 8px; }
   #log > * { flex: none; width: 100%; max-width: var(--col); margin-inline: auto; }
-  .msg { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 32px; }
+  .msg { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 24px; }
   .msg.user { align-items: flex-end; }
   .msg .body { max-width: 65ch; white-space: pre-wrap; overflow-wrap: anywhere; }
   .msg.user .body { max-width: min(65ch, 85%); padding: 8px 12px; }
   .msg .attached { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .msg .note { margin-top: 4px; }
-  .tools { position: absolute; bottom: 0; left: 0; display: flex; align-items: center; gap: 4px; height: 28px; }
+  .tools { position: absolute; bottom: 0; left: 0; display: flex; align-items: center; gap: 4px; height: 24px; }
   .msg.user .tools { left: auto; right: 0; flex-direction: row-reverse; }
   .tools time { margin-inline: 4px; }
   .msg.editing { align-items: stretch; }
@@ -190,7 +193,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .composer-row { display: flex; align-items: flex-end; gap: 4px; }
   /* The field holds the top and bottom space and the two cue borders; the box inside has none, so the text is cut off at the cue line, not under it. */
   #field { flex: 1; min-width: 0; cursor: text; padding-block: calc((var(--btn) - 26px) / 2); }
-  #input { display: block; width: 100%; resize: none; max-height: 40vh; max-height: min(calc(40vh - var(--btn) + 26px), calc(12lh + 2px)); min-height: calc(1lh + 2px); padding: 0 8px; border: 0 solid transparent; border-block-width: 1px; overscroll-behavior: contain; scroll-padding-block: 1lh; scrollbar-width: none; }
+  #input { display: block; width: 100%; font-size: 16px; line-height: 24px; resize: none; max-height: 40vh; max-height: min(calc(40vh - var(--btn) + 26px), calc(12lh + 2px)); min-height: calc(1lh + 2px); padding: 0 8px; border: 0 solid transparent; border-block-width: 1px; overscroll-behavior: contain; scroll-padding-block: 1lh; scrollbar-width: none; }
   #input::-webkit-scrollbar { display: none; }
   #input::placeholder { white-space: nowrap; }
   .composer-row > .icon-btn { width: var(--btn); min-height: var(--btn); }
@@ -259,19 +262,19 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .sample li { display: grid; grid-template-columns: 6ch minmax(0, 1fr); gap: 12px; align-items: baseline; }
 
 
-  /* 2. Type: 13 / 16 / 18 / 24 on a 4px line grid, regular and semibold only. Machine text (model ids, times, keys) is mono. */
+  /* 2. Type: 13 / 14 / 16 / 18 / 24 on a 4px line grid, regular and semibold only. Machine text (model ids, times, keys) is mono. */
   h1, h2 { font-weight: 600; }
   small, time, kbd, code, .meta { font-size: 13px; line-height: 20px; }
   code, kbd, time, #chat-meta code { font-family: var(--mono); }
   #sidebar { font-size: 13px; line-height: 20px; }
-  .bot-text .name { font-size: 16px; line-height: 20px; }
+  .bot-text .name { font-size: 14px; line-height: 20px; }
   .group-label { font-size: 13px; line-height: 20px; font-weight: 400; }
   .badge { font-size: 13px; line-height: 16px; font-weight: 600; }
   .primary { font-weight: 600; }
   #chat-title { font-size: 16px; line-height: 24px; }
   #chat-meta, .msg .note, #approval-note, #toast, #activity-note, #activity-about, .act-head, #palette-hint, #results small { font-size: 13px; line-height: 20px; }
   .start h2, dialog h2 { font-size: 18px; line-height: 24px; }
-  .menu { font-size: 16px; }
+  .menu { font-size: 14px; }
   .welcome-main h1 { font-size: 24px; line-height: 32px; letter-spacing: -0.01em; text-wrap: balance; }
   .brand { font-weight: 600; }
   #setup-progress, .fine, .step-status, .sample h2, .quiet-link { font-size: 13px; line-height: 20px; }
@@ -590,7 +593,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   /* The bot panel: the open bot's fields, in the rows above. It sits on the right of the thread, a drag on its
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
-  #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 8px 12px 0; background: var(--bg); }
+  #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 328px), 100vw - 720px); display: flex; flex-direction: column; padding: 8px 12px 0; background: var(--bg); }
   .panel-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; margin-bottom: 4px; padding-right: var(--window-controls, 0px); } /* the panel is the right edge, where the desktop window's buttons float */
   #panel-close { margin-left: auto; }
   #panel-back { margin-left: -8px; } /* the chevron, not its button, lines up with the labels under it */
@@ -643,7 +646,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .pg + .pg-label { margin-top: 12px; }
   .pg { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
   .pg > li + li { border-top: 1px solid var(--line); }
-  .prow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; }
+  .prow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: 14px; line-height: 20px; }
   .prow:hover:not(:disabled) { background: var(--hover); }
   .prow:active:not(:disabled) { background: var(--tint); }
   a.prow { text-decoration: none; }
@@ -652,7 +655,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .pg > li:last-child > .prow { border-radius: 0 0 12px 12px; }
   .pg > li:only-child > .prow { border-radius: 12px; }
   .prow > .i { color: var(--muted); }
-  .trow { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; cursor: pointer; }
+  .trow { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 8px 12px; cursor: pointer; }
   .trow:hover { background: var(--hover); }
   .trow input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
   .prow-name { flex: none; }
@@ -694,6 +697,16 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .rt-advanced[open] summary { margin-bottom: 8px; }
   #rt-new-label { margin-top: 16px; }
   #rt-status.error { color: var(--error-text); }
+  /* The Memories page: a note shows whole, in its own line breaks. Editing swaps the note for a box. */
+  .pm-row { display: flex; flex-direction: column; gap: 4px; padding: 12px; min-width: 0; }
+  .pm-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pm-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .pm-kind { padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; line-height: 18px; }
+  .pm-row textarea { width: 100%; min-height: 6lh; padding: 5px 12px; resize: vertical; }
+  .pm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+  .pm-actions .bf-count { flex: 1 1 auto; }
+  #pm-list[hidden], #pm-empty[hidden] { display: none; }
+  #pm-status.error, .pm-row .error { color: var(--error-text); }
   #panel-status { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
   #panel-edge { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; touch-action: none; }
   #panel-edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; }
@@ -704,7 +717,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   @media (min-width: 1000px) { body.panel-collapsed #bot-panel { display: none; } }
   @media (min-width: 1000px) { body:not(.panel-collapsed) .bar { padding-right: 16px; } } /* the open panel is the right edge, not the bar */
   @media (max-width: 999.98px) {
-    #bot-panel { position: fixed; z-index: 20; inset: 0 0 0 auto; width: min(var(--panel-w, 360px), 88vw); max-width: none; visibility: hidden; transform: translateX(100%); box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
+    #bot-panel { position: fixed; z-index: 20; inset: 0 0 0 auto; width: min(var(--panel-w, 328px), 88vw); max-width: none; visibility: hidden; transform: translateX(100%); box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
     body.panel-open #bot-panel { visibility: visible; transform: none; transition: transform .2s ease, visibility 0s; } /* it shows at once, so focus can move in; closing keeps it visible while it slides out */
     #panel-edge { display: none; }
   }
@@ -892,6 +905,13 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
         </div>
       </form>
     </div>
+    <section id="market" aria-label="Marketplace" hidden>
+      <div class="bar">
+        <button id="market-back" type="button"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg> Back to chat</button>
+        <span id="market-note" class="title-block" role="status"></span>
+        <button id="market-stop" type="button" title="Stop the reply" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg> Stop</button>
+      </div>
+    </section>
   </main>
   <aside id="bot-panel" aria-labelledby="panel-title">
     <div id="panel-edge" role="separator" aria-orientation="vertical" aria-label="Resize the bot panel" aria-valuemin="280" aria-valuemax="560" tabindex="0"></div>
@@ -922,7 +942,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
             <h3 class="pg-label" id="pg-knows">Knows</h3>
             <ul class="pg" aria-labelledby="pg-knows">
               <li><button class="prow" type="button" data-open="instructions"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg><span class="prow-name">Instructions</span><span id="panel-instructions-value" class="prow-value"></span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
-              <li><a id="panel-memories" class="prow" href="/settings#/settings/memories"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span class="prow-name">Memories</span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></a></li>
+              <li><button class="prow" type="button" data-open="memories"><svg class="i" aria-hidden="true"><use href="#i-book"/></svg><span class="prow-name">Memories</span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></button></li>
               <li title="Not available yet: what Files does is still to be decided."><button id="panel-files" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="prow-name">Files</span><span class="why">Not available yet: what Files does is still to be decided.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
               <li title="Not available yet: it is not defined."><button id="panel-tables" class="prow" type="button" aria-disabled="true"><svg class="i" aria-hidden="true"><use href="#i-table"/></svg><span class="prow-name">Tables</span><span class="why">Not available yet: it is not defined.</span><span class="soon" aria-hidden="true">Soon</span></button></li>
             </ul>
@@ -949,6 +969,17 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
             <label class="sr" for="panel-instructions">Instructions</label>
             <p id="panel-instructions-help" class="bf-help">This bot reads these before every reply.</p>
             <textarea id="panel-instructions" aria-describedby="panel-instructions-help" placeholder="What this bot is for and how it should answer."></textarea>
+          </div>
+          <div class="pv" data-pv="memories" hidden>
+            <p id="pm-help" class="bf-help">Notes this bot saved in earlier chats. A new chat starts with the few that best match its first message.</p>
+            <div class="pv-field">
+              <label class="sr" for="pm-search">Search this bot's memories</label>
+              <input id="pm-search" type="search" placeholder="Search memories" autocomplete="off" spellcheck="false" aria-describedby="pm-help">
+            </div>
+            <ul id="pm-list" class="pg" aria-label="Memories" hidden></ul>
+            <p id="pm-empty" class="bf-help" role="status">Loading…</p>
+            <p id="pm-count" class="bf-help" role="status"></p>
+            <p id="pm-status" class="bf-help" role="status"></p>
           </div>
           <div class="pv" data-pv="model" hidden>
             <div class="pv-field">
@@ -1345,15 +1376,43 @@ function setNav(open) {
   if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a, button:not(:disabled)")).focus();
   else if (wasOpen) $("open-nav").focus();
 }
-// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. Settings and the Marketplace
-// open beside it instead. The desktop window allows no second window, so there the link says to wait.
+// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. The Marketplace opens in a
+// frame over the chat, so the reply keeps streaming. Settings opens beside it; the desktop window allows no second window, so there the link says to wait.
+function syncMarket() {
+  $("market-stop").hidden = !state.turn;
+  $("market-note").textContent = state.turn ? "A reply is still being written." : "";
+}
+function setMarket(open) {
+  const wasOpen = !$("market").hidden;
+  if (open === wasOpen) return;
+  $("market").hidden = !open;
+  for (const part of [$("thread").firstElementChild, $("log"), $("dock")]) part.inert = open;
+  $("market-frame")?.remove();
+  if (open) {
+    const frame = document.createElement("iframe");
+    frame.id = "market-frame";
+    frame.title = "Marketplace";
+    frame.src = "/marketplace?embed=1";
+    $("market").append(frame);
+    syncMarket();
+    $("market-back").focus();
+  } else {
+    $("marketplace").focus();
+  }
+}
+$("market-back").addEventListener("click", () => setMarket(false));
+$("market-stop").addEventListener("click", () => state.cancel?.abort());
 document.addEventListener("click", (e) => {
   const link = e.target instanceof Element ? e.target.closest('a[href^="/settings"], a[href^="/marketplace"]') : null;
   if (!link || !state.turn || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
+  if (link.id === "marketplace") {
+    setNav(false);
+    return setMarket(true);
+  }
   const opened = window.open(link.href, "_blank");
   if (opened) opened.opener = null;
-  else toast("This window cannot open " + (link.id === "marketplace" ? "the Marketplace" : "Settings") + " beside a reply. Open it when the reply ends, or press Stop.");
+  else toast("This window cannot open Settings beside a reply. Open it when the reply ends, or press Stop.");
 });
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => {
@@ -1422,7 +1481,7 @@ async function refreshWaiting() {
   /** The optional "why?" under an approval card. Deny with it empty is the plain denial; with text, the server saves the text as a lesson. */
   const denyCard = (a) => {
     const path = "/api/approvals/" + a.id;
-    const why = el("input", { type: "text", className: "deny-why", maxLength: 500, placeholder: "Why deny? Optional. Saved as a lesson.", autocomplete: "off", value: denyReasons.get(a.id) ?? "" });
+    const why = el("input", { type: "text", className: "deny-why", maxLength: 500, placeholder: "Why? Optional. Saved as a lesson.", autocomplete: "off", value: denyReasons.get(a.id) ?? "" });
     why.setAttribute("aria-label", "Why are you denying this? Optional. It is saved as a lesson for the bot.");
     const deny = () => answerWaiting("a" + a.id, path, why.value.trim() ? { decision: "denied", reason: why.value.trim() } : { decision: "denied" });
     why.addEventListener("input", () => denyReasons.set(a.id, why.value));
@@ -2716,7 +2775,7 @@ function suggestRoutine(instructions) {
 const DESCRIPTION_MAX = 2000;
 const descriptionCount = (text) => text.length.toLocaleString("en-US") + " / " + DESCRIPTION_MAX.toLocaleString("en-US");
 /** The panel's width in px: it opens at `start`, and a drag stays between `min` and `max`. */
-const PANEL_WIDTH = { min: 280, max: 560, start: 360 };
+const PANEL_WIDTH = { min: 280, max: 560, start: 328 };
 const clampPanelWidth = (width) => (Number.isFinite(width) ? Math.min(PANEL_WIDTH.max, Math.max(PANEL_WIDTH.min, Math.round(width))) : PANEL_WIDTH.start);
 /** What the browser remembered about the panel. A damaged or out-of-range value is pulled back, so it never hides the panel or breaks the page. */
 function readPanel(raw) {
@@ -3317,7 +3376,7 @@ $("panel-face").addEventListener("click", () => {
 });
 panelForm.colors.addEventListener("change", showPanelPicker);
 /** The panel shows its list of settings, or one setting opened from a row of it. Back, or Escape, returns to the row. */
-const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", routines: "Routines", review: "Review my work" };
+const PANEL_PAGES = { description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", routines: "Routines", memories: "Memories", review: "Review my work" };
 let panelOpener = null;
 let listScroll = 0; // where the list was scrolled when a row opened its page, so Back lands there
 const panelPage = () => $("panel-form").dataset.view;
@@ -3340,6 +3399,7 @@ function showPanelPage(page, focus) {
     loadRoutines();
     previewRoutine();
   }
+  if (page === "memories") loadNotes();
   if (home) showPanelSummary(); // a value the list could not measure while hidden gets its tooltip now
   if (focus) focusPanel();
 }
@@ -3576,6 +3636,147 @@ function resetRoutines() {
   syncRoutineCron(false); // the server is asked when the page opens, not for every bot that loads
 }
 // routines page: end
+// memories page: start
+const memPage = { loads: 0, max: 2000, searchTimer: 0, deleting: null, deleteTimer: 0 };
+const noteDate = (iso) => new Date(iso).toLocaleDateString([], { dateStyle: "medium" });
+const plural = (n, one, many) => n.toLocaleString("en-US") + " " + (n === 1 ? one : many);
+function noteSay(text, kind) {
+  $("pm-status").textContent = text;
+  $("pm-status").classList.toggle("error", kind === "error");
+}
+/** A newer load, from typing or another bot, wins. */
+async function loadNotes(focusId) {
+  const mine = ++memPage.loads;
+  const botId = state.botId;
+  const query = $("pm-search").value.trim();
+  try {
+    const got = await (await api("/api/bots/" + encodeURIComponent(botId) + "/memories" + (query ? "?q=" + encodeURIComponent(query) : ""))).json();
+    if (mine !== memPage.loads || botId !== state.botId) return;
+    renderNotes(got, query, focusId);
+  } catch (err) {
+    if (mine !== memPage.loads) return;
+    $("pm-list").hidden = true;
+    $("pm-empty").hidden = false;
+    $("pm-empty").textContent = "Could not load memories: " + err.message;
+    $("pm-count").textContent = "";
+  }
+}
+function renderNotes(got, query, focusId) {
+  memPage.max = got.maxEntryChars;
+  const n = got.memories.length;
+  $("pm-list").hidden = n === 0;
+  $("pm-empty").hidden = n > 0;
+  $("pm-empty").textContent = query ? "No notes match “" + query + "”." : "This bot has not saved anything yet. Notes it saves in chats appear here.";
+  $("pm-count").textContent = (query ? plural(n, "note matches", "notes match") + ", best match first. " : plural(n, "note", "notes") + ". ")
+    + got.usedChars.toLocaleString("en-US") + " of " + got.limitChars.toLocaleString("en-US") + " characters used.";
+  $("pm-list").replaceChildren(...got.memories.map(noteRow));
+  if (focusId) $("pm-list").querySelector('button[data-id="' + focusId + '"]')?.focus();
+}
+const noteLabel = (m) => m.content.slice(0, 60);
+function noteRow(m) {
+  const edited = m.updatedAt !== m.createdAt;
+  const edit = el("button", { type: "button", textContent: "Edit" });
+  edit.dataset.id = String(m.id);
+  edit.setAttribute("aria-label", "Edit note: " + noteLabel(m));
+  const remove = el("button", { type: "button", className: "danger", textContent: "Delete" });
+  remove.setAttribute("aria-label", "Delete note: " + noteLabel(m));
+  const li = el("li", {}, el("div", { className: "pm-row" },
+    el("p", { className: "pm-text", textContent: m.content }),
+    el("div", { className: "pm-meta" },
+      ...(m.kind === "lesson" ? [el("span", { className: "pm-kind", textContent: "Lesson" })] : []),
+      el("span", { textContent: "Saved " + noteDate(m.createdAt) + (edited ? ", edited " + noteDate(m.updatedAt) : "") })),
+    el("div", { className: "pm-actions" }, edit, remove)));
+  edit.addEventListener("click", () => editNote(li, m));
+  remove.addEventListener("click", () => deleteNote(m, remove));
+  return li;
+}
+/** The note becomes a box with Save and Cancel. The server holds the cap and the bot's total, and its message is shown if either is hit. */
+function editNote(li, m) {
+  const box = el("textarea", { value: m.content, maxLength: memPage.max, rows: 4 });
+  box.setAttribute("aria-label", "Edit this note");
+  const count = el("span", { className: "bf-help bf-count" });
+  const status = el("p", { className: "bf-help", role: "status" });
+  const cancel = el("button", { type: "button", textContent: "Cancel" });
+  const save = el("button", { type: "button", className: "primary", textContent: "Save" });
+  const sync = () => {
+    count.textContent = box.value.length.toLocaleString("en-US") + " / " + memPage.max.toLocaleString("en-US");
+    save.disabled = box.value.trim() === "" || box.value.trim() === m.content;
+  };
+  box.addEventListener("input", sync);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); loadNotes(m.id); }
+    else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !save.disabled) save.click();
+  });
+  cancel.addEventListener("click", () => loadNotes(m.id));
+  save.addEventListener("click", async () => {
+    save.disabled = cancel.disabled = true;
+    try {
+      await patchJson("/api/memories/" + m.id, { content: box.value });
+      noteSay("Saved.");
+      await loadNotes(m.id);
+    } catch (err) {
+      status.textContent = err.message;
+      status.classList.add("error");
+      cancel.disabled = false;
+      sync();
+    }
+  });
+  li.replaceChildren(el("div", { className: "pm-row" }, box, el("div", { className: "pm-actions" }, count, cancel, save), status));
+  noteSay("");
+  sync();
+  box.focus();
+}
+/** Deleting takes two presses within a few seconds, so a stray tap removes nothing. */
+async function deleteNote(m, button) {
+  if (memPage.deleting !== m.id) {
+    memPage.deleting = m.id;
+    button.textContent = "Delete for good?";
+    button.setAttribute("aria-label", "Delete for good? Note: " + noteLabel(m));
+    clearTimeout(memPage.deleteTimer);
+    memPage.deleteTimer = setTimeout(() => {
+      memPage.deleting = null;
+      if (!button.isConnected) return;
+      button.textContent = "Delete";
+      button.setAttribute("aria-label", "Delete note: " + noteLabel(m));
+    }, 4000);
+    return;
+  }
+  clearTimeout(memPage.deleteTimer);
+  memPage.deleting = null;
+  button.disabled = true;
+  try {
+    await sendJson("DELETE", "/api/memories/" + m.id);
+    noteSay("Deleted.");
+  } catch (err) {
+    noteSay("Could not delete: " + err.message, "error");
+  }
+  await loadNotes();
+  if (!$("pm-list").contains(document.activeElement)) ($("pm-list").querySelector("button") ?? $("pm-search")).focus();
+}
+$("pm-search").addEventListener("input", () => {
+  clearTimeout(memPage.searchTimer);
+  memPage.searchTimer = setTimeout(loadNotes, 200);
+});
+$("pm-search").addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); }); // Enter here searches; it must not save the bot
+/** A bot saves notes while the person chats elsewhere, so they are read again on return. A note being edited, or a Delete waiting for its second press, is left alone. */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && panelPage() === "memories" && memPage.deleting === null && !$("pm-list").querySelector("textarea")) loadNotes();
+});
+/** Another bot's notes, search and status must not stay on screen. */
+function resetNotes() {
+  memPage.loads++;
+  memPage.deleting = null;
+  clearTimeout(memPage.searchTimer);
+  clearTimeout(memPage.deleteTimer);
+  $("pm-search").value = "";
+  $("pm-list").replaceChildren();
+  $("pm-list").hidden = true;
+  $("pm-empty").hidden = false;
+  $("pm-empty").textContent = "Loading…";
+  $("pm-count").textContent = "";
+  noteSay("");
+}
+// memories page: end
 /** The width the scrollbar gutter takes on each side: 0 where scrollbars overlay the page. Read once the panel is laid out. */
 function measureGutter() {
   const box = $("panel-scroll");
@@ -3777,6 +3978,7 @@ async function loadPanel() {
   panelForm.toolList.replaceChildren(); // before the reset, so no switch of the last bot stays
   $("panel-form").reset(); // the last bot's values do not stay up while this one loads
   resetRoutines();
+  resetNotes();
   panelForm.name.value = botOf(state.botId)?.name ?? ""; // the list already knows the name, so the head does not blink empty
   listScroll = 0;
   for (const row of $("panel-form").querySelectorAll(".prow.asked")) row.classList.remove("asked");
@@ -3801,7 +4003,6 @@ async function loadPanel() {
     if (mine !== panelLoads) return;
     fillForm(panelForm, providers, stored);
     fillBackup(backupForm, providers, stored);
-    $("panel-memories").href = "/settings?bot=" + encodeURIComponent(state.botId) + "#/settings/memories"; // opens this bot's notes
     showToolSwitches(panelForm, stored.toolScope);
     panelBot = stored;
     showPanelPicker();
@@ -4332,6 +4533,7 @@ async function run(path, body, prepare) {
     flushText();
     state.cancel = null;
     state.turn = false;
+    syncMarket();
     renderBots();
     if (document.activeElement === $("stop") && !$("stop").disabled) holdFocus(true); // tabbed to Stop: it is about to go, so the form takes the focus
     $("send").hidden = false;

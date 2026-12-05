@@ -96,7 +96,7 @@ const isRoutineWrite = (method: string | undefined, path: string): boolean => me
 const SIGN_IN_REDIRECT =
   '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/login"><title>Sign in · Deorbital</title><p><a href="/login">Sign in to Deorbital</a></p>';
 
-const CSP = [
+const CSP_RULES = [
   "default-src 'none'",
   "script-src 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
@@ -104,8 +104,12 @@ const CSP = [
   "img-src 'self'",
   "form-action 'none'",
   "base-uri 'none'",
-  "frame-ancestors 'none'",
-].join("; ");
+];
+const CSP = [...CSP_RULES, "frame-ancestors 'none'"].join("; ");
+/** The chat page frames the Marketplace while a reply streams. It may frame this app's own pages, and only this app may frame the Marketplace. */
+const CSP_CHAT = [...CSP_RULES, "frame-src 'self'", "frame-ancestors 'none'"].join("; ");
+const CSP_MARKETPLACE = [...CSP_RULES, "frame-ancestors 'self'"].join("; ");
+const cspFor = (path: string): string => (path === "/" ? CSP_CHAT : path === "/marketplace" ? CSP_MARKETPLACE : CSP);
 
 /** The paths `POST .../attachments` answered with. The chat checks that each one is waiting for this conversation. */
 function parseAttachments(value: unknown): string[] {
@@ -253,7 +257,7 @@ export function createWebServer(deps: WebDeps): Server {
     const asset = req.method === "GET" ? deps.assets[path] : undefined;
     if (asset) {
       res
-        .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff" })
+        .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": cspFor(path), "X-Content-Type-Options": "nosniff" })
         .end(asset.body);
     } else if (at("GET", "/api/auth/status")) {
       json(res, 200, auth.status(req));
@@ -338,12 +342,16 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, { removed: m[1] });
     } else if (at("POST", "/api/mcp/sign-in")) {
       json(res, 200, await mcpSignInApi().start(owner, auth.sessionKey(req)!, req.headers.host, await readJson(req)));
+    } else if (at("POST", "/api/mcp/sign-in/complete")) {
+      json(res, 200, await mcpSignInApi().complete(owner, auth.sessionKey(req)!, await readJson(req)));
+    } else if (at("POST", "/api/mcp/sign-in/cancel")) {
+      json(res, 200, mcpSignInApi().cancel(owner, auth.sessionKey(req)!));
     } else if (at("GET", "/api/mcp/sign-in/callback")) {
       const session = auth.sessionKey(req)!;
       await mcpSignInApi().callback(owner, session, url.searchParams);
       res.writeHead(303, { Location: mcpSignInApi().returnPath(session), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }).end();
     } else if (at("GET", "/api/mcp/sign-in/result")) {
-      json(res, 200, { result: mcpSignInApi().result(auth.sessionKey(req)!) });
+      json(res, 200, { result: mcpSignInApi().result(auth.sessionKey(req)!, url.searchParams.get("peek") === "1") });
     } else if ((m = at("DELETE", `/api/providers/${ID}`))) {
       settings.removeProvider(owner, m[1] as ProviderId);
       json(res, 200, { removed: m[1] });
