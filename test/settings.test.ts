@@ -959,14 +959,14 @@ function landing(hash: string): Picked {
   return { ...pickRoute(hash, { has: (s) => slugs.includes(s), holder }) };
 }
 
-test("Settings has no About me page, row, form or search words, and nothing links to it", () => {
+test("Settings has no About me form or search words, and nothing links to it (#/settings/about is now the app's About page)", () => {
   const assets = loadAssets();
   const html = String(assets["/settings"]!.body);
-  assert.doesNotMatch(html, /data-slug="about"|settings\/about|About me|about-(form|text|save|status|title)|\/api\/about-me|aboutMe/);
+  assert.doesNotMatch(html, /About me|about-(form|text|save|status)|\/api\/about-me|aboutMe/);
   assert.doesNotMatch(html, /data-words="[^"]*\bprofile\b/, "no section is found by the old About me search words");
   for (const [path, { body }] of Object.entries(assets)) {
     if (typeof body !== "string") continue; // the icons are PNGs
-    assert.doesNotMatch(body, /settings\/about|About me|\/api\/about-me/, `${path} has no About me link or call`);
+    assert.doesNotMatch(body, /About me|\/api\/about-me/, `${path} has no About me link or call`);
   }
 });
 
@@ -990,11 +990,11 @@ test("old Devices links open Providers and put the address right", () => {
 test("plain Settings, removed pages and unknown addresses open Providers, which leads the Models group", () => {
   const { html, slugs } = settingsRoute();
   const rows = [...html.matchAll(/<a class="nav-row"[^>]*data-slug="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["appearance", "providers", "fallback", "servers", "memories"]);
+  assert.deepEqual(rows, ["appearance", "providers", "fallback", "servers", "memories", "about"]);
   assert.deepEqual([...rows].sort(), [...slugs].sort(), "every row opens a section and every section has a row");
   assert.match(html, /const DEFAULT_SECTION = "providers";/);
   assert.deepEqual(landing(""), { slug: "providers", id: null, provider: null, unknown: false }, "plain /settings");
-  for (const old of ["about", "devices", "schedules", "watches", "triggers", "data", "permissions", "bots", "nonsense", "account"]) {
+  for (const old of ["devices", "schedules", "watches", "triggers", "data", "permissions", "bots", "nonsense", "account"]) {
     assert.ok(!slugs.includes(old), `no section answers #/settings/${old}`);
     assert.deepEqual(landing(`#/settings/${old}`), { slug: "providers", id: null, provider: null, unknown: true }, `#/settings/${old}`);
   }
@@ -1005,7 +1005,7 @@ test("plain Settings, removed pages and unknown addresses open Providers, which 
 });
 
 test("Settings links to pages that still ship open those pages", () => {
-  for (const slug of ["appearance", "providers", "fallback", "servers", "memories"]) {
+  for (const slug of ["appearance", "providers", "fallback", "servers", "memories", "about"]) {
     assert.deepEqual(landing(`#/settings/${slug}`), { slug, id: null, provider: null }, `#/settings/${slug}`);
   }
   const id = "0123abcd-0000-4000-8000-00000000abcd";

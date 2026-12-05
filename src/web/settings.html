@@ -43,24 +43,6 @@
   .side-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; }
   #side > .status { margin: 0; }
   #side > .status:empty { display: none; }
-  .update-box { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
-  .update-box .status:empty { display: none; }
-  .update-box .status { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
-  .update-version { margin: 0; padding: 0 8px; overflow-wrap: anywhere; font-size: 13px; line-height: 20px; color: var(--muted); }
-  .update-check { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 8px; text-align: left; }
-  .update-notes { padding: 0 8px; font-size: 13px; line-height: 20px; }
-  .update-notes summary { min-height: 28px; cursor: pointer; }
-  .update-notes pre, .update-log { max-height: 10rem; margin: 4px 0 0; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .update-log { margin: 0; }
-  .update-steps { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 8px; list-style: none; font-size: 13px; line-height: 20px; }
-  .update-steps li { display: flex; gap: 8px; color: var(--muted); }
-  .update-steps .step-mark { flex: none; width: 16px; text-align: center; }
-  .update-steps li[data-state="running"], .update-steps li[data-state="done"] { color: var(--text); }
-  .update-steps li[data-state="running"] { font-weight: 600; }
-  .update-steps li[data-state="failed"] { color: var(--error-text); font-weight: 600; }
-  .update { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 20px; text-decoration: none; }
-  .update .i { color: var(--accent); }
-  .update-box:not([hidden]) ~ .side-foot { margin-top: 8px; }
   .brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 4px; }
   .brand .i { width: 24px; height: 24px; }
 
@@ -228,8 +210,67 @@
   .theme-pick:has(input:checked) .tick { visibility: visible; }
   .theme-pick:has(input:focus-visible) .preview { outline: 2px solid var(--accent); outline-offset: 6px; }
   @container (max-width: 419.98px) { .themes { gap: 12px; padding: 12px; } .mini-main { padding: 8px 6px 6px; } .mini-side { padding: 6px 4px; } .mini-line.late { display: none; } }
-  @media (prefers-reduced-motion: reduce) { .preview { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .preview, .update-notes summary .i { transition: none; } }
 
+  /* About: who this is, where the code lives, and the command that removes it. The version box moved here from the nav. */
+  .about-id { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 16px; }
+  .about-id > .mark { color: var(--text); }
+  .about-id > .mark .i { width: 24px; height: 24px; }
+  .about-name { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; }
+  .about-name > strong { font-size: 18px; line-height: 24px; }
+  .about-name .row-meta { margin: 0; font-variant-numeric: tabular-nums; }
+  .about-pair { grid-template-columns: minmax(0, 1fr) auto; }
+  .about-name .row-meta > span:empty { display: none; }
+  .about-id > button, .rm-foot > button { display: inline-flex; align-items: center; gap: 8px; }
+  #update-checked.error { color: var(--error-text); }
+  .update-new { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; background: var(--accent-soft); }
+  .update-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-weight: 600; }
+  .update-line > .i { color: var(--accent); }
+  .update-line a { display: inline-flex; align-items: center; gap: 4px; font-weight: 400; font-size: 13px; line-height: 20px; color: var(--text); text-underline-offset: 3px; }
+  .update-notes { align-self: stretch; font-size: 13px; line-height: 20px; }
+  .update-notes summary { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; cursor: pointer; }
+  .update-notes summary .i { transition: rotate .15s ease; }
+  .update-notes[open] summary .i { rotate: 90deg; }
+  #update-box { overflow: hidden; }
+  .rm-steps code, #rm-data-help code { white-space: normal; }
+  .path-part { white-space: nowrap; } /* a path breaks only after a slash, so no name inside it is split */
+  .update-notes pre, .update-log, .rm-command { margin: 8px 0 0; padding: 8px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .update-notes pre, .update-log { max-height: 10rem; }
+  .update-run { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+  .update-log { margin: 0; }
+  .update-steps { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 20px; }
+  .update-steps li { display: flex; gap: 8px; color: var(--muted); }
+  .update-steps .step-mark { flex: none; width: 16px; text-align: center; }
+  .update-steps li[data-state="running"], .update-steps li[data-state="done"] { color: var(--text); }
+  .update-steps li[data-state="running"] { font-weight: 600; }
+  .update-steps li[data-state="failed"] { color: var(--error-text); font-weight: 600; }
+  #update-box > .status { margin: 0; padding: 12px 16px; border-radius: 0; overflow-wrap: anywhere; white-space: pre-line; }
+  #update-box > .status:empty { display: none; }
+  .link-row { display: flex; align-items: flex-start; gap: 16px; min-height: 56px; padding: 12px 16px; color: var(--text); text-decoration: none; }
+  .link-row:hover { background: var(--hover); }
+  .link-row:active { background: var(--tint); }
+  .link-row:first-child { border-radius: 12px 12px 0 0; }
+  .link-row:focus-visible { outline-offset: -2px; }
+  .link-row .set-name { flex: 1 1 auto; }
+  .link-row > .i { margin-top: 4px; } /* on the title's line when the help wraps */
+  .seg { display: inline-flex; justify-self: end; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .seg > label { display: grid; place-items: center; min-height: 28px; padding: 0 12px; border-radius: 4px; font-size: 13px; line-height: 20px; cursor: pointer; white-space: nowrap; }
+  .seg > label:hover { background: var(--hover); }
+  .seg > label:has(input:checked) { background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+  .seg > label:has(input[value="wipe"]:checked) { color: var(--error-text); }
+  .seg > label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .rm-body { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+  .rm-body > p { margin: 0; }
+  .rm-steps { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 24px; overflow-wrap: anywhere; }
+  .rm-steps::marker, .rm-steps li::marker { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .rm-command { margin: 0; overflow-x: auto; overflow-wrap: normal; white-space: normal; }
+  .rm-command > span { display: block; white-space: pre; } /* never wrapped, so what is selected is what Copy writes; a long line scrolls inside the box */
+  .rm-warn { display: flex; gap: 8px; padding: 8px 12px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); font-size: 13px; line-height: 20px; }
+  .rm-warn > .i { margin-top: 2px; }
+  .nav-badge { margin-left: auto; padding: 0 8px; border-radius: 4px; background: var(--accent-soft); color: var(--text); font-size: 13px; line-height: 20px; font-weight: 400; }
+  #update-checked:not(:empty)::before { content: "·" / ""; margin-right: 8px; }
+  @container (max-width: 519.98px) { .path-part { white-space: normal; overflow-wrap: anywhere; } #update-checked:not(:empty)::before { content: none; } .about-name .row-meta { flex-direction: column; align-items: flex-start; gap: 0; } .set.status-row.about-pair { grid-template-columns: minmax(0, 1fr) auto; } .seg { justify-self: start; } .about-id > button { flex: 1 1 100%; justify-content: center; } }
+  .rm-command ::selection { background: var(--accent-soft); color: var(--text); }
   .leave { position: sticky; top: max(16px, var(--window-controls-h, 0px)); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; padding: 12px 16px; }
   .leave p { flex: 1 1 16rem; margin: 0; }
   .leave-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -298,7 +339,9 @@
     .leave { top: 64px; }
     .sec h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .sec .intro { margin-top: 0; }
-    .nav-row, .back, .update, .update-check { min-height: 44px; }
+    .nav-row, .back, .link-row { min-height: 44px; }
+    .seg > label, .update-notes summary { min-height: 44px; }
+    .update-line a { padding-block: 12px; } /* a 44px target without a tall row of its own */
     .icon-btn { width: 44px; min-height: 44px; }
     button, input:not([type="checkbox"]), .select > select { min-height: 44px; }
     #provider-search, #model-search { height: 44px; }
@@ -324,6 +367,11 @@
   <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/></symbol>
 </svg>
 <div id="app">
@@ -346,18 +394,11 @@
       <li><a class="nav-row" href="#/settings/servers" data-slug="servers"><svg class="i" aria-hidden="true"><use href="#i-server"/></svg>MCP servers</a></li>
       <li><a class="nav-row" href="#/settings/memories" data-slug="memories"><svg class="i" aria-hidden="true"><use href="#i-note"/></svg>Memories</a></li>
     </ul></div>
+    <div class="group"><p class="group-label" id="g-app">App</p><ul class="nav-list" aria-labelledby="g-app">
+      <li><a class="nav-row" href="#/settings/about" data-slug="about" data-label="About"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg>About<span id="about-badge" class="nav-badge" aria-hidden="true" hidden>Update</span></a></li>
+    </ul></div>
   </div>
   <p id="nav-none" role="status" hidden></p>
-  <div id="update-box" class="update-box" hidden>
-    <p id="update-version" class="update-version"></p>
-    <button id="update-check" class="quiet update-check" type="button"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg>Check for updates</button>
-    <a id="update" class="update" href="#" target="_blank" rel="noopener noreferrer" hidden><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><span id="update-text">New version available</span></a>
-    <details id="update-notes-box" class="update-notes" hidden><summary>What is new</summary><pre id="update-notes"></pre></details>
-    <button id="update-apply" type="button" hidden>Update</button>
-    <ol id="update-steps" class="update-steps" aria-label="Update progress" hidden></ol>
-    <p id="update-status" class="status" role="status"></p>
-    <pre id="update-log" class="update-log" tabindex="0" aria-label="The last lines of output from the update" hidden></pre>
-  </div>
   <p id="sign-out-status" class="status" role="status"></p>
   <div class="side-foot">
     <span class="brand"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg>Deorbital</span>
@@ -566,6 +607,64 @@
     <p id="mem-status" class="status" role="status"></p>
   </section>
 
+  <section class="sec" data-slug="about" data-words="about version versions update updates upgrade check release releases new github source code project repository license uninstall remove delete" aria-labelledby="about-title" hidden>
+    <h1 id="about-title" tabindex="-1">About</h1>
+    <p class="intro">The version you run, where the code lives, and how to take Deorbital off this machine.</p>
+    <div id="update-box" class="card">
+      <div class="about-id">
+        <span class="mark lg" aria-hidden="true"><svg class="i"><use href="#i-mark"/></svg></span>
+        <div class="about-name">
+          <strong>Deorbital</strong>
+          <p class="row-meta"><span id="update-version">Loading…</span><span id="update-checked"></span></p>
+        </div>
+        <button id="update-check" type="button" hidden><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg>Check for updates</button>
+      </div>
+      <div id="update-new" class="update-new" hidden>
+        <p class="update-line"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><span id="update-text">New version available</span><a id="update" href="#" target="_blank" rel="noopener noreferrer">Release page<svg class="i" aria-hidden="true"><use href="#i-out"/></svg></a></p>
+        <details id="update-notes-box" class="update-notes"><summary><svg class="i" aria-hidden="true"><use href="#i-right"/></svg>What is new</summary><pre id="update-notes" role="region" tabindex="0" aria-label="The release notes"></pre></details>
+        <button id="update-apply" class="primary" type="button">Update</button>
+      </div>
+      <div id="update-run" class="update-run" hidden>
+        <ol id="update-steps" class="update-steps" aria-label="Update progress"></ol>
+        <pre id="update-log" class="update-log" role="region" tabindex="0" aria-label="The last lines of output from the update" hidden></pre>
+      </div>
+      <p id="update-status" class="status" role="status"></p>
+    </div>
+
+    <h2 class="card-label" id="project-label">Project</h2>
+    <div class="card">
+      <a id="about-repo" class="link-row" href="https://github.com/l0cky12/Deorbital" target="_blank" rel="noopener noreferrer">
+        <svg class="i" aria-hidden="true"><use href="#i-code"/></svg>
+        <span class="set-name"><span>Source code on GitHub</span><span class="help"><span id="about-repo-host">github.com/l0cky12/Deorbital</span>. Releases and issues are there too.</span></span>
+        <svg class="i" aria-hidden="true"><use href="#i-out"/></svg>
+      </a>
+      <div class="set status-row about-pair"><span class="set-name">License</span><span>Apache 2.0</span></div>
+    </div>
+    <p class="card-note">In the desktop app, which opens no outside links, copy the address <code id="about-repo-url">https://github.com/l0cky12/Deorbital</code> into your browser.</p>
+
+    <h2 class="card-label" id="rm-label">Uninstall</h2>
+    <div class="card" role="group" aria-labelledby="rm-label">
+      <div class="set status-row">
+        <div class="set-name"><span id="rm-data-label">Your data</span><span class="help" id="rm-data-help">Everything Deorbital keeps: bots, chats, memories, provider keys, bot workspaces and backups<span id="rm-data-where"></span>.</span></div>
+        <div class="seg" role="radiogroup" aria-labelledby="rm-data-label" aria-describedby="rm-data-help">
+          <label><input class="sr" type="radio" name="rm-data" value="keep" checked>Keep it</label>
+          <label><input class="sr" type="radio" name="rm-data" value="wipe">Delete it</label>
+        </div>
+      </div>
+      <div class="rm-body">
+        <ol id="rm-steps" class="rm-steps help" aria-label="Uninstall steps"><li>Loading…</li></ol>
+        <p id="rm-refused" class="help" role="status" hidden></p>
+        <p id="rm-warn" class="rm-warn" hidden><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg><span id="rm-warn-text">Your data cannot be brought back after this.</span></p>
+        <pre id="rm-command" class="rm-command" role="region" tabindex="0" aria-label="The uninstall command" hidden></pre>
+      </div>
+      <div class="card-foot rm-foot">
+        <p id="rm-status" class="status" role="status"></p>
+        <button id="rm-copy" type="button" hidden><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy command</span></button>
+      </div>
+    </div>
+    <p id="rm-note" class="card-note">Copy the command while Deorbital still runs, because Copy checks it with the server. Nothing is removed until you paste it into a bash or zsh terminal on the machine that runs Deorbital<span id="rm-user"></span> and press Enter. Once it runs, this page stops answering.</p>
+  </section>
+
 </main>
 </div>
 <dialog id="add-provider" aria-labelledby="add-provider-title">
@@ -664,7 +763,7 @@ function confirmClick(button, armedText, action) {
 /** One entry per section, read from the page: its slug, its element, its nav row, and the words the nav search matches. */
 const SECTIONS = [...document.querySelectorAll("section[data-slug]")].map((section) => {
   const link = document.querySelector('.nav-row[data-slug="' + section.dataset.slug + '"]');
-  return { slug: section.dataset.slug, section, link, label: link.textContent.trim(), words: "" };
+  return { slug: section.dataset.slug, section, link, label: link.dataset.label || link.textContent.trim(), words: "" };
 });
 const bySlug = new Map(SECTIONS.map((s) => [s.slug, s]));
 let current = null;
@@ -727,6 +826,7 @@ function show(slug, providerId = null) {
   if (currentProvider) openProviderPage();
   if (slug === "servers" && was !== null && was !== "servers") refreshServers();
   if (slug === "memories" && was !== "memories") openMemories();
+  if (slug === "about" && was !== null && was !== "about") loadAbout().catch(aboutFailed);
 }
 
 /**
@@ -1846,12 +1946,19 @@ const stamp = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "nu
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let updateInfo = null;
 let watching = false;
+let scrolledToRun = false; // the steps come into view once, not on every poll
 
 /** Shows what the server knows: the running version, when it was last checked, and the new release with its notes and the Update button when there is one. */
 function renderUpdate(info) {
   updateInfo = info;
-  $("update-version").textContent = "Version " + info.current + ". " + (info.checkFailed ? "The last check failed, at " : "Checked ") + stamp(info.checkedAt) + ".";
-  $("update").hidden = $("update-notes-box").hidden = $("update-apply").hidden = !info.available;
+  $("update-version").textContent = "Version " + info.current;
+  $("update-checked").textContent = (info.checkFailed ? "The last check failed, at " : "Checked ") + stamp(info.checkedAt);
+  $("update-checked").className = info.checkFailed ? "error" : "";
+  $("update-new").hidden = !info.available;
+  $("about-badge").hidden = !info.available;
+  const aboutRow = bySlug.get("about").link;
+  if (info.available) aboutRow.setAttribute("aria-label", "About, update available");
+  else aboutRow.removeAttribute("aria-label");
   if (info.available) {
     $("update-text").textContent = "New version available: " + info.latest;
     $("update").href = info.url;
@@ -1861,7 +1968,7 @@ function renderUpdate(info) {
     button.dataset.label = "Update to " + info.latest;
     if (!button.dataset.armed) button.textContent = button.dataset.label;
   }
-  $("update-box").hidden = false;
+  $("update-check").hidden = false;
 }
 
 const MARKS = { pending: "·", running: "›", done: "✓", skipped: "–", failed: "✕" };
@@ -1873,8 +1980,8 @@ function renderRun(run) {
   const doneLast = !!run && run.outcome === "succeeded" && updateInfo && updateInfo.current === run.toVersion && Date.now() - run.finishedAt < 24 * 3600 * 1000;
   const shown = busy || failedLast || doneLast;
   $("update-check").disabled = $("update-apply").disabled = busy;
-  if (busy) $("update").hidden = $("update-notes-box").hidden = $("update-apply").hidden = true; // the steps need the room
-  $("update-steps").hidden = !shown;
+  if (busy) $("update-new").hidden = true; // the steps need the room
+  $("update-run").hidden = !shown;
   $("update-log").hidden = !failedLast || run.log.length === 0;
   if (!shown) return say($("update-status"), "");
   $("update-steps").replaceChildren(...run.steps.map((step) => {
@@ -1885,7 +1992,8 @@ function renderRun(run) {
   $("update-log").textContent = run.log.join("\n");
   const notices = run.notices.length ? "\n" + run.notices.join("\n") : "";
   if (busy) {
-    $("update-steps").scrollIntoView({ block: "nearest" });
+    if (!scrolledToRun) $("update-run").scrollIntoView({ block: "nearest" });
+    scrolledToRun = true;
     return say($("update-status"), run.outcome === "restarting" ? "Restarting. This page reloads when " + run.toVersion + " answers." : "Updating to " + run.toVersion + "…");
   }
   if (doneLast) return say($("update-status"), "Updated to " + run.toVersion + "." + notices, "ok");
@@ -1962,8 +2070,106 @@ confirmClick($("update-apply"), "Click again to install and restart", async () =
   watchUpdate();
 });
 
+// ---------- about: the uninstall command
+
+let aboutInfo = null;
+let copiedTimer;
+const wipeChosen = () => document.querySelector('input[name="rm-data"]:checked').value === "wipe";
+
+/** Shows the plan for the chosen data option: the steps in words and the command, or why it cannot be done safely. */
+function renderUninstall() {
+  const plan = wipeChosen() ? aboutInfo.wipe : aboutInfo.keep;
+  const ok = plan.command !== null;
+  $("rm-warn").hidden = !ok || !wipeChosen();
+  if ($("rm-warn").hidden) $("rm-copy").removeAttribute("aria-describedby");
+  else $("rm-copy").setAttribute("aria-describedby", "rm-warn-text"); // heard on the way to Copy, not only seen
+  $("rm-warn-text").textContent = "Your data cannot be brought back after this. " + (aboutInfo.keep.command
+    ? "If you might want it later, choose Keep it instead."
+    : "If you might want it later, copy " + aboutInfo.dataDir + " somewhere safe first.");
+  $("rm-command").hidden = $("rm-copy").hidden = !ok;
+  $("rm-steps").replaceChildren(...(ok ? plan.steps : []).map((step) => el("li", { textContent: step.say }, ...(step.path ? [" ", pathCode(step.path)] : []))));
+  $("rm-steps").hidden = $("rm-note").hidden = !ok;
+  $("rm-refused").hidden = ok;
+  $("rm-refused").textContent = ok ? "" : plan.refused;
+  $("rm-command").replaceChildren(...(ok ? plan.command.split("\n") : []).map((line) => el("span", { textContent: line })));
+  $("rm-user").replaceChildren(...(plan.sudo ? [", as a user who may use sudo (the files belong to ", el("code", { textContent: aboutInfo.user }), "),"] : [", signed in as ", el("code", { textContent: aboutInfo.user }), ","]));
+  const warning = clipStale || planStale;
+  say($("rm-status"), warning || "", warning ? "error" : "");
+  clearTimeout(copiedTimer);
+  $("rm-copy").querySelector("span").textContent = "Copy command";
+}
+
+/** A path as code that may wrap only after a slash. Its text is the path as it is. */
+const pathCode = (path) => el("code", {}, ...path.split("/").flatMap((part, i) => [...(i ? ["/", ...(i > 1 ? [el("wbr")] : [])] : []), el("span", { className: "path-part", textContent: part })])); // never right after the leading slash
+
+let planStale = null; // the plan shown may be old: cleared by a refresh that works
+let clipStale = null; // the clipboard holds a command that may not fit: cleared only by a copy that was checked
+async function loadAbout() {
+  aboutInfo = await (await api("/api/about")).json();
+  planStale = null;
+  if (!updateInfo) $("update-version").textContent = "Version " + aboutInfo.version;
+  $("rm-data-where").replaceChildren(", in ", pathCode(aboutInfo.dataDir));
+  $("about-repo").href = aboutInfo.repository;
+  $("about-repo-host").textContent = aboutInfo.repository.replace(/^https:\/\//, "");
+  $("about-repo-url").textContent = aboutInfo.repository;
+  renderUninstall();
+}
+function aboutFailed(err) {
+  if (aboutInfo) { // keeps the plan already shown, and says so until a refresh works
+    planStale = "Could not refresh the plan: " + err.message + ". It may be out of date; Copy checks it with the server again.";
+    return say($("rm-status"), clipStale || planStale, "error"); // what the clipboard holds matters more than the plan shown
+  }
+  if (!updateInfo) $("update-version").textContent = "Could not load the version";
+  $("rm-steps").hidden = $("rm-note").hidden = true;
+  $("rm-refused").hidden = false;
+  $("rm-refused").textContent = "Could not load the uninstall command: " + err.message + ". Reload the page to try again.";
+}
+
+for (const radio of document.querySelectorAll('input[name="rm-data"]')) radio.addEventListener("change", () => { if (aboutInfo) renderUninstall(); });
+
+$("rm-copy").addEventListener("click", async () => {
+  $("rm-copy").disabled = true; // one copy at a time, so a second click cannot overwrite the first while it checks
+  try {
+    await copyPlan();
+  } finally {
+    $("rm-copy").disabled = false;
+  }
+});
+
+async function copyPlan() {
+  const wipe = wipeChosen();
+  const command = (wipe ? aboutInfo.wipe : aboutInfo.keep).command;
+  try {
+    await navigator.clipboard.writeText(command); // first, inside the click: Safari allows the write only there
+  } catch {
+    // No clipboard over plain http on another address: select the command instead, as of now (selecting needs no click in progress).
+    // A warning about what the clipboard already holds stays in front of any of these: nothing new was copied.
+    const keep = (text) => say($("rm-status"), clipStale ? clipStale + " " + text : text, clipStale ? "error" : "");
+    if (!(await loadAbout().then(() => true, () => false))) return say($("rm-status"), (clipStale ? clipStale + " " : "") + "The page could not check the command is still current. Reload the page, then try again.", "error");
+    if (wipe !== wipeChosen()) return keep("The choice changed while copying. Press Copy command again.");
+    if (!(wipe ? aboutInfo.wipe : aboutInfo.keep).command) return say($("rm-status"), (clipStale ? clipStale + " " : "") + "Deorbital changed since this page loaded, and this plan no longer applies.", "error");
+    getSelection().selectAllChildren($("rm-command"));
+    return say($("rm-status"), /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? "The command is selected. Copy it from the menu." : "The command is selected. Press " + (/Mac/.test(navigator.platform) ? "Cmd+C" : "Ctrl+C") + " to copy it.");
+  }
+  // Then the plan as of now: Deorbital may have restarted with another process id since the page loaded.
+  if (!(await loadAbout().then(() => true, () => false))) {
+    clipStale = "Copied, but the page could not check the command is still current. Reload the page, then copy it again before you run it.";
+    return say($("rm-status"), clipStale, "error"); // stays through switches and refreshes until a copy is checked
+  }
+  const now = (wipe ? aboutInfo.wipe : aboutInfo.keep).command;
+  // A clipboard that holds a command that no longer fits stays flagged through Keep/Delete switches, until a fresh copy is checked.
+  if (now === null) return say($("rm-status"), clipStale = "Deorbital changed since this page loaded, and this plan no longer applies. Do not run the command you copied.", "error");
+  if (now !== command) return say($("rm-status"), clipStale = "Deorbital changed since this page loaded, so the copied command is out of date. Press Copy command again.", "error");
+  clipStale = null; // this copy was checked
+  if (wipe === wipeChosen()) $("rm-copy").querySelector("span").textContent = "Copied";
+  say($("rm-status"), wipe ? "Copied the Delete it command. It deletes your data too." : "Copied the Keep it command. Paste it into a terminal on the machine that runs Deorbital.", "ok"); // names what was copied, even if the choice changed meanwhile
+  clearTimeout(copiedTimer);
+  copiedTimer = setTimeout(() => { $("rm-copy").querySelector("span").textContent = "Copy command"; }, 2000);
+}
+
 (async function start() {
   loadUpdate().catch(() => {}); // no answer means no notice; the server logs why
+  if (current === "about") loadAbout().catch(aboutFailed); // otherwise when About opens: building the plan reads the checkout
   loadServers().then(showSignInResult).catch((err) => {
     say($("srv-status"), "Could not load: " + err.message, "error");
     if ($("srv-list").textContent === "Loading…") $("srv-list").replaceChildren(el("li", { className: "empty-note error", textContent: "Could not load your servers. Reload the page to try again." }));
