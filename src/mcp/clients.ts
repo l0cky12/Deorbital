@@ -7,8 +7,38 @@ import { registerClient, validClientId, type RegistrationOptions } from "./regis
 /** The server cannot register clients and the owner has not typed a client id: the owner has to type one. Nothing was stored. */
 export class ClientIdNeeded extends DiscoveryError {}
 
-/** `clientSecret` is there only for a typed client that came with one. It is sent to the server's token endpoint and nowhere else. */
-export type McpClientId = { clientId: string; clientSecret?: string; source: "registered" | "typed"; reused: boolean };
+/** `clientSecret` is there only for a typed or shipped client that came with one. It is sent to the server's token endpoint and nowhere else. */
+export type McpClientId = { clientId: string; clientSecret?: string; source: "registered" | "typed" | "shipped"; reused: boolean };
+
+/**
+ * The OAuth client of type Desktop app that Deorbital signs in to Google with, so an owner never types a client id (#411). Its
+ * "secret" is not confidential by Google's own rules, but it is still kept out of the code and read from the environment.
+ * `hosts` are the only hosts it is for: a server's issuer, authorization endpoint and token endpoint must all be on them, so a
+ * server that names Google's sign-in page but its own token endpoint never receives the code, the verifier or the secret.
+ */
+export type ShippedClient = { hosts: string[]; clientId: string; clientSecret?: string };
+
+const GOOGLE_HOSTS = ["accounts.google.com", "oauth2.googleapis.com"];
+
+/** Google's Desktop client from `DEORBITAL_GOOGLE_CLIENT_ID` and `DEORBITAL_GOOGLE_CLIENT_SECRET`, or undefined while the id is unset. */
+export function googleClientFromEnv(env: Record<string, string | undefined>): ShippedClient | undefined {
+  const clientId = env.DEORBITAL_GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = env.DEORBITAL_GOOGLE_CLIENT_SECRET?.trim();
+  if (!clientId) return undefined;
+  if (!validClientId(clientId)) throw new Error("DEORBITAL_GOOGLE_CLIENT_ID must be 1 to 256 visible characters with no spaces");
+  if (clientSecret && !validClientSecret(clientSecret)) throw new Error("DEORBITAL_GOOGLE_CLIENT_SECRET must be 1 to 512 visible characters with no spaces");
+  return { hosts: GOOGLE_HOSTS, clientId, ...(clientSecret ? { clientSecret } : {}) };
+}
+
+/** The shipped client, when it is configured and every address in the server's sign-in details is on its hosts. It is never stored: a refresh asks again. */
+export function shippedClientFor(shipped: ShippedClient | undefined, discovery: Pick<Discovery, "issuer" | "authorizationEndpoint" | "tokenEndpoint">): ShippedClient | undefined {
+  if (!shipped) return undefined;
+  try {
+    return [discovery.issuer, discovery.authorizationEndpoint, discovery.tokenEndpoint].every((u) => shipped.hosts.includes(new URL(u).hostname)) ? shipped : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 type Row = { issuer: string; redirect_uri: string; client_id: string; source: "registered" | "typed"; client_secret: Uint8Array | null };
 
@@ -44,7 +74,7 @@ export const forgetMcpClient = (db: DatabaseSync, owner: OwnerId, resource: stri
  * The client ids an owner signs in to remote MCP servers with, one per owner and server URL (#270). A client id is not a
  * secret. A client secret is kept only when the owner typed one with a client id, sealed with `key`.
  */
-export function createMcpClients(db: DatabaseSync, opts: RegistrationOptions & { key?: Buffer }) {
+export function createMcpClients(db: DatabaseSync, opts: RegistrationOptions & { key?: Buffer; shipped?: ShippedClient }) {
   const find = (owner: OwnerId, resource: string) =>
     db.prepare("SELECT issuer, redirect_uri, client_id, source, client_secret FROM mcp_clients WHERE owner_id = ? AND server_url = ?").get(owner, resource) as Row | undefined;
   const keep = (owner: OwnerId, d: Discovery, clientId: string, source: Row["source"], secret: Buffer | null = null) =>
@@ -66,7 +96,8 @@ export function createMcpClients(db: DatabaseSync, opts: RegistrationOptions & {
   return {
     /**
      * The client id to sign in with. A typed id wins and is kept, with the secret typed beside it if any. Otherwise one kept
-     * before is reused while it is for the same authorization server and callback. Otherwise the server registers one. A server
+     * before is reused while it is for the same authorization server and callback. Otherwise the shipped client is used when it is
+     * for this authorization server. Otherwise the server registers one. A server
      * that cannot register, and no typed id, is ClientIdNeeded. A refused or failed registration throws and keeps nothing.
      */
     async resolve(owner: OwnerId, discovery: Discovery, typedClientId?: string, typedSecret?: string): Promise<McpClientId> {
@@ -85,6 +116,8 @@ export function createMcpClients(db: DatabaseSync, opts: RegistrationOptions & {
         if (kept.client_secret !== null && clientSecret === undefined) throw new ClientIdNeeded("the kept client secret cannot be read. Enter the client id and secret again.");
         return { clientId: kept.client_id, ...(clientSecret === undefined ? {} : { clientSecret }), source: kept.source, reused: true };
       }
+      const shipped = shippedClientFor(opts.shipped, discovery);
+      if (shipped) return { clientId: shipped.clientId, ...(shipped.clientSecret ? { clientSecret: shipped.clientSecret } : {}), source: "shipped", reused: false };
       if (discovery.registrationEndpoint === null) {
         throw new ClientIdNeeded("this server cannot register clients, so a client id is needed. Get one from the server's own sign-in settings and enter it here.");
       }

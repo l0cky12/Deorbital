@@ -2,6 +2,7 @@ import type { OwnerId } from "../db/owner.ts";
 import { isRecord } from "../providers/types.ts";
 import { exchange, isBlockedAddress, type Received } from "../tools/public-net.ts";
 import { tokenUrl, type McpTokens } from "../vault/mcp-tokens.ts";
+import { shippedClientFor, type ShippedClient } from "./clients.ts";
 import { discover, DiscoveryError, type Discovery } from "./discovery.ts";
 import { SignInRequired, SignInTrouble, type Send } from "./http.ts";
 
@@ -29,6 +30,8 @@ export type TokenRefreshOptions = {
   tokens: Pick<McpTokens, "useRefreshToken" | "replace" | "remove" | "has">;
   /** The client kept for the owner's server (`findMcpClient`): its id, its secret if it has one, and the authorization server it was made with. */
   findClient: (owner: OwnerId, resource: string) => { issuer: string; clientId: string; clientSecret?: string } | undefined;
+  /** Deorbital's own client for one authorization server: a sign-in made with it has no kept client, so a refresh asks for it here. */
+  shipped?: ShippedClient;
   allowPrivateNetworks?: boolean;
   timeoutMs?: number;
   /** For tests: stands in for the network edge. */
@@ -59,7 +62,8 @@ export function createTokenRefresh(opts: TokenRefreshOptions) {
       throw new RenewFailed(`could not renew the sign-in to this server: ${err instanceof DiscoveryError ? err.message : "its sign-in details could not be read"}`);
     }
     if (discovery.resource !== serverUrl) throw new RenewFailed("could not renew the sign-in to this server: it names another resource than the one signed in to");
-    const client = findClient(owner, serverUrl);
+    const shipped = shippedClientFor(opts.shipped, discovery);
+    const client = findClient(owner, serverUrl) ?? (shipped ? { issuer: discovery.issuer, clientId: shipped.clientId, clientSecret: shipped.clientSecret } : undefined);
     // Without the client id the sign-in was made with, or with a server that now names another authorization server, the
     // old tokens cannot be renewed and are not sent anywhere new.
     if (!client || client.issuer !== discovery.issuer) return lose(owner, serverUrl);

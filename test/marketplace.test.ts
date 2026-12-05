@@ -9,6 +9,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
+import { ClientIdNeeded } from "../src/mcp/clients.ts";
 import type { McpServerStatus } from "../src/mcp/mcp.ts";
 import { createMcpServers } from "../src/mcp/servers.ts";
 import type { SignIn } from "../src/mcp/signin.ts";
@@ -17,6 +18,7 @@ import { loadAssets } from "../src/web/assets.ts";
 import { createMcpServersApi } from "../src/web/mcp-servers.ts";
 import { createMcpSignInApi, RETURN_PATHS } from "../src/web/mcp-sign-in.ts";
 import { createWebServer, type WebDeps } from "../src/web/server.ts";
+import type { Browser, BrowserContext, Page } from "playwright";
 import { browserMissing, launchChromium } from "./browser.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 
@@ -121,6 +123,16 @@ test("the page writes server text as text and asks for a sign-in through the exi
   assert.match(PAGE, /rel: "noopener noreferrer"/, "outside sites open without a handle on this page");
 });
 
+test("neither page navigates itself to the sign-in address: it opens in the owner's own browser, and the page waits", () => {
+  const settings = readFileSync(join(WEB, "settings.html"), "utf8");
+  for (const [name, html] of [["Marketplace", PAGE], ["Settings", settings]] as const) {
+    assert.doesNotMatch(html, /location\.assign\((started|got)\.go\)/, `${name} does not leave itself for the sign-in page`);
+    assert.match(html, /window\.deorbitalOpenExternal/, `${name} hands the address to the desktop window when there is one`);
+    assert.match(html, /SIGN_IN_WAIT_MS/, `${name} stops waiting after a while`);
+  }
+  assert.doesNotMatch(PAGE, /needsClient/, "the client box is not asked for up front");
+});
+
 test("the sidebar's store button opens the Marketplace, and opens it beside a running reply", () => {
   const foot = /<div class="side-foot">([\s\S]*?)<\/div>/.exec(CHAT)![1]!;
   assert.match(foot, /<a id="marketplace" class="icon-btn round" href="\/marketplace" aria-label="Marketplace"/);
@@ -154,7 +166,8 @@ afterEach(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-async function app(opts: { skills?: boolean } = {}) {
+/** `unsigned`: the server answers the way Google does before a sign-in. `noClient`: Deorbital has no sign-in app of its own for it. */
+async function app(opts: { skills?: boolean; unsigned?: boolean; noClient?: boolean } = {}) {
   const db = openDb(join(tmp, "app.db"));
   const store = createMcpServers(db);
   const tokens = new Set<string>();
@@ -162,7 +175,9 @@ async function app(opts: { skills?: boolean } = {}) {
   const mcp = {
     // Like Google: the tools are listed to anyone, so the server reads as connected with no sign-in.
     async add(_owner: OwnerId, s: { name: string; url: string }): Promise<McpServerStatus> {
-      const status: McpServerStatus = { ...s, state: "connected", message: null, tools: 9 };
+      const status: McpServerStatus = opts.unsigned && !tokens.has(s.url)
+        ? { ...s, state: "needs-sign-in", message: "the server asks for a sign-in (HTTP 401)", tools: 0 }
+        : { ...s, state: "connected", message: null, tools: 9 };
       running.set(s.name, status);
       return status;
     },
@@ -173,7 +188,8 @@ async function app(opts: { skills?: boolean } = {}) {
   };
   const signIn: Pick<SignIn, "start" | "finish"> = {
     async start(_owner, _session, input) {
-      return { authorizationUrl: `https://auth.example.com/authorize?resource=${encodeURIComponent(input.serverUrl)}`, clientIdSource: "typed" };
+      if (opts.noClient && !input.clientId) throw new ClientIdNeeded("this server cannot register clients, so a client id is needed.");
+      return { authorizationUrl: `https://auth.example.com/authorize?state=s&resource=${encodeURIComponent(input.serverUrl)}`, clientIdSource: "typed", flow: "web" };
     },
     async finish() {
       tokens.add(GCAL);
@@ -189,6 +205,7 @@ async function app(opts: { skills?: boolean } = {}) {
     owner: LOCAL_OWNER,
     auth: noSignIn(db),
     mcpServers,
+    bots: { list: () => [] },
     mcpSignIn: createMcpSignInApi({ signIn, onSignedIn: mcpServers.reconnect }),
     ...(opts.skills === false ? {} : { skills: createSkills(join(tmp, "skills")) }),
     assets: loadAssets(),
@@ -202,7 +219,7 @@ async function app(opts: { skills?: boolean } = {}) {
     const text = await res.text();
     return { status: res.status, text, type: res.headers.get("content-type"), json: text && res.headers.get("content-type")?.includes("json") ? (JSON.parse(text) as any) : undefined, location: res.headers.get("location") };
   };
-  return { call };
+  return { call, base };
 }
 
 test("over HTTP: the page is served, and the skills folder is listed by name and description only", async () => {
@@ -226,15 +243,17 @@ test("over HTTP: Connect on Google Calendar saves it, it is not signed in yet, a
   const started = await w.call("POST", "/api/mcp/sign-in", { serverUrl: GCAL, clientId: "abc.apps.googleusercontent.com", returnTo: "marketplace" });
   assert.equal(started.status, 200);
   const back = await w.call("GET", "/api/mcp/sign-in/callback?code=c&state=s");
-  assert.deepEqual([back.status, back.location], [303, RETURN_PATHS.marketplace]);
+  assert.deepEqual([back.status, back.location], [303, RETURN_PATHS.marketplace + "?back=1"]);
+  assert.equal((await w.call("GET", "/api/mcp/sign-in/result?peek=1")).json.result.ok, true, "a peek leaves it for the page that is waiting");
   assert.equal((await w.call("GET", "/api/mcp/sign-in/result")).json.result.ok, true);
+  assert.equal((await w.call("GET", "/api/mcp/sign-in/result")).json.result, null, "read once");
   assert.deepEqual((await w.call("GET", "/api/mcp-servers")).json.map((s: Saved) => [s.name, s.state, s.signedIn]), [["google-calendar", "connected", true]]);
 
   // A sign-in started from Settings afterwards goes back to Settings: the Marketplace's choice does not stick.
   await w.call("POST", "/api/mcp/sign-in", { serverUrl: GCAL, returnTo: "marketplace" });
   await w.call("POST", "/api/mcp/sign-in", { serverUrl: GCAL });
-  assert.equal((await w.call("GET", "/api/mcp/sign-in/callback?code=c&state=s")).location, RETURN_PATHS.settings);
-  assert.equal((await w.call("GET", "/api/mcp/sign-in/callback?code=c&state=s")).location, RETURN_PATHS.settings, "read once");
+  assert.equal((await w.call("GET", "/api/mcp/sign-in/callback?code=c&state=s")).location, "/settings?back=1#/settings/servers");
+  assert.equal((await w.call("GET", "/api/mcp/sign-in/callback?code=c&state=s")).location, "/settings?back=1#/settings/servers", "read once");
 });
 
 // ---------- in Chromium
@@ -311,5 +330,177 @@ test("in a browser: search finds Google Calendar, its page says what it does, Ad
     await browser.close();
     child.kill();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- Connect in Chromium (#411)
+
+/**
+ * A browser the way the desktop window treats Google: the main page may not navigate off the Deorbital address (that request is
+ * aborted, as the window refuses it), while a new tab to the sign-in address opens and shows a stand-in page. `desktop` also
+ * defines the `window.deorbitalOpenExternal` the window adds, which records the addresses it is given.
+ */
+async function connectBrowser(browser: Browser, base: string, opts: { desktop?: boolean } = {}): Promise<{ ctx: BrowserContext; page: Page; errors: string[] }> {
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await ctx.route((url) => url.origin !== base, (route) => {
+    const request = route.request();
+    if (request.isNavigationRequest() && request.frame().page() === page) return route.abort("aborted");
+    return request.isNavigationRequest() ? route.fulfill({ contentType: "text/html", body: "<h1>Sign in to your account</h1>" }) : route.abort();
+  });
+  if (opts.desktop) await page.addInitScript(() => { (window as any).opened = []; (window as any).deorbitalOpenExternal = (url: string) => (window as any).opened.push(url); });
+  return { ctx, page, errors };
+}
+const AUTH = /^https:\/\/auth\.example\.com\/authorize\?state=s&resource=/;
+
+test("in a browser: Connect opens the sign-in page in another tab, the Marketplace waits, and shows Connected when the browser comes back", { skip: browserMissing(), timeout: 120_000 }, async () => {
+  const w = await app({ unsigned: true });
+  const browser = await launchChromium();
+  try {
+    const { ctx, page, errors } = await connectBrowser(browser, w.base);
+    await page.goto(w.base + "/marketplace#/apps/google-calendar");
+    await page.locator("#d-connect").waitFor();
+    assert.equal(await page.locator("#d-advanced").evaluate((d: HTMLDetailsElement) => d.open), false, "the default view has no client ID or secret to fill in");
+    assert.equal(await page.locator("#d-client").isVisible(), false);
+    assert.equal(await page.getByText("The server says").count(), 0, "the 401 before a sign-in is not shown as a failure");
+
+    const opened = ctx.waitForEvent("page");
+    await page.locator("#d-connect").click();
+    const tab = await opened;
+    await page.locator(".waiting").waitFor();
+    await tab.waitForURL(AUTH);
+    assert.match(page.url(), /\/marketplace#\/apps\/google-calendar$/, "this page never went to the sign-in address");
+    assert.deepEqual([await page.locator("#d-connect").textContent(), await page.locator("#d-connect").isDisabled()], ["Waiting for sign-in…", true]);
+
+    // The owner allows access: the browser comes back to Deorbital's callback, which stores the token.
+    assert.equal((await ctx.request.get(w.base + "/api/mcp/sign-in/callback?code=c&state=s", { maxRedirects: 0 })).status(), 303);
+    await page.locator(".state.ok").waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator(".state.ok").textContent(), "Connected");
+    assert.match((await page.locator("#d-status").textContent())!, /Signed in/);
+    assert.equal(await page.locator(".waiting").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("in a window that refuses to leave Deorbital, Connect never stays on Connecting…", { skip: browserMissing(), timeout: 120_000 }, async () => {
+  const w = await app({ unsigned: true });
+  const browser = await launchChromium();
+  try {
+    const { page } = await connectBrowser(browser, w.base);
+    await page.goto(w.base + "/marketplace#/apps/google-calendar");
+    await page.locator("#d-connect").click();
+    await page.waitForFunction(() => document.querySelector("#d-connect")?.textContent !== "Connecting…", null, { timeout: 5000 });
+    assert.match(page.url(), /\/marketplace#\/apps\/google-calendar$/);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("in the frame the chat page opens while a reply streams: Connect opens the sign-in page in another tab and the frame stays", { skip: browserMissing(), timeout: 120_000 }, async () => {
+  const w = await app({ unsigned: true });
+  const browser = await launchChromium();
+  try {
+    const { ctx, page } = await connectBrowser(browser, w.base);
+    await page.goto(w.base + "/"); // the chat page, which is the one that frames the Marketplace
+    await page.evaluate(() => { const f = document.createElement("iframe"); f.id = "mid-reply"; f.src = "/marketplace#/apps/google-calendar"; f.style.cssText = "position:fixed;inset:0;width:100%;height:100%"; document.body.append(f); });
+    const frame = page.frameLocator("#mid-reply");
+    await frame.locator("#d-connect").waitFor();
+    const opened = ctx.waitForEvent("page");
+    await frame.locator("#d-connect").click();
+    const tab = await opened;
+    await frame.locator(".waiting").waitFor({ timeout: 10_000 });
+    await tab.waitForURL(AUTH);
+    assert.equal(await page.locator("#mid-reply").count(), 1, "the frame, and the reply behind it, stayed");
+    await ctx.request.get(w.base + "/api/mcp/sign-in/callback?code=c&state=s", { maxRedirects: 0 });
+    await frame.locator(".state.ok").waitFor({ timeout: 10_000 });
+  } finally {
+    await browser.close();
+  }
+});
+
+test("in the desktop window: Connect hands the address to the window and the page waits, instead of sticking on Connecting…", { skip: browserMissing(), timeout: 120_000 }, async () => {
+  const w = await app({ unsigned: true });
+  const browser = await launchChromium();
+  try {
+    const { ctx, page, errors } = await connectBrowser(browser, w.base, { desktop: true });
+    await page.goto(w.base + "/marketplace#/apps/google-calendar");
+    await page.locator("#d-connect").click();
+    await page.locator(".waiting").waitFor({ timeout: 5000 });
+    const opened = () => page.evaluate(() => (window as any).opened as string[]);
+    assert.equal((await opened()).length, 1);
+    assert.match((await opened())[0]!, AUTH);
+    assert.equal(ctx.pages().length, 1, "no tab, and no navigation of this page: the window would refuse both");
+    assert.notEqual(await page.locator("#d-connect").textContent(), "Connecting…");
+
+    await page.locator("#d-open-again").click();
+    assert.equal((await opened()).length, 2, "the sign-in page can be opened again");
+
+    await page.locator("#d-cancel").click();
+    assert.deepEqual([await page.locator("#d-connect").textContent(), await page.locator("#d-connect").isDisabled()], ["Sign in", false], "Cancel leaves the button usable");
+    assert.match((await page.locator("#d-status").textContent())!, /cancelled/);
+
+    // Connect again, and finish by pasting the address the browser ended on, as when it was on another computer.
+    await page.locator("#d-connect").click();
+    await page.locator(".waiting").waitFor();
+    await page.locator(".waiting summary").click();
+    await page.locator("#d-finish").click();
+    assert.match((await page.locator("#d-status").textContent())!, /Paste the address/);
+    await page.locator("#d-paste").fill("http://127.0.0.1:1/?code=c&state=s");
+    await page.locator("#d-finish").click();
+    await page.locator(".state.ok").waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator(".state.ok").textContent(), "Connected");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("in a browser: with no sign-in app set up, Connect ends at once with a plain answer that opens Advanced, and the owner's own client then signs in", { skip: browserMissing(), timeout: 120_000 }, async () => {
+  const w = await app({ unsigned: true, noClient: true });
+  const browser = await launchChromium();
+  try {
+    const { ctx, page, errors } = await connectBrowser(browser, w.base, { desktop: true });
+    await page.goto(w.base + "/marketplace#/apps/google-calendar");
+    await page.locator("#d-connect").click();
+    await page.locator("#d-status", { hasText: "no sign-in app is set up" }).waitFor({ timeout: 5000 });
+    assert.notEqual(await page.locator("#d-connect").textContent(), "Connecting…", "a 401 with no client does not hang the button");
+    assert.equal(await page.locator("#d-connect").isDisabled(), false);
+    assert.equal(await page.locator("#d-advanced").evaluate((d: HTMLDetailsElement) => d.open), true);
+    assert.equal(await page.locator("#d-client").isVisible(), true);
+    assert.equal(await page.evaluate(() => (window as any).opened.length), 0);
+
+    await page.locator("#d-client").fill("my-own-client");
+    await page.locator("#d-secret").fill("my-own-secret");
+    await page.locator("#d-connect").click();
+    await page.locator(".waiting").waitFor({ timeout: 5000 });
+    assert.equal(await page.evaluate(() => (window as any).opened.length), 1);
+    await ctx.request.get(w.base + "/api/mcp/sign-in/callback?code=c&state=s", { maxRedirects: 0 });
+    await page.locator(".state.ok").waitFor({ timeout: 10_000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("in a browser: a sign-in nobody finishes stops waiting after ten minutes, with an error and Retry", { skip: browserMissing(), timeout: 120_000 }, async () => {
+  const w = await app({ unsigned: true });
+  const browser = await launchChromium();
+  try {
+    const { page } = await connectBrowser(browser, w.base, { desktop: true });
+    await page.clock.install();
+    await page.goto(w.base + "/marketplace#/apps/google-calendar");
+    await page.locator("#d-connect").click();
+    await page.locator(".waiting").waitFor();
+    await page.clock.fastForward("11:00");
+    await page.locator("#d-status", { hasText: "did not finish in time" }).waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator("#d-connect").textContent(), "Retry");
+    assert.equal(await page.locator("#d-connect").isDisabled(), false);
+    assert.equal(await page.locator(".waiting").count(), 0);
+  } finally {
+    await browser.close();
   }
 });
