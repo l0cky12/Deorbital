@@ -1,0 +1,75 @@
+name: Release
+
+# Once a night, and by hand. scripts/release.ts decides; this file only does the git and gh calls around it. See docs/RELEASING.md.
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the next version and the notes, and change nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A second run waits for the first, so two runs never both pick the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # The job pushes to main, so it runs only from main, never from a branch picked in the Run workflow menu.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Pick the version and rewrite the files
+        id: bump
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          flag=""
+          if [ "$DRY_RUN" = "true" ]; then flag="--dry-run"; fi
+          node --disable-warning=ExperimentalWarning scripts/release.ts bump $flag
+
+      # One atomic push: the release commit reaches main together with its tag, or neither does. If main moved since the
+      # checkout, the push is refused and the next run starts again from the new main.
+      - name: Commit and tag
+        if: inputs.dry_run != true && steps.bump.outputs.created == 'true'
+        env:
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json desktop/Cargo.toml desktop/Cargo.lock desktop/tauri.conf.json CHANGELOG.md
+          git commit -m "chore(release): $TAG"
+          git tag "$TAG"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
+
+      # Also runs when nothing was released tonight: a tag whose release is missing (an earlier run stopped after the push)
+      # gets its release here, and a tag that already has one is left alone.
+      - name: Publish the release
+        if: inputs.dry_run != true && steps.bump.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG already has a release."
+            exit 0
+          fi
+          node --disable-warning=ExperimentalWarning scripts/release.ts notes "$TAG" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --verify-tag --latest --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
