@@ -31,7 +31,7 @@ async function startApp(tmp: string, env: Record<string, string> = {}): Promise<
   return { app, base };
 }
 
-const SECTIONS = ["appearance", "providers", "fallback", "servers"];
+const SECTIONS = ["appearance", "providers", "fallback", "servers", "about"];
 const MIN = 44;
 
 test("on a phone every control in Settings is at least 44px tall", { skip: browserMissing(), timeout: 120_000 }, async () => {

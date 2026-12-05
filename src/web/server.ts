@@ -23,6 +23,7 @@ import type { PictureAiApi } from "./picture-ai.ts";
 import type { SchedulesApi } from "./schedules.ts";
 import type { Skills } from "../skills/skills.ts";
 import { toPictureView, type SettingsApi } from "./settings.ts";
+import type { About } from "./about.ts";
 import type { TriggersApi } from "./triggers.ts";
 import type { UpdatesApi } from "./updates.ts";
 import type { WakeApi } from "./wake.ts";
@@ -45,6 +46,8 @@ export type WebDeps = {
   mcpServers?: McpServersApi;
   /** Whether a newer release than the running one exists, and installing it. Without it /api/update is not served. */
   updates?: UpdatesApi;
+  /** What Settings > About shows: the version, the project link and the uninstall command. Without it /api/about is not served. */
+  about?: () => About;
   /** Signing in to remote MCP servers. Without it the sign-in routes are not served. */
   mcpSignIn?: McpSignInApi;
   schedules: SchedulesApi;
@@ -317,6 +320,9 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.setProviderEnabled(owner, m[1] as ProviderId, await readJson(req)));
     } else if (at("PUT", "/api/settings/default-provider")) {
       json(res, 200, settings.setDefaultProvider(owner, await readJson(req)));
+    } else if (at("GET", "/api/about")) {
+      if (!deps.about) throw new HttpError(404, "not found");
+      json(res, 200, deps.about());
     } else if (at("GET", "/api/update")) {
       json(res, 200, await updatesApi().status());
     } else if (at("POST", "/api/update/check")) {

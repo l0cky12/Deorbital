@@ -16,7 +16,7 @@ import { createUpdatesApi } from "../src/web/updates.ts";
 import { browserMissing, launchChromium } from "./browser.ts";
 import { noSignIn } from "./fixtures/no-sign-in.ts";
 
-// The version box in the Settings sidebar (#403), in a real browser: the page reads the update status and the journal from a
+// The version box on Settings > About (it began in the sidebar, #403), in a real browser: the page reads the update status and the journal from a
 // real web server whose release source is a stub and whose update run is a fake the test steps through.
 
 let tmp: string;
@@ -73,7 +73,7 @@ async function open(base: string, fn: (page: Page) => Promise<void>) {
   const browser = await launchChromium();
   try {
     const page = await (await browser.newContext({ viewport: { width: 1000, height: 900 } })).newPage();
-    await page.goto(`${base}/settings`);
+    await page.goto(`${base}/settings#/settings/about`);
     await fn(page);
   } finally {
     await browser.close();
@@ -85,8 +85,13 @@ const text = (page: Page, id: string) => page.locator(`#${id}`).innerText();
 test("with no update the box shows the version, the last-checked time and a Check button that asks the source again", { skip: browserMissing(), timeout: 60_000 }, async () => {
   const { base, state } = await app();
   await open(base, async (page) => {
-    await page.locator("#update-version").waitFor();
-    assert.match(await text(page, "update-version"), /^Version 0\.1\.0\. Checked .+\d/);
+    await page.locator("#update-check").waitFor(); // shown once the status has loaded
+    assert.equal(await text(page, "update-version"), "Version 0.1.0");
+    assert.match(await text(page, "update-checked"), /^Checked .+\d/);
+    assert.equal(await page.locator("#about-badge").isVisible(), false, "no Update badge in the nav");
+    await page.getByText(/^Could not load the uninstall command: not found\./).waitFor(); // this server has no /api/about
+    assert.equal(await page.locator("#rm-note").isVisible(), false, "no note about a command that never came");
+    assert.equal(await page.locator("#rm-steps").isVisible(), false);
     assert.equal(await page.locator("#update").isVisible(), false);
     assert.equal(await page.locator("#update-apply").isVisible(), false);
     assert.equal(await page.locator("#update-steps").isVisible(), false);
@@ -96,7 +101,10 @@ test("with no update the box shows the version, the last-checked time and a Chec
     await page.locator("#update-check").click();
     await page.locator("#update").waitFor();
     assert.equal(state.asked, before + 1, "Check forced a fresh ask, though the cache window is hours");
-    assert.equal(await text(page, "update"), "New version available: 0.2.0");
+    assert.equal(await text(page, "update-text"), "New version available: 0.2.0");
+    assert.equal(await text(page, "update"), "Release page");
+    assert.equal(await page.locator("#about-badge").isVisible(), true, "the nav's About row says there is one");
+    assert.equal(await page.getByRole("link", { name: "About, update available" }).count(), 1, "and its name says so to a screen reader");
     assert.equal(await page.locator("#update-apply").innerText(), "Update to 0.2.0");
 
     await page.locator("#update-notes-box summary").click();
@@ -109,13 +117,12 @@ test("with no update the box shows the version, the last-checked time and a Chec
 test("a check that finds nothing says the newest version runs, and one with no answer says so", { skip: browserMissing(), timeout: 60_000 }, async () => {
   const { base, state } = await app();
   await open(base, async (page) => {
-    await page.locator("#update-version").waitFor();
     await page.locator("#update-check").click();
     await page.getByText("You run the newest version.").waitFor();
     state.release = { message: "Not Found" }; // no tag_name: the source gave nothing usable
     await page.locator("#update-check").click();
     await page.getByText("Could not reach the release source").waitFor();
-    assert.match(await text(page, "update-version"), /The last check failed, at/);
+    assert.match(await text(page, "update-checked"), /The last check failed, at/);
   });
 });
 
@@ -174,7 +181,7 @@ test("a finished update shows 'Updated to' with its notices, and an old failure 
   const old = journal({ outcome: "failed", failedStep: "install", message: "npm ci failed: network", finishedAt: Date.now() });
   const second = await app({ current: "0.2.0", run: old });
   await open(second.base, async (page) => {
-    await page.locator("#update-version").waitFor();
+    await page.locator("#update-check").waitFor(); // the status and the journal have loaded
     assert.equal(await page.locator("#update-steps").isVisible(), false);
     assert.equal(await text(page, "update-status"), "");
   });

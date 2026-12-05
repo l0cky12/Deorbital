@@ -2,8 +2,10 @@ import { isRecord } from "../providers/types.ts";
 
 /** Where GitHub answers with the newest published release of Deorbital. Drafts and prereleases are left out by GitHub. */
 export const RELEASES_URL = "https://api.github.com/repos/l0cky12/Deorbital/releases/latest";
+/** The project on GitHub, which Settings > About links to. */
+export const PROJECT_PAGE = "https://github.com/l0cky12/Deorbital";
 /** The page Settings links to when the release source names no page of its own. */
-export const RELEASES_PAGE = "https://github.com/l0cky12/Deorbital/releases";
+export const RELEASES_PAGE = `${PROJECT_PAGE}/releases`;
 
 /** A plain release number, with or without a leading "v": 1.2.3 or v1.2.3. Anything else (0.2.0-beta, 1.2) is refused. */
 const VERSION = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
