@@ -268,13 +268,15 @@ v1 is done when you can do all of this from a browser: create a bot, give it pro
 
 ## Schedules (v2)
 
-A schedule is a five-field cron time (`minute hour day-of-month month day-of-week`) and a prompt, kept for one bot. Settings has no page for schedules right now, so the API makes and changes them. `POST /api/bots/<bot id>/schedules` adds one (`cron` and `prompt`), `GET /api/bots/<bot id>/schedules` lists a bot's, and `GET /api/schedules` lists every schedule on every bot. Schedules saved earlier keep running. Each time a schedule comes due, the prompt goes into that bot's queue as a job, and the bot runs it when it is free, one job at a time. A chat you start is not part of that line.
+A schedule is a five-field cron time (`minute hour day-of-month month day-of-week`) and a prompt, kept for one bot. Open a bot's panel and pick **Routines** in the **Does** group to add, pause, resume and delete schedules, watches and GitHub triggers on one page. The schedule picker offers every day, every weekday, every week on a day, and every few hours, shows the next three runs in your browser's time zone, and keeps the raw cron under **Advanced**. The same calls are in the API. `POST /api/bots/<bot id>/schedules` adds one (`cron` and `prompt`), `GET /api/bots/<bot id>/schedules` lists a bot's, and `GET /api/schedules` lists every schedule on every bot. Schedules saved earlier keep running. Each time a schedule comes due, the prompt goes into that bot's queue as a job, and the bot runs it when it is free, one job at a time. A chat you start is not part of that line.
 
 - `0 9 * * 1-5` is 9:00 every weekday. `*/15 * * * *` is every 15 minutes.
 - Fields take `*`, numbers, ranges (`1-5`), steps (`*/5`, `10-30/5`) and comma lists. Day names such as `mon` are not supported. Sunday is `0` or `7`.
 - Times are read in the computer's time zone, and the list the API returns names it.
 - A schedule that came due while Deorbital was off adds one job when it starts, not one per missed time.
 - `PATCH /api/schedules/<id>` with `{"enabled": true}` or `false` turns a schedule on or off, and `DELETE /api/schedules/<id>` removes it. Deleting it leaves runs already in the queue.
+- `GET /api/schedules/next?cron=<cron>` answers with the next three times that cron would run, as UTC times, and the computer's time zone. It saves nothing. The Routines page uses it for the picker's preview.
+- Making, pausing, resuming and deleting a schedule, a watch or a trigger works only from Deorbital's own page. The server refuses the call with `403` unless the browser marks it `Sec-Fetch-Site: same-origin`, which a bot's HTTP tool cannot send (it refuses `Sec-` and `Proxy-` headers) and a page on another site cannot fake. A script you run yourself has to send that header. Listing, running now and a trigger's signed event are not covered.
 
 Each run gets a new chat, named after the schedule, such as "Scheduled (0 9 * * 1-5): Check the nightly build". Each finished or failed run counts on the schedule's bot row until you open that bot.
 
@@ -290,7 +292,7 @@ Backups hold the database only. Copy `vault.key` and your workspaces yourself. T
 
 ## Watches
 
-A watch is for a web page or an API that has no trigger of its own. It is an address, how often to look, and a prompt, kept for one bot. Settings has no page for watches right now, so the API makes and changes them (see the routes at the end of this section). Watches saved earlier keep running. Deorbital reads the page on that interval with one plain request, which makes no model call, and the bot runs the prompt only when the page's text changed. A schedule that polls a page runs the model on every tick. A watch pays for a run only when something changed.
+A watch is for a web page or an API that has no trigger of its own. It is an address, how often to look, and a prompt, kept for one bot. The bot panel's **Routines** page makes and changes them, and so do the routes at the end of this section. Deorbital reads the page on that interval with one plain request, which makes no model call, and the bot runs the prompt only when the page's text changed. A schedule that polls a page runs the model on every tick. A watch pays for a run only when something changed.
 
 - The page as it is when you add the watch counts as already seen. Adding a watch reads the page once and starts no run. A page that cannot be read, or that its site asks bots not to read, is not saved, and the answer says why.
 - The interval is at least 5 minutes and at most a week. Each check is one request to the page (it follows up to 5 redirects within the same host), plus a read of the site's `robots.txt`, the same way the web tool reads it. You can have 10 watches in all.
@@ -309,7 +311,7 @@ A watch is for a web page or an API that has no trigger of its own. It is an add
 
 ## Triggers
 
-A trigger starts a bot when something happens, instead of on a schedule. Settings has no page for triggers right now, so the API makes and changes them (see the routes at the end of this section). Triggers saved earlier keep working. To add one, name it, choose where the events come from, and set a filter and a prompt. The answer shows the trigger's address and its secret **once**, when you add it. The secret is stored encrypted with the vault key and is never shown again. If you lose it, delete the trigger and add a new one.
+A trigger starts a bot when something happens, instead of on a schedule. The bot panel's **Routines** page makes GitHub triggers (the event, actions, repository and pull request filters) and pauses and deletes any trigger, and so do the routes at the end of this section. To add one, name it, choose where the events come from, and set a filter and a prompt. The answer shows the trigger's address and its secret **once**, when you add it. The secret is stored encrypted with the vault key and is never shown again. If you lose it, delete the trigger and add a new one.
 
 Each trigger has its own address, `POST /api/triggers/<trigger id>/event`. Deorbital checks the call in this order, and nothing before the signature check says anything about whether a trigger exists:
 

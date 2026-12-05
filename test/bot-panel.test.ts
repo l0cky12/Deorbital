@@ -29,7 +29,7 @@ function section(open: string, close: string): string {
 }
 
 test("the bot panel on the chat page asks for a name, a description under it, instructions, provider, model, a backup provider and model, and a chat color group (radios, see bot-color.test.ts)", () => {
-  const ids = [...section('<aside id="bot-panel"', "</aside>").matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]);
+  const ids = [...section('<aside id="bot-panel"', "</aside>").matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]).filter((id) => !id!.startsWith("rt-")); // the Routines page's own fields are in routines-page.test.ts
   assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model", "panel-backup-provider", "panel-backup-model"]);
 });
 
@@ -133,9 +133,9 @@ test("each setting on the list opens its own page in the panel, Back and Escape 
   const panel = section('<aside id="bot-panel"', "</aside>");
   const opens = [...panel.matchAll(/data-open="([a-z]+)"/g)].map((m) => m[1]);
   const pages = [...panel.matchAll(/class="pv[^"]*" data-pv="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(pages, ["home", "description", "instructions", "model", "backup", "tools", "picture", "color"]);
+  assert.deepEqual(pages, ["home", "description", "instructions", "model", "backup", "tools", "routines", "picture", "color"]);
   assert.deepEqual([...opens].sort(), pages.filter((p) => p !== "home").sort(), "every page has a row, or the bot's mark, that opens it");
-  assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools" \};/);
+  assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools", routines: "Routines" \};/);
   assert.match(PAGE, /e\.key === "Escape" && !e\.isComposing && panelPage\(\) !== "home"/, "Escape goes back to the list before it closes the drawer, unless it is ending a composition");
 });
 
