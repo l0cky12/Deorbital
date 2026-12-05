@@ -143,7 +143,7 @@ test("a refusal shows the server's reason in plain text, and a client secret in 
   assert.equal((await clients.resolve(LOCAL_OWNER, discovery(`${gave.origin}/register`, { resource: "https://other.example.com/mcp" }))).clientId, "public-id");
   const dump = JSON.stringify(db.prepare("SELECT * FROM mcp_clients").all());
   assert.ok(!dump.includes(secret), "the secret is not stored");
-  assert.deepEqual(db.prepare("SELECT name FROM pragma_table_info('mcp_clients')").all().map((c) => c.name).filter((n) => /secret/.test(String(n))), [], "there is no column for one");
+  assert.deepEqual(db.prepare("SELECT client_secret FROM mcp_clients").all().map((r) => r.client_secret), [null], "a registered client keeps no secret: only one the owner types is kept");
   assert.equal(rows().length, 1);
 });
 

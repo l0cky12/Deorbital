@@ -39,10 +39,11 @@ export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInD
   };
 
   return {
-    /** Body `{ serverUrl, clientId?, scopes?, returnTo? }`. Returns the address to send the owner's browser to. */
+    /** Body `{ serverUrl, clientId?, clientSecret?, scopes?, returnTo? }`. Returns the address to send the owner's browser to. The secret is never sent back. */
     async start(owner: OwnerId, session: string, host: string | undefined, body: unknown): Promise<{ authorizationUrl: string; clientIdSource: string }> {
       if (!isRecord(body) || typeof body.serverUrl !== "string") throw new HttpError(400, "send a serverUrl");
       if (body.clientId !== undefined && typeof body.clientId !== "string") throw new HttpError(400, "clientId must be text");
+      if (body.clientSecret !== undefined && typeof body.clientSecret !== "string") throw new HttpError(400, "clientSecret must be text");
       if (body.scopes !== undefined && !(Array.isArray(body.scopes) && body.scopes.every((s) => typeof s === "string"))) throw new HttpError(400, "scopes must be a list of text");
       if (body.returnTo !== undefined && (typeof body.returnTo !== "string" || !Object.hasOwn(RETURN_PATHS, body.returnTo))) throw new HttpError(400, "returnTo must be settings or marketplace");
       const origin = publicUrl ?? (host ? `http://${host}` : undefined);
@@ -54,7 +55,7 @@ export function createMcpSignInApi({ signIn, publicUrl, onSignedIn }: McpSignInD
         for (const [old, r] of returns) if (returns.size > MAX_RESULTS || r.at + RESULT_TTL_MS <= now()) returns.delete(old);
       }
       try {
-        return await signIn.start(owner, session, { serverUrl: body.serverUrl, redirectUri, clientId: body.clientId as string | undefined, scopes: body.scopes as string[] | undefined });
+        return await signIn.start(owner, session, { serverUrl: body.serverUrl, redirectUri, clientId: body.clientId as string | undefined, clientSecret: body.clientSecret as string | undefined, scopes: body.scopes as string[] | undefined });
       } catch (err) {
         if (err instanceof ClientIdNeeded) throw new HttpError(400, err.message, { code: "client-id-needed" });
         if (err instanceof DiscoveryError || err instanceof SignInError) throw new HttpError(400, err.message);

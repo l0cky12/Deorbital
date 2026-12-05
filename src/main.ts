@@ -138,7 +138,7 @@ const skills = createSkills(join(dataDir, "skills"));
 // An owner's sign-in tokens for their remote MCP servers: sent only with requests for the server each was stored for, and
 // renewed at that server's own token endpoint when they run out (#208).
 const mcpTokens = createMcpTokens(db, vaultKey);
-const mcpTokenRefresh = createTokenRefresh({ tokens: mcpTokens, findClient: (owner, resource) => findMcpClient(db, owner, resource), allowPrivateNetworks: privateNetworks });
+const mcpTokenRefresh = createTokenRefresh({ tokens: mcpTokens, findClient: (owner, resource) => findMcpClient(db, owner, resource, vaultKey), allowPrivateNetworks: privateNetworks });
 // MCP servers listed in <data dir>/mcp.json start now, and stop with the app. A server that fails is logged and skipped.
 const mcp = await startMcp(loadMcpConfig(join(dataDir, "mcp.json")), {
   allowPrivateNetworks: privateNetworks,
@@ -153,7 +153,7 @@ await restoreMcpServers(mcpServers, mcp, (server, message) => console.error(`Deo
 const publicUrl = env.DEORBITAL_PUBLIC_URL ? new URL(env.DEORBITAL_PUBLIC_URL).origin : undefined;
 const mcpSignIn = createSignIn({
   tokens: createMcpTokens(db, vaultKey),
-  clientsFor: (redirectUri) => createMcpClients(db, { redirectUri, allowPrivateNetworks: privateNetworks }),
+  clientsFor: (redirectUri) => createMcpClients(db, { redirectUri, allowPrivateNetworks: privateNetworks, key: vaultKey }),
   allowPrivateNetworks: privateNetworks,
 });
 const mcpServersApi = createMcpServersApi({
