@@ -2023,9 +2023,14 @@ const MD_BR = /<br[ \t]*\/?>/iy;
 const MD_PUNCT = /[!-/:-@[-`{-~]/;
 const MD_WORD = /[\p{L}\p{N}]/u;
 
+/**
+ * A link definition line (`[label]: https://...`) is taken out only when the message uses its label, so a list of
+ * sources that nothing points to still shows.
+ */
 function markdownBlocks(text) {
   const refs = Object.create(null);
   const lines = [];
+  const defs = [];
   let fence = null;
   for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
     const line = raw.replace(/^[ \t]+/, (s) => s.replace(/\t/g, "    "));
@@ -2036,14 +2041,16 @@ function markdownBlocks(text) {
       fence = f[1];
     } else {
       const d = MD_DEF.exec(line);
-      if (d && mdHref(d[2])) {
-        refs[mdLabel(d[1])] ??= d[2];
-        continue;
-      }
+      if (d && mdHref(d[2])) defs.push({ at: lines.length, label: mdLabel(d[1]), href: d[2] });
     }
     lines.push(line);
   }
-  return mdBlocks(lines, refs);
+  if (defs.length === 0) return mdBlocks(lines, refs);
+  const isDef = new Set(defs.map((d) => d.at));
+  const said = lines.filter((_, k) => !isDef.has(k)).join("\n").toLowerCase().replace(/\s+/g, " ");
+  const used = new Set(defs.filter((d) => said.includes("[" + d.label + "]")).map((d) => d.at));
+  for (const d of defs) if (used.has(d.at)) refs[d.label] ??= d.href;
+  return mdBlocks(lines.filter((_, k) => !used.has(k)), refs);
 }
 
 const mdIndent = (line) => /^ */.exec(line)[0].length;
@@ -2053,10 +2060,11 @@ const mdLabel = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
 const mdInterrupts = (lines, i) =>
   MD_FENCE.test(lines[i]) || MD_HEADING.test(lines[i]) || MD_HR.test(lines[i]) || MD_QUOTE.test(lines[i]) || MD_ITEM.test(lines[i]) || mdTableStart(lines, i);
 
+/** A header row and a delimiter row under it. A writer often miscounts the delimiter's cells; the header's count wins. */
 function mdTableStart(lines, i) {
   if (!lines[i].includes("|") || i + 1 >= lines.length || !/^[ \t|:-]+$/.test(lines[i + 1]) || !lines[i + 1].includes("-")) return false;
   const delim = mdCells(lines[i + 1]);
-  return delim.every((c) => /^:?-+:?$/.test(c)) && mdCells(lines[i]).length === delim.length;
+  return delim.every((c) => /^:?-+:?$/.test(c)) && (mdCells(lines[i]).length === delim.length || lines[i + 1].includes("|"));
 }
 
 /** A table row's cells. `\|` is a pipe inside a cell, and so is a pipe inside a code span. */
@@ -2118,11 +2126,16 @@ function mdBlocks(lines, refs, depth = 0) {
       i++;
     } else if (MD_QUOTE.test(line)) {
       const inner = [];
-      while (i < lines.length && MD_QUOTE.test(lines[i])) inner.push(lines[i++].replace(MD_QUOTE, ""));
+      while (i < lines.length) {
+        if (MD_QUOTE.test(lines[i])) inner.push(lines[i++].replace(MD_QUOTE, ""));
+        else if (!MD_BLANK.test(lines[i]) && !MD_BLANK.test(inner.at(-1)) && !mdInterrupts(lines, i)) inner.push(lines[i++]); // a wrapped line of the quote
+        else break;
+      }
       out.push({ type: "quote", blocks: mdBlocks(inner, refs, depth + 1) });
     } else if (mdTableStart(lines, i)) {
       const head = mdCells(line);
-      const align = mdCells(lines[i + 1]).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : ""));
+      const delim = mdCells(lines[i + 1]);
+      const align = head.map((_, k) => delim[k] ?? "").map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : c.startsWith(":") ? "left" : ""));
       const rows = [];
       for (i += 2; i < lines.length && lines[i].includes("|") && !MD_BLANK.test(lines[i]); i++) {
         const cells = mdCells(lines[i]);
@@ -2267,19 +2280,34 @@ function mdScanner(src) {
   return { findRun, closeBracket, closeEmphasis };
 }
 
-/** The address a link may open, or null: http, https and mailto only. A bare www. address gets https. */
+/**
+ * The address a link may open, or null: http, https and mailto only. A bare www. address gets https. An address with
+ * a user name before its host (`https://bank.example@evil.example` goes to evil.example) or an invisible character
+ * is refused, so a link goes where its words say.
+ */
 function mdHref(url) {
-  const u = url.trim().replace(/\\([!-/:-@[-`{-~])/g, "$1");
-  if (/^www\.[^\s\x00-\x1f\x7f]+$/i.test(u)) return "https://" + u;
-  return /^(?:https?:\/\/|mailto:)[^\s\x00-\x1f\x7f]+$/i.test(u) ? u : null;
+  let u = url.trim().replace(/\\([!-/:-@[-`{-~])/g, "$1");
+  if (/^www\./i.test(u)) u = "https://" + u;
+  if (/[\s\p{C}]/u.test(u) || /^https?:\/\/[^/?#]*@/i.test(u)) return null;
+  return /^(?:https?:\/\/[^/?#]|mailto:.)/i.test(u) ? u : null;
 }
 
 /** A bare address without the punctuation that ends the sentence around it, or an unmatched closing bracket. */
 function mdTrimUrl(url) {
+  let open = 0;
+  let close = 0;
+  for (const c of url) {
+    if (c === "(") open++;
+    else if (c === ")") close++;
+  }
+  let end = url.length;
   for (;;) {
-    if (/[.,:;!?'"*_~]$/.test(url)) url = url.slice(0, -1);
-    else if (url.endsWith(")") && (url.match(/\(/g) ?? []).length < (url.match(/\)/g) ?? []).length) url = url.slice(0, -1);
-    else return url;
+    const c = url[end - 1];
+    if (c !== undefined && ".,:;!?'\"*_~".includes(c)) end--;
+    else if (c === ")" && open < close) {
+      end--;
+      close--;
+    } else return url.slice(0, end);
   }
 }
 
@@ -2321,6 +2349,8 @@ function markdownInline(src, refs = {}, inLink = false, depth = 0) {
   };
   let i = 0;
   let m;
+  let url;
+  let href;
   while (i < src.length) {
     const c = src[i];
     if (c === "\\" && src[i + 1] === "\n") {
@@ -2367,9 +2397,8 @@ function markdownInline(src, refs = {}, inLink = false, depth = 0) {
       const n = mdRun(src, i, c);
       text += src.slice(i, i + n);
       i += n;
-    } else if (!inLink && /[hHwW]/.test(c) && (i === 0 || /[\s(*_~"']/.test(src[i - 1])) && (m = mdAt(MD_BARE_URL, src, i)) && /^(?:https?:\/\/|www\.)\S/i.test(mdTrimUrl(m[0])) && mdHref(mdTrimUrl(m[0]))) {
-      const url = mdTrimUrl(m[0]);
-      put({ type: "link", href: mdHref(url), kids: [url] });
+    } else if (!inLink && /[hHwW]/.test(c) && (i === 0 || /[\s(*_~"']/.test(src[i - 1])) && (m = mdAt(MD_BARE_URL, src, i)) && (url = mdTrimUrl(m[0])) && /^(?:https?:\/\/|www\.)\S/i.test(url) && (href = mdHref(url))) {
+      put({ type: "link", href, kids: [url] });
       i += url.length;
     } else {
       text += c;

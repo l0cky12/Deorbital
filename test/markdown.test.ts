@@ -154,6 +154,38 @@ test("text built to be slow or deep still parses in one pass, and deep nesting s
   ], "a line that only looks like a link definition stays as text");
 });
 
+// From the review of #425.
+test("a list of sources that nothing points to still shows, and a used definition still leaves", () => {
+  assert.deepEqual(blocks("Sources\n[1]: https://docs.example.com/guide"), [
+    { type: "p", kids: ["Sources", { type: "br" }, "[1]: ", link("https://docs.example.com/guide", "https://docs.example.com/guide")] },
+  ]);
+  assert.deepEqual(blocks("See [the guide][g].\n\n[g]: https://g.example"), [{ type: "p", kids: ["See ", link("https://g.example", "the guide"), "."] }]);
+});
+
+test("a link goes where its words say: no user name before the host and no invisible characters", () => {
+  for (const href of ["https://paypal.com@evil.example", "www.paypal.com@evil.example", "https://exa\u200bmple.com", "https://a.example/\u202eexe.txt"]) {
+    assert.deepEqual(inline(`[click](${href})`), ["click"], JSON.stringify(href));
+  }
+  assert.deepEqual(inline("[ok](https://a.example/x@y)"), [link("https://a.example/x@y", "ok")], "an @ in the path is fine");
+});
+
+test("a table whose delimiter row miscounts its cells is still a table, and a wrapped quote line stays in the quote", () => {
+  const [table] = blocks("| Feature | Status | Notes |\n| --- | --- |\n| Login | done |") as unknown as [{ type: string; head: unknown[]; rows: unknown[][] }];
+  assert.equal(table.type, "table");
+  assert.equal(table.head.length, 3);
+  assert.deepEqual(table.rows, [[["Login"], ["done"], []]]);
+  assert.deepEqual(blocks("> a long citation that\nwraps onto the next line.\n\nafter"), [
+    { type: "quote", blocks: [{ type: "p", kids: ["a long citation that", { type: "br" }, "wraps onto the next line."] }] },
+    { type: "p", kids: ["after"] },
+  ]);
+});
+
+test("a bare address ending in thousands of brackets trims in one pass", () => {
+  const t = performance.now();
+  assert.deepEqual(inline("https://example.com/" + ")".repeat(30000)).slice(0, 1), [link("https://example.com/", "https://example.com/")]);
+  assert.ok(performance.now() - t < 1000, `took ${Math.round(performance.now() - t)} ms`);
+});
+
 const colour = (text: string, lang: string): Piece[] => JSON.parse(JSON.stringify(model.codeTokens(text, lang)));
 const kinds = (text: string, lang: string, kind: string): string[] => colour(text, lang).flatMap((p) => (typeof p !== "string" && p.kind === kind ? [p.text] : []));
 
