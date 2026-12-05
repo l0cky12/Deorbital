@@ -400,6 +400,28 @@ test("in a window that refuses to leave Deorbital, Connect never stays on Connec
   }
 });
 
+test("in the frame the chat page opens while a reply streams: Connect opens the sign-in page in another tab and the frame stays", { skip: browserMissing(), timeout: 120_000 }, async () => {
+  const w = await app({ unsigned: true });
+  const browser = await launchChromium();
+  try {
+    const { ctx, page } = await connectBrowser(browser, w.base);
+    await page.goto(w.base + "/"); // the chat page, which is the one that frames the Marketplace
+    await page.evaluate(() => { const f = document.createElement("iframe"); f.id = "mid-reply"; f.src = "/marketplace#/apps/google-calendar"; f.style.cssText = "position:fixed;inset:0;width:100%;height:100%"; document.body.append(f); });
+    const frame = page.frameLocator("#mid-reply");
+    await frame.locator("#d-connect").waitFor();
+    const opened = ctx.waitForEvent("page");
+    await frame.locator("#d-connect").click();
+    const tab = await opened;
+    await frame.locator(".waiting").waitFor({ timeout: 10_000 });
+    await tab.waitForURL(AUTH);
+    assert.equal(await page.locator("#mid-reply").count(), 1, "the frame, and the reply behind it, stayed");
+    await ctx.request.get(w.base + "/api/mcp/sign-in/callback?code=c&state=s", { maxRedirects: 0 });
+    await frame.locator(".state.ok").waitFor({ timeout: 10_000 });
+  } finally {
+    await browser.close();
+  }
+});
+
 test("in the desktop window: Connect hands the address to the window and the page waits, instead of sticking on Connecting…", { skip: browserMissing(), timeout: 120_000 }, async () => {
   const w = await app({ unsigned: true });
   const browser = await launchChromium();
