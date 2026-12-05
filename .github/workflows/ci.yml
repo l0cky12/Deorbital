@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+  # edited: adding or removing a "No red test:" line in the body reruns the red check.
   pull_request:
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read
@@ -11,9 +13,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
+      # Full history, so scripts/red-on-base.ts can read the base branch's code.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       # Until the first code merges there is no package.json, so skip the
       # steps below. Once it exists, a missing package-lock.json fails
@@ -66,6 +71,22 @@ jobs:
 
       - run: npm test
         if: steps.project.outputs.present == 'true'
+
+      # A PR that changes src/ needs a test that fails on the base branch's code, or a "No red test: <reason>" line.
+      - name: New tests fail on the old code
+        if: steps.project.outputs.present == 'true' && github.event_name == 'pull_request'
+        run: node scripts/red-on-base.ts --base "${{ github.event.pull_request.base.sha }}"
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+
+      # Every journey keeps a video, pass or fail, so a person can watch what each one did.
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.project.outputs.present == 'true'
+        with:
+          name: journey-videos
+          path: test-results/journeys/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Rust is pinned so a new stable release's clippy lints cannot turn
   # unrelated pull requests red.
