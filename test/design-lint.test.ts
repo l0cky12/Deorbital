@@ -185,6 +185,9 @@ for (const scheme of ["light", "dark"] as const) {
       ["error-text on error-bg", on("--error-text", bg), on("--error-bg", bg)],
       ["ok-text on ok-bg", on("--ok-text", bg), on("--ok-bg", bg)],
       ["accent-text on accent", on("--accent-text", bg), on("--accent", bg)],
+      ...["--code-keyword", "--code-string", "--code-comment", "--code-number", "--code-function", "--code-type", "--muted", "--ok-text", "--error-text"].map(
+        (name): [string, Rgb, Rgb] => [`${name} on a code block's --hover-bg`, on(name, bg), on("--hover-bg", bg)],
+      ),
     ];
     const low = pairs.filter(([, fg, back]) => ratio(fg, back) < 4.5).map(([name, fg, back]) => `${name}: ${ratio(fg, back).toFixed(2)}`);
     assert.deepEqual(low, []);

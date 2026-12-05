@@ -106,4 +106,19 @@ describe("a streamed reply in the chat page", { skip: browserMissing(), timeout:
       assert.equal(await shown.evaluate(() => (window as { pwned?: number }).pwned), undefined);
     });
   });
+
+  test("a code block shows its language, colours its code, and Copy puts the exact code on the clipboard", async () => {
+    const code = 'def greet(name):\n    return f"Hi {name}"  # <b>not bold</b>';
+    await reply([{ type: "text", text: "Run this:\n\n```python\n" + code + "\n```\n" }, { type: "error", message: "the provider hung up" }], async (shown) => {
+      const block = shown.locator(".code");
+      assert.equal(await block.locator(".code-lang").innerText(), "python");
+      assert.equal(await block.locator("pre").innerText(), code, "the code shows as written");
+      assert.deepEqual(await block.locator(".tok-keyword").allInnerTexts(), ["def", "return"]);
+      assert.equal(await block.locator("b").count(), 0, "markup in code is text");
+      await shown.page().context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await block.locator(".code-copy").click();
+      await block.locator(".code-copy", { hasText: "Copied" }).waitFor();
+      assert.equal(await shown.page().evaluate(() => navigator.clipboard.readText()), code);
+    });
+  });
 });

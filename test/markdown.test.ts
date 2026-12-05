@@ -13,9 +13,12 @@ type Block = { type: string; [key: string]: unknown };
 const start = PAGE.indexOf("// message markdown model: start");
 const end = PAGE.indexOf("// message markdown model: end");
 assert.ok(start > 0 && end > start, "the page marks its markdown model");
-const model = runInNewContext(`${PAGE.slice(start, end)}\n({ markdownBlocks, markdownInline })`) as {
+type Piece = string | { kind: string; text: string };
+const model = runInNewContext(`${PAGE.slice(start, end)}\n({ markdownBlocks, markdownInline, codeTokens, CODE_ALIASES })`) as {
   markdownBlocks(text: string): Block[];
   markdownInline(text: string): Inline[];
+  codeTokens(text: string, lang: string): Piece[];
+  CODE_ALIASES: Record<string, string | null>;
 };
 /** The model's values are built in the page's own realm; a copy compares by value here. */
 const blocks = (text: string): Block[] => JSON.parse(JSON.stringify(model.markdownBlocks(text)));
@@ -149,4 +152,83 @@ test("text built to be slow or deep still parses in one pass, and deep nesting s
     { type: "p", kids: ["[note]: remember", { type: "br" }, "[js]: javascript:alert(1)"] },
     { type: "p", kids: ["[js]"] },
   ], "a line that only looks like a link definition stays as text");
+});
+
+// From the review of #425.
+test("a list of sources that nothing points to still shows, and a used definition still leaves", () => {
+  assert.deepEqual(blocks("Sources\n[1]: https://docs.example.com/guide"), [
+    { type: "p", kids: ["Sources", { type: "br" }, "[1]: ", link("https://docs.example.com/guide", "https://docs.example.com/guide")] },
+  ]);
+  assert.deepEqual(blocks("See [the guide][g].\n\n[g]: https://g.example"), [{ type: "p", kids: ["See ", link("https://g.example", "the guide"), "."] }]);
+});
+
+test("a link goes where its words say: no user name before the host and no invisible characters", () => {
+  for (const href of ["https://paypal.com@evil.example", "www.paypal.com@evil.example", "https://exa\u200bmple.com", "https://a.example/\u202eexe.txt"]) {
+    assert.deepEqual(inline(`[click](${href})`), ["click"], JSON.stringify(href));
+  }
+  assert.deepEqual(inline("[ok](https://a.example/x@y)"), [link("https://a.example/x@y", "ok")], "an @ in the path is fine");
+});
+
+test("a table whose delimiter row miscounts its cells is still a table, and a wrapped quote line stays in the quote", () => {
+  const [table] = blocks("| Feature | Status | Notes |\n| --- | --- |\n| Login | done |") as unknown as [{ type: string; head: unknown[]; rows: unknown[][] }];
+  assert.equal(table.type, "table");
+  assert.equal(table.head.length, 3);
+  assert.deepEqual(table.rows, [[["Login"], ["done"], []]]);
+  assert.deepEqual(blocks("> a long citation that\nwraps onto the next line.\n\nafter"), [
+    { type: "quote", blocks: [{ type: "p", kids: ["a long citation that", { type: "br" }, "wraps onto the next line."] }] },
+    { type: "p", kids: ["after"] },
+  ]);
+});
+
+test("a bare address ending in thousands of brackets trims in one pass", () => {
+  const t = performance.now();
+  assert.deepEqual(inline("https://example.com/" + ")".repeat(30000)).slice(0, 1), [link("https://example.com/", "https://example.com/")]);
+  assert.ok(performance.now() - t < 1000, `took ${Math.round(performance.now() - t)} ms`);
+});
+
+const colour = (text: string, lang: string): Piece[] => JSON.parse(JSON.stringify(model.codeTokens(text, lang)));
+const kinds = (text: string, lang: string, kind: string): string[] => colour(text, lang).flatMap((p) => (typeof p !== "string" && p.kind === kind ? [p.text] : []));
+
+test("code colours: keywords, strings, comments, numbers, functions and types in the common languages", () => {
+  assert.deepEqual(colour('def greet(name):\n    # hi\n    return "Hi" if name else None', "python"), [
+    { kind: "keyword", text: "def" }, " ", { kind: "function", text: "greet" }, "(name):\n    ", { kind: "comment", text: "# hi" }, "\n    ",
+    { kind: "keyword", text: "return" }, " ", { kind: "string", text: '"Hi"' }, " ", { kind: "keyword", text: "if" }, " name ", { kind: "keyword", text: "else" }, " ", { kind: "number", text: "None" },
+  ]);
+  assert.deepEqual(kinds("const x = await fetch(`/a/${id}`); // go\nclass Foo extends Bar {}", "ts", "keyword"), ["const", "await", "class", "extends"]);
+  assert.deepEqual(kinds("class Foo extends Bar {}", "javascript", "type"), ["Foo", "Bar"]);
+  assert.deepEqual(kinds('curl -s https://example.com/a # fetch\necho "$HOME" ${PATH}', "bash", "comment"), ["# fetch"], "a URL's // is not a comment");
+  assert.deepEqual(kinds('echo "$HOME" ${PATH} $1', "sh", "type"), ["${PATH}", "$1"]);
+  assert.deepEqual(kinds('{"name": "x", "n": 1.5}', "json", "type"), ['"name"', '"n"'], "JSON keys");
+  assert.deepEqual(kinds("select id FROM users -- all", "sql", "keyword"), ["select", "FROM"]);
+  assert.deepEqual(kinds("a:hover { color: #fff; margin: 0 4px; }", "css", "type"), ["color", "margin"]);
+  assert.deepEqual(colour('<a href="/x" id=y>', "html"), ["<", { kind: "keyword", text: "a" }, " ", { kind: "function", text: "href" }, "=", { kind: "string", text: '"/x"' }, " ", { kind: "function", text: "id" }, "=", { kind: "string", text: "y" }, ">"]);
+  assert.deepEqual(kinds("name: app\n  - port: 80 # c", "yaml", "type"), ["name", "port"]);
+  assert.deepEqual(kinds('let s = "it\'s"; // rust', "rust", "string"), ['"it\'s"']);
+  assert.deepEqual(colour("+ a\n- b\n c", "diff"), [{ kind: "add", text: "+ a\n" }, { kind: "del", text: "- b\n" }, " c"]);
+});
+
+test("a block with no language, or plain text and logs, gets no colour; an unknown language gets strings, numbers and comments", () => {
+  for (const lang of ["", "text", "txt", "output", "log"]) assert.deepEqual(colour('if x == "y": 1 # c', lang), ['if x == "y": 1 # c'], lang || "no language");
+  assert.deepEqual(colour('if x == "y" // c', "brainfuck2"), ["if x == ", { kind: "string", text: '"y"' }, " ", { kind: "comment", text: "// c" }]);
+  assert.equal(model.CODE_ALIASES["Python".toLowerCase()], "python", "a fence's language is read without case");
+  assert.deepEqual(kinds("DEF x", "PYTHON", "keyword"), [], "keywords keep their case in a language that has it");
+});
+
+test("the coloured pieces join back to the exact text, for any text in any language", () => {
+  const piece = fc.constantFrom('"', "'", "`", '"""', "#", "//", "/*", "*/", "--", "<", ">", "<!--", "-->", "$", "${", "}", "{", "=", ":", "\\", "\n", " ", "a", "Foo", "def", "1.5e3", "0x1F", "@x", "+", "-", "(", "@@", "true");
+  const lang = fc.constantFrom(...Object.keys(model.CODE_ALIASES), "", "unknown");
+  fc.assert(
+    fc.property(fc.array(piece, { maxLength: 60 }), lang, (parts, l) => {
+      const text = parts.join("");
+      assert.equal(colour(text, l).map((p) => (typeof p === "string" ? p : p.text)).join(""), text);
+    }),
+  );
+});
+
+test("code built to be slow still colours in one pass", () => {
+  for (const [text, lang] of [['"\n'.repeat(20000), "js"], ["`".repeat(20000), "js"], ["'a".repeat(20000), "python"], ["<a ".repeat(20000), "html"], ["/*".repeat(20000), "c"]]) {
+    const t = performance.now();
+    model.codeTokens(text!, lang!);
+    assert.ok(performance.now() - t < 1000, `${lang} took ${Math.round(performance.now() - t)} ms`);
+  }
 });

@@ -34,6 +34,8 @@
   --bg: #fafafa; --surface: #ffffff; --text: #171717; --muted: #696969; --line: #e5e5e5;
   --accent: #2f5bea; --accent-text: #ffffff; --error-bg: #fdecea; --error-text: #8a1f17;
   --ok-bg: #e7f4ea; --ok-text: #1d5e2f;
+  /* Code colours in a message's code block, each 5:1 or more on its --hover-bg fill. */
+  --code-keyword: #b8183a; --code-string: #0a3069; --code-comment: #5c636b; --code-number: #0550ae; --code-function: #7a3fc9; --code-type: #8a3c00;
   /* Quiet fills that sit on any surface: hover, then selected and the person's own message. A pale accent for things waiting on the person. */
   --hover: rgb(23 23 23 / .05); --tint: rgb(23 23 23 / .08); --accent-soft: #e9eefd;
   /* The same two fills made solid over the page background, for a thing that must hide what is under it. */
@@ -55,6 +57,7 @@
   --bg: #121212; --surface: #1e1e1e; --text: #ececec; --muted: #a0a0a0; --line: #2a2a2a;
   --accent: #5b82ff; --accent-text: #0d0d10; --error-bg: #3a1a17; --error-text: #ffb4ab;
   --ok-bg: #16301e; --ok-text: #9fdcaf;
+  --code-keyword: #ff7b72; --code-string: #a5d6ff; --code-comment: #8b949e; --code-number: #79c0ff; --code-function: #d2a8ff; --code-type: #ffa657;
   --hover: rgb(236 236 236 / .06); --tint: rgb(236 236 236 / .1); --accent-soft: #212945;
   --hover-bg: color-mix(in srgb, var(--text) 3%, var(--bg)); --tint-bg: color-mix(in srgb, var(--text) 8%, var(--bg));
   --shadow: 0 8px 24px rgb(0 0 0 / .5); --scrim: rgb(0 0 0 / .6);
