@@ -1,6 +1,6 @@
 # Releasing
 
-A release is a tag `vX.Y.Z` on a commit on main, plus a published GitHub release. The Settings update box reads `releases/latest` and `src/updates/apply.ts` installs the tag, so nobody tags by hand.
+A release is a tag `vX.Y.Z` on a commit on main, plus a published GitHub release. Settings → About reads `releases/latest` and `src/updates/apply.ts` installs the tag, so nobody tags by hand.
 
 ## What runs when
 
