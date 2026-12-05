@@ -217,7 +217,7 @@ test("a desktop build that fails is reported but does not undo an update that wo
   desktopRelease(seed, "0.2.1", { extra: "fn main() { println!(); }\n" });
   const { journal, restarts } = await update(app, "v0.2.1", tools({ cargo: "fails" }).run, { desktopInstalled: () => true });
   assert.equal(journal.outcome, "restarting");
-  assert.match(journal.notices.join("\n"), /building it failed \(error: could not compile/);
+  assert.match(journal.notices.join("\n"), /building it failed\. The old one still works\..*\nerror: could not compile/);
   assert.equal(restarts, 1);
   assert.equal(readFileSync(join(app, "package.json"), "utf8").includes("0.2.1"), true);
 });

@@ -215,7 +215,8 @@ export async function startUpdate({ root, dataDir, tag, fromVersion, restart, sn
         const installed = built.code === 0 ? await run("sh", ["install.sh"], { cwd: desktop, timeoutMs: GIT_MS }) : built;
         if (installed.code !== 0) {
           log(installed.stderr);
-          journal.notices.push(`The desktop app changed in this release, but ${built.code === 0 ? "installing" : "building"} it failed (${lastLine(installed.stderr)}). The old one still works. Build it by hand in desktop/.`);
+          const tail = installed.stderr.split("\n").map((l) => l.trim()).filter(Boolean).slice(-5).map((l) => l.slice(0, 300)).join("\n");
+          journal.notices.push(`The desktop app changed in this release, but ${built.code === 0 ? "installing" : "building"} it failed. The old one still works. Build it by hand in desktop/. The last lines of output:\n${tail}`);
           return { skipped: "the desktop build failed" };
         }
         journal.notices.push("The desktop app was rebuilt and installed. Close its window and open it again to use the new version.");
