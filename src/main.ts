@@ -164,6 +164,7 @@ const mcpServersApi = createMcpServersApi({
     const hadClient = forgetMcpClient(db, owner, tokenUrl(url));
     return hadTokens || hadClient;
   },
+  signedIn: (owner, url) => mcpTokens.has(owner, url),
 });
 const workspacesRoot = join(dataDir, "workspaces");
 const bots = createBots(db, vault, { workspacesRoot, picturesRoot: join(dataDir, "bot-pictures") });
@@ -236,6 +237,7 @@ const server = createWebServer({
   }),
   mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, publicUrl, onSignedIn: mcpServersApi.reconnect }),
   schedules: createSchedulesApi({ scheduler }),
+  skills,
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),
   approvals: createApprovalsApi({ db, bots }),

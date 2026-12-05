@@ -8,7 +8,7 @@ import { test } from "node:test";
 // value, add it to LEGACY with a reason; the list may only shrink.
 
 const WEB = join(import.meta.dirname, "..", "src", "web");
-const FILES = ["app.css", "chat.html", "settings.html", "login.html"];
+const FILES = ["app.css", "chat.html", "settings.html", "login.html", "marketplace.html"];
 const read = (name: string) => readFileSync(join(WEB, name), "utf8");
 
 /** Values that predate the rule. Each entry is `file value` and may not be used by a new page. */

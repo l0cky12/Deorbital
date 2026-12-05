@@ -24,6 +24,7 @@ export function loadAssets(dir: string = import.meta.dirname): Record<string, As
   return {
     "/": { type: "text/html; charset=utf-8", body: read("chat.html").replace("/*MODEL_PICKER*/", () => pickerScript(dir)) },
     "/settings": { type: "text/html; charset=utf-8", body: read("settings.html") },
+    "/marketplace": { type: "text/html; charset=utf-8", body: read("marketplace.html") },
     "/login": { type: "text/html; charset=utf-8", body: read("login.html") },
     "/app.css": { type: "text/css; charset=utf-8", body: read("app.css") },
     ...Object.fromEntries(icons),
