@@ -1,8 +1,10 @@
 import { listActivity, OUTCOMES, type Decision, type Outcome } from "../activity/log.ts";
 import { clearRule, getApproval, listPending, listRules, resolveApproval, RULES, setRule, type Approval, type Rule } from "../approvals/approvals.ts";
-import { answerQuestion, listPendingQuestions, type Question } from "../approvals/questions.ts";
+import { answerQuestion, getQuestion, listPendingQuestions, type Question } from "../approvals/questions.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import { TOOLS } from "../bots/tools.ts";
+import { SETUP_OPTIONS } from "../chat/setup.ts";
+import { inTransaction } from "../db/transaction.ts";
 import type { OwnerId } from "../db/owner.ts";
 import { listNotifications, type Notification } from "../notifications/notifications.ts";
 import { isRecord } from "../providers/types.ts";
@@ -42,7 +44,7 @@ function activityQuery(params: URLSearchParams): { before?: number; limit: numbe
 
 export type ApprovalsDeps = {
   db: DatabaseSync;
-  bots: Pick<Bots, "get">;
+  bots: Pick<Bots, "get" | "completeSetup">;
 };
 
 /**
@@ -85,16 +87,28 @@ export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
       return listPendingQuestions(db, { ownerId: owner }).filter((q) => q.botId === botId);
     },
 
-    /** Records the person's pick. It applies only while the bot is still waiting and the pick is one of its options. */
+    /**
+     * Records the person's pick. It applies only while the bot is still waiting and the pick is one of its options.
+     * Picking Save on a setup confirmation saves its draft as the bot's instructions in the same transaction as the answer,
+     * so the answer is recorded exactly when the instructions are. If they cannot be saved, the question stays open.
+     */
     answerQuestion(owner: OwnerId, id: number, body: unknown): { id: number; answer: string } {
       if (!isRecord(body) || typeof body.answer !== "string") throw new HttpError(400, "answer must be one of the question's options");
-      const result = answerQuestion(db, { ownerId: owner, id, answer: body.answer });
+      const answer = body.answer;
+      const result = inTransaction(db, () => {
+        const asked = answer === SETUP_OPTIONS.save ? getQuestion(db, { ownerId: owner, id }) : undefined;
+        const recorded = answerQuestion(db, { ownerId: owner, id, answer });
+        if (recorded.ok && asked?.draft != null && !bots.completeSetup(owner, asked.botId as BotId, asked.draft)) {
+          throw !bots.get(owner, asked.botId as BotId) ? new HttpError(404, "no such bot") : new HttpError(409, "this bot's setup is already over, so the draft was not saved");
+        }
+        return recorded;
+      });
       if (!result.ok) {
         if (result.reason === "not_found") throw new HttpError(404, "no such question");
         if (result.reason === "not_an_option") throw new HttpError(400, "answer must be one of the question's options");
         throw new HttpError(409, result.status === "answered" ? "this question was already answered" : "the bot is no longer waiting for this answer");
       }
-      return { id, answer: body.answer };
+      return { id, answer };
     },
 
     /** What needs the person now, and the latest finished jobs, newest first. */
