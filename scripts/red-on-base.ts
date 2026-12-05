@@ -27,8 +27,6 @@ type Failure = {
   skip?: string | boolean;
 };
 
-const MISSING_MODULE = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND"]);
-
 /**
  * True when a test case ran and its own code failed: its cause is the error it threw. Not a suite, a file that did not load
  * (its cause is the string "test failed"), a timeout, a hook, a todo, a skipped test, or a module the base lacks.
@@ -37,12 +35,13 @@ function isRealFailure(f: Failure): boolean {
   const error = f.details?.error;
   return (
     f.details?.type === "test" &&
-    !f.todo &&
-    !f.skip &&
+    (f.todo === undefined || f.todo === false) &&
+    (f.skip === undefined || f.skip === false) &&
     error?.failureType === "testCodeFailure" &&
     typeof error.cause === "object" &&
     error.cause !== null &&
-    !MISSING_MODULE.has(String((error.cause as { code?: unknown }).code))
+    (error.cause as { code?: unknown }).code !== "ERR_MODULE_NOT_FOUND" &&
+    (error.cause as { code?: unknown }).code !== "MODULE_NOT_FOUND"
   );
 }
 

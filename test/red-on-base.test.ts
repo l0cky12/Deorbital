@@ -77,6 +77,9 @@ const CASES: Record<string, string> = {
   "hook.test.mjs": `import { describe, before, test } from "node:test"; describe("hooked", () => { before(() => { throw new Error("hook"); }); test("never runs", () => {}); });`,
   "todo.test.mjs": `import { test } from "node:test"; import assert from "node:assert"; test("todo", { todo: "known" }, () => assert.equal(1, 2));`,
   "skip.test.mjs": `import { test } from "node:test"; import assert from "node:assert"; test("skip", (t) => { t.skip("later"); assert.equal(1, 2); });`,
+  "skip-empty.test.mjs": `import { test } from "node:test"; import assert from "node:assert"; test("skip with no reason", (t) => { t.skip(""); assert.equal(1, 2); });`,
+  "todo-empty.test.mjs": `import { test } from "node:test"; import assert from "node:assert"; test("todo with no reason", (t) => { t.todo(""); assert.equal(1, 2); });`,
+  "odd-code.test.mjs": `import { test } from "node:test"; test("odd code", () => { throw Object.assign(new Error("x"), { code: { toString: null } }); });`,
 };
 
 test("the reporter counts only a test case that ran and failed: not a load error, missing module, timeout, hook, todo or skip", () => {
@@ -91,7 +94,7 @@ test("the reporter counts only a test case that ran and failed: not a load error
       // Some cases fail on purpose, so the run exits non-zero.
     }
     const names = readFileSync(out, "utf8").trim().split("\n").filter(Boolean).map((line) => (JSON.parse(line) as { name: string }).name);
-    assert.deepEqual(names.sort(), ["assertion", "throws"]);
+    assert.deepEqual(names.sort(), ["assertion", "odd code", "throws"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

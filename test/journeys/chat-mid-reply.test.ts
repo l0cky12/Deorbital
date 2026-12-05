@@ -33,13 +33,15 @@ const within = <T>(ms: number, work: Promise<T>, fallback: T): Promise<T> =>
 async function opensBesideReply(win: Window, world: World, place: string, path: RegExp, click: () => Promise<void>): Promise<void> {
   const { page } = win;
   const back = page.getByRole("button", { name: /back to chat/i });
-  const inPage = async (left: number): Promise<boolean> => {
+  const inPage = async (deadline: number): Promise<boolean> => {
+    const left = () => deadline - Date.now();
     for (const frame of page.frames()) {
       if (frame === page.mainFrame() || !path.test(frame.url())) continue;
-      const element = await within(left, frame.frameElement(), null);
-      const box = element && (await within(left, element.isVisible(), false)) ? await within(left, element.boundingBox(), null) : null;
-      const text = await within(left, frame.evaluate(() => document.body?.innerText ?? ""), "");
-      if (box && box.width > 100 && box.height > 100 && text.trim() !== "" && (await back.isVisible())) return true;
+      const element = await within(left(), frame.frameElement(), null);
+      const box = element && (await within(left(), element.isVisible(), false)) ? await within(left(), element.boundingBox(), null) : null;
+      const text = await within(left(), frame.evaluate(() => document.body?.innerText ?? ""), "");
+      const visible = box && box.width > 100 && box.height > 100 && text.trim() !== "" && (await back.isVisible());
+      if (visible && left() > 0) return true;
     }
     return false;
   };
@@ -50,7 +52,7 @@ async function opensBesideReply(win: Window, world: World, place: string, path: 
   let how: "tab" | "in page" | undefined;
   for (const deadline = Date.now() + 5000; !how && Date.now() < deadline; ) {
     if (win.opened.some((p) => !p.isClosed() && path.test(p.url()))) how = "tab";
-    else if (await inPage(deadline - Date.now())) how = "in page";
+    else if (await inPage(deadline)) how = "in page";
     else {
       if (await toast.isVisible()) said = await within(deadline - Date.now(), toast.innerText(), said);
       await page.waitForTimeout(100);
