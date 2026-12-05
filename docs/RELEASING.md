@@ -47,6 +47,7 @@ A failed run leaves main and the tags as they were, or finished. Fix the cause, 
 - The push was refused because main moved during the run: nothing was pushed. Run it again.
 - The version files disagree, or `package.json` and the last tag disagree: the log names the file and value. Fix them in a pull request.
 - The tag was pushed but the release was not created (the last step failed): run the workflow again. It finds the tag without a release and creates it. A manual `gh release create vX.Y.Z --verify-tag --notes-file <file>` has the same effect.
+- A tag made by hand has no release and no changelog section: tonight's run skips it with a notice and passes. Run `gh release create` for it yourself if you want it published.
 - A wrong release was published: delete the release and the tag, then revert the release commit in a pull request. Do not reuse the version number. Nobody who already updated is moved back.
 
 The release commit is pushed with the workflow's own token, so GitHub starts no CI run on it. It holds only the version files and the changelog, which the script writes together.
