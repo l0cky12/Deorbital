@@ -39,6 +39,20 @@ pub fn page_script() -> String {
         .replace("__HEIGHT__", &RESERVED_HEIGHT.to_string())
 }
 
+/// Hyprland ignores a client's request to minimize, so there the window hides instead. The launcher
+/// picked again, or a click on a notification, brings it back (`bring_forward` in `main.rs`).
+fn hides_to_minimize(hyprland_signature: Option<std::ffi::OsString>) -> bool {
+    hyprland_signature.is_some_and(|signature| !signature.is_empty())
+}
+
+fn minimize_window(window: &gtk::ApplicationWindow) {
+    if hides_to_minimize(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")) {
+        window.hide();
+    } else {
+        window.iconify();
+    }
+}
+
 fn name(button: &gtk::Button, label: &str) {
     if let Some(accessible) = button.accessible() {
         gtk::atk::prelude::AtkObjectExt::set_name(&accessible, label);
@@ -96,7 +110,7 @@ pub fn install(window: &WebviewWindow) -> Result<(), String> {
 
     {
         let w = gtk_window.clone();
-        minimize.connect_clicked(move |_| w.iconify());
+        minimize.connect_clicked(move |_| minimize_window(&w));
     }
     {
         let w = gtk_window.clone();
@@ -147,6 +161,13 @@ pub fn install(window: &WebviewWindow) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn minimize_hides_the_window_only_under_hyprland() {
+        assert!(hides_to_minimize(Some("abc123_1700000000_42".into())));
+        assert!(!hides_to_minimize(Some("".into())));
+        assert!(!hides_to_minimize(None));
+    }
 
     #[test]
     fn the_page_script_sets_both_variables_to_the_reserved_size() {
