@@ -74,16 +74,16 @@ describe("the sidebar resizes and collapses in a browser", { skip: browserMissin
     await page.mouse.up();
   }
 
-  test("the edge is a focusable separator that reports its range, and the list starts at 320px", async () => {
+  test("the edge is a focusable separator that reports its range, and the list starts at 280px", async () => {
     const page = await visit();
     const edge = page.locator("#side-edge");
     assert.equal(await edge.getAttribute("role"), "separator");
     assert.equal(await edge.getAttribute("tabindex"), "0");
     assert.equal(await edge.getAttribute("aria-valuemin"), "240");
     assert.equal(await edge.getAttribute("aria-valuemax"), "480");
-    assert.equal(await edge.getAttribute("aria-valuenow"), "320");
+    assert.equal(await edge.getAttribute("aria-valuenow"), "280");
     assert.equal(await page.locator("#side-toggle").getAttribute("aria-expanded"), "true");
-    assert.equal(await width(page), 320);
+    assert.equal(await width(page), 280);
     await page.context().close();
   });
 
@@ -117,12 +117,12 @@ describe("the sidebar resizes and collapses in a browser", { skip: browserMissin
     const page = await visit();
     await page.locator("#side-edge").focus();
     await page.keyboard.press("ArrowRight");
-    assert.equal(await width(page), 336);
+    assert.equal(await width(page), 296);
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
-    assert.equal(await width(page), 304);
+    assert.equal(await width(page), 264);
     await page.keyboard.press("Shift+ArrowRight");
-    assert.equal(await width(page), 368);
+    assert.equal(await width(page), 328);
     await page.keyboard.press("Home");
     assert.equal(await width(page), 240);
     await page.keyboard.press("ArrowLeft");
@@ -183,7 +183,7 @@ describe("the sidebar resizes and collapses in a browser", { skip: browserMissin
   test("a collapsed list survives a reload, and a mark shows its name on hover and on keyboard focus", async () => {
     const page = await visit();
     await page.locator("#side-toggle").click();
-    assert.deepEqual(await saved(page), { collapsed: true, width: 320 });
+    assert.deepEqual(await saved(page), { collapsed: true, width: 280 });
     await page.reload();
     await page.locator("#bots .bot-open").first().waitFor();
     assert.equal(await width(page), 64);
@@ -216,11 +216,11 @@ describe("the sidebar resizes and collapses in a browser", { skip: browserMissin
     assert.equal(await width(page), 64);
     assert.equal(await page.evaluate(() => document.activeElement?.id), "side-toggle");
     await page.keyboard.press("Space");
-    assert.equal(await width(page), 320);
+    assert.equal(await width(page), 280);
     await page.keyboard.press("Enter");
     assert.equal(await width(page), 64);
     await page.keyboard.press("Enter");
-    assert.equal(await width(page), 320);
+    assert.equal(await width(page), 280);
     await page.context().close();
   });
 

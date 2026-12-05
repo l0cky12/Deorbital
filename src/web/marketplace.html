@@ -47,8 +47,8 @@
   #status:empty { display: none; }
   #status { margin: 16px 0 0; }
 
-  .sec { margin-top: 32px; }
-  .sec + .sec { padding-top: 24px; border-top: 1px solid var(--line); margin-top: 24px; }
+  .sec { margin-top: 24px; }
+  .sec + .sec { padding-top: 16px; border-top: 1px solid var(--line); margin-top: 16px; }
   .sec-head { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 8px; }
   .sec-head h2 { margin: 0; }
   .more { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
@@ -121,9 +121,11 @@
   .pf-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
 
 
-  /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (addresses, server names) is mono. */
+  /* 2. Type: 13 / 14 / 16 / 18 / 24, regular and semibold. Machine text (addresses, server names) is mono. */
+  body { font-size: 14px; line-height: 20px; }
   h1 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
-  .sec-head h2, .item-name, .pf-head h2, .client-title { font-size: 16px; line-height: 24px; font-weight: 600; }
+  .item-name { font-size: 14px; line-height: 20px; font-weight: 600; }
+  .sec-head h2, .pf-head h2, .client-title { font-size: 16px; line-height: 24px; font-weight: 600; }
   .pf-head h2 { font-size: 18px; }
   .card-label, .sec-head .count, .item-line, .soon, .state, .status, .help, .field-error, .info, .back, .more, .tab, .chip, .none, .tagline, .copy-row, .pf-type { font-size: 13px; line-height: 20px; }
   .card-label, .tab[aria-pressed="true"], .chip[aria-pressed="true"], .tile { font-weight: 600; }
@@ -594,15 +596,19 @@ function render() {
   const notServed = state.serversServed ? null : "This Deorbital does not serve the MCP server list, so apps cannot be connected here.";
   if (state.tab === "all" || state.tab === "apps") {
     const cat = state.category;
+    const recIds = new Set();
     if (!cat) {
       out.push(section("Your apps", mine, { count: mine.length, empty: notServed || "No app connected yet. Connect one below, or add your own server with Add custom." }));
-      const recIds = new Set(recommend(allApps(), state.servers).map((a) => a.id));
+      for (const a of recommend(allApps(), state.servers)) recIds.add(a.id);
       out.push(section("Recommended for you", apps.filter((a) => recIds.has(a.id))));
     }
     for (const c of CATEGORIES.filter((c) => !cat || c.id === cat)) {
-      const list = apps.filter((a) => a.category === c.id);
-      const short = state.tab === "all" && list.length > 4;
-      out.push(section(c.name, short ? list.slice(0, 4) : list, { count: list.length, more: short ? () => setTab("apps", c.id) : undefined }));
+      const all = apps.filter((a) => a.category === c.id);
+      // The recommended apps are already on the page above, so the first screen does not repeat them.
+      const list = state.tab === "all" ? all.filter((a) => !recIds.has(a.id)) : all;
+      if (list.length === 0 && all.length > 0) continue;
+      const short = state.tab === "all" && (list.length > 4 || list.length < all.length);
+      out.push(section(c.name, short ? list.slice(0, 4) : list, { count: all.length, more: short ? () => setTab("apps", c.id) : undefined }));
     }
   }
   if (state.tab === "all" || state.tab === "skills") {

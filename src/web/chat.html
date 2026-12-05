@@ -27,7 +27,7 @@ try { if (localStorage.getItem("deorbital.firstRun") === "1") document.documentE
 <script>
 // sidebar layout model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** The sidebar's width in px: it starts at `start`, and a drag or a key stays between `min` and `max`. */
-const SIDE_WIDTH = { min: 240, max: 480, start: 320 };
+const SIDE_WIDTH = { min: 240, max: 480, start: 280 };
 const SIDE_KEY = "deorbital.sidebarLayout";
 const clampSideWidth = (width) => (Number.isFinite(width) ? Math.min(SIDE_WIDTH.max, Math.max(SIDE_WIDTH.min, Math.round(width))) : SIDE_WIDTH.start);
 /** What the browser remembered about the sidebar. A damaged or out-of-range value is pulled back, so it never hides the list. */
@@ -47,12 +47,12 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
 </script>
 <style>
   /* 1. Structure: where things sit and how far apart. Spacing is 4 / 8 / 12 / 16 / 24 / 32. */
-  :root { --col: 44rem; --side: 320px; }
+  :root { --col: 42.5rem; --side: 280px; }
   html, body { height: 100%; }
   body { overflow: hidden; }
   [hidden] { display: none !important; }
   .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
-  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
   .sr, :is(#bot-form-earlier, #bot-form-status):empty { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   #app { display: flex; height: 100%; }
@@ -63,7 +63,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   /* The sidebar is the list of bots: two small icon buttons on top, the bots in groups, then the footer. Sized from
      the reference screenshots: rows 52px tall and 56px apart, the avatar's shape about 35px, the name and preview on 20px lines,
      13px group labels lined up with the avatars. */
-  #sidebar { --row: 52px; flex: none; width: var(--side); min-height: 0; display: flex; flex-direction: column; padding: 12px 8px 8px; }
+  #sidebar { --row: 46px; flex: none; width: var(--side); min-height: 0; display: flex; flex-direction: column; padding: 12px 8px 8px; }
   .side-top { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 0 4px; }
   #bots { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -8px; padding: 3px 8px 8px; }
   .group-label { margin: 16px 0 8px; padding: 0 8px; }
@@ -148,13 +148,13 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #open-nav { display: none; }
   #log { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; display: flex; flex-direction: column; gap: 4px; padding: 24px 16px 8px; }
   #log > * { flex: none; width: 100%; max-width: var(--col); margin-inline: auto; }
-  .msg { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 32px; }
+  .msg { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 24px; }
   .msg.user { align-items: flex-end; }
   .msg .body { max-width: 65ch; white-space: pre-wrap; overflow-wrap: anywhere; }
   .msg.user .body { max-width: min(65ch, 85%); padding: 8px 12px; }
   .msg .attached { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .msg .note { margin-top: 4px; }
-  .tools { position: absolute; bottom: 0; left: 0; display: flex; align-items: center; gap: 4px; height: 28px; }
+  .tools { position: absolute; bottom: 0; left: 0; display: flex; align-items: center; gap: 4px; height: 24px; }
   .msg.user .tools { left: auto; right: 0; flex-direction: row-reverse; }
   .tools time { margin-inline: 4px; }
   .msg.editing { align-items: stretch; }
@@ -193,7 +193,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .composer-row { display: flex; align-items: flex-end; gap: 4px; }
   /* The field holds the top and bottom space and the two cue borders; the box inside has none, so the text is cut off at the cue line, not under it. */
   #field { flex: 1; min-width: 0; cursor: text; padding-block: calc((var(--btn) - 26px) / 2); }
-  #input { display: block; width: 100%; resize: none; max-height: 40vh; max-height: min(calc(40vh - var(--btn) + 26px), calc(12lh + 2px)); min-height: calc(1lh + 2px); padding: 0 8px; border: 0 solid transparent; border-block-width: 1px; overscroll-behavior: contain; scroll-padding-block: 1lh; scrollbar-width: none; }
+  #input { display: block; width: 100%; font-size: 16px; line-height: 24px; resize: none; max-height: 40vh; max-height: min(calc(40vh - var(--btn) + 26px), calc(12lh + 2px)); min-height: calc(1lh + 2px); padding: 0 8px; border: 0 solid transparent; border-block-width: 1px; overscroll-behavior: contain; scroll-padding-block: 1lh; scrollbar-width: none; }
   #input::-webkit-scrollbar { display: none; }
   #input::placeholder { white-space: nowrap; }
   .composer-row > .icon-btn { width: var(--btn); min-height: var(--btn); }
@@ -262,19 +262,19 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .sample li { display: grid; grid-template-columns: 6ch minmax(0, 1fr); gap: 12px; align-items: baseline; }
 
 
-  /* 2. Type: 13 / 16 / 18 / 24 on a 4px line grid, regular and semibold only. Machine text (model ids, times, keys) is mono. */
+  /* 2. Type: 13 / 14 / 16 / 18 / 24 on a 4px line grid, regular and semibold only. Machine text (model ids, times, keys) is mono. */
   h1, h2 { font-weight: 600; }
   small, time, kbd, code, .meta { font-size: 13px; line-height: 20px; }
   code, kbd, time, #chat-meta code { font-family: var(--mono); }
   #sidebar { font-size: 13px; line-height: 20px; }
-  .bot-text .name { font-size: 16px; line-height: 20px; }
+  .bot-text .name { font-size: 14px; line-height: 20px; }
   .group-label { font-size: 13px; line-height: 20px; font-weight: 400; }
   .badge { font-size: 13px; line-height: 16px; font-weight: 600; }
   .primary { font-weight: 600; }
   #chat-title { font-size: 16px; line-height: 24px; }
   #chat-meta, .msg .note, #approval-note, #toast, #activity-note, #activity-about, .act-head, #palette-hint, #results small { font-size: 13px; line-height: 20px; }
   .start h2, dialog h2 { font-size: 18px; line-height: 24px; }
-  .menu { font-size: 16px; }
+  .menu { font-size: 14px; }
   .welcome-main h1 { font-size: 24px; line-height: 32px; letter-spacing: -0.01em; text-wrap: balance; }
   .brand { font-weight: 600; }
   #setup-progress, .fine, .step-status, .sample h2, .quiet-link { font-size: 13px; line-height: 20px; }
@@ -593,7 +593,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   /* The bot panel: the open bot's fields, in the rows above. It sits on the right of the thread, a drag on its
      left edge sets its width, and under 1000px it is a drawer from the right, like the sidebar is under 720px. Beside the thread
      the panel gives up width before the thread drops under 400px. */
-  #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 360px), 100vw - 720px); display: flex; flex-direction: column; padding: 8px 12px 0; background: var(--bg); }
+  #bot-panel { position: relative; flex: none; width: min(var(--panel-w, 328px), 100vw - 720px); display: flex; flex-direction: column; padding: 8px 12px 0; background: var(--bg); }
   .panel-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; margin-bottom: 4px; padding-right: var(--window-controls, 0px); } /* the panel is the right edge, where the desktop window's buttons float */
   #panel-close { margin-left: auto; }
   #panel-back { margin-left: -8px; } /* the chevron, not its button, lines up with the labels under it */
@@ -646,7 +646,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .pg + .pg-label { margin-top: 12px; }
   .pg { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
   .pg > li + li { border-top: 1px solid var(--line); }
-  .prow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; }
+  .prow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--text); text-align: left; font-size: 14px; line-height: 20px; }
   .prow:hover:not(:disabled) { background: var(--hover); }
   .prow:active:not(:disabled) { background: var(--tint); }
   a.prow { text-decoration: none; }
@@ -655,7 +655,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .pg > li:last-child > .prow { border-radius: 0 0 12px 12px; }
   .pg > li:only-child > .prow { border-radius: 12px; }
   .prow > .i { color: var(--muted); }
-  .trow { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; cursor: pointer; }
+  .trow { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 8px 12px; cursor: pointer; }
   .trow:hover { background: var(--hover); }
   .trow input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
   .prow-name { flex: none; }
@@ -717,7 +717,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   @media (min-width: 1000px) { body.panel-collapsed #bot-panel { display: none; } }
   @media (min-width: 1000px) { body:not(.panel-collapsed) .bar { padding-right: 16px; } } /* the open panel is the right edge, not the bar */
   @media (max-width: 999.98px) {
-    #bot-panel { position: fixed; z-index: 20; inset: 0 0 0 auto; width: min(var(--panel-w, 360px), 88vw); max-width: none; visibility: hidden; transform: translateX(100%); box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
+    #bot-panel { position: fixed; z-index: 20; inset: 0 0 0 auto; width: min(var(--panel-w, 328px), 88vw); max-width: none; visibility: hidden; transform: translateX(100%); box-shadow: var(--shadow); transition: transform .2s ease, visibility .2s; }
     body.panel-open #bot-panel { visibility: visible; transform: none; transition: transform .2s ease, visibility 0s; } /* it shows at once, so focus can move in; closing keeps it visible while it slides out */
     #panel-edge { display: none; }
   }
@@ -1481,7 +1481,7 @@ async function refreshWaiting() {
   /** The optional "why?" under an approval card. Deny with it empty is the plain denial; with text, the server saves the text as a lesson. */
   const denyCard = (a) => {
     const path = "/api/approvals/" + a.id;
-    const why = el("input", { type: "text", className: "deny-why", maxLength: 500, placeholder: "Why deny? Optional. Saved as a lesson.", autocomplete: "off", value: denyReasons.get(a.id) ?? "" });
+    const why = el("input", { type: "text", className: "deny-why", maxLength: 500, placeholder: "Why? Optional. Saved as a lesson.", autocomplete: "off", value: denyReasons.get(a.id) ?? "" });
     why.setAttribute("aria-label", "Why are you denying this? Optional. It is saved as a lesson for the bot.");
     const deny = () => answerWaiting("a" + a.id, path, why.value.trim() ? { decision: "denied", reason: why.value.trim() } : { decision: "denied" });
     why.addEventListener("input", () => denyReasons.set(a.id, why.value));
@@ -2775,7 +2775,7 @@ function suggestRoutine(instructions) {
 const DESCRIPTION_MAX = 2000;
 const descriptionCount = (text) => text.length.toLocaleString("en-US") + " / " + DESCRIPTION_MAX.toLocaleString("en-US");
 /** The panel's width in px: it opens at `start`, and a drag stays between `min` and `max`. */
-const PANEL_WIDTH = { min: 280, max: 560, start: 360 };
+const PANEL_WIDTH = { min: 280, max: 560, start: 328 };
 const clampPanelWidth = (width) => (Number.isFinite(width) ? Math.min(PANEL_WIDTH.max, Math.max(PANEL_WIDTH.min, Math.round(width))) : PANEL_WIDTH.start);
 /** What the browser remembered about the panel. A damaged or out-of-range value is pulled back, so it never hides the panel or breaks the page. */
 function readPanel(raw) {
