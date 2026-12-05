@@ -127,7 +127,7 @@ describe("several replies at once in the chat page", { skip: browserMissing(), t
     assert.deepEqual(await page.locator(".msg.live .thinking").allInnerTexts(), ["Thinking…", "Thinking…", "Thinking…"]);
     assert.equal(await page.locator(".msg.live .thinking svg.avatar").count(), 3, "each waiting reply shows the bot's face");
     assert.equal(await page.locator("#running").count(), 0, "there is no Running now list");
-    assert.equal(await page.locator(".bot-row", { hasText: "Chief" }).locator(".preview").textContent(), "Writing 3 replies…");
+    assert.equal(await page.locator(".bot-row", { hasText: "Chief" }).locator(".preview").textContent(), "Thinking…", "the bot's row says it is thinking");
 
     // Stop "two" from its own bubble, the one right under it. The other two keep going.
     await page.locator('.msg.user:has-text("two") + .msg.live').getByRole("button", { name: "Stop this reply" }).click();

@@ -2792,10 +2792,9 @@ async function refreshSummaries(ids) {
 const lastAt = (id) => summaries.get(id)?.at ?? "";
 const waitingCount = (id) => notes.filter((n) => n.botId === id && isUnseen(n)).length;
 const unreadOf = (id) => badgeCount(prefs, id, waitingCount(id));
-/** What a row says under the name: the last message, or that the bot is writing now. Blank until it has loaded. */
+/** What a row says under the name: the last message, or "Thinking…" while one of its replies runs. Blank until it has loaded. */
 function previewOf(b) {
-  const writing = [...live.values()].filter((r) => r.botId === b.id).length;
-  if (writing > 0) return writing === 1 ? "Writing a reply…" : "Writing " + writing + " replies…";
+  if ([...live.values()].some((r) => r.botId === b.id)) return "Thinking…";
   const s = summaries.get(b.id);
   return !s ? "" : s.text ?? "No messages yet";
 }
