@@ -26,7 +26,13 @@ const MAX_TOKEN_CHARS = 8192;
 const MAX_REPLY_BYTES = 64 * 1024;
 const MAX_SCOPES = 20;
 
-type Pending = { owner: OwnerId; session: string; resource: string; clientId: string; redirectUri: string; verifier: string; tokenEndpoint: string; expiresAt: number };
+type Pending = { owner: OwnerId; session: string; resource: string; clientId: string; clientSecret?: string; redirectUri: string; verifier: string; tokenEndpoint: string; expiresAt: number };
+
+/**
+ * Google gives a refresh token only to a sign-in that asks for offline access, and asks the owner again only with
+ * prompt=consent. Without them its sign-in lasts an hour and cannot be renewed.
+ */
+const isGoogle = (endpoint: URL): boolean => endpoint.hostname === "accounts.google.com";
 
 export type SignInDeps = {
   tokens: Pick<McpTokens, "store">;
@@ -84,7 +90,7 @@ export function createSignIn(deps: SignInDeps) {
      * Begin a sign-in to `serverUrl` for `owner`, from the browser session `session`. Returns the address to send the owner's
      * browser to. `scopes` may only name scopes the server offers; with none given, the server's own list is asked for.
      */
-    async start(owner: OwnerId, session: string, input: { serverUrl: string; redirectUri: string; clientId?: string; scopes?: string[] }): Promise<{ authorizationUrl: string; clientIdSource: "registered" | "typed" }> {
+    async start(owner: OwnerId, session: string, input: { serverUrl: string; redirectUri: string; clientId?: string; clientSecret?: string; scopes?: string[] }): Promise<{ authorizationUrl: string; clientIdSource: "registered" | "typed" }> {
       let server: string;
       try {
         server = remoteUrl(input.serverUrl).href;
@@ -96,7 +102,7 @@ export function createSignIn(deps: SignInDeps) {
       const asked = input.scopes ?? discovery.scopes;
       for (const scope of asked) if (!offered.has(scope)) throw new SignInError(`the server does not offer the scope "${plain(scope)}"`);
       if (asked.length > MAX_SCOPES) throw new SignInError("too many scopes");
-      const client = await deps.clientsFor(input.redirectUri).resolve(owner, discovery, input.clientId);
+      const client = await deps.clientsFor(input.redirectUri).resolve(owner, discovery, input.clientId, input.clientSecret);
 
       const verifier = b64url(randomBytes(32));
       const state = b64url(randomBytes(32));
@@ -109,11 +115,15 @@ export function createSignIn(deps: SignInDeps) {
       url.searchParams.set("code_challenge_method", "S256");
       url.searchParams.set("resource", discovery.resource); // the token is for this server and no other
       if (asked.length > 0) url.searchParams.set("scope", asked.join(" "));
+      if (isGoogle(url)) {
+        url.searchParams.set("access_type", "offline");
+        url.searchParams.set("prompt", "consent");
+      }
 
       prune();
       const mine = [...pending].filter(([, p]) => p.owner === owner);
       for (const [oldest] of mine.slice(0, Math.max(0, mine.length - maxPendingPerOwner + 1))) pending.delete(oldest);
-      pending.set(state, { owner, session, resource: discovery.resource, clientId: client.clientId, redirectUri: input.redirectUri, verifier, tokenEndpoint: discovery.tokenEndpoint, expiresAt: now() + ttlMs });
+      pending.set(state, { owner, session, resource: discovery.resource, clientId: client.clientId, clientSecret: client.clientSecret, redirectUri: input.redirectUri, verifier, tokenEndpoint: discovery.tokenEndpoint, expiresAt: now() + ttlMs });
       return { authorizationUrl: url.href, clientIdSource: client.source };
     },
 
@@ -146,9 +156,9 @@ export function createSignIn(deps: SignInDeps) {
     if (!printable(query.code, 2048)) throw new SignInError("the server's reply had no usable code");
 
     const url = new URL(p.tokenEndpoint);
-    const body = Buffer.from(
-      new URLSearchParams({ grant_type: "authorization_code", code: query.code, redirect_uri: p.redirectUri, client_id: p.clientId, code_verifier: p.verifier, resource: p.resource }).toString(),
-    );
+    const form = new URLSearchParams({ grant_type: "authorization_code", code: query.code, redirect_uri: p.redirectUri, client_id: p.clientId, code_verifier: p.verifier, resource: p.resource });
+    if (p.clientSecret) form.set("client_secret", p.clientSecret); // client_secret_post, which Google's token endpoint takes
+    const body = Buffer.from(form.toString());
     let got: Received;
     try {
       got = await send(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body, allowPrivate: allowPrivateNetworks, maxBytes: MAX_REPLY_BYTES, timeoutMs: 15_000 });

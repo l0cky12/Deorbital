@@ -4,8 +4,11 @@ import type { McpServers, StoredMcpServer } from "../mcp/servers.ts";
 import { isRecord } from "../providers/types.ts";
 import { HttpError } from "./http.ts";
 
-/** A server an owner added, and how it is doing: connected, needs a sign-in, or failed with a reason. */
-export type McpServerView = StoredMcpServer & Pick<McpServerStatus, "state" | "message" | "tools">;
+/**
+ * A server an owner added, and how it is doing: connected, needs a sign-in, or failed with a reason. `signedIn` says whether a
+ * sign-in is stored for it: some servers list their tools to anyone and ask for a sign-in only when a tool is called.
+ */
+export type McpServerView = StoredMcpServer & Pick<McpServerStatus, "state" | "message" | "tools"> & { signedIn: boolean };
 
 export type McpServersDeps = {
   store: McpServers;
@@ -15,24 +18,27 @@ export type McpServersDeps = {
    * whether there was a sign-in to delete. Without it, Disconnect is not offered.
    */
   signOut?: (owner: OwnerId, url: string) => boolean;
+  /** Whether the owner holds a sign-in for a server URL. Says nothing about the tokens. Without it every server reads as not signed in. */
+  signedIn?: (owner: OwnerId, url: string) => boolean;
 };
 
 /**
  * The calls behind the Servers settings: list, add (connecting at once), disconnect and remove. Each only ever touches the
  * owner's own servers.
  */
-export function createMcpServersApi({ store, mcp, signOut }: McpServersDeps) {
-  const view = (s: StoredMcpServer, status?: McpServerStatus): McpServerView => ({
+export function createMcpServersApi({ store, mcp, signOut, signedIn }: McpServersDeps) {
+  const view = (owner: OwnerId, s: StoredMcpServer, status?: McpServerStatus): McpServerView => ({
     ...s,
     state: status?.state ?? "failed",
     message: status ? status.message : "not connected",
     tools: status?.tools ?? 0,
+    signedIn: signedIn?.(owner, s.url) ?? false,
   });
 
   return {
     list(owner: OwnerId): McpServerView[] {
       const byName = new Map(mcp.status(owner).map((s) => [s.name, s]));
-      return store.list(owner).map((s) => view(s, byName.get(s.name)));
+      return store.list(owner).map((s) => view(owner, s, byName.get(s.name)));
     },
 
     /** Saves the server, then connects it. One that is down or asks for a sign-in is still saved, and says so. */
@@ -46,7 +52,7 @@ export function createMcpServersApi({ store, mcp, signOut }: McpServersDeps) {
         throw err;
       }
       try {
-        return view(saved, await mcp.add(owner, { name: saved.name, url: saved.url }));
+        return view(owner, saved, await mcp.add(owner, { name: saved.name, url: saved.url }));
       } catch (err) {
         store.remove(owner, saved.id); // the running app refused it (for example the name is one in mcp.json), so it is not kept
         if (err instanceof McpConfigError) throw new HttpError(/already/.test(err.message) ? 409 : 400, err.message);
@@ -64,7 +70,7 @@ export function createMcpServersApi({ store, mcp, signOut }: McpServersDeps) {
       if (!server) throw new HttpError(404, "no such server");
       const signedOut = signOut(owner, server.url);
       await mcp.remove(owner, server.name);
-      return { ...view(server, await mcp.add(owner, { name: server.name, url: server.url })), signedOut };
+      return { ...view(owner, server, await mcp.add(owner, { name: server.name, url: server.url })), signedOut };
     },
 
     /** Connects the owner's saved servers at `url` again, after a sign-in stored a token for it, so no restart is needed. */

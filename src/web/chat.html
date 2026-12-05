@@ -89,7 +89,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .icon-btn.bot-more { position: absolute; top: calc(50% - 16px); right: 4px; width: 32px; min-height: 32px; }
   #bots .none { margin: 16px 0 0; padding: 0 8px; }
   #bots > .quiet-link { margin-top: 16px; }
-  /* The footer: the name opens Settings, and the marketplace waits beside it. */
+  /* The footer: the name opens Settings, and the Marketplace opens from the store beside it. */
   .side-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 0 0; border-top: 1px solid transparent; }
   .side-top { border-bottom: 1px solid transparent; padding-bottom: 4px; } /* with the list's 3px, the same 8px as before */
   #sidebar[data-more-below] .side-foot { border-top-color: var(--line); } /* the list runs on under it */
@@ -353,9 +353,6 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .brand-link:hover { background: var(--hover); }
   .brand-link:active { background: var(--tint); }
   .brand-link:is(:hover, :focus-visible) .go { color: var(--text); translate: 2px 0; }
-  /* Shown before it works: no fill on hover or press, and dimmed like a disabled control. Its title says why. */
-  .side-foot .soon { cursor: default; opacity: .6; }
-  .side-foot .soon:is(:hover, :active) { background: transparent; color: var(--muted); }
 
   /* Rows: the open or pressed bot gets the tint, a hovered one (its "…" included) the lighter fill. The badge's
      ring and the "…" take the row's colour as a solid, so they hide what is under them. */
@@ -838,7 +835,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     </nav>
     <div class="side-foot">
       <a class="brand brand-link" href="/settings" aria-label="Deorbital settings" title="Settings"><svg class="i" aria-hidden="true"><use href="#i-mark"/></svg><span class="brand-name">Deorbital</span><svg class="i go" aria-hidden="true"><use href="#i-right"/></svg></a>
-      <button id="marketplace" class="icon-btn round soon" type="button" aria-disabled="true" aria-label="Marketplace, coming soon" title="Marketplace, coming soon"><svg class="i" aria-hidden="true"><use href="#i-store"/></svg></button>
+      <a id="marketplace" class="icon-btn round" href="/marketplace" aria-label="Marketplace" title="Marketplace: apps, skills and bots"><svg class="i" aria-hidden="true"><use href="#i-store"/></svg></a>
     </div>
     <div id="side-edge" role="separator" aria-orientation="vertical" aria-label="Resize the bot list" aria-valuemin="240" aria-valuemax="480" tabindex="0"></div>
   </aside>
@@ -1348,15 +1345,15 @@ function setNav(open) {
   if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a, button:not(:disabled)")).focus();
   else if (wasOpen) $("open-nav").focus();
 }
-// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. Settings opens beside it instead.
-// The desktop window allows no second window, so there the link says to wait.
+// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. Settings and the Marketplace
+// open beside it instead. The desktop window allows no second window, so there the link says to wait.
 document.addEventListener("click", (e) => {
-  const link = e.target instanceof Element ? e.target.closest('a[href^="/settings"]') : null;
+  const link = e.target instanceof Element ? e.target.closest('a[href^="/settings"], a[href^="/marketplace"]') : null;
   if (!link || !state.turn || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   const opened = window.open(link.href, "_blank");
   if (opened) opened.opener = null;
-  else toast("This window cannot open Settings beside a reply. Open it when the reply ends, or press Stop.");
+  else toast("This window cannot open " + (link.id === "marketplace" ? "the Marketplace" : "Settings") + " beside a reply. Open it when the reply ends, or press Stop.");
 });
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => {
