@@ -156,6 +156,7 @@ function expectedFile(w: World): Pick<ExportFile, "providers" | "bots" | "settin
     model: b.model,
     backup: b.backup ? { provider: providerName(b.backup.provider), model: b.backup.model } : null,
     tools: TOOLS.filter((t) => b.tools.includes(t)),
+    toolScope: null,
     toolRules: { ...b.rules },
     color: b.color,
   }));

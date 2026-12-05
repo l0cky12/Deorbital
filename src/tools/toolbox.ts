@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { asksForEveryTool, checkTool, getApproval, listRules, resolveApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
 import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
-import { TOOLS, type ToolName } from "../bots/tools.ts";
+import { TOOLS, toolsInScope, type ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ToolDefinition, ToolSet } from "../providers/types.ts";
 import type { Skills } from "../skills/skills.ts";
@@ -281,22 +281,27 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
      * A `handoff` run is a bot another bot handed a task: it gets only the tools in `HELPER_ALLOWED`.
      * `conversationId` is the chat the turn runs in, where a finished job's result is sent. `delegation` is the job a helper run
      * is, so what it hands on goes one level deeper.
+     * The bot's `toolScope` is applied here, once: a tool outside it is not offered, and a call to it is refused by the lookup in `call`.
      */
     forBot(
       owner: OwnerId,
-      bot: Pick<Bot, "id" | "name" | "tools" | "workspacePath">,
+      bot: Pick<Bot, "id" | "name" | "tools" | "toolScope" | "workspacePath">,
       signal: AbortSignal | undefined,
       turn: { memory?: boolean; source: RunSource; conversationId?: string; delegation?: DelegationContext },
     ): ToolSet | undefined {
       const helper = turn.source === "handoff";
+      const inScope = toolsInScope(bot.toolScope);
       const peers = opts.handoffs ? opts.handoffs.helpers(owner, bot) : [];
       const delegates = peers.length > 0 && (!helper || turn.delegation) ? createDelegateTools(opts.handoffs!, peers, { owner, bot, conversationId: turn.conversationId, parent: turn.delegation, signal }) : undefined;
-      const tools = TOOLS.filter(
+      const usable = TOOLS.filter(
         (name): name is BuiltinTool =>
           name !== "mcp" && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegates !== undefined) && (name !== RUN_COMMAND || opts.shell !== undefined),
       );
-      const mcpTools = !helper || HELPER_ALLOWED.mcp ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
-      const enabled = skills ? skills.list() : [];
+      const tools = usable.filter((name) => inScope.includes(name));
+      const allMcp = !helper || HELPER_ALLOWED.mcp ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
+      const mcpTools = inScope.includes("mcp") ? allMcp : [];
+      const withheld = new Set<string>([...usable.filter((name) => !tools.includes(name)), ...(inScope.includes("mcp") ? [] : allMcp.map((t) => t.name))]);
+      const enabled = skills && inScope.length > 0 ? skills.list() : []; // a bot allowed no tools gets no skill tool either
       if (tools.length === 0 && enabled.length === 0 && mcpTools.length === 0) return undefined;
       const granted = new Map(
         tools
@@ -313,7 +318,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
 
       async function call(name: string, args: unknown): Promise<string> {
         const tool = granted.get(name);
-        if (!tool) return refused("unknown_tool", `you have no tool named ${name}`);
+        if (!tool) return withheld.has(name) ? refused("not_allowed", `your owner has not allowed you to use ${name}`) : refused("unknown_tool", `you have no tool named ${name}`);
         const pending = tool.prepare(args);
         const prepared = pending instanceof Promise ? await pending : pending;
         if (!prepared.ok) return JSON.stringify(prepared);
