@@ -2,7 +2,7 @@
 
 Deorbital in its own window on a Wayland desktop, with a launcher entry and an icon. It is a small Tauri 2 program that shows the Deorbital server you already run, in the system webview (WebKitGTK 4.1).
 
-It does not start, bundle or proxy the server, and it opens no network port. It stores no password: you sign in on the server's normal sign-in page, and the session cookie stays in the window's webview the way it would in a browser. The page gets no access to the desktop: no Tauri commands are exposed to it.
+It does not start, bundle or proxy the server, and it opens no network port. It stores no password: you sign in on the server's normal sign-in page, and the session cookie stays in the window's webview the way it would in a browser. The page gets almost no access to the desktop: no Tauri commands are exposed to it, and the one thing it can ask for is to open an https address in your default browser (see [Signing in to a service](#signing-in-to-a-service)).
 
 When a bot asks for an approval or asks you a question, it shows a desktop notification, and clicking it brings the window forward (see [Notifications](#notifications)).
 
@@ -47,6 +47,14 @@ The address must start with `http://` or `https://` and must not hold a user nam
 A server on another machine also needs that host name in its `DEORBITAL_ALLOWED_HOSTS`, the same as for a browser.
 
 The window only shows pages from that address (same scheme, host and port). A link to anywhere else, and any page's request to open a new window, does nothing for now. A server redirect to another address is refused too, which leaves the window blank: the program prints `deorbital-desktop: refused to open a page on <scheme, host and port>` in the terminal when that happens. Set the address the server finally lands on, such as `https://` instead of `http://`.
+
+## Signing in to a service
+
+Signing in to Google Calendar or another connected app happens in your own browser, never in this window, which only shows Deorbital. Pressing Connect makes the page call `window.deorbitalOpenExternal(url)`. That function only navigates to `deorbital-open:<the address>`. The program sees the navigation, refuses it so the page stays where it is, and hands the address to `xdg-open` ([`src/open.rs`](src/open.rs)). Only an `https://` address with a host and no user name or password is opened. Anything else, such as `http:`, `file:` or `javascript:`, is refused, and the terminal prints only the address's origin, because the rest carries the sign-in's state.
+
+This is not a Tauri command: `gen/schemas/capabilities.json` stays `{}`, and the page cannot read anything back. It cannot tell whether the browser opened, so the page keeps an "Open the sign-in page again" button and stops waiting after ten minutes. Pages from other addresses still cannot show up here. `xdg-open` has to be installed; if it is not, the terminal says so.
+
+When you allow access, Google sends your browser back to a short-lived address on `127.0.0.1` on the machine that runs the Deorbital server. If the server is on another computer, the browser shows a page that cannot be reached; copy its address from the address bar and paste it into the box on the Marketplace page.
 
 ## Wayland only
 
