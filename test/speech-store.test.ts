@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
@@ -178,22 +178,23 @@ test("Download right after Cancel is not undone by the cancelled run finishing",
 });
 
 test("Delete while a model unpacks stops tar, and the model does not come back", async () => {
-  let unpacking = false;
+  // The runtime unpacks at once. The model's tar runs until it is stopped, so the test does not race a timer on a busy machine.
+  let stopped = false;
   const { store, root } = setup({
-    unpack: (file, into, signal) => new Promise((resolve, reject) => {
-      unpacking = true;
-      const timer = setTimeout(() => (execFileSync("tar", ["-xjf", file, "-C", into, "--strip-components=1"]), resolve()), 300);
-      signal.addEventListener("abort", () => (clearTimeout(timer), reject(signal.reason)), { once: true });
-    }),
+    unpack: (file, into, signal) => basename(into).startsWith("runtime-")
+      ? Promise.resolve(execFileSync("tar", ["-xjf", file, "-C", into, "--strip-components=1"])).then(() => {})
+      : new Promise((_resolve, reject) => signal.addEventListener("abort", () => (stopped = true, reject(signal.reason)), { once: true })),
   });
   store.download("tiny");
-  for (let i = 0; i < 300 && !(unpacking && store.list()[0]!.step === "model"); i++) await new Promise((r) => setTimeout(r, 10));
+  for (let i = 0; i < 1000 && store.list()[0]!.state !== "unpacking"; i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(store.list()[0]!.state, "unpacking");
   assert.equal(store.remove("tiny").state, "none");
-  await new Promise((r) => setTimeout(r, 500));
+  assert.ok(stopped, "Delete stops tar");
+  const leftovers = () => readdirSync(join(root, "tmp")).filter((n) => n.startsWith("tiny"));
+  for (let i = 0; i < 500 && leftovers().length; i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(store.list()[0]!.state, "none");
   assert.ok(!existsSync(join(root, "models", "tiny")));
-  assert.deepEqual(readdirSync(join(root, "tmp")).filter((n) => n.startsWith("tiny")), []);
+  assert.deepEqual(leftovers(), []);
 });
 
 test("two downloads at once cannot both count the same free disk space", async () => {

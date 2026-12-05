@@ -94,7 +94,13 @@ test("a model downloads with progress, is put in use, and is deleted again", { s
     assert.match(await row.innerText(), /On this machine/);
     assert.match(await page.locator("#stt-note").innerText(), /take 31 MB now/);
 
-    await row.getByRole("button", { name: "Delete" }).click();
+    const remove = row.getByRole("button", { name: "Delete Moonshine Tiny" });
+    assert.equal(await remove.locator("use").getAttribute("href"), "#i-bin", "Delete is a trash icon");
+    await remove.click();
+    await row.getByRole("button", { name: "Click again to delete" }).waitFor();
+    await remove.waitFor({ timeout: 6000 });
+    assert.equal(await remove.locator("use").count(), 1, "the icon comes back when the button disarms");
+    await remove.click();
     await row.getByRole("button", { name: "Click again to delete" }).click();
     await row.getByRole("button", { name: "Download Moonshine Tiny" }).waitFor();
   });
