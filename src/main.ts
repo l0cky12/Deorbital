@@ -7,7 +7,7 @@ import { cancelAllPending } from "./approvals/questions.ts";
 import { createBots } from "./bots/bots.ts";
 import { createStarter } from "./bots/starter.ts";
 import { createChat } from "./chat/chat.ts";
-import { startBackups } from "./db/backup.ts";
+import { backupNow, startBackups } from "./db/backup.ts";
 import { openDb } from "./db/open.ts";
 import { LOCAL_OWNER } from "./db/owner.ts";
 import { createMcpClients, findMcpClient, forgetMcpClient } from "./mcp/clients.ts";
@@ -50,7 +50,10 @@ import { createModelsApi } from "./web/models.ts";
 import { createPictureAiApi } from "./web/picture-ai.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUpdatesApi } from "./web/updates.ts";
-import { applyUpdate } from "./updates/apply.ts";
+import { startUpdate } from "./updates/apply.ts";
+import { confirmUpdate, settleInterrupted } from "./updates/confirm.ts";
+import { readJournal } from "./updates/journal.ts";
+import { answers } from "./updates/probe.ts";
 import { fetchLatestRelease, RELEASES_URL } from "./updates/updates.ts";
 import { createTriggersApi } from "./web/triggers.ts";
 import { createWatchesApi } from "./web/watches.ts";
@@ -64,6 +67,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT m
 // The running version, and where Settings looks for a newer release (a test points this at a stub).
 const appVersion = String(JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")).version);
 const releasesUrl = env.DEORBITAL_RELEASES_URL || RELEASES_URL;
+const appRoot = resolve(import.meta.dirname, "..");
 
 // Sign-in is on unless DEORBITAL_NO_SIGN_IN=1, which is refused unless HOST is loopback.
 const mode = signInMode(env);
@@ -108,6 +112,17 @@ if (!(handoffLimits.budgetUsd > 0)) throw new Error(`DEORBITAL_DELEGATE_BUDGET_U
 if (!(handoffLimits.budgetTokens > 0)) throw new Error(`DEORBITAL_DELEGATE_BUDGET_TOKENS must be above 0, got "${env.DEORBITAL_DELEGATE_BUDGET_TOKENS}"`);
 
 mkdirSync(dataDir, { recursive: true });
+settleInterrupted(dataDir); // an update the last process died in the middle of is over, and Settings should say so
+// If an update restarted this process, the update is done once this server answers on the version it installed. The wait starts now,
+// not when the server listens, so a start that hangs before it listens is rolled back too.
+let listening: { address: string; port: number } | undefined;
+void confirmUpdate({
+  dataDir,
+  root: appRoot,
+  appVersion,
+  probe: () => (listening ? answers(listening.address, listening.port) : Promise.resolve(false)),
+  restart: () => process.kill(process.pid, "SIGTERM"),
+}).catch((err) => console.error(`Deorbital: could not confirm the update: ${err instanceof Error ? err.message : String(err)}`));
 const db = openDb(join(dataDir, "app.db"));
 const backups =
   backupHours === 0
@@ -213,6 +228,15 @@ const chat = createChat(
 const auth = createAuth(db, mode);
 const setupCode = mode.required && !auth.hasPassword(LOCAL_OWNER) ? newSetupCode() : undefined;
 
+const updates = createUpdatesApi({
+  current: appVersion,
+  latest: () => fetchLatestRelease(releasesUrl),
+  onError: (message) => console.error(`Deorbital: ${message}`),
+  start: (tag) => startUpdate({ root: appRoot, dataDir, tag, fromVersion: appVersion, restart: () => process.kill(process.pid, "SIGTERM"), snapshotDb: () => backupNow(db, join(dataDir, "backups"), { keep: backupKeep }) }),
+  progress: () => readJournal(dataDir),
+  blocked: updateBlocked,
+});
+
 const server = createWebServer({
   owner: LOCAL_OWNER,
   auth: createAuthApi({ auth, owner: LOCAL_OWNER, setupCode }),
@@ -229,14 +253,7 @@ const server = createWebServer({
   models: createModelsApi({ vault, providers, prefs: createModelPrefs(db) }),
   pictureAi: createPictureAiApi({ vault, openRouter: openRouterOptions }),
   mcpServers: mcpServersApi,
-  updates: createUpdatesApi({
-    current: appVersion,
-    latest: () => fetchLatestRelease(releasesUrl),
-    onError: (message) => console.error(`Deorbital: ${message}`),
-    apply: (tag) => applyUpdate({ root: resolve(import.meta.dirname, ".."), tag }),
-    blocked: updateBlocked,
-    restart: () => process.kill(process.pid, "SIGTERM"),
-  }),
+  updates,
   mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, publicUrl, onSignedIn: mcpServersApi.reconnect }),
   schedules: createSchedulesApi({ scheduler }),
   skills,
@@ -255,6 +272,7 @@ const server = createWebServer({
 const stopScheduler = scheduler.start();
 const stopWatches = watches.start();
 const stopWorker = startWorker({ db, queue, chat });
+const stopUpdateChecks = updates.schedule();
 
 server.listen(port, host, () => {
   const { port: actual } = server.address() as { port: number };
@@ -264,6 +282,7 @@ server.listen(port, host, () => {
   // A wildcard bind listens everywhere, but the server only answers to its allowed host names, and 0.0.0.0 is not one.
   const wildcard = host === "0.0.0.0" || host === "::";
   if (setupCode !== undefined) console.log(`Open ${wildcard ? `http://127.0.0.1:${actual}` : url}/login and enter this setup code: ${setupCode}`);
+  listening = { address: wildcard ? (host === "::" ? "[::1]" : "127.0.0.1") : host, port: actual };
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -271,6 +290,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stopScheduler();
     stopWatches();
     stopWorker();
+    stopUpdateChecks();
     backups?.stop();
     const mcpClosed = Promise.all([mcp.close(), browser?.close()]);
     server.close(() => {

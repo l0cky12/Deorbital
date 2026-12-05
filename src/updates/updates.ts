@@ -27,7 +27,11 @@ export function compareVersions(a: string, b: string): -1 | 0 | 1 {
   return 0;
 }
 
-export type Release = { version: string; url: string };
+/** The release notes are shown in Settings as plain text, so a long one is cut here. */
+const MAX_NOTES_CHARS = 20_000;
+
+/** `notes` is the release's own description as GitHub has it, which may be empty. Settings shows it as text and never as HTML. */
+export type Release = { version: string; url: string; notes: string };
 
 /** Asks the release source for its newest release. Throws when it does not answer, answers with an error, or sends no tag. */
 export async function fetchLatestRelease(url: string, timeoutMs = 5000): Promise<Release> {
@@ -37,5 +41,6 @@ export async function fetchLatestRelease(url: string, timeoutMs = 5000): Promise
   if (!isRecord(body) || typeof body.tag_name !== "string") throw new Error("the release source sent no tag_name");
   // The page link goes into Settings as a link the owner clicks, so only an https address is passed on.
   const page = typeof body.html_url === "string" && body.html_url.startsWith("https://") ? body.html_url : RELEASES_PAGE;
-  return { version: body.tag_name, url: page };
+  const notes = typeof body.body === "string" ? body.body.replaceAll("\r\n", "\n").trim().slice(0, MAX_NOTES_CHARS) : "";
+  return { version: body.tag_name, url: page, notes };
 }

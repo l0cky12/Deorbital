@@ -315,11 +315,12 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, settings.setDefaultProvider(owner, await readJson(req)));
     } else if (at("GET", "/api/update")) {
       json(res, 200, await updatesApi().status());
+    } else if (at("POST", "/api/update/check")) {
+      json(res, 200, await updatesApi().check());
+    } else if (at("GET", "/api/update/progress")) {
+      json(res, 200, { run: updatesApi().progress() });
     } else if (at("POST", "/api/update")) {
-      const done = await updatesApi().apply(await readJson(req));
-      if (res.closed) done.restart();
-      else res.once("close", done.restart);
-      json(res, 200, { updated: done.updated, restarting: true });
+      json(res, 202, await updatesApi().apply(await readJson(req)));
     } else if (at("GET", "/api/mcp-servers")) {
       json(res, 200, mcpServersApi().list(owner));
     } else if (at("POST", "/api/mcp-servers")) {
