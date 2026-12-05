@@ -7,10 +7,10 @@ import type { OwnerId } from "../db/owner.ts";
 import type { ToolDefinition, ToolSet } from "../providers/types.ts";
 import type { Skills } from "../skills/skills.ts";
 import type { Mcp, McpTool } from "../mcp/mcp.ts";
-import type { Handoffs } from "../handoff/handoff.ts";
+import type { DelegationContext, Handoffs } from "../handoff/handoff.ts";
 import { createAskUser } from "./ask-user.ts";
 import { BROWSER_SPEC, type BrowserRuntime } from "./browser.ts";
-import { createDelegateTool, DELEGATE } from "./delegate.ts";
+import { createDelegateTools, DELEGATE } from "./delegate.ts";
 import { createHttpTool, type HttpOptions } from "./http.ts";
 import type { Memories } from "../memory/memory.ts";
 import { createMemoryTool, MEMORY_SPEC } from "./memory.ts";
@@ -30,7 +30,7 @@ export type ToolboxOptions = {
   /** The MCP servers' tools. Every bot is offered them, except a helper run from a handoff. */
   mcp?: Pick<Mcp, "tools"> & { toolsFor?(owner: OwnerId): readonly McpTool[] };
   /** Where the `delegate` tool hands tasks. Without it no bot is offered that tool. */
-  handoffs?: Pick<Handoffs, "helpers" | "delegate">;
+  handoffs?: Pick<Handoffs, "helpers" | "start" | "status" | "cancel">;
   /** The headless browser behind the `browser` tool. Without it no bot is offered that tool. */
   browser?: Pick<BrowserRuntime, "available" | "tool">;
   /**
@@ -51,6 +51,8 @@ type Gated = {
   ruleTool?: string;
   /** The result comes from outside Deorbital, so the model is told to read it as data and not as orders. */
   untrusted?: boolean;
+  /** The call only reads or stops the bot's own handed-over jobs, so a run that asks for every tool does not ask for this. */
+  ownJobs?: boolean;
   prepare(raw: unknown): Prepared | Promise<Prepared>;
 };
 
@@ -140,7 +142,7 @@ const SPECS: Record<BuiltinTool, Omit<ToolDefinition, "name">> = {
     },
   },
   delegate: {
-    description: "Hand one small task to another bot and wait for its short summary.",
+    description: "Hand one small task to another bot and get a job id back at once.",
     parameters: {
       type: "object",
       properties: { bot: { type: "string" }, task: { type: "string" } },
@@ -151,7 +153,8 @@ const SPECS: Record<BuiltinTool, Omit<ToolDefinition, "name">> = {
 
 /**
  * Whether a bot running as a helper may use each tool. A table keyed by every ToolName, so a new tool must
- * decide. A tool that can hand a task on or create a schedule must be false: a helper does neither.
+ * decide. A tool that can create a schedule must be false: a helper does not. `delegate` is true because a helper may hand a
+ * part on, one level deeper, until the depth cap stops it. `forBot` offers it only to a helper that has a `delegation` to hand on from.
  */
 const HELPER_ALLOWED: Record<ToolName, boolean> = {
   web_search: true,
@@ -160,7 +163,7 @@ const HELPER_ALLOWED: Record<ToolName, boolean> = {
   workspace_files: true,
   ask_user: true,
   memory: true,
-  delegate: false,
+  delegate: true,
   run_command: false, // a helper acts on a task another bot wrote
   browser: false,
   mcp: false,
@@ -285,21 +288,23 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
      * `memory: false` leaves the memory tool out, for a chat the owner turned memory off in.
      * `source` is where the run came from, and decides whether even a tool set to `allow` waits for an answer.
      * A `handoff` run is a bot another bot handed a task: it gets only the tools in `HELPER_ALLOWED`.
+     * `conversationId` is the chat the turn runs in, where a finished job's result is sent. `delegation` is the job a helper run
+     * is, so what it hands on goes one level deeper.
      * The bot's `toolScope` is applied here, once: a tool outside it is not offered, and a call to it is refused by the lookup in `call`.
      */
     forBot(
       owner: OwnerId,
       bot: Pick<Bot, "id" | "name" | "tools" | "toolScope" | "workspacePath">,
       signal: AbortSignal | undefined,
-      turn: { memory?: boolean; source: RunSource },
+      turn: { memory?: boolean; source: RunSource; conversationId?: string; delegation?: DelegationContext },
     ): ToolSet | undefined {
       const helper = turn.source === "handoff";
       const inScope = toolsInScope(bot.toolScope);
       const peers = opts.handoffs ? opts.handoffs.helpers(owner, bot) : [];
-      const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
+      const delegates = peers.length > 0 && (!helper || turn.delegation) ? createDelegateTools(opts.handoffs!, peers, { owner, bot, conversationId: turn.conversationId, parent: turn.delegation, signal }) : undefined;
       const usable = TOOLS.filter(
         (name): name is BuiltinTool =>
-          name !== "mcp" && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined) && (name !== RUN_COMMAND || opts.shell !== undefined) && (name !== "browser" || opts.browser?.available() === true),
+          name !== "mcp" && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegates !== undefined) && (name !== RUN_COMMAND || opts.shell !== undefined) && (name !== "browser" || opts.browser?.available() === true),
       );
       const tools = usable.filter((name) => inScope.includes(name));
       const allMcp = !helper || HELPER_ALLOWED.mcp ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
@@ -315,7 +320,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
             return [name as string, UNTRUSTED_TOOLS.includes(name) ? { ...impl, untrusted: true } : impl];
           }),
       );
-      if (delegate && tools.includes(DELEGATE)) granted.set(DELEGATE, delegate.gated);
+      if (delegates && tools.includes(DELEGATE)) for (const d of delegates) granted.set(d.definition.name, d.gated);
       const skill = enabled.length > 0 ? skillTool(enabled, skills!) : undefined;
       if (skill) granted.set(USE_SKILL, skill.gated);
       for (const t of mcpTools) granted.set(t.name, mcpTool(t, signal));
@@ -335,7 +340,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
           ...subject,
           risk: tool.risk,
           summary: prepared.summary,
-          requireApproval: asksForEveryTool(turn.source),
+          requireApproval: asksForEveryTool(turn.source) && !tool.ownJobs,
         });
         if (verdict.outcome === "block") {
           log("blocked");
@@ -383,7 +388,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
 
       return {
         definitions: [
-          ...tools.map((name) => (name === DELEGATE ? delegate!.definition : { name, ...SPECS[name] })),
+          ...tools.flatMap((name) => (name === DELEGATE ? delegates!.map((d) => d.definition) : [{ name, ...SPECS[name] }])),
           ...(skill ? [skill.definition] : []),
           ...mcpTools.map((t) => ({ name: t.name, description: t.description, parameters: t.inputSchema })),
         ],

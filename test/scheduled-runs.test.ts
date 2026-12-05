@@ -264,7 +264,12 @@ test("one bot, one tool set to allow: a scheduled run uses it without asking, an
   await denyNext(base, bot.id);
   assert.match(await turn, /"type":"done"/);
 
-  assert.deepEqual(await activity(base, bot.id), [
+  // The helper runs on after Boss's turn ends, so wait for its denied call to be logged.
+  const logged = await until("the helper's denied call", async () => {
+    const entries = await activity(base, bot.id);
+    return entries.length >= 6 ? entries : undefined;
+  });
+  assert.deepEqual(logged, [
     "workspace_files: ran",
     "wake",
     "workspace_files: denied",
@@ -272,7 +277,7 @@ test("one bot, one tool set to allow: a scheduled run uses it without asking, an
     "workspace_files: denied",
     "workspace_files: denied",
   ]);
-  assert.deepEqual(read("SELECT tool, status FROM approvals ORDER BY id"), [
+  assert.deepEqual(read("SELECT tool, status FROM approvals WHERE tool = 'workspace_files' ORDER BY id"), [
     { tool: "workspace_files", status: "denied" },
     { tool: "workspace_files", status: "denied" },
   ]);
