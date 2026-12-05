@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { createBots, type Bot } from "../src/bots/bots.ts";
-import { buildPrompt, createChat, ChatError, type ConversationId } from "../src/chat/chat.ts";
+import { buildPrompt, createChat, ChatError, MAX_PARALLEL_REPLIES, type ConversationId } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import type { Providers } from "../src/providers/providers.ts";
@@ -173,25 +173,131 @@ test("a failed run keeps the user's message, stores no reply, and the conversati
   assert.equal(chat.messages(LOCAL_OWNER, conv.id).length, 4, "the blank reply was not stored");
 });
 
-test("a conversation answers one message at a time, but different conversations run together", async () => {
-  const { chat, bot, reply } = setup();
-  const a = chat.start(LOCAL_OWNER, bot.id);
-  const b = chat.start(LOCAL_OWNER, bot.id);
-  let finish!: () => void;
-  const gate = new Promise<void>((r) => (finish = r));
-  reply(async () => {
-    await gate;
-    return ["done"];
-  });
+/** A provider that holds every call until the test lets it go. Each reply is "re: " and the prompt's last line. */
+function held() {
+  const waiting: { prompt: string; go: () => void; signal?: AbortSignal }[] = [];
+  const providers: Pick<Providers, "run"> = {
+    async run(_owner, _selection, req) {
+      const last = req.prompt.split("\n").at(-1)!;
+      req.onText?.("re: ");
+      await new Promise<void>((go, stop) => {
+        waiting.push({ prompt: req.prompt, go, signal: req.signal });
+        req.signal?.addEventListener("abort", () => stop(new Error("aborted")));
+      });
+      return { text: `re: ${last}` };
+    },
+  };
+  const until = async (n: number) => {
+    for (let i = 0; i < 200 && waiting.length < n; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(waiting.length, n, `${n} replies running`);
+  };
+  return { providers, waiting, until };
+}
 
-  const first = chat.send(LOCAL_OWNER, a.id, "one");
-  await assert.rejects(chat.send(LOCAL_OWNER, a.id, "two"), code("busy"));
-  const other = chat.send(LOCAL_OWNER, b.id, "elsewhere");
-  finish();
-  await Promise.all([first, other]);
+test("a chat answers several messages at once: each reply sees the chat as it was, and the others are named, not given as turns", async () => {
+  const { db, bots, bot } = setup();
+  const h = held();
+  const chat = createChat(db, bots, h.providers);
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  const events: string[] = [];
+  const off = chat.subscribe(LOCAL_OWNER, (e) => events.push(e.type === "started" ? `started ${e.reply.question}` : e.type === "ended" ? `ended ${e.turn} ${e.outcome}` : "text"));
+  const bobs: unknown[] = [];
+  chat.subscribe(BOB, (e) => bobs.push(e));
 
-  assert.equal(chat.messages(LOCAL_OWNER, a.id).length, 2, "the rejected message was not stored");
-  await chat.send(LOCAL_OWNER, a.id, "now it is free");
+  const first = chat.send(LOCAL_OWNER, conv.id, "first");
+  await h.until(1);
+  h.waiting[0]!.go();
+  await first;
+
+  const one = chat.send(LOCAL_OWNER, conv.id, "one");
+  const two = chat.send(LOCAL_OWNER, conv.id, "two");
+  const three = chat.send(LOCAL_OWNER, conv.id, "three");
+  await h.until(4);
+  assert.deepEqual(chat.replies(LOCAL_OWNER).map((r) => [r.question, r.text]), [["one", "re: "], ["two", "re: "], ["three", "re: "]]);
+  assert.deepEqual(chat.replies(BOB), [], "another owner sees none of them");
+
+  const third = h.waiting[3]!.prompt;
+  assert.match(third, /User: first\n\nAssistant: re: first/, "the finished turn is history");
+  assert.match(third, /being answered in separate replies right now\. Leave them to those replies:\n- one\n- two\n\nThe user's new message:\n\nthree$/);
+  assert.doesNotMatch(third, /User: (one|two)/, "a message still being answered is not a turn");
+
+  // They end in reverse order, and the chat still reads as each message followed by its reply.
+  h.waiting[3]!.go();
+  await three;
+  h.waiting[2]!.go();
+  await two;
+  h.waiting[1]!.go();
+  await one;
+  assert.deepEqual(chat.messages(LOCAL_OWNER, conv.id).map((m) => m.content), ["first", "re: first", "one", "re: one", "two", "re: two", "three", "re: three"]);
+  assert.deepEqual(chat.replies(LOCAL_OWNER), []);
+  assert.deepEqual(events.filter((e) => e !== "text"), [
+    "started first", "ended 1 done",
+    "started one", "started two", "started three",
+    `ended ${(await three).user.id} done`, `ended ${(await two).user.id} done`, `ended ${(await one).user.id} done`,
+  ]);
+  assert.deepEqual(bobs, []);
+  off();
+});
+
+test("ten replies run in one chat and the eleventh is refused; Stop ends one and leaves the rest; regenerate, edit and delete wait", async () => {
+  const { db, bots, bot } = setup();
+  const h = held();
+  const chat = createChat(db, bots, h.providers);
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  const sends = Array.from({ length: MAX_PARALLEL_REPLIES }, (_, i) => chat.send(LOCAL_OWNER, conv.id, `job ${i}`));
+  assert.equal(MAX_PARALLEL_REPLIES, 10);
+  await h.until(10);
+
+  await assert.rejects(chat.send(LOCAL_OWNER, conv.id, "eleven"), code("busy"));
+  await assert.rejects(chat.regenerate(LOCAL_OWNER, conv.id), code("busy"));
+  const firstId = chat.replies(LOCAL_OWNER)[0]!.turn;
+  await assert.rejects(chat.edit(LOCAL_OWNER, conv.id, firstId, "changed"), code("busy"));
+  assert.throws(() => chat.remove(LOCAL_OWNER, conv.id), code("busy"));
+  assert.equal(chat.messages(LOCAL_OWNER, conv.id).length, 10, "nothing refused was stored");
+
+  const other = chat.start(LOCAL_OWNER, bot.id);
+  const elsewhere = chat.send(LOCAL_OWNER, other.id, "another chat");
+  await h.until(11);
+
+  const third = chat.replies(LOCAL_OWNER).find((r) => r.question === "job 2")!;
+  assert.equal(chat.stop(LOCAL_OWNER, conv.id, third.turn), true);
+  const stopped = await sends[2]!;
+  assert.deepEqual([stopped.assistant.content, stopped.assistant.stopped], ["re: ", true]);
+  assert.equal(chat.replies(LOCAL_OWNER).length, 10, "the other nine and the other chat's reply keep going");
+  assert.equal(chat.stop(LOCAL_OWNER, conv.id, third.turn), false, "it already ended");
+
+  for (const w of h.waiting) w.go();
+  await Promise.all([...sends, elsewhere]);
+  assert.equal(chat.messages(LOCAL_OWNER, conv.id).length, 20);
+});
+
+test("after replies end out of order, regenerate replaces only the last reply and edit keeps the replies to earlier messages", async () => {
+  const { db, bots, bot } = setup();
+  const h = held();
+  const chat = createChat(db, bots, h.providers);
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+  const a = chat.send(LOCAL_OWNER, conv.id, "a");
+  const b = chat.send(LOCAL_OWNER, conv.id, "b");
+  await h.until(2);
+  h.waiting[1]!.go();
+  await b;
+  h.waiting[0]!.go();
+  await a; // "a"'s reply is stored after "b"'s
+  const read = () => chat.messages(LOCAL_OWNER, conv.id).map((m) => m.content);
+  assert.deepEqual(read(), ["a", "re: a", "b", "re: b"]);
+
+  const again = chat.regenerate(LOCAL_OWNER, conv.id);
+  await h.until(3);
+  h.waiting[2]!.go();
+  await again;
+  assert.deepEqual(read(), ["a", "re: a", "b", "re: b"], "the reply to a is still there");
+
+  const bId = chat.messages(LOCAL_OWNER, conv.id)[2]!.id;
+  const edited = chat.edit(LOCAL_OWNER, conv.id, bId, "b2");
+  await h.until(4);
+  h.waiting[3]!.go();
+  await edited;
+  assert.deepEqual(read(), ["a", "re: a", "b2", "re: b2"]);
 });
 
 test("one owner cannot see, start, or send into another owner's bot or conversation", async () => {

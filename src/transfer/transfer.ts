@@ -210,8 +210,9 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
       })
       .sort(byName);
 
+    // In reading order, each reply after the message it answers, so an import stores them that way.
     const messages = db
-      .prepare("SELECT conversation_id, role, content, created_at FROM messages WHERE owner_id = ? ORDER BY id")
+      .prepare("SELECT conversation_id, role, content, created_at FROM messages WHERE owner_id = ? ORDER BY coalesce(reply_to, id), id")
       .all(owner) as { conversation_id: string; role: "user" | "assistant"; content: string; created_at: string }[];
     const byConversation = new Map<string, ExportedMessage[]>();
     for (const m of messages) {

@@ -213,28 +213,68 @@ test("failures come back as a real status before the reply starts, and as an eve
   assert.equal((await fetch(base + "/nope")).status, 404);
 });
 
-test("a second message while the bot is still answering gets 409", async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((r) => (release = r));
-  impl = async () => {
-    await gate;
-    return "slow";
-  };
-  const id = await newConversation();
-  const first = post(`/api/conversations/${id}/messages`, { content: "one" });
-  await new Promise((r) => setTimeout(r, 100));
-  assert.equal((await post(`/api/conversations/${id}/messages`, { content: "two" })).status, 409);
-  release();
-  assert.equal((await first).status, 200);
-});
-
-test("closing the browser tab stops the bot", async () => {
-  let aborted = false;
+/** A provider run held until `go` is called, or stopped by its signal. It says "start" first. */
+function holdRuns() {
+  const runs: { content: string; go: () => void; aborted: boolean }[] = [];
   impl = async (req) => {
     req.onText!("start");
-    await new Promise<void>((resolve) => req.signal!.addEventListener("abort", () => ((aborted = true), resolve())));
-    throw new Error("aborted"); // a real driver rejects when it is aborted
+    const run = { content: req.prompt.split("\n").at(-1)!, go: () => {}, aborted: false };
+    runs.push(run);
+    await new Promise<void>((resolve, reject) => {
+      run.go = resolve;
+      req.signal!.addEventListener("abort", () => ((run.aborted = true), reject(new Error("aborted"))));
+    });
+    return `start, then the rest for ${run.content}`;
   };
+  return runs;
+}
+async function until(what: string, ok: () => boolean) {
+  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(ok(), `timed out waiting for ${what}`);
+}
+
+test("with stream=0 a message is answered 202 at once, every reply arrives on /api/events, and the eleventh at once gets 409", async () => {
+  const runs = holdRuns();
+  const closeFeed = new AbortController();
+  const feed = await fetch(base + "/api/events", { signal: closeFeed.signal });
+  const seen: Event[] = [];
+  const reading = (async () => {
+    for await (const e of events(feed)) seen.push(e);
+  })().catch(() => {});
+  await until("the opening snapshot", () => seen.length > 0);
+  assert.deepEqual(seen[0], { type: "replies", replies: [] });
+
+  const id = await newConversation();
+  const sent = await Promise.all(Array.from({ length: 10 }, (_, i) => post(`/api/conversations/${id}/messages?stream=0`, { content: `job ${i}` })));
+  assert.deepEqual(sent.map((r) => r.status), Array(10).fill(202));
+  const turns = await Promise.all(sent.map(async (r) => ((await r.json()) as any).turn as number));
+  await until("ten runs", () => runs.length === 10);
+  const eleventh = await post(`/api/conversations/${id}/messages?stream=0`, { content: "job 10" });
+  assert.equal(eleventh.status, 409);
+  assert.match(((await eleventh.json()) as any).error, /10 replies are already being written/);
+
+  // A page that opens now is told what is running, with the text so far.
+  const closeLate = new AbortController();
+  const late = await fetch(base + "/api/events", { signal: closeLate.signal });
+  const first = (await events(late).next()).value as Event;
+  assert.equal(first.type, "replies");
+  assert.deepEqual(first.replies.map((r: any) => [r.turn, r.text, r.conversationId]).sort(), turns.map((t) => [t, "start", id]).sort());
+  closeLate.abort();
+
+  for (const r of runs) r.go();
+  await until("ten ends", () => seen.filter((e) => e.type === "ended").length === 10);
+  assert.equal(seen.filter((e) => e.type === "started").length, 10);
+  assert.ok(seen.filter((e) => e.type === "ended").every((e) => e.outcome === "done" && e.conversationId === id));
+  assert.equal(seen.filter((e) => e.type === "text").length, 10);
+  const stored = await getJson(`/api/conversations/${id}/messages`);
+  assert.equal(stored.length, 20);
+  assert.deepEqual(stored.slice(0, 2).map((m: any) => m.content), ["job 0", "start, then the rest for job 0"], "each reply follows its message");
+  closeFeed.abort();
+  await reading;
+});
+
+test("closing the browser tab does not stop the bot; Stop with a turn ends that reply and leaves the others", async () => {
+  const runs = holdRuns();
   const id = await newConversation();
   const ac = new AbortController();
   const res = await post(`/api/conversations/${id}/messages`, { content: "go" }, { signal: ac.signal });
@@ -242,15 +282,32 @@ test("closing the browser tab stops the bot", async () => {
     (async () => {
       for await (const e of events(res)) {
         assert.equal(e.type, "text");
-        ac.abort(); // the tab closes mid-reply; the read in flight fails, as it does in a browser
+        ac.abort(); // the tab closes mid-reply
       }
     })(),
     { name: "AbortError" },
   );
-  await new Promise((r) => setTimeout(r, 200));
-  assert.ok(aborted, "the provider run received the abort");
-  const stored = await getJson(`/api/conversations/${id}/messages`);
-  assert.deepEqual(stored.map((m: any) => [m.role, m.content, m.stopped]), [["user", "go", false], ["assistant", "start", true]], "what arrived is kept, flagged stopped");
+  const other = ((await (await post(`/api/conversations/${id}/messages?stream=0`, { content: "and this" })).json()) as any).turn as number;
+  await until("both runs", () => runs.length === 2);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(runs[0]!.aborted, false, "the closed tab did not stop the first reply");
+
+  assert.equal((await post(`/api/conversations/${id}/stop?turn=abc`, {})).status, 400);
+  assert.deepEqual(await (await post(`/api/conversations/${id}/stop?turn=${other}`, {})).json(), { stopped: true });
+  await until("the second reply to stop", () => runs[1]!.aborted);
+  assert.equal(runs[0]!.aborted, false, "Stop on one reply leaves the other");
+  runs[0]!.go();
+  let stored: any[] = [];
+  for (let i = 0; i < 100 && stored.length < 4; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    stored = await getJson(`/api/conversations/${id}/messages`);
+  }
+  assert.deepEqual(stored.map((m: any) => [m.role, m.content, m.stopped]), [
+    ["user", "go", false],
+    ["assistant", "start, then the rest for go", false],
+    ["user", "and this", false],
+    ["assistant", "start", true],
+  ]);
 });
 
 test("stop ends the reply mid-stream, keeps the part that arrived, and the page can show it as stopped", async () => {
