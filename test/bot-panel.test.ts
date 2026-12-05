@@ -33,9 +33,9 @@ test("the bot panel on the chat page asks for a name, a description under it, in
   assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model", "panel-backup-provider", "panel-backup-model"]);
 });
 
-test("the panel has no tool or skill switches, and the page never asks for the tool or skill lists", () => {
+test("the panel's switches are the Tools page's alone: no skill switches, and the page never asks for the tool or skill lists", () => {
   const panel = section('<aside id="bot-panel"', "</aside>");
-  assert.doesNotMatch(panel, /type="checkbox"|role="switch"|Tools it may use|Skills it may use/);
+  assert.doesNotMatch(panel, /role="switch"|Tools it may use|Skills it may use/);
   assert.doesNotMatch(PAGE, /\/api\/tools|\/api\/skills/);
 });
 
@@ -133,9 +133,9 @@ test("each setting on the list opens its own page in the panel, Back and Escape 
   const panel = section('<aside id="bot-panel"', "</aside>");
   const opens = [...panel.matchAll(/data-open="([a-z]+)"/g)].map((m) => m[1]);
   const pages = [...panel.matchAll(/class="pv[^"]*" data-pv="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(pages, ["home", "description", "instructions", "model", "backup", "picture", "color"]);
+  assert.deepEqual(pages, ["home", "description", "instructions", "model", "backup", "tools", "picture", "color"]);
   assert.deepEqual([...opens].sort(), pages.filter((p) => p !== "home").sort(), "every page has a row, or the bot's mark, that opens it");
-  assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture" \};/);
+  assert.match(PAGE, /const PANEL_PAGES = \{ description: "Description", instructions: "Instructions", model: "Model", backup: "Backup model", color: "Chat color", picture: "Picture", tools: "Tools" \};/);
   assert.match(PAGE, /e\.key === "Escape" && !e\.isComposing && panelPage\(\) !== "home"/, "Escape goes back to the list before it closes the drawer, unless it is ending a composition");
 });
 

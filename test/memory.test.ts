@@ -341,13 +341,13 @@ test("notes stored before the full-text index existed are indexed by the migrati
   const { db, mk, memories } = setup();
   const bot = mk("A");
   db.exec("DROP TRIGGER memories_fts_insert; DROP TRIGGER memories_fts_update; DROP TRIGGER memories_fts_delete; DROP TABLE memories_fts");
-  db.prepare("DELETE FROM schema_migrations WHERE name = '0031_memory_fts.sql'").run();
+  db.prepare("DELETE FROM schema_migrations WHERE name = '0032_memory_fts.sql'").run();
   const insert = db.prepare("INSERT INTO memories (owner_id, bot_id, content, created_at, updated_at) VALUES (?, ?, ?, '2025-01-02T03:04:05.000Z', '2025-01-03T03:04:05.000Z')");
   const long = `quokka ${"q".repeat(2993)}`;
   for (const text of ["Cafe owner likes crème brûlée", "Sister is called Maya", long]) insert.run(LOCAL_OWNER, bot.id, text);
   const before = memories.list(LOCAL_OWNER, bot.id);
 
-  assert.deepEqual(migrate(db), ["0031_memory_fts.sql"]);
+  assert.deepEqual(migrate(db), ["0032_memory_fts.sql"]);
   assert.deepEqual(memories.list(LOCAL_OWNER, bot.id), before, "nothing was lost, moved or cut");
   assert.equal(before.find((m) => m.content.startsWith("quokka"))!.content.length, 3000, "an over-length note is kept, not truncated");
   assert.deepEqual(memories.list(LOCAL_OWNER, bot.id, { query: "maya" }).map((m) => m.content), ["Sister is called Maya"]);
