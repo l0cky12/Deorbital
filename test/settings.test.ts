@@ -857,8 +857,10 @@ test("the real pages and stylesheet are served, share one stylesheet, never hold
   assert.match(got["/settings"]!.type!, /^text\/html/);
   assert.match(got["/app.css"]!.type!, /^text\/css/);
   for (const path of ["/", "/settings", "/app.css"]) {
-    for (const directive of ["default-src 'none'", "frame-ancestors 'none'", "style-src 'self' 'unsafe-inline'"]) assert.ok(got[path]!.csp!.includes(directive), `${path}: ${directive}`);
+    for (const directive of ["default-src 'none'", "style-src 'self' 'unsafe-inline'"]) assert.ok(got[path]!.csp!.includes(directive), `${path}: ${directive}`);
   }
+  for (const path of ["/", "/app.css"]) assert.ok(got[path]!.csp!.includes("frame-ancestors 'none'"), `${path}: frame-ancestors 'none'`);
+  assert.ok(got["/settings"]!.csp!.includes("frame-ancestors 'self'"), "only this app may frame Settings: the chat page does while a reply streams");
   assert.equal((await fetch(base + "/nope")).status, 404);
   assert.equal((await fetch(base + "/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status, 404, "pages only answer GET");
 

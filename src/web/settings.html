@@ -397,7 +397,7 @@
 </svg>
 <div id="app">
 <nav id="side" aria-label="Settings">
-  <a class="back" href="/"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>Back to chat</a>
+  <a id="to-chat" class="back" href="/"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>Back to chat</a>
   <div class="find" role="search">
     <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
     <input id="nav-search" type="search" placeholder="Search settings" aria-label="Search settings" aria-controls="nav-groups" autocomplete="off" spellcheck="false">
@@ -727,10 +727,14 @@
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
 const state = { providers: [], loaded: false, fallback: null };
+// The chat page opens this page in a frame while a reply streams, with its own Back to chat that closes the frame. Signing in
+// and out goes to `top`, the whole window, which is this page when it is not in a frame. So does the desktop window's
+// `deorbitalOpenExternal`: the window gives it to the top page only.
+if (parent !== window) $("to-chat").hidden = true;
 
 async function api(path, init) {
   const res = await fetch(path, init);
-  if (res.status === 401) location.assign("/login"); // signed out, perhaps in another tab
+  if (res.status === 401) top.location.assign("/login"); // signed out, perhaps in another tab
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw Object.assign(new Error(body.error || res.statusText), { status: res.status });
@@ -1401,7 +1405,7 @@ async function loadCatalog(fresh, quiet) {
   }
   try {
     const res = await fetch("/api/providers/" + id + "/catalog" + (fresh ? "?fresh=1" : ""));
-    if (res.status === 401) location.assign("/login");
+    if (res.status === 401) top.location.assign("/login");
     const body = await res.json().catch(() => ({}));
     if (mine !== page.seq || id !== currentProvider) return; // the person has moved on, so this answer is for a page that is gone
     if (res.ok) {
@@ -1772,14 +1776,14 @@ document.addEventListener("visibilitychange", () => {
  * navigates to the sign-in page itself, so it stays here and waits.
  */
 function openSignIn(url, tab) {
-  if (typeof window.deorbitalOpenExternal === "function") { window.deorbitalOpenExternal(url); return true; }
+  if (typeof top.deorbitalOpenExternal === "function") { top.deorbitalOpenExternal(url); return true; }
   if (tab && !tab.closed) { tab.location.href = url; return true; }
   return window.open(url, "_blank") !== null;
 }
 
 /** A blank tab, opened inside the click so a browser does not block it; the sign-in page goes into it once it is known. */
 function preOpenTab() {
-  if (typeof window.deorbitalOpenExternal === "function") return null;
+  if (typeof top.deorbitalOpenExternal === "function") return null;
   const tab = window.open("", "_blank");
   if (tab) tab.opener = null;
   return tab;
@@ -1851,7 +1855,7 @@ async function connectServer(s, clientId) {
   renderServers();
   const started = await startConnect(s, clientId, async (body) => {
     const res = await fetch("/api/mcp/sign-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (res.status === 401) location.assign("/login");
+    if (res.status === 401) top.location.assign("/login");
     return { status: res.status, body: await res.json().catch(() => ({})) };
   });
   if (started.go) return waitForSignIn(s, started, tab);
@@ -2091,7 +2095,7 @@ $("sign-out").addEventListener("click", async () => {
   $("sign-out").disabled = true;
   try {
     await api("/api/auth/logout", { method: "POST" });
-    location.replace("/login");
+    top.location.replace("/login");
   } catch (err) {
     say($("sign-out-status"), "Could not sign out: " + err.message, "error");
     $("sign-out").disabled = false;

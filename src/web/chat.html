@@ -140,9 +140,9 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   #thread { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  #market { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); }
-  #market-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 20px; }
-  #market-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
+  #inset { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); }
+  #inset-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 20px; }
+  #inset-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
   .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px calc(16px + var(--window-controls, 0px)) 8px 24px; border-bottom: 1px solid transparent; }
   .title-block { flex: 1; min-width: 0; }
   #chat-title, #chat-meta { margin: 0; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -948,11 +948,11 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
         </div>
       </form>
     </div>
-    <section id="market" aria-label="Marketplace" hidden>
+    <section id="inset" aria-label="Marketplace" hidden>
       <div class="bar">
-        <button id="market-back" type="button"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg> Back to chat</button>
-        <span id="market-note" class="title-block" role="status"></span>
-        <button id="market-stop" type="button" title="Stop the reply" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg> Stop</button>
+        <button id="inset-back" type="button"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg> Back to chat</button>
+        <span id="inset-note" class="title-block" role="status"></span>
+        <button id="inset-stop" type="button" title="Stop the reply" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg> Stop</button>
       </div>
     </section>
   </main>
@@ -1419,43 +1419,47 @@ function setNav(open) {
   if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a, button:not(:disabled)")).focus();
   else if (wasOpen) $("open-nav").focus();
 }
-// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. The Marketplace opens in a
-// frame over the chat, so the reply keeps streaming. Settings opens beside it; the desktop window allows no second window, so there the link says to wait.
-function syncMarket() {
-  $("market-stop").hidden = !state.turn;
-  $("market-note").textContent = state.turn ? "A reply is still being written." : "";
+// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. So while a reply streams,
+// Settings and the Marketplace open in a frame over the chat, and the reply keeps streaming under it. One way in every window:
+// the desktop window allows no second window, and a frame is simpler than a new tab here and a frame there (#410).
+let insetOpener = null; // the link that opened the frame, which takes the focus back when it closes
+function syncInset() {
+  $("inset-stop").hidden = !state.turn;
+  $("inset-note").textContent = state.turn ? "A reply is still being written." : "";
 }
-function setMarket(open) {
-  const wasOpen = !$("market").hidden;
-  if (open === wasOpen) return;
-  $("market").hidden = !open;
-  for (const part of [$("thread").firstElementChild, $("log"), $("dock")]) part.inert = open;
-  $("market-frame")?.remove();
-  if (open) {
+/** Opens `link`'s page over the chat, or closes the frame when `link` is null. */
+function setInset(link) {
+  const src = link ? link.pathname + "?embed=1" + link.hash : null;
+  if (src === ($("inset-frame")?.getAttribute("src") ?? null)) return;
+  const wasOpen = !$("inset").hidden;
+  $("inset").hidden = !link;
+  for (const part of [$("thread").firstElementChild, $("log"), $("dock")]) part.inert = !!link;
+  $("inset-frame")?.remove();
+  if (link) {
+    const name = link.pathname.startsWith("/settings") ? "Settings" : "Marketplace";
     const frame = document.createElement("iframe");
-    frame.id = "market-frame";
-    frame.title = "Marketplace";
-    frame.src = "/marketplace?embed=1";
-    $("market").append(frame);
-    syncMarket();
-    $("market-back").focus();
-  } else {
-    $("marketplace").focus();
+    frame.id = "inset-frame";
+    frame.title = name;
+    frame.src = src;
+    $("inset").setAttribute("aria-label", name);
+    $("inset").append(frame);
+    insetOpener = link;
+    syncInset();
+    $("inset-back").focus();
+  } else if (wasOpen) {
+    (insetOpener?.isConnected ? insetOpener : $("marketplace")).focus();
+    insetOpener = null;
   }
 }
-$("market-back").addEventListener("click", () => setMarket(false));
-$("market-stop").addEventListener("click", () => state.cancel?.abort());
+$("inset-back").addEventListener("click", () => setInset(null));
+$("inset-stop").addEventListener("click", () => state.cancel?.abort());
 document.addEventListener("click", (e) => {
   const link = e.target instanceof Element ? e.target.closest('a[href^="/settings"], a[href^="/marketplace"]') : null;
   if (!link || !state.turn || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  if (link.id === "marketplace") {
-    setNav(false);
-    return setMarket(true);
-  }
-  const opened = window.open(link.href, "_blank");
-  if (opened) opened.opener = null;
-  else toast("This window cannot open Settings beside a reply. Open it when the reply ends, or press Stop.");
+  link.closest("dialog")?.close(); // a modal would sit over the frame
+  setNav(false);
+  setInset(link);
 });
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => {
@@ -5034,7 +5038,7 @@ async function run(path, body, prepare) {
     flushText();
     state.cancel = null;
     state.turn = false;
-    syncMarket();
+    syncInset();
     renderBots();
     if (document.activeElement === $("stop") && !$("stop").disabled) holdFocus(true); // tabbed to Stop: it is about to go, so the form takes the focus
     $("send").hidden = false;

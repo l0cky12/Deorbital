@@ -112,10 +112,10 @@ const CSP_RULES = [
   "base-uri 'none'",
 ];
 const CSP = [...CSP_RULES, "frame-ancestors 'none'"].join("; ");
-/** The chat page frames the Marketplace while a reply streams. It may frame this app's own pages, and only this app may frame the Marketplace. */
+/** The chat page frames Settings and the Marketplace while a reply streams. It may frame this app's own pages, and only this app may frame those two. */
 const CSP_CHAT = [...CSP_RULES, "frame-src 'self'", "frame-ancestors 'none'"].join("; ");
-const CSP_MARKETPLACE = [...CSP_RULES, "frame-ancestors 'self'"].join("; ");
-const cspFor = (path: string): string => (path === "/" ? CSP_CHAT : path === "/marketplace" ? CSP_MARKETPLACE : CSP);
+const CSP_FRAMED = [...CSP_RULES, "frame-ancestors 'self'"].join("; ");
+const cspFor = (path: string): string => (path === "/" ? CSP_CHAT : path === "/marketplace" || path === "/settings" ? CSP_FRAMED : CSP);
 
 /** The paths `POST .../attachments` answered with. The chat checks that each one is waiting for this conversation. */
 function parseAttachments(value: unknown): string[] {

@@ -127,7 +127,8 @@ test("neither page navigates itself to the sign-in address: it opens in the owne
   const settings = readFileSync(join(WEB, "settings.html"), "utf8");
   for (const [name, html] of [["Marketplace", PAGE], ["Settings", settings]] as const) {
     assert.doesNotMatch(html, /location\.assign\((started|got)\.go\)/, `${name} does not leave itself for the sign-in page`);
-    assert.match(html, /window\.deorbitalOpenExternal/, `${name} hands the address to the desktop window when there is one`);
+    assert.match(html, /top\.deorbitalOpenExternal\(url\)/, `${name} hands the address to the desktop window when there is one, from the frame the chat page opens it in too`);
+    assert.doesNotMatch(html, /window\.deorbitalOpenExternal/, `${name} does not look for it on a frame: the desktop window gives it to the top page only`);
     assert.match(html, /SIGN_IN_WAIT_MS/, `${name} stops waiting after a while`);
   }
   assert.doesNotMatch(PAGE, /needsClient/, "the client box is not asked for up front");

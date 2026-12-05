@@ -835,7 +835,8 @@ function note(app, text, tone) {
   else say($("status"), app.name + ": " + text, tone);
 }
 
-// The chat page opens this page in a frame while a reply streams, and closes the frame itself.
+// The chat page opens this page in a frame while a reply streams, and closes the frame itself. The desktop window gives
+// `deorbitalOpenExternal` to the top page only, so sign-in reads it from `top`, which is this page when it is not in a frame.
 const embedded = parent !== window;
 if (embedded) $("top").hidden = true;
 
@@ -863,14 +864,14 @@ async function startSignIn(url, clientId, clientSecret = "") {
  * navigates to the sign-in page itself, so it stays here and waits.
  */
 function openSignIn(url, tab) {
-  if (typeof window.deorbitalOpenExternal === "function") { window.deorbitalOpenExternal(url); return true; }
+  if (typeof top.deorbitalOpenExternal === "function") { top.deorbitalOpenExternal(url); return true; }
   if (tab && !tab.closed) { tab.location.href = url; return true; }
   return window.open(url, "_blank") !== null;
 }
 
 /** A blank tab, opened inside the click so a browser does not block it; the sign-in page goes into it once it is known. */
 function preOpenTab() {
-  if (typeof window.deorbitalOpenExternal === "function") return null;
+  if (typeof top.deorbitalOpenExternal === "function") return null;
   const tab = window.open("", "_blank");
   if (tab) tab.opener = null; // the sign-in page gets no handle on this one
   return tab;
