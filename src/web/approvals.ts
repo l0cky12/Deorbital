@@ -1,9 +1,11 @@
 import { listActivity, OUTCOMES, type Decision, type Outcome } from "../activity/log.ts";
+import { MAX_REASON_CHARS, saveLesson } from "../approvals/lesson.ts";
 import { clearRule, getApproval, listPending, listRules, resolveApproval, RULES, setRule, type Approval, type Rule } from "../approvals/approvals.ts";
 import { answerQuestion, listPendingQuestions, type Question } from "../approvals/questions.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import { TOOLS } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { createMemories, type Memories } from "../memory/memory.ts";
 import { listNotifications, type Notification } from "../notifications/notifications.ts";
 import { isRecord } from "../providers/types.ts";
 import type { DatabaseSync } from "node:sqlite";
@@ -40,16 +42,32 @@ function activityQuery(params: URLSearchParams): { before?: number; limit: numbe
   return { before: whole("before", 1, Number.MAX_SAFE_INTEGER), limit: whole("limit", 1, ACTIVITY_LIMIT.max) ?? ACTIVITY_LIMIT.default, kind: kind ?? undefined };
 }
 
+/** The reason sent with a denial, trimmed, or undefined for none. A reason with an approval, or one that is not text or is too long, is refused before anything is recorded. */
+function reasonOf(body: unknown, decision: "approved" | "denied"): string | undefined {
+  const raw = isRecord(body) ? body.reason : undefined;
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") throw new HttpError(400, "reason must be text");
+  if (decision !== "denied") throw new HttpError(400, "a reason goes with a denial");
+  const reason = raw.trim();
+  if (reason.length > MAX_REASON_CHARS) throw new HttpError(400, `a reason is at most ${MAX_REASON_CHARS} characters`);
+  return reason === "" ? undefined : reason;
+}
+
 export type ApprovalsDeps = {
   db: DatabaseSync;
   bots: Pick<Bots, "get">;
+  /** Where a denial's reason is saved. Left out, the notes of the same database. */
+  memories?: Pick<Memories, "add">;
 };
+
+/** The answer to a request. After a denial that came with a reason, `lesson` says whether the reason was saved. */
+export type Answered = Approval & { lesson?: { saved: true; memoryId: number } | { saved: false; message: string } };
 
 /**
  * The calls behind the approval prompt, the bot's questions, the notification list, the activity log and the tool-permission settings. Every call takes the owner and
  * only ever touches that owner's records, the same as the settings API.
  */
-export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
+export function createApprovalsApi({ db, bots, memories = createMemories(db) }: ApprovalsDeps) {
   function ownedBot(owner: OwnerId, id: BotId): void {
     if (!bots.get(owner, id)) throw new HttpError(404, "no such bot");
   }
@@ -71,12 +89,19 @@ export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
       return listPending(db, { ownerId: owner }).filter((a) => a.botId === botId);
     },
 
-    /** Records the person's answer. A request that is already decided or past its deadline cannot be answered again. */
-    answer(owner: OwnerId, id: number, body: unknown): Approval {
+    /**
+     * Records the person's answer. A request that is already decided or past its deadline cannot be answered again.
+     * A denial may carry a `reason`. It is saved as a lesson note for the bot once the denial is recorded, so a full memory never turns a denial into an error.
+     */
+    answer(owner: OwnerId, id: number, body: unknown): Answered {
       const decision = isRecord(body) ? body.decision : undefined;
       if (decision !== "approved" && decision !== "denied") throw new HttpError(400, 'decision must be "approved" or "denied"');
+      const reason = reasonOf(body, decision);
       if (!resolveApproval(db, { ownerId: owner, id, decision })) refuseAnswer(owner, id);
-      return getApproval(db, { ownerId: owner, id })!;
+      const answered = getApproval(db, { ownerId: owner, id })!;
+      if (reason === undefined) return answered;
+      const result = saveLesson(db, memories, answered, reason);
+      return { ...answered, lesson: "saved" in result ? { saved: true, memoryId: result.saved.id } : { saved: false, message: result.failed } };
     },
 
     /** Questions from this bot still waiting for an answer, oldest first. */

@@ -238,7 +238,7 @@ const server = createWebServer({
   schedules: createSchedulesApi({ scheduler }),
   watches: createWatchesApi({ watches }),
   triggers: createTriggersApi({ triggers }),
-  approvals: createApprovalsApi({ db, bots }),
+  approvals: createApprovalsApi({ db, bots, memories }),
   memories: createMemoriesApi({ memories, bots }),
   transfer: createTransfer({ db, vault, bots, providers }),
   wake: createWakeApi({ secret: wakeSecret, db, bots, chat, queue }),

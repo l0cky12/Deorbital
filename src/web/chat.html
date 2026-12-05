@@ -176,6 +176,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .approval .what { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
   .approval .what span { white-space: pre-wrap; } /* a shell command's spaces and line breaks are part of what is approved */
   .approval .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .approval .deny-why { width: 100%; }
   #approval-note { margin: 0; padding: 8px 12px; }
   /* One row: attach, the message, send. The row grows with the message and the two buttons stay on its last line. */
   #composer { --btn: 32px; display: flex; flex-direction: column; padding: 8px; }
@@ -1244,6 +1245,8 @@ matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false))
 let shownWaiting = null;
 /** `{ key, text }`: why answering the request `key` ("a12", "q3") was refused. It shows on that request's card. */
 let waitingNote = null;
+/** What was typed in each approval card's "why?" box, by request id, so a redraw for a new request does not wipe it. */
+const denyReasons = new Map();
 let answerSeq = 0; // only the latest answer attempt may set or clear waitingNote
 const noteEl = () => el("p", { id: "approval-note", textContent: waitingNote.text });
 async function refreshWaiting() {
@@ -1280,38 +1283,59 @@ async function refreshWaiting() {
     b.addEventListener("click", onClick);
     return b;
   };
-  const card = (cardKey, label, tool, text, buttons) => {
+  const card = (cardKey, label, tool, text, buttons, ...between) => {
     const from = el("small", { textContent: label });
     if (tool) from.append(" ", el("code", { textContent: tool }));
     const refused = waitingNote?.key === cardKey ? [noteEl()] : [];
     const node = el("div", { className: "approval" },
       el("div", { className: "what" }, from, el("span", { textContent: text }), ...refused),
+      ...between,
       el("div", { className: "actions options" }, ...buttons));
     node.dataset.key = cardKey;
     return node;
   };
+  /** The optional "why?" under an approval card. Deny with it empty is the plain denial; with text, the server saves the text as a lesson. */
+  const denyCard = (a) => {
+    const path = "/api/approvals/" + a.id;
+    const why = el("input", { type: "text", className: "deny-why", maxLength: 500, placeholder: "Why deny? Optional. Saved as a lesson.", autocomplete: "off", value: denyReasons.get(a.id) ?? "" });
+    why.setAttribute("aria-label", "Why are you denying this? Optional. It is saved as a lesson for the bot.");
+    const deny = () => answerWaiting("a" + a.id, path, why.value.trim() ? { decision: "denied", reason: why.value.trim() } : { decision: "denied" });
+    why.addEventListener("input", () => denyReasons.set(a.id, why.value));
+    why.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      deny();
+    });
+    return card("a" + a.id, botName(a.botId) + " is waiting for your approval to use", a.tool, a.summary, [
+      button("Approve", "primary allow", () => answerWaiting("a" + a.id, path, { decision: "approved" })),
+      button("Deny", "", deny),
+    ], why);
+  };
+  const typing = document.activeElement?.matches?.(".approval .deny-why") ? { key: document.activeElement.closest(".approval").dataset.key, at: document.activeElement.selectionStart } : null;
   keepBottom(() => {
     $("approvals").hidden = key === "";
     $("approvals").replaceChildren(
       ...questions.map((q) =>
         card("q" + q.id, botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("q" + q.id, "/api/questions/" + q.id, { answer: o })))),
       ),
-      ...approvals.map((a) =>
-        card("a" + a.id, botName(a.botId) + " is waiting for your approval to use", a.tool, a.summary, [
-          button("Approve", "primary allow", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "approved" })),
-          button("Deny", "", () => answerWaiting("a" + a.id, "/api/approvals/" + a.id, { decision: "denied" })),
-        ]),
-      ),
+      ...approvals.map(denyCard),
     );
   });
+  const back = typing && $("approvals").querySelector(`[data-key="${typing.key}"] .deny-why`);
+  if (back) {
+    back.focus({ preventScroll: true });
+    back.setSelectionRange(typing.at, typing.at);
+  }
+  for (const id of denyReasons.keys()) if (!approvals.some((a) => a.id === id)) denyReasons.delete(id);
 }
 
 async function answerWaiting(cardKey, path, body) {
   for (const b of $("approvals").querySelectorAll("button")) b.disabled = true;
   const mine = ++answerSeq;
   try {
-    await postJson(path, body);
+    const answered = await (await postJson(path, body)).json();
     if (mine === answerSeq) waitingNote = null;
+    if (body.reason !== undefined) toast(answered.lesson?.saved ? "Denied. Your reason is saved as a lesson." : "Denied, but the lesson was not saved: " + (answered.lesson?.message ?? "no reason came back"));
   } catch (err) {
     if (mine !== answerSeq) return;
     waitingNote = { key: cardKey, text: err.message };
