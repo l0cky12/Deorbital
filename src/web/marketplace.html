@@ -785,7 +785,11 @@ function note(app, text, tone) {
 }
 
 /** Starts the sign-in for a saved server. Comes back with where to send the browser, or why it cannot start, within the timeout. */
+// The chat page opens this page in a frame while a reply streams, and closes the frame itself. A sign-in would navigate the frame away.
+const embedded = parent !== window;
+if (embedded) $("top").hidden = true;
 async function startSignIn(url, clientId, clientSecret = "") {
+  if (embedded) return { failed: "signing in leaves this page, which ends the reply. Do it when the reply ends, or press Stop." };
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), CONNECT_TIMEOUT_MS);
   try {

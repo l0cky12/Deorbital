@@ -138,7 +138,10 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .head-avatar .avatar { width: 32px; height: 32px; }
   #chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  #thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #thread { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #market { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); }
+  #market-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+  #market-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
   .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px calc(16px + var(--window-controls, 0px)) 8px 24px; border-bottom: 1px solid transparent; }
   .title-block { flex: 1; min-width: 0; }
   #chat-title, #chat-meta { margin: 0; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -892,6 +895,13 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
         </div>
       </form>
     </div>
+    <section id="market" aria-label="Marketplace" hidden>
+      <div class="bar">
+        <button id="market-back" type="button"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg> Back to chat</button>
+        <span id="market-note" class="title-block" role="status"></span>
+        <button id="market-stop" type="button" title="Stop the reply" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg> Stop</button>
+      </div>
+    </section>
   </main>
   <aside id="bot-panel" aria-labelledby="panel-title">
     <div id="panel-edge" role="separator" aria-orientation="vertical" aria-label="Resize the bot panel" aria-valuemin="280" aria-valuemax="560" tabindex="0"></div>
@@ -1345,15 +1355,40 @@ function setNav(open) {
   if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a, button:not(:disabled)")).focus();
   else if (wasOpen) $("open-nav").focus();
 }
-// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. Settings and the Marketplace
-// open beside it instead. The desktop window allows no second window, so there the link says to wait.
+// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. The Marketplace opens in a
+// frame over the chat, so the reply keeps streaming. Settings opens beside it; the desktop window allows no second window, so there the link says to wait.
+function syncMarket() {
+  $("market-stop").hidden = !state.turn;
+  $("market-note").textContent = state.turn ? "A reply is being written. It keeps going while you look around." : "";
+}
+function setMarket(open) {
+  const wasOpen = !$("market").hidden;
+  if (open === wasOpen) return;
+  $("market").hidden = !open;
+  for (const part of [$("thread").firstElementChild, $("log"), $("dock")]) part.inert = open;
+  $("market-frame")?.remove();
+  if (open) {
+    const frame = document.createElement("iframe");
+    frame.id = "market-frame";
+    frame.title = "Marketplace";
+    frame.src = "/marketplace?embed=1";
+    $("market").append(frame);
+    syncMarket();
+    $("market-back").focus();
+  } else {
+    $("marketplace").focus();
+  }
+}
+$("market-back").addEventListener("click", () => setMarket(false));
+$("market-stop").addEventListener("click", () => state.cancel?.abort());
 document.addEventListener("click", (e) => {
   const link = e.target instanceof Element ? e.target.closest('a[href^="/settings"], a[href^="/marketplace"]') : null;
   if (!link || !state.turn || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
+  if (link.id === "marketplace") return setMarket(true);
   const opened = window.open(link.href, "_blank");
   if (opened) opened.opener = null;
-  else toast("This window cannot open " + (link.id === "marketplace" ? "the Marketplace" : "Settings") + " beside a reply. Open it when the reply ends, or press Stop.");
+  else toast("This window cannot open Settings beside a reply. Open it when the reply ends, or press Stop.");
 });
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => {
@@ -4332,6 +4367,7 @@ async function run(path, body, prepare) {
     flushText();
     state.cancel = null;
     state.turn = false;
+    syncMarket();
     renderBots();
     if (document.activeElement === $("stop") && !$("stop").disabled) holdFocus(true); // tabbed to Stop: it is about to go, so the form takes the focus
     $("send").hidden = false;
