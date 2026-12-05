@@ -64,7 +64,7 @@ test("a new bot asked to set up starts pending, and a bot created any other way 
 test("bots that exist before the migration are done, so none of them sees the interview", () => {
   const dir = mkdtempSync(join(tmp, "migrations-"));
   cpSync(MIGRATIONS_DIR, dir, { recursive: true });
-  rmSync(join(dir, "0033_bot_setup.sql"));
+  rmSync(join(dir, "0034_bot_setup.sql"));
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   migrate(db, dir);
