@@ -77,10 +77,7 @@ describe("journeys: the chat while a bot replies", { timeout: 300_000 }, () => {
     opensBesideReply(win, w, "The Marketplace", /\/marketplace/, () => win.page.getByRole("link", { name: "Marketplace" }).click()),
   );
 
-  journey(
-    world,
-    "while a bot replies, the person opens Settings and comes back to the whole reply",
-    (win, w) => opensBesideReply(win, w, "Settings", /\/settings/, () => win.page.locator('a[href^="/settings"]').first().click()),
-    { todo: { desktop: "the desktop window cannot open Settings mid-reply; fixed in its own PR" } },
+  journey(world, "while a bot replies, the person opens Settings and comes back to the whole reply", (win, w) =>
+    opensBesideReply(win, w, "Settings", /\/settings/, () => win.page.locator('a[href^="/settings"]').first().click()),
   );
 });
