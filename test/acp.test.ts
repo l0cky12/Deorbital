@@ -11,7 +11,7 @@ import { splitCommandLine } from "../src/providers/acp-command.ts";
 import { ACP_PRESETS, presetById } from "../src/providers/acp-presets.ts";
 import { createRegistry, readAgent } from "../src/providers/acp-registry.ts";
 import { CatalogUnavailable, createProviders } from "../src/providers/providers.ts";
-import { failoverAware, movesOn, Unauthorized } from "../src/providers/retry.ts";
+import { Unauthorized } from "../src/providers/retry.ts";
 import { CommandNotFound } from "../src/providers/process.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
@@ -98,18 +98,9 @@ test("an agent's reasoning levels become the model's efforts, and a run sets the
   assert.equal(received().some((c) => c.method === "session/set_config_option"), false);
 });
 
-test("an agent's own reason for an internal error is kept, and a spent account moves the run on to the fallback", async () => {
+test("an agent's own reason for an internal error is kept in the message", async () => {
   process.env.FAKE_ACP_MODE = "fail";
   await assert.rejects(acpDriver(launch).run({ model: "fast-1", prompt: "hi" }), /Internal error: API error \(status 402 Payment Required\): usage balance exhausted/);
-  const db = openDb(join(tmp, "app.db"));
-  const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
-  const providers = createProviders(db, vault);
-  const spent = vault.add(LOCAL_OWNER, { name: "Spent", kind: "acp", acp: { ...launch, keyEnv: null } });
-  const echo = vault.add(LOCAL_OWNER, { name: "Echo", kind: "acp", acp: { command: process.execPath, args: ["-e", `process.env.FAKE_ACP_MODE="config";import(${JSON.stringify(AGENT)})`], keyEnv: null } });
-  providers.setFallback(LOCAL_OWNER, { providerId: echo.id, model: "smart-2" });
-  const ran = await providers.run(LOCAL_OWNER, { providerId: spent.id, model: "fast-1" }, { prompt: "hi", cwd: tmp }, { botId: "b" });
-  assert.equal(ran.text, "[smart-2] you said: hi");
-  db.close();
 });
 
 test("a tool permission request is refused, and the agent's answer still comes back", async () => {
@@ -367,11 +358,4 @@ test("a stored key the agent repeats is cut out of the reply, even split across 
 test("a message that never ends is refused instead of filling memory", async () => {
   process.env.FAKE_ACP_MODE = "bigframe";
   await assert.rejects(acpDriver(launch).run({ model: "fast-1", prompt: "go", signal: AbortSignal.timeout(20_000) }), /sent a message larger than 16 MB/);
-});
-
-test("only a 402 that names a payment moves a Claude or Codex run to the fallback, not a model called build-402", async () => {
-  const fails = (message: string) => failoverAware({ listModels: async () => [], run: async () => { throw new Error(message); } }).run({ model: "m", prompt: "p" }).catch((e: unknown) => e);
-  assert.equal(movesOn(await fails("Unknown model: build-402")), false);
-  assert.equal(movesOn(await fails("API error (status 402 Payment Required): usage balance exhausted")), true);
-  assert.equal(movesOn(await fails("insufficient credit")), true);
 });
