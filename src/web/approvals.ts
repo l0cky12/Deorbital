@@ -1,9 +1,13 @@
 import { listActivity, OUTCOMES, type Decision, type Outcome } from "../activity/log.ts";
+import { MAX_REASON_CHARS, saveLesson } from "../approvals/lesson.ts";
 import { clearRule, getApproval, listPending, listRules, resolveApproval, RULES, setRule, type Approval, type Rule } from "../approvals/approvals.ts";
-import { answerQuestion, listPendingQuestions, type Question } from "../approvals/questions.ts";
+import { answerQuestion, getQuestion, listPendingQuestions, type Question } from "../approvals/questions.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
 import { TOOLS } from "../bots/tools.ts";
+import { SETUP_OPTIONS } from "../chat/setup.ts";
+import { inTransaction } from "../db/transaction.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { createMemories, type Memories } from "../memory/memory.ts";
 import { listNotifications, type Notification } from "../notifications/notifications.ts";
 import { isRecord } from "../providers/types.ts";
 import type { DatabaseSync } from "node:sqlite";
@@ -40,16 +44,32 @@ function activityQuery(params: URLSearchParams): { before?: number; limit: numbe
   return { before: whole("before", 1, Number.MAX_SAFE_INTEGER), limit: whole("limit", 1, ACTIVITY_LIMIT.max) ?? ACTIVITY_LIMIT.default, kind: kind ?? undefined };
 }
 
+/** The reason sent with a denial, trimmed, or undefined for none. A reason with an approval, or one that is not text or is too long, is refused before anything is recorded. */
+function reasonOf(body: unknown, decision: "approved" | "denied"): string | undefined {
+  const raw = isRecord(body) ? body.reason : undefined;
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") throw new HttpError(400, "reason must be text");
+  if (decision !== "denied") throw new HttpError(400, "a reason goes with a denial");
+  const reason = raw.trim();
+  if (reason.length > MAX_REASON_CHARS) throw new HttpError(400, `a reason is at most ${MAX_REASON_CHARS} characters`);
+  return reason === "" ? undefined : reason;
+}
+
 export type ApprovalsDeps = {
   db: DatabaseSync;
-  bots: Pick<Bots, "get">;
+  bots: Pick<Bots, "get" | "completeSetup">;
+  /** Where a denial's reason is saved. Left out, the notes of the same database. */
+  memories?: Pick<Memories, "add">;
 };
+
+/** The answer to a request. After a denial that came with a reason, `lesson` says whether the reason was saved. */
+export type Answered = Approval & { lesson?: { saved: true; memoryId: number } | { saved: false; message: string } };
 
 /**
  * The calls behind the approval prompt, the bot's questions, the notification list, the activity log and the tool-permission settings. Every call takes the owner and
  * only ever touches that owner's records, the same as the settings API.
  */
-export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
+export function createApprovalsApi({ db, bots, memories = createMemories(db) }: ApprovalsDeps) {
   function ownedBot(owner: OwnerId, id: BotId): void {
     if (!bots.get(owner, id)) throw new HttpError(404, "no such bot");
   }
@@ -71,12 +91,19 @@ export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
       return listPending(db, { ownerId: owner }).filter((a) => a.botId === botId);
     },
 
-    /** Records the person's answer. A request that is already decided or past its deadline cannot be answered again. */
-    answer(owner: OwnerId, id: number, body: unknown): Approval {
+    /**
+     * Records the person's answer. A request that is already decided or past its deadline cannot be answered again.
+     * A denial may carry a `reason`. It is saved as a lesson note for the bot once the denial is recorded, so a full memory never turns a denial into an error.
+     */
+    answer(owner: OwnerId, id: number, body: unknown): Answered {
       const decision = isRecord(body) ? body.decision : undefined;
       if (decision !== "approved" && decision !== "denied") throw new HttpError(400, 'decision must be "approved" or "denied"');
+      const reason = reasonOf(body, decision);
       if (!resolveApproval(db, { ownerId: owner, id, decision })) refuseAnswer(owner, id);
-      return getApproval(db, { ownerId: owner, id })!;
+      const answered = getApproval(db, { ownerId: owner, id })!;
+      if (reason === undefined) return answered;
+      const result = saveLesson(db, memories, answered, reason);
+      return { ...answered, lesson: "saved" in result ? { saved: true, memoryId: result.saved.id } : { saved: false, message: result.failed } };
     },
 
     /** Questions from this bot still waiting for an answer, oldest first. */
@@ -85,16 +112,28 @@ export function createApprovalsApi({ db, bots }: ApprovalsDeps) {
       return listPendingQuestions(db, { ownerId: owner }).filter((q) => q.botId === botId);
     },
 
-    /** Records the person's pick. It applies only while the bot is still waiting and the pick is one of its options. */
+    /**
+     * Records the person's pick. It applies only while the bot is still waiting and the pick is one of its options.
+     * Picking Save on a setup confirmation saves its draft as the bot's instructions in the same transaction as the answer,
+     * so the answer is recorded exactly when the instructions are. If they cannot be saved, the question stays open.
+     */
     answerQuestion(owner: OwnerId, id: number, body: unknown): { id: number; answer: string } {
       if (!isRecord(body) || typeof body.answer !== "string") throw new HttpError(400, "answer must be one of the question's options");
-      const result = answerQuestion(db, { ownerId: owner, id, answer: body.answer });
+      const answer = body.answer;
+      const result = inTransaction(db, () => {
+        const asked = answer === SETUP_OPTIONS.save ? getQuestion(db, { ownerId: owner, id }) : undefined;
+        const recorded = answerQuestion(db, { ownerId: owner, id, answer });
+        if (recorded.ok && asked?.draft != null && !bots.completeSetup(owner, asked.botId as BotId, asked.draft)) {
+          throw !bots.get(owner, asked.botId as BotId) ? new HttpError(404, "no such bot") : new HttpError(409, "this bot's setup is already over, so the draft was not saved");
+        }
+        return recorded;
+      });
       if (!result.ok) {
         if (result.reason === "not_found") throw new HttpError(404, "no such question");
         if (result.reason === "not_an_option") throw new HttpError(400, "answer must be one of the question's options");
         throw new HttpError(409, result.status === "answered" ? "this question was already answered" : "the bot is no longer waiting for this answer");
       }
-      return { id, answer: body.answer };
+      return { id, answer };
     },
 
     /** What needs the person now, and the latest finished jobs, newest first. */
