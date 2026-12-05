@@ -56,6 +56,11 @@ jobs:
       - run: npx playwright install-deps chromium
         if: steps.project.outputs.present == 'true' && steps.browser-cache.outputs.cache-hit == 'true'
 
+      # The browser tool starts Chromium with its own sandbox on, which Ubuntu 24.04 runners block for unprivileged users by default.
+      - name: Let Chromium use its sandbox
+        if: steps.project.outputs.present == 'true'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - run: npm run typecheck
         if: steps.project.outputs.present == 'true'
 

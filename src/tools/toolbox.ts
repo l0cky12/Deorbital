@@ -9,6 +9,7 @@ import type { Skills } from "../skills/skills.ts";
 import type { Mcp, McpTool } from "../mcp/mcp.ts";
 import type { Handoffs } from "../handoff/handoff.ts";
 import { createAskUser } from "./ask-user.ts";
+import { BROWSER_SPEC, type BrowserRuntime } from "./browser.ts";
 import { createDelegateTool, DELEGATE } from "./delegate.ts";
 import { createHttpTool, type HttpOptions } from "./http.ts";
 import type { Memories } from "../memory/memory.ts";
@@ -30,6 +31,8 @@ export type ToolboxOptions = {
   mcp?: Pick<Mcp, "tools"> & { toolsFor?(owner: OwnerId): readonly McpTool[] };
   /** Where the `delegate` tool hands tasks. Without it no bot is offered that tool. */
   handoffs?: Pick<Handoffs, "helpers" | "delegate">;
+  /** The headless browser behind the `browser` tool. Without it no bot is offered that tool. */
+  browser?: Pick<BrowserRuntime, "available" | "tool">;
   /**
    * The sandbox `startShell` proved works here. Without it no bot is offered `run_command`, and a call to it is refused:
    * nothing ever runs without bubblewrap.
@@ -97,6 +100,7 @@ const SPECS: Record<BuiltinTool, Omit<ToolDefinition, "name">> = {
     },
   },
   memory: MEMORY_SPEC,
+  browser: BROWSER_SPEC,
   workspace_files: {
     description: "Read, write or list files in your own workspace folder. Paths are relative to it.",
     parameters: {
@@ -158,6 +162,7 @@ const HELPER_ALLOWED: Record<ToolName, boolean> = {
   memory: true,
   delegate: false,
   run_command: false, // a helper acts on a task another bot wrote
+  browser: false,
   mcp: false,
 };
 
@@ -233,6 +238,10 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         if (!opts.memories) throw new Error("the memory tool needs ToolboxOptions.memories");
         return createMemoryTool(opts.memories, owner, bot.id);
       }
+      case "browser": {
+        if (!opts.browser) throw new Error("the browser tool needs ToolboxOptions.browser");
+        return opts.browser.tool(bot.id);
+      }
       case "delegate":
         throw new Error("the delegate tool is built per turn, not here");
       default: {
@@ -290,7 +299,7 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
       const delegate = peers.length > 0 ? createDelegateTool(opts.handoffs!, peers, { owner, bot, signal }) : undefined;
       const usable = TOOLS.filter(
         (name): name is BuiltinTool =>
-          name !== "mcp" && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined) && (name !== RUN_COMMAND || opts.shell !== undefined),
+          name !== "mcp" && (name !== "memory" || (turn.memory !== false && opts.memories !== undefined)) && (!helper || HELPER_ALLOWED[name]) && (name !== DELEGATE || delegate !== undefined) && (name !== RUN_COMMAND || opts.shell !== undefined) && (name !== "browser" || opts.browser?.available() === true),
       );
       const tools = usable.filter((name) => inScope.includes(name));
       const allMcp = !helper || HELPER_ALLOWED.mcp ? (opts.mcp?.toolsFor?.(owner) ?? opts.mcp?.tools ?? []) : [];
