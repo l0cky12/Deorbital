@@ -144,7 +144,7 @@
   .reg-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 14rem; overflow-y: auto; }
   .reg-list label { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
   .reg-list label:hover { background: var(--hover); }
-  .reg-list input { margin-top: 4px; }
+  .reg-list input { width: 16px; height: 16px; min-height: 0; margin: 2px 0 0; padding: 0; grid-row: 1 / span 3; }
   .reg-list .help { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
   .reg-list code { overflow-wrap: anywhere; }
   .pick { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -1361,7 +1361,7 @@ function providersChanged() {
 
 const KEY_SOURCE = { openrouter: ["OpenRouter", "sk-or-…"], claude_cli: ["Anthropic", "sk-ant-…"], codex_cli: ["OpenAI", "sk-…"] };
 /** An ACP agent has a key setting only when it was added with a variable to hand the key to. */
-const keySource = (p) => p.kind === "acp" ? [p.acp.keyEnv, ""] : KEY_SOURCE[p.kind];
+const keySource = (p) => p.kind === "acp" ? [p.acp.keyEnv, "Paste the key"] : KEY_SOURCE[p.kind];
 
 /** What the provider signs in with: a stored key (only its last four characters are shown), the tool's login on this machine, and the version the tool reports. */
 function renderConnection(p) {
