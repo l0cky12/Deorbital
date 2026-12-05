@@ -163,6 +163,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .start p { margin: 0; max-width: 65ch; }
   .starters { list-style: none; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 24px 0 0; padding: 0; }
   .starters button { text-align: left; }
+  .approval .draft { max-height: 25vh; overflow-y: auto; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
   .problem { margin-block: auto; }
   .problem p { margin: 0 0 12px; padding: 8px 12px; }
 
@@ -822,6 +823,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
         <p id="chat-meta"><span class="sk"></span></p>
         <div id="model-picker" hidden></div>
       </div>
+      <button id="setup-skip" class="quiet-link" type="button" hidden>Skip setup</button>
       <button id="panel-toggle" class="icon-btn" type="button" aria-label="Bot panel" title="Bot panel" aria-controls="bot-panel" aria-expanded="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path class="pane" d="M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4Z"/></svg></button>
     </div>
     <div id="log" role="log" aria-live="polite" aria-label="Messages">
@@ -1308,12 +1310,12 @@ async function refreshWaiting() {
     b.addEventListener("click", onClick);
     return b;
   };
-  const card = (cardKey, label, tool, text, buttons, ...between) => {
+  const card = (cardKey, label, tool, text, buttons, draft, ...between) => {
     const from = el("small", { textContent: label });
     if (tool) from.append(" ", el("code", { textContent: tool }));
     const refused = waitingNote?.key === cardKey ? [noteEl()] : [];
     const node = el("div", { className: "approval" },
-      el("div", { className: "what" }, from, el("span", { textContent: text }), ...refused),
+      el("div", { className: "what" }, from, el("span", { textContent: text }), ...(draft ? [el("div", { className: "draft", textContent: draft })] : []), ...refused),
       ...between,
       el("div", { className: "actions options" }, ...buttons));
     node.dataset.key = cardKey;
@@ -1334,14 +1336,16 @@ async function refreshWaiting() {
     return card("a" + a.id, botName(a.botId) + " is waiting for your approval to use", a.tool, a.summary, [
       button("Approve", "primary allow", () => answerWaiting("a" + a.id, path, { decision: "approved" })),
       button("Deny", "", deny),
-    ], why);
+    ], undefined, why);
   };
   const typing = document.activeElement?.matches?.(".approval .deny-why") ? { key: document.activeElement.closest(".approval").dataset.key, at: document.activeElement.selectionStart } : null;
   keepBottom(() => {
     $("approvals").hidden = key === "";
     $("approvals").replaceChildren(
       ...questions.map((q) =>
-        card("q" + q.id, botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("q" + q.id, "/api/questions/" + q.id, { answer: o })))),
+        q.draft === null
+          ? card("q" + q.id, botName(q.botId) + " has a question for you", null, q.question, q.options.map((o) => button(o, "", () => answerWaiting("q" + q.id, "/api/questions/" + q.id, { answer: o }))))
+          : card("q" + q.id, botName(q.botId) + " says its plan back to you", null, q.question, q.options.map((o) => button(o, o === "Save" ? "primary" : "", () => answerDraft(q, o))), q.draft),
       ),
       ...approvals.map(denyCard),
     );
@@ -1354,22 +1358,82 @@ async function refreshWaiting() {
   for (const id of denyReasons.keys()) if (!approvals.some((a) => a.id === id)) denyReasons.delete(id);
 }
 
+/** True when the answer was recorded. */
 async function answerWaiting(cardKey, path, body) {
   for (const b of $("approvals").querySelectorAll("button, .deny-why")) b.disabled = true;
   const mine = ++answerSeq;
+  let recorded = false;
   try {
     const answered = await (await postJson(path, body)).json();
+    recorded = true;
     if (mine === answerSeq) waitingNote = null;
     if (body.reason !== undefined) toast(answered.lesson?.saved ? "Denied. Your reason is saved as a lesson." : "Denied, but the lesson was not saved: " + (answered.lesson?.message ?? "no reason came back"));
   } catch (err) {
-    if (mine !== answerSeq) return;
+    if (mine !== answerSeq) return false;
     waitingNote = { key: cardKey, text: err.message };
     $("approval-note")?.remove();
     $("approvals").querySelector(`[data-key="${cardKey}"] .what`)?.append(noteEl()); // now, in case the refresh below fails
   }
   shownWaiting = null;
   await Promise.all([refreshWaiting(), refreshNotifications()]);
+  return recorded;
 }
+
+/**
+ * The bot's setup interview moved on (skipped, saved, or instructions typed by hand): the page stops offering it. Only the server saves
+ * instructions, so this reads the state it reports and writes none.
+ */
+function applySetupState(bot) {
+  const known = botOf(bot.id);
+  if (!known || known.setupState === bot.setupState) return;
+  known.setupState = bot.setupState;
+  if (bot.id !== state.botId) return;
+  renderHead();
+  if ($("log").querySelector(".start")) showStart();
+}
+
+/** Called with the bot once its owner saved the interview's draft. What comes after setup, such as a suggested routine, plugs in here. */
+function afterSetupSaved(bot) {}
+
+/** The three answers to the plan the bot said back. Save has the server write the draft; Edit hands the draft to the instructions editor; Keep talking goes on. */
+async function answerDraft(q, answer) {
+  if (!(await answerWaiting("q" + q.id, "/api/questions/" + q.id, { answer }))) return;
+  if (answer === "Edit") return editDraft(q.botId, q.draft);
+  if (answer !== "Save") return focusInput();
+  try {
+    const bot = await (await api("/api/bots/" + q.botId)).json();
+    applySetupState(bot);
+    if (panelBot?.id === bot.id && $("panel-save").disabled && !$("panel-fields").disabled) loadPanel(); // an open panel with no edits shows the instructions just saved
+    toast("Saved as the instructions of " + bot.name + ".");
+    afterSetupSaved(bot);
+  } catch (err) {
+    toast("Saved, but could not reload " + botName(q.botId) + ": " + err.message);
+  }
+}
+
+/** The draft opens in the instructions editor, filled in and unsaved, so the owner can change it and press Save there. */
+async function editDraft(botId, draft) {
+  setNav(false);
+  setPanel(true);
+  await panelReady;
+  if (state.botId !== botId || panelBot?.id !== botId) return;
+  showPanelPage("instructions", true);
+  panelForm.instructions.value = draft;
+  panelForm.instructions.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+$("setup-skip").addEventListener("click", async () => {
+  const id = state.botId;
+  $("setup-skip").disabled = true;
+  try {
+    applySetupState(await (await patchJson("/api/bots/" + id, { setupState: "skipped" })).json());
+    refreshWaiting();
+  } catch (err) {
+    toast("Could not skip setup: " + err.message);
+  } finally {
+    $("setup-skip").disabled = false;
+  }
+});
 
 /**
  * The tab title and the badges on the bot rows. Approvals and questions count while they wait on you. Finished
@@ -1456,6 +1520,11 @@ const STARTERS = ["What can you help me with?", "Which tools can you use, and wh
 function showStart() {
   const b = botOf(state.botId);
   if (!b) return $("log").replaceChildren();
+  if (b.setupState === "pending") {
+    return $("log").replaceChildren(el("div", { className: "start" },
+      el("h2", { textContent: "Set up " + b.name }),
+      el("p", { textContent: "What do you want " + b.name + " to get done? Say the outcome you want, not the steps. Then " + b.name + " asks how you do it today, and says the plan back to you. Nothing is saved until you press Save." })));
+  }
   const offers = STARTERS.map((text) => {
     const offer = el("button", { type: "button" }, text);
     offer.addEventListener("click", () => {
@@ -2289,6 +2358,7 @@ function renderHead() {
   } else trigger.querySelector("code").textContent = b.model;
   modelPicker.sync();
   setPlaceholder(b);
+  $("setup-skip").hidden = b?.setupState !== "pending";
 }
 
 /*MODEL_PICKER*/
@@ -2358,7 +2428,7 @@ for (const dialog of document.querySelectorAll("dialog:not(#bot-dialog)")) {
 
 // bot form model: start. Functions of their arguments only, so the tests run this block as the page has it.
 /** What the server takes for a new bot. Every bot has every tool and skill. */
-const botBody = (f, picture) => ({ name: f.name, instructions: "", providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), ...(picture?.kind === "preset" && { picture: { shape: picture.shape, color: picture.color } }), tools: [], skills: [] });
+const botBody = (f, picture) => ({ name: f.name, instructions: "", setup: true, providerId: f.providerId, model: f.model, ...(f.color && { color: f.color }), ...(picture?.kind === "preset" && { picture: { shape: picture.shape, color: picture.color } }), tools: [], skills: [] });
 /** Plain names for the tools the server offers, in the server's order. A test keeps this list in step with the server's, so no tool shows under its code word. */
 const TOOL_LABEL = { web_search: "Search the web", web_browse: "Browse the web", http_request: "HTTP requests", workspace_files: "Workspace files", ask_user: "Ask me questions", memory: "Memory", delegate: "Hand tasks to other bots", run_command: "Run shell commands", browser: "Use a web browser", mcp: "MCP servers" };
 /** A bot's tool scope as the panel compares it: no scope (null) and a list that names every tool are the same setting, so switching them all back on is no edit. */
@@ -3287,6 +3357,7 @@ $("panel-form").addEventListener("submit", async (e) => {
     Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model, color: bot.color, picture: bot.picture });
     renderBots(true);
     renderHead();
+    applySetupState(bot);
     if (panelBot !== stored) return; // another bot was picked while this saved; its panel is its own
     panelBot = bot;
     // Every field comes from the answer: a field changed in another tab since the panel loaded would otherwise go back stale with the next Save.

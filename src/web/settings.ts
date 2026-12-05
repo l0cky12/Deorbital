@@ -1,4 +1,4 @@
-import { BotChanged, InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type NewBot } from "../bots/bots.ts";
+import { BotChanged, InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type BotId, type BotPatch, type Bots, type NewBot, type SetupState } from "../bots/bots.ts";
 import { InvalidPicture, type PicturePreset } from "../bots/picture.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
@@ -36,6 +36,8 @@ export type BotView = {
   /** The reasoning effort chosen for the model, or null for its default. A save names `effortSeq` as the count it saw. */
   effort: string | null;
   effortSeq: number;
+  /** `pending` while the bot's first chat is the setup interview. The chat page shows its Skip link and welcome only then. */
+  setupState: SetupState;
   createdAt: string;
 };
 /** A provider just added, and the name of the starter bot made with it, if one was. */
@@ -114,6 +116,11 @@ function parseBackup(body: Record<string, unknown>): ModelSelection | null | und
   return backup;
 }
 
+function parseFlag(value: unknown, what: string): boolean {
+  if (typeof value !== "boolean") throw new HttpError(400, `${what} must be true or false`);
+  return value;
+}
+
 function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
   if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
   const backup = parseBackup(body);
@@ -128,6 +135,7 @@ function parseNewBot(body: unknown, known: readonly SkillSummary[]): NewBot {
     ...(backup === undefined ? {} : { backup }),
     ...(body.color === undefined ? {} : { color: parseColor(body.color) }),
     ...(body.picture === undefined ? {} : { picture: body.picture === null ? null : parsePreset(body.picture) }),
+    ...(body.setup === undefined ? {} : { setup: parseFlag(body.setup, "setup") }),
   };
 }
 
@@ -152,6 +160,7 @@ const toBotView = (b: Bot): BotView => ({
   picture: toPictureView(b),
   effort: b.effort,
   effortSeq: b.effortSeq,
+  setupState: b.setupState,
   createdAt: b.createdAt,
 });
 
@@ -358,6 +367,10 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       if (body.expectToolScope !== undefined) patch.expectToolScope = parseToolScope(body.expectToolScope);
       if (body.skills !== undefined) patch.skills = parseSkillNames(body.skills, knownSkills());
       if (body.color !== undefined) patch.color = parseColor(body.color);
+      if (body.setupState !== undefined) {
+        if (body.setupState !== "skipped") throw new HttpError(400, 'setupState can only be set to "skipped"');
+        patch.setupState = "skipped";
+      }
       const backup = parseBackup(body);
       if (backup !== undefined) patch.backup = backup;
       const providerId = body.providerId === undefined ? undefined : (text(body.providerId, "providerId", 100) as ProviderId);

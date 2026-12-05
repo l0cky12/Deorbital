@@ -252,7 +252,7 @@ export function createWebServer(deps: WebDeps): Server {
     } else if (at("POST", "/api/auth/logout-all")) {
       auth.logoutAll(req, res);
     } else if (at("GET", "/api/bots")) {
-      json(res, 200, bots.list(owner).map((b) => ({ id: b.id, name: b.name, model: b.selection.model, color: b.color, picture: toPictureView(b) })));
+      json(res, 200, bots.list(owner).map((b) => ({ id: b.id, name: b.name, model: b.selection.model, color: b.color, picture: toPictureView(b), setupState: b.setupState })));
     } else if (at("POST", "/api/bots")) {
       json(res, 201, await settings.createBot(owner, await readJson(req), abortOnClose(res)));
     } else if ((m = at("GET", `/api/bots/${ID}`))) {
