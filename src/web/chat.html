@@ -2618,7 +2618,7 @@ const modelPicker = mountModelPicker({
     return body;
   },
   kindLabel: (kind) => PROVIDER_LABEL[kind] || kind,
-  iconFor: (kind) => (ICON_KINDS.has(kind) ? "/icons/" + kind + ".png" : null),
+  iconFor: (kind) => (PROVIDER_LABEL[kind] ? "/icons/" + kind + ".png" : null),
   settingsHref: "/settings#/settings/providers",
 });
 
@@ -2790,7 +2790,6 @@ function readPanel(raw) {
 // bot panel model: end
 
 const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI", acp: "ACP tool" };
-const ICON_KINDS = new Set(["openrouter", "claude_cli", "codex_cli"]);
 /** The fields of a bot form and the lines around them. The dialog makes a new bot; the panel changes the open one. */
 const formOf = (prefix, status) => ({
   name: $(prefix + "-name"), instructions: $(prefix + "-instructions"), provider: $(prefix + "-provider"), model: $(prefix + "-model"),

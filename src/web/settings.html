@@ -751,8 +751,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const KIND_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI", acp: "ACP tool" };
-/** The kinds with an official icon in /icons. Any other kind shows its name's first letter. */
-const ICON_KINDS = new Set(["openrouter", "claude_cli", "codex_cli"]);
 const state = { providers: [], loaded: false, fallback: null };
 
 async function api(path, init) {
@@ -1093,7 +1091,7 @@ const initial = (name) => (Array.from(name.trim())[0] || "?");
  */
 function fillMark(mark, p) {
   const letter = () => { mark.classList.remove("icon"); mark.replaceChildren(p ? initial(p.name) : ""); };
-  if (!p || !ICON_KINDS.has(p.kind)) return letter();
+  if (!p || !KIND_LABEL[p.kind]) return letter();
   const img = el("img", { src: "/icons/" + p.kind + ".png", alt: "" });
   img.addEventListener("error", letter);
   mark.classList.add("icon");
