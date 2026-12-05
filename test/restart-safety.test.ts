@@ -456,7 +456,9 @@ for (let n = 0; n < SEQUENCES; n++) {
           release();
           if (approval) await approvePending(app);
           if (app.exit()) return "killed" as const;
-          return read<{ status: string }>("SELECT status FROM jobs").every((j) => j.status === "succeeded") && rows().jobs.length === 1 ? ("finished" as const) : undefined;
+          // One read: `every` is true of no jobs at all, and the schedule may add its job between two reads.
+          const jobs = read<{ status: string }>("SELECT status FROM jobs");
+          return jobs.length === 1 && jobs[0]!.status === "succeeded" ? ("finished" as const) : undefined;
         });
         log.push(`${point}: ${how}`);
         if (how === "finished") {
