@@ -2,7 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 import type { OwnerId } from "../db/owner.ts";
 import { toMatchQuery } from "../search/search.ts";
 
-export type Memory = { id: number; botId: string; content: string; createdAt: string; updatedAt: string };
+export const MEMORY_KINDS = ["note", "lesson"] as const;
+/** `lesson` is a reason the owner gave for denying an approval request. Only a label: nothing reads it to decide what a bot may do. */
+export type MemoryKind = (typeof MEMORY_KINDS)[number];
+export type Memory = { id: number; botId: string; kind: MemoryKind; content: string; createdAt: string; updatedAt: string };
 
 /** One entry is a note, not a document. */
 export const MAX_ENTRY_CHARS = 2000;
@@ -28,9 +31,9 @@ export class MemoryError extends Error {
   }
 }
 
-type Row = { id: number; bot_id: string; content: string; created_at: string; updated_at: string };
-const toMemory = (r: Row): Memory => ({ id: r.id, botId: r.bot_id, content: r.content, createdAt: r.created_at, updatedAt: r.updated_at });
-const COLUMNS = "id, bot_id, content, created_at, updated_at";
+type Row = { id: number; bot_id: string; kind: MemoryKind; content: string; created_at: string; updated_at: string };
+const toMemory = (r: Row): Memory => ({ id: r.id, botId: r.bot_id, kind: r.kind, content: r.content, createdAt: r.created_at, updatedAt: r.updated_at });
+const COLUMNS = "id, bot_id, kind, content, created_at, updated_at";
 const MEMORY_COLUMNS = COLUMNS.replace(/\b(\w+)\b/g, "m.$1");
 
 /**
@@ -88,13 +91,14 @@ export function createMemories(db: DatabaseSync) {
   return {
     /**
      * Newest first. With a `query`, only entries holding every word of it (the last may be a start of a word),
-     * best match first by bm25. A query with no word in it, such as "%", matches nothing.
+     * best match first by bm25. A query with no word in it, such as "%", matches nothing. `kind` limits a listing that has no query.
      */
-    list(owner: OwnerId, botId: string, opts: { query?: string; limit?: number } = {}): Memory[] {
+    list(owner: OwnerId, botId: string, opts: { query?: string; limit?: number; kind?: MemoryKind } = {}): Memory[] {
       const query = (opts.query ?? "").trim();
       const limit = opts.limit ?? -1;
       if (query === "") {
-        return (db.prepare(`SELECT ${COLUMNS} FROM memories WHERE owner_id = ? AND bot_id = ? ORDER BY id DESC LIMIT ?`).all(owner, botId, limit) as Row[]).map(toMemory);
+        const kind = opts.kind ?? null;
+        return (db.prepare(`SELECT ${COLUMNS} FROM memories WHERE owner_id = ? AND bot_id = ? AND (? IS NULL OR kind = ?) ORDER BY id DESC LIMIT ?`).all(owner, botId, kind, kind, limit) as Row[]).map(toMemory);
       }
       const match = toMatchQuery(query.normalize("NFC"));
       return match ? ranked(owner, botId, match, limit) : [];
@@ -128,11 +132,11 @@ export function createMemories(db: DatabaseSync) {
     },
 
     /** The caller has checked that the bot belongs to `owner`. */
-    add(owner: OwnerId, botId: string, content: unknown): Memory {
+    add(owner: OwnerId, botId: string, content: unknown, kind: MemoryKind = "note"): Memory {
       const text = clean(content);
       checkRoom(owner, botId, text);
       return toMemory(
-        db.prepare(`INSERT INTO memories (owner_id, bot_id, content) VALUES (?, ?, ?) RETURNING ${COLUMNS}`).get(owner, botId, text) as Row,
+        db.prepare(`INSERT INTO memories (owner_id, bot_id, kind, content) VALUES (?, ?, ?, ?) RETURNING ${COLUMNS}`).get(owner, botId, kind, text) as Row,
       );
     },
 

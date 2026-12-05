@@ -14,6 +14,8 @@ export type Question = Subject & {
   status: QuestionStatus;
   /** Set exactly when `status` is `answered`. */
   answer: string | null;
+  /** The instructions this question proposes to save for the bot when it is answered with the save option, or null for an ordinary question. */
+  draft: string | null;
   createdAt: string;
   expiresAt: string;
   decidedAt: string | null;
@@ -27,6 +29,7 @@ type Row = {
   options: string;
   status: QuestionStatus;
   answer: string | null;
+  draft: string | null;
   created_at: string;
   expires_at: string;
   decided_at: string | null;
@@ -37,14 +40,14 @@ export type AnswerResult = { ok: true } | { ok: false; reason: "not_found" | "no
 /** A bot asks. The run must then wait for `getQuestion` to say `answered`. Returns the new question's id. */
 export function askQuestion(
   db: DatabaseSync,
-  req: Subject & { question: string; options: string[]; ttlMs?: number; now?: Date },
+  req: Subject & { question: string; options: string[]; draft?: string; ttlMs?: number; now?: Date },
 ): number {
   const ttl = req.ttlMs ?? DEFAULT_APPROVAL_TTL_MS;
   if (!Number.isFinite(ttl) || ttl <= 0) throw new RangeError(`ttlMs must be a positive number, got ${ttl}`);
   const now = req.now ?? new Date();
   const result = db
-    .prepare("INSERT INTO questions (owner_id, bot_id, question, options, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(req.ownerId, req.botId, req.question, JSON.stringify(req.options), now.toISOString(), new Date(now.getTime() + ttl).toISOString());
+    .prepare("INSERT INTO questions (owner_id, bot_id, question, options, draft, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(req.ownerId, req.botId, req.question, JSON.stringify(req.options), req.draft ?? null, now.toISOString(), new Date(now.getTime() + ttl).toISOString());
   return Number(result.lastInsertRowid);
 }
 
@@ -78,6 +81,15 @@ export function cancelQuestion(db: DatabaseSync, q: { ownerId: OwnerId; id: numb
     (q.now ?? new Date()).toISOString(),
     q.ownerId,
     q.id,
+  );
+}
+
+/** Withdraw the confirmations of this bot that still wait: the owner kept talking, so a draft they did not answer is out of date. */
+export function cancelPendingDrafts(db: DatabaseSync, q: { ownerId: OwnerId; botId: string; now?: Date }): void {
+  db.prepare("UPDATE questions SET status = 'cancelled', decided_at = ? WHERE owner_id = ? AND bot_id = ? AND status = 'pending' AND draft IS NOT NULL").run(
+    (q.now ?? new Date()).toISOString(),
+    q.ownerId,
+    q.botId,
   );
 }
 
@@ -118,6 +130,7 @@ function toQuestion(r: Row): Question {
     options: JSON.parse(r.options) as string[],
     status: r.status,
     answer: r.answer,
+    draft: r.draft,
     createdAt: r.created_at,
     expiresAt: r.expires_at,
     decidedAt: r.decided_at,

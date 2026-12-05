@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { cancelPendingDrafts } from "../approvals/questions.ts";
 import { inTransaction } from "../db/transaction.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { ModelSelection } from "../providers/types.ts";
@@ -20,6 +21,12 @@ export type BotColor = (typeof BOT_COLORS)[number];
 
 /** A bot's own mark: a preset the page draws, or the name of a picture file in the pictures folder. A bot with neither (null) gets the mark the page deals it. */
 export type BotPicture = ({ kind: "preset" } & PicturePreset) | { kind: "upload"; file: string };
+
+/** Where a bot is in its first-chat interview: `pending` while the owner is being asked, `done` once they confirmed a draft, `skipped` once they wrote instructions themselves. */
+export type SetupState = "pending" | "done" | "skipped";
+
+/** The most characters a bot's instructions hold, and so the most a saved draft may. */
+export const MAX_INSTRUCTIONS = 20_000;
 
 export type Bot = {
   id: BotId;
@@ -42,6 +49,8 @@ export type Bot = {
   effort: string | null;
   /** Counts every change to `effort`, including the reset a model switch makes. A save names the count it saw. */
   effortSeq: number;
+  /** Whether the bot's first chat is still an interview. Only `pending` bots have empty instructions that the interview is about to fill. */
+  setupState: SetupState;
   /** The person's pick for the bot's mark and chat header. None (null) leaves the color the page deals from the bot's place in the list. */
   color: BotColor | null;
   /** The person's pick for the bot's mark, apart from `color`. None (null) leaves the mark the page deals. */
@@ -62,9 +71,15 @@ export type NewBot = Pick<Bot, "name" | "instructions" | "selection"> & {
   color?: BotColor | null;
   /** Left out, a new bot has none and an update keeps what the bot had. Null clears it, and deletes an uploaded file. */
   picture?: PicturePreset | null;
+  /** Only a create reads this: true starts the bot's first chat as an interview, if its instructions are empty. Left out, the bot has none. */
+  setup?: boolean;
 };
 /** `expectToolScope` is the scope the caller last saw. If the bot's scope is no longer that, nothing is written and BotChanged is thrown. */
-export type BotPatch = Partial<NewBot> & { expectToolScope?: readonly ToolName[] | null };
+export type BotPatch = Partial<NewBot> & {
+  expectToolScope?: readonly ToolName[] | null;
+  /** The only state a caller may set. Skipping a bot that is not `pending` changes nothing. */
+  setupState?: "skipped";
+};
 
 /** The caller sent something wrong. Callers can show the message; anything else thrown is a bug. */
 export class InvalidBot extends Error {}
@@ -87,6 +102,7 @@ type BotRow = {
   effort: string | null;
   effort_seq: number;
   tool_scope: string | null;
+  setup_state: SetupState;
   created_at: string;
 };
 
@@ -227,12 +243,13 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         picture,
         effort: r.effort,
         effortSeq: r.effort_seq,
+        setupState: r.setup_state,
         createdAt: r.created_at,
       };
     });
   }
 
-  const COLUMNS = "id, name, description, instructions, provider_id, model, workspace_path, color, effort, effort_seq, tool_scope, created_at";
+  const COLUMNS = "id, name, description, instructions, provider_id, model, workspace_path, color, effort, effort_seq, tool_scope, setup_state, created_at";
 
   function get(owner: OwnerId, id: BotId): Bot | undefined {
     const row = db.prepare(`SELECT ${COLUMNS} FROM bots WHERE owner_id = ? AND id = ?`).get(owner, id) as BotRow | undefined;
@@ -253,8 +270,8 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         const id = randomUUID() as BotId;
         const workspacePath = join(opts.workspacesRoot, id);
         db.prepare(
-          "INSERT INTO bots (id, owner_id, name, description, instructions, provider_id, model, workspace_path, color, tool_scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        ).run(id, owner, name, input.description ?? "", input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath, input.color ?? null, toolScope && JSON.stringify(toolScope));
+          "INSERT INTO bots (id, owner_id, name, description, instructions, provider_id, model, workspace_path, color, tool_scope, setup_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(id, owner, name, input.description ?? "", input.instructions, input.selection.providerId, input.selection.model.trim(), workspacePath, input.color ?? null, toolScope && JSON.stringify(toolScope), input.setup && input.instructions.trim() === "" ? "pending" : "done");
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
         if (input.backup) setBackup(owner, id, input.backup);
@@ -279,12 +296,15 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
         const next: NewBot = { ...current, picture: undefined, ...patch, toolScope: patch.toolScope === undefined ? current.toolScope : patch.toolScope }; // an undefined scope keeps the bot's, never widens it
         const { name, tools, toolScope, skills } = validate(owner, next, current);
         const model = next.selection.model.trim();
+        // Writing instructions by hand, or choosing to, ends the interview: it would otherwise run over what the owner just wrote.
+        const setupState: SetupState = current.setupState === "pending" && (patch.setupState === "skipped" || (patch.instructions ?? "").trim() !== "") ? "skipped" : current.setupState;
         const switched = next.selection.providerId !== current.selection.providerId || model !== current.selection.model;
         db.prepare(
-          `UPDATE bots SET name = ?, description = ?, instructions = ?, provider_id = ?, model = ?, color = ?, tool_scope = ?,
+          `UPDATE bots SET name = ?, description = ?, instructions = ?, provider_id = ?, model = ?, color = ?, tool_scope = ?, setup_state = ?,
              effort = CASE WHEN ? THEN NULL ELSE effort END, effort_seq = effort_seq + ?
            WHERE owner_id = ? AND id = ?`,
-        ).run(name, next.description ?? "", next.instructions, next.selection.providerId, model, next.color ?? null, toolScope && JSON.stringify(toolScope), switched ? 1 : 0, switched ? 1 : 0, owner, id);
+        ).run(name, next.description ?? "", next.instructions, next.selection.providerId, model, next.color ?? null, toolScope && JSON.stringify(toolScope), setupState, switched ? 1 : 0, switched ? 1 : 0, owner, id);
+        if (setupState !== current.setupState) cancelPendingDrafts(db, { ownerId: owner, botId: id }); // the owner took over, so a draft waiting for Save is moot
         setTools(owner, id, tools);
         setSkills(owner, id, skills);
         if (patch.backup !== undefined) setBackup(owner, id, patch.backup);
@@ -293,6 +313,22 @@ export function createBots(db: DatabaseSync, vault: Vault, opts: { workspacesRoo
       });
       dropFile(replaced); // after the commit: a failed save keeps the file its row still names
       return bot;
+    },
+
+    /**
+     * Save the draft an owner confirmed as the instructions of a bot whose interview is `pending`, and end the interview. One statement, so it
+     * is safe inside the caller's transaction. False, and nothing written, when the draft is blank or too long, the bot is gone, its interview
+     * is over, or it has instructions by now.
+     */
+    completeSetup(owner: OwnerId, id: BotId, instructions: string): boolean {
+      const text = instructions.trim();
+      if (text === "" || text.length > MAX_INSTRUCTIONS) return false;
+      const result = db
+        .prepare("UPDATE bots SET instructions = ?, setup_state = 'done' WHERE owner_id = ? AND id = ? AND setup_state = 'pending' AND trim(instructions, ' ' || char(9) || char(10) || char(13)) = ''")
+        .run(text, owner, id);
+      if (result.changes !== 1) return false;
+      cancelPendingDrafts(db, { ownerId: owner, botId: id }); // a second tab's confirmation for the same bot has nothing left to save
+      return true;
     },
 
     /**
