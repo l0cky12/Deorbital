@@ -104,7 +104,7 @@
   /* Lists inside cards: one row per item, quiet actions on the right. */
   .rows { list-style: none; margin: 0; padding: 0; }
   .rows > li.empty-note { align-items: center; }
-  .rows > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 48px; padding: 12px 16px; }
+  .rows > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; min-height: 44px; padding: 12px 16px; }
   .rows > li + li { border-top: 1px solid var(--line); }
   .row-main { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
   .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -234,7 +234,8 @@
   .leave p { flex: 1 1 16rem; margin: 0; }
   .leave-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-  /* 2. Type: 13 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
+  body { font-size: 14px; line-height: 20px; }
+  /* 2. Type: 13 / 14 / 16 / 18 / 24, regular and semibold. Machine text (models, cron lines, paths) is mono. */
   .sec h1 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
   .card-label, .group-label, .help, .card-note, .status, .field-error, .back, .badge, .row-meta, #nav-none, .empty-note, .count, .chips { font-size: 13px; line-height: 20px; }
   .card-label { font-weight: 600; }

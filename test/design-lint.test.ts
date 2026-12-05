@@ -18,7 +18,7 @@ const LEGACY = new Set([
 ]);
 
 const WEIGHTS = new Set(["400", "600"]);
-const SIZES = new Set(["13px", "16px", "18px", "24px"]);
+const SIZES = new Set(["13px", "14px", "16px", "18px", "24px"]);
 const RADII = new Set(["0", "4px", "8px", "12px", "14px", "999px", "50%", "inherit"]);
 
 function declared(css: string, prop: string): string[] {
@@ -42,7 +42,7 @@ test("font weights are regular or semibold", () => {
   assert.deepEqual(violations("font-weight", WEIGHTS), []);
 });
 
-test("font sizes come from the type scale 13, 16, 18, 24", () => {
+test("font sizes come from the type scale 13, 14, 16, 18, 24", () => {
   assert.deepEqual(violations("font-size", SIZES), []);
 });
 

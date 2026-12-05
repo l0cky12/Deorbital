@@ -195,6 +195,7 @@ describe("the page under the floating window buttons", { skip: browserMissing(),
         document.getElementById("leave")!.hidden = false;
         document.getElementById("leave-text")!.textContent = "You have unsaved changes to this section.";
         document.body.style.minHeight = "4000px";
+        document.getElementById("pane")!.style.minHeight = "4000px"; // tall enough that the sticky banner sticks, as it does over a long section
         for (const el of [document.scrollingElement, document.getElementById("pane")]) if (el) el.scrollTop = 600;
       });
       await clear(page, `the unsaved changes banner at ${width}px`, "#leave");

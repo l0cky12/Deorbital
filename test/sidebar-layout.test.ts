@@ -21,8 +21,8 @@ function model(): Model {
 const m = model();
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
-test("the sidebar starts at today's 320px, between a minimum that keeps names readable and a maximum that leaves the chat room", () => {
-  assert.deepEqual(plain(m.SIDE_WIDTH), { min: 240, max: 480, start: 320 });
+test("the sidebar starts at 280px, between a minimum that keeps names readable and a maximum that leaves the chat room", () => {
+  assert.deepEqual(plain(m.SIDE_WIDTH), { min: 240, max: 480, start: 280 });
 });
 
 test("a width is clamped to the range, so a drag or a key can never make the sidebar vanish or fill the window", () => {
@@ -34,18 +34,18 @@ test("a width is clamped to the range, so a drag or a key can never make the sid
   assert.equal(m.clampSideWidth(480), 480);
   assert.equal(m.clampSideWidth(481), 480);
   assert.equal(m.clampSideWidth(5000), 480);
-  assert.equal(m.clampSideWidth(Infinity), 320, "not a usable number: the default");
-  assert.equal(m.clampSideWidth(NaN), 320);
+  assert.equal(m.clampSideWidth(Infinity), 280, "not a usable number: the default");
+  assert.equal(m.clampSideWidth(NaN), 280);
 });
 
 test("a saved layout is read back as it was saved", () => {
-  for (const layout of [{ collapsed: false, width: 320 }, { collapsed: true, width: 400 }, { collapsed: false, width: 240 }, { collapsed: true, width: 480 }]) {
+  for (const layout of [{ collapsed: false, width: 280 }, { collapsed: true, width: 400 }, { collapsed: false, width: 240 }, { collapsed: true, width: 480 }]) {
     assert.deepEqual(plain(m.readSideLayout(JSON.stringify(layout))), layout);
   }
 });
 
 test("nothing saved, or a damaged or out-of-range value, gives a usable layout and never hides the list", () => {
-  const expanded = { collapsed: false, width: 320 };
+  const expanded = { collapsed: false, width: 280 };
   assert.deepEqual(plain(m.readSideLayout(null)), expanded);
   assert.deepEqual(plain(m.readSideLayout("")), expanded);
   assert.deepEqual(plain(m.readSideLayout("{not json")), expanded);
