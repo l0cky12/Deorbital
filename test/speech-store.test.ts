@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -13,8 +13,10 @@ import { createSpeechStore, SpeechUnsupported, type SpeechStoreDeps } from "../s
 import { createSpeechApi } from "../src/web/speech.ts";
 import { HttpError } from "../src/web/http.ts";
 
-// The speech store against a fake GitHub that serves small real .tar.bz2 files: a whole download, a bad checksum, a cut connection
-// and its resume, a restart in the middle, Cancel and Delete. The disk is the record, so most checks look at the folder.
+// The speech store against a fake GitHub that serves small real .tar.bz2 files: a whole download in parallel parts, a bad checksum,
+// a part that drops and tries again, a cut connection and its resume, a restart in the middle, a server that ignores Range, Cancel
+// and Delete. The disk is the record, so most checks look at the folder, and the fake counts every byte it sends, so a resume that
+// fetched a byte twice shows up.
 
 let tmp: string;
 beforeEach(() => {
@@ -35,38 +37,59 @@ function archive(name: string, files: Record<string, string>): { bytes: Buffer; 
 
 const noise = (n: number) => Array.from({ length: n }, (_, i) => String((i * 7919) % 104729)).join(" ");
 
-type Served = { status?: number; cutAfter?: number; slow?: boolean };
-/** A fetch that serves the archives by URL, honours Range, and can cut the body after some bytes or trickle it out. */
-function fakeGitHub(files: Record<string, Buffer>, plan: (url: string) => Served = () => ({})) {
+type Served = { status?: number; cutAfter?: number; slow?: boolean | number; ignoreRange?: boolean };
+/**
+ * A fetch that serves the archives by URL and honours Range (bytes=a- and bytes=a-b) unless told to ignore it. It can cut a body
+ * after some bytes or trickle it out (`slow` is the wait per 256 bytes, 20 ms for true). `sent` counts the bytes each URL sent, and
+ * `bodies` how many bodies are open now and the most that were open at once.
+ */
+function fakeGitHub(files: Record<string, Buffer>, plan: (url: string, range: string | null) => Served = () => ({})) {
   const asked: { url: string; range: string | null }[] = [];
+  const sent: Record<string, number> = {};
+  const bodies = { open: 0, most: 0 };
   const fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     const range = new Headers(init?.headers).get("range");
     asked.push({ url, range });
-    const { status, cutAfter, slow } = plan(url);
+    const { status, cutAfter, slow, ignoreRange } = plan(url, range);
     if (status) return new Response("nope", { status });
     const whole = files[url];
     if (!whole) return new Response("not found", { status: 404 });
-    const from = range ? Number(/bytes=(\d+)-/.exec(range)![1]) : 0;
-    const body = whole.subarray(from);
+    const asks = range && !ignoreRange ? /^bytes=(\d+)-(\d*)$/.exec(range) : null;
+    const from = asks ? Number(asks[1]) : 0;
+    const body = whole.subarray(from, asks?.[2] ? Number(asks[2]) + 1 : whole.length);
     const signal = init?.signal;
+    const wait = slow === true ? 20 : slow || 0;
     let at = 0;
+    let open = true;
+    const close = () => {
+      if (open) (open = false), bodies.open--;
+    };
+    bodies.open++;
+    bodies.most = Math.max(bodies.most, bodies.open);
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
-        if (signal?.aborted) return controller.error(signal.reason);
-        if (cutAfter !== undefined && at >= cutAfter) return controller.error(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }));
-        if (at >= body.length) return controller.close();
-        if (slow) await new Promise((r) => setTimeout(r, 20));
-        controller.enqueue(body.subarray(at, Math.min(at + 256, body.length)));
-        at += 256;
+        if (signal?.aborted) return close(), controller.error(signal.reason);
+        if (at >= body.length) return close(), controller.close();
+        if (cutAfter !== undefined && at >= cutAfter) return close(), controller.error(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }));
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+        const piece = body.subarray(at, Math.min(at + 256, body.length));
+        controller.enqueue(piece);
+        at += piece.length;
+        sent[url] = (sent[url] ?? 0) + piece.length;
       },
+      cancel: close,
     }, { highWaterMark: 0 });
-    return new Response(stream, { status: range ? 206 : 200 });
+    return new Response(stream, { status: asks ? 206 : 200 });
   }) as typeof globalThis.fetch;
-  return { fetch, asked };
+  return { fetch, asked, sent, bodies };
 }
 
-function setup(over: Partial<SpeechStoreDeps> & { plan?: (url: string) => Served; tamper?: boolean } = {}) {
+/** The byte ranges asked of `url`, as [from, last] pairs in order. */
+const rangesOf = (asked: { url: string; range: string | null }[], url: string) =>
+  asked.filter((a) => a.url === url).map((a) => /^bytes=(\d+)-(\d+)$/.exec(a.range ?? "")!.slice(1).map(Number) as [number, number]).sort((a, b) => a[0] - b[0]);
+
+function setup(over: Partial<SpeechStoreDeps> & { plan?: (url: string, range: string | null) => Served; tamper?: boolean } = {}) {
   const runtime = archive("runtime", { "sherpa-onnx-offline": "#!/bin/sh\necho runtime\n" });
   const model = archive("model", { "tokens.txt": "a b c\n", "encoder.onnx": noise(4000) });
   const pin: SpeechModel = { id: "tiny", name: "Tiny", tag: "", description: "A test model.", languages: "English", multilingual: false, ...model.pin };
@@ -74,7 +97,7 @@ function setup(over: Partial<SpeechStoreDeps> & { plan?: (url: string) => Served
   if (over.tamper) served[served.length >> 1]! ^= 0xff;
   const github = fakeGitHub({ [runtime.pin.url]: runtime.bytes, [model.pin.url]: served }, over.plan);
   const root = join(tmp, "data", "speech");
-  const deps: SpeechStoreDeps = { root, platform: "linux-x64", fetch: github.fetch, runtimes: { "linux-x64": runtime.pin }, models: [pin], freeBytes: () => 10e9, ...over };
+  const deps: SpeechStoreDeps = { root, platform: "linux-x64", fetch: github.fetch, runtimes: { "linux-x64": runtime.pin }, models: [pin], freeBytes: () => 10e9, retryMs: 1, ...over };
   return { store: createSpeechStore(deps), deps, root, pin, github, model };
 }
 
@@ -88,7 +111,7 @@ async function settled(store: ReturnType<typeof createSpeechStore>, id = "tiny")
 }
 
 test("a download fetches the runtime once, checks the model, unpacks it without its top folder, and leaves tmp empty", async () => {
-  const { store, root, github } = setup();
+  const { store, root, github, pin } = setup();
   assert.equal(store.list()[0]!.state, "none");
   assert.ok(!existsSync(root), "nothing is written until the first download");
   assert.equal(store.download("tiny").state, "downloading");
@@ -97,12 +120,15 @@ test("a download fetches the runtime once, checks the model, unpacks it without 
   assert.equal(readFileSync(join(root, "models", "tiny", "tokens.txt"), "utf8"), "a b c\n");
   assert.ok(existsSync(join(root, "runtime", "2.0.3", "sherpa-onnx-offline")));
   assert.deepEqual(readdirSync(join(root, "tmp")), []);
-  assert.equal(github.asked.length, 2, "one fetch for the runtime, one for the model");
+  const part = Math.ceil(pin.bytes / 8);
+  assert.deepEqual(rangesOf(github.asked, pin.url), Array.from({ length: 8 }, (_, i) => [i * part, Math.min(pin.bytes, (i + 1) * part) - 1]), "eight parts that tile the file once");
+  assert.equal(github.sent[pin.url], pin.bytes);
   assert.ok(store.isReady("tiny"));
   assert.ok(store.diskBytes() > 0);
 
+  const asked = github.asked.length;
   store.download("tiny");
-  assert.equal(github.asked.length, 2, "asking again for a model already here fetches nothing");
+  assert.equal(github.asked.length, asked, "asking again for a model already here fetches nothing");
 });
 
 test("a file that does not match its checksum is thrown away, and no model folder appears", async () => {
@@ -116,45 +142,131 @@ test("a file that does not match its checksum is thrown away, and no model folde
   assert.deepEqual(readdirSync(join(root, "tmp")), []);
 });
 
-test("a cut connection keeps what came, and Try again asks for the rest with Range and finishes", async () => {
+test("the parts download at once, and progress counts every part as it comes", async () => {
+  const { store, github, pin } = setup({ plan: (url) => (url.includes("model") ? { slow: true } : {}) });
+  store.download("tiny");
+  const seen: number[] = [];
+  for (let i = 0; i < 500; i++) {
+    const row = store.list()[0]!;
+    if (row.state !== "downloading") break;
+    if (row.step === "model") seen.push(row.got);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  assert.equal((await settled(store)).state, "ready");
+  assert.ok(github.bodies.most > 1 && github.bodies.most <= 8, `${github.bodies.most} bodies open at once`);
+  assert.ok(seen.some((got) => got > 0 && got < pin.bytes), "the row showed a download partway");
+  assert.deepEqual(seen, [...seen].sort((x, y) => x - y), "got never goes back");
+  assert.ok(seen.every((got) => got <= pin.bytes));
+});
+
+test("a part whose connection drops tries again from where it stopped, and the download finishes in one go", async () => {
+  const { pin } = setup();
+  const part = Math.ceil(pin.bytes / 8);
+  assert.ok(part > 512, "the test model is big enough to cut a part partway");
   let cut = true;
-  const { store, root, github, pin } = setup({ plan: (url) => (url.includes("model") && cut ? { cutAfter: 4096 } : {}) });
+  const { store, github } = setup({
+    plan: (url, range) => (url.includes("model") && range === `bytes=${2 * part}-${3 * part - 1}` && cut ? ((cut = false), { cutAfter: 512 }) : {}),
+  });
+  store.download("tiny");
+  const row = await settled(store);
+  assert.equal(row.state, "ready", row.error ?? "");
+  assert.ok(github.asked.some((a) => a.range === `bytes=${2 * part + 512}-${3 * part - 1}`), "the part asked only for the rest");
+  assert.equal(github.sent[pin.url], pin.bytes, "no byte came twice");
+});
+
+/** A plan that lets about 3000 bytes of the model through, in pieces of 512 or less, then drops every connection at once. */
+function dropsAfter3000() {
+  const state = { budget: 3000, cut: true };
+  const plan = (url: string): Served => {
+    if (!url.includes("model") || !state.cut) return {};
+    const grant = Math.min(state.budget, 512);
+    state.budget -= grant;
+    return { cutAfter: grant };
+  };
+  return { state, plan };
+}
+
+test("a cut connection keeps what came, and Try again asks each part for the rest and finishes", async () => {
+  const drops = dropsAfter3000();
+  const { store, root, github, pin } = setup({ plan: drops.plan });
   store.download("tiny");
   const failed = await settled(store);
   assert.equal(failed.state, "failed");
   assert.equal(failed.error, "the connection dropped");
-  assert.ok(failed.got >= 4096 && failed.got < pin.bytes, `kept ${failed.got} bytes`);
+  assert.ok(failed.got > 0 && failed.got < pin.bytes, `kept ${failed.got} bytes`);
+  assert.equal(failed.got, github.sent[pin.url], "every byte that came is kept");
+  assert.ok(existsSync(join(root, "tmp", "tiny.parts")), "a record of which bytes are real");
 
-  cut = false;
+  drops.state.cut = false;
+  const asked = github.asked.length;
   store.download("tiny");
   const row = await settled(store);
   assert.equal(row.state, "ready", row.error ?? "");
-  assert.equal(github.asked.at(-1)!.range, `bytes=${failed.got}-`, "the second ask resumes where the first stopped");
+  assert.equal(github.sent[pin.url], pin.bytes, "the second run fetched only what was missing");
+  assert.ok(github.asked.slice(asked).every((a) => !a.range?.startsWith("bytes=0-") || failed.got < 512), "nothing starts over from the top");
   assert.ok(existsSync(join(root, "models", "tiny", "encoder.onnx")));
+  assert.deepEqual(readdirSync(join(root, "tmp")), []);
 });
 
-test("after a restart, a partial file shows as stopped and a half-unpacked folder is cleared", async () => {
-  const { store, deps, root } = setup({ plan: (url) => (url.includes("model") ? { cutAfter: 2048 } : {}) });
+test("after a restart partway through, the row shows as stopped, a half-unpacked folder is cleared, and Try again resumes", async () => {
+  const { store, root, pin, deps, model } = setup({ plan: (url) => (url.includes("model") ? { slow: 400 } : {}) });
   store.download("tiny");
-  await settled(store);
-  mkdirSync(join(root, "tmp", "tiny.1a2b3c4d.unpack"), { recursive: true });
-  const again = createSpeechStore({ ...deps, fetch: fakeGitHub({}).fetch });
+  for (let i = 0; i < 300 && !(store.list()[0]!.step === "model" && store.list()[0]!.got > 0); i++) await new Promise((r) => setTimeout(r, 10));
+  await new Promise((r) => setTimeout(r, 700));
+  // The process dies here: what is on disk this moment is all the next start has. A copy is that disk; the first store just stops.
+  const after = join(tmp, "after-restart");
+  cpSync(root, after, { recursive: true });
+  store.cancel("tiny");
+  mkdirSync(join(after, "tmp", "tiny.1a2b3c4d.unpack"), { recursive: true });
+
+  const github = fakeGitHub({ [pin.url]: model.bytes });
+  const again = createSpeechStore({ ...deps, root: after, fetch: github.fetch });
   const row = again.list()[0]!;
   assert.equal(row.state, "failed");
   assert.equal(row.error, "it stopped when Deorbital closed");
-  assert.ok(row.got > 0);
-  assert.ok(!existsSync(join(root, "tmp", "tiny.1a2b3c4d.unpack")), "the new store cleared it at start");
+  assert.ok(row.got > 0 && row.got < pin.bytes, `kept ${row.got} bytes`);
+  assert.ok(!existsSync(join(after, "tmp", "tiny.1a2b3c4d.unpack")), "the new store cleared it at start");
+
+  again.download("tiny");
+  const done = await settled(again);
+  assert.equal(done.state, "ready", done.error ?? "");
+  assert.equal(github.sent[pin.url], pin.bytes - row.got, "only the bytes the record did not have came again");
 });
 
-test("Cancel stops a download and throws away what it fetched; Delete removes a model", async () => {
-  const { store, root } = setup({ plan: (url) => (url.includes("model") ? { slow: true } : {}) });
+test("a partial file from the one-connection downloads of 0.2.0 resumes from its end", async () => {
+  const { store, root, github, pin, model } = setup();
+  mkdirSync(join(root, "tmp"), { recursive: true });
+  const kept = Math.floor(pin.bytes / 3);
+  writeFileSync(join(root, "tmp", "tiny.partial"), model.bytes.subarray(0, kept));
+  assert.equal(store.list()[0]!.got, kept);
+  store.download("tiny");
+  const row = await settled(store);
+  assert.equal(row.state, "ready", row.error ?? "");
+  assert.equal(github.sent[pin.url], pin.bytes - kept);
+});
+
+test("a server that ignores Range gets one connection for the whole file", async () => {
+  const { store, github, pin } = setup({ plan: (url) => (url.includes("model") ? { ignoreRange: true } : {}) });
+  store.download("tiny");
+  const row = await settled(store);
+  assert.equal(row.state, "ready", row.error ?? "");
+  assert.equal(github.asked.filter((a) => a.url === pin.url).at(-1)!.range, `bytes=0-${pin.bytes - 1}`);
+});
+
+test("Cancel stops every part's connection and throws away what it fetched; Delete removes a model", async () => {
+  const { store, root, github } = setup({ plan: (url) => (url.includes("model") ? { slow: 50 } : {}) });
   store.download("tiny");
   for (let i = 0; i < 200 && store.list()[0]!.step !== "model"; i++) await new Promise((r) => setTimeout(r, 10));
-  await new Promise((r) => setTimeout(r, 60));
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(github.bodies.open > 1, "several parts were on their way");
   assert.equal(store.cancel("tiny").state, "none");
-  await new Promise((r) => setTimeout(r, 100));
+  const asked = github.asked.length;
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(github.bodies.open, 0, "every connection closed");
+  assert.equal(github.asked.length, asked, "a cancelled run asks for nothing more");
   assert.equal(store.list()[0]!.state, "none", "a cancelled download does not come back as failed");
-  assert.ok(!existsSync(join(root, "tmp", "tiny.partial")));
+  assert.equal(store.list()[0]!.got, 0);
+  assert.deepEqual(readdirSync(join(root, "tmp")).filter((n) => n.startsWith("tiny")), [], "no partial file and no record");
 
   const done = setup();
   done.store.download("tiny");
@@ -164,7 +276,7 @@ test("Cancel stops a download and throws away what it fetched; Delete removes a 
 });
 
 test("Download right after Cancel is not undone by the cancelled run finishing", async () => {
-  const { store, root } = setup({ plan: (url) => (url.includes("model") ? { slow: true } : {}) });
+  const { store, root } = setup({ plan: (url) => (url.includes("model") ? { slow: 50 } : {}) });
   store.download("tiny");
   for (let i = 0; i < 200 && store.list()[0]!.step !== "model"; i++) await new Promise((r) => setTimeout(r, 10));
   await new Promise((r) => setTimeout(r, 60));
