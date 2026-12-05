@@ -1427,10 +1427,12 @@ function syncInset() {
   $("inset-stop").hidden = !state.turn;
   $("inset-note").textContent = state.turn ? "A reply is still being written." : "";
 }
+const insetSrc = (link) => (link ? link.pathname + "?embed=1" + link.hash : null);
+const insetShows = (link) => insetSrc(link) === ($("inset-frame")?.getAttribute("src") ?? null);
 /** Opens `link`'s page over the chat, or closes the frame when `link` is null. */
 function setInset(link) {
-  const src = link ? link.pathname + "?embed=1" + link.hash : null;
-  if (src === ($("inset-frame")?.getAttribute("src") ?? null)) return;
+  if (insetShows(link)) return;
+  const src = insetSrc(link);
   const wasOpen = !$("inset").hidden;
   $("inset").hidden = !link;
   for (const part of [$("thread").firstElementChild, $("log"), $("dock")]) part.inert = !!link;
@@ -1451,7 +1453,15 @@ function setInset(link) {
     insetOpener = null;
   }
 }
-$("inset-back").addEventListener("click", () => setInset(null));
+/** Shows `link`'s page, or none, once the page in the frame lets it go: Settings first asks about an edit not saved. */
+function leaveInset(link) {
+  if (insetShows(link)) return;
+  const then = () => setInset(link);
+  let asked = false;
+  try { asked = $("inset-frame")?.contentWindow?.askBeforeClose?.(then) === true; } catch {} // a page still loading has no answer yet
+  if (!asked) then();
+}
+$("inset-back").addEventListener("click", () => leaveInset(null));
 $("inset-stop").addEventListener("click", () => state.cancel?.abort());
 document.addEventListener("click", (e) => {
   const link = e.target instanceof Element ? e.target.closest('a[href^="/settings"], a[href^="/marketplace"]') : null;
@@ -1459,7 +1469,7 @@ document.addEventListener("click", (e) => {
   e.preventDefault();
   link.closest("dialog")?.close(); // a modal would sit over the frame
   setNav(false);
-  setInset(link);
+  leaveInset(link);
 });
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => {

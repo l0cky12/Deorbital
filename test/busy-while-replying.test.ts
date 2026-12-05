@@ -75,7 +75,9 @@ describe("the app while a bot is replying", { timeout: 120_000 }, () => {
     });
     await new Promise<void>((r) => stub.listen(0, "127.0.0.1", r));
     const db = openDb(join(tmp, "app.db"));
-    providerId = createVault(db, loadMasterKey(join(tmp, "vault.key"))).add(LOCAL_OWNER, { name: "stub", kind: "openrouter", apiKey: "k" }).id;
+    const vault = createVault(db, loadMasterKey(join(tmp, "vault.key")));
+    providerId = vault.add(LOCAL_OWNER, { name: "stub", kind: "openrouter", apiKey: "k" }).id;
+    vault.add(LOCAL_OWNER, { name: "second stub", kind: "openrouter", apiKey: "k2" }); // something for Settings' fallback form to switch to
     db.close();
     app = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
       env: { ...process.env, DEORBITAL_DATA_DIR: tmp, HOST: "127.0.0.1", DEORBITAL_NO_SIGN_IN: "1", DEORBITAL_OPENROUTER_URL: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`, PORT: "0", DEORBITAL_BACKUP_HOURS: "0" },
@@ -234,6 +236,33 @@ describe("the app while a bot is replying", { timeout: 120_000 }, () => {
     const replies = page.locator(".msg.assistant .body");
     assert.equal(await replies.last().textContent(), FIRST_HALF + SECOND_HALF, "the reply is whole");
     assert.equal(await page.locator(".msg.assistant").count(), before + 1, "and appears once");
+  });
+
+  test("Back to chat asks before it drops a Settings edit that is not saved, as a section change does", { skip: browserMissing(), timeout: 90_000 }, async () => {
+    const { page } = await replyingInDesktopWindow("a.brand-link");
+    const frame = page.frameLocator("#inset-frame");
+    await frame.locator("#providers-title").waitFor();
+    await page.frame({ url: /\/settings/ })!.evaluate(() => (location.hash = "#/settings/fallback"));
+    const picker = frame.locator("#fallback-provider");
+    await picker.waitFor();
+    const other = await picker.locator("option:not(:checked)").first().getAttribute("value");
+    await picker.selectOption(other!);
+
+    await page.locator("#inset-back").click();
+    await frame.locator("#leave").waitFor();
+    assert.match((await frame.locator("#leave-text").textContent()) ?? "", /not saved\. Discard them to go back to the chat\.$/);
+    assert.equal(await page.locator("#inset").isVisible(), true, "the edit is still there");
+    await frame.locator("#leave-stay").click();
+    assert.equal(await picker.inputValue(), other, "Keep editing keeps the edit");
+    assert.equal(await page.locator("#inset").isVisible(), true);
+
+    await page.locator("#inset-back").click();
+    await frame.locator("#leave-go").click();
+    await page.locator("#inset").waitFor({ state: "hidden" });
+    assert.equal(await page.locator("#inset-frame").count(), 0, "Discard changes closes the frame");
+    assert.equal(await page.locator("#stop").isVisible(), true, "and the reply is still going");
+    release();
+    await composerFree(page);
   });
 
   test("Stop works with Settings open and after coming back from it", { skip: browserMissing(), timeout: 90_000 }, async () => {

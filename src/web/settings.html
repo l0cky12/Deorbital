@@ -996,13 +996,13 @@ const clean = (id) => {
 };
 const dirtyHere = () => [...dirty].filter((id) => $(id).closest("section").dataset.slug === current);
 
-/** The section the person asked for, which would drop an edit in this one. */
+/** Where the person asked to go, which would drop an edit in this section: another section, or (`close`) back to the chat. */
 let pending = null;
-function askLeave(slug, push) {
+function askLeave(slug, push, close) {
   hideLeave();
-  pending = { slug, push };
+  pending = { slug, push, close };
   const names = dirtyHere().map((id) => $(id).dataset.name);
-  $("leave-text").textContent = "Your changes to " + names.join(" and ") + " are not saved. Discard them to open " + bySlug.get(slug).label + ".";
+  $("leave-text").textContent = "Your changes to " + names.join(" and ") + " are not saved. Discard them to " + (close ? "go back to the chat." : "open " + bySlug.get(slug).label + ".");
   $("leave").hidden = false;
   $("leave-stay").focus();
 }
@@ -1020,10 +1020,20 @@ $("leave-go").addEventListener("click", () => {
   const next = pending;
   for (const id of dirtyHere()) { GUARDED[id].reset(); clean(id); }
   hideLeave();
+  if (next.close) return next.close();
   go(next.slug, next.push);
   heading(current).focus(); // the button that had focus is gone
 });
 window.addEventListener("beforeunload", (e) => { if (dirty.size) e.preventDefault(); });
+/**
+ * The chat page asks this before it removes the frame this page is in, since a removed frame fires no beforeunload.
+ * With an edit not saved, it shows the same note as a section change and says so; Discard changes then calls `close`.
+ */
+window.askBeforeClose = (close) => {
+  if (!dirtyHere().length) return false;
+  askLeave(current, false, close);
+  return true;
+};
 
 // ---------- appearance
 
