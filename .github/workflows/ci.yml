@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+  # edited: adding or removing a "No red test:" line in the body reruns the red check.
   pull_request:
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read

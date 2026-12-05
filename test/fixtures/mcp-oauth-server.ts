@@ -20,6 +20,8 @@ export type OAuthFixtureOptions = {
   tokenStatus?: () => number | undefined;
   /** Hold each /token reply until this resolves. */
   tokenGate?: () => Promise<void>;
+  /** The sign-in page the discovery document names, in place of this server's own /authorize. */
+  authorizationEndpoint?: string;
 };
 
 export type OAuthFixture = {
@@ -62,7 +64,7 @@ export async function startOAuthFixture(opts: OAuthFixtureOptions = {}): Promise
 
       if (req.method === "GET" && path === "/.well-known/oauth-protected-resource/mcp") return send(200, { resource: `${base}/mcp`, authorization_servers: [base] });
       if (req.method === "GET" && path === "/.well-known/oauth-authorization-server") {
-        return send(200, { issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, code_challenge_methods_supported: ["S256"] });
+        return send(200, { issuer: base, authorization_endpoint: opts.authorizationEndpoint ?? `${base}/authorize`, token_endpoint: `${base}/token`, code_challenge_methods_supported: ["S256"] });
       }
       if (req.method === "GET" && path === "/authorize") {
         const asked = new URL(req.url ?? "", "http://fixture").searchParams;

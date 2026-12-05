@@ -1,10 +1,11 @@
 // Proves a PR's tests test its change: when the PR changes src/, at least one test file it adds or changes must fail
 // against the base branch's code. The base's files are copied to a temp folder, the PR's test/ is laid on top, and the
-// changed test files run there. A body line "No red test: <reason>" opts out.
+// changed test files run there. Only a test case that ran and failed counts: a file that does not load, a timeout, a failed
+// hook or a todo test proves nothing about the change. A body line "No red test: <reason>" opts out.
 // CI: node scripts/red-on-base.ts --base <sha> (PR_BODY in the environment). Locally, name test files to run only those:
 // node scripts/red-on-base.ts --base origin/main test/journeys/connect.test.ts
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,6 +17,34 @@ export function changedTests(nameStatus: string): string[] {
     .filter(([status]) => status && !status.startsWith("D"))
     .map((cols) => cols.at(-1)!)
     .filter((path) => path.startsWith("test/") && path.endsWith(".test.ts"));
+}
+
+/** The parts of a node:test `test:fail` event that say what failed. */
+export type Failure = {
+  details?: { type?: string; error?: { failureType?: string; cause?: { code?: string } } };
+  todo?: string | boolean;
+};
+
+/**
+ * True when a test case ran and its own code failed: not a suite, a file that did not load (no cause), a timeout, a hook,
+ * a todo, or an import the base lacks.
+ */
+export function isRealFailure(f: Failure): boolean {
+  const error = f.details?.error;
+  return (
+    f.details?.type === "test" &&
+    !f.todo &&
+    error?.failureType === "testCodeFailure" &&
+    error.cause !== undefined &&
+    error.cause.code !== "ERR_MODULE_NOT_FOUND"
+  );
+}
+
+/** A node:test reporter: one JSON line per real failure. runOnBase passes this file to --test-reporter. */
+export default async function* realFailures(source: AsyncIterable<{ type: string; data: Failure & { name?: string } }>) {
+  for await (const event of source) {
+    if (event.type === "test:fail" && isRealFailure(event.data)) yield JSON.stringify({ name: event.data.name }) + "\n";
+  }
 }
 
 /** The reason on a "No red test: <reason>" line, or undefined when the body has none. */
@@ -51,7 +80,7 @@ export function checkRedOnBase(pr: RedCheck): string[] {
 const ROOT = join(import.meta.dirname, "..");
 const git = (args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 
-/** Runs `files` from the PR's test/ against the base's code, and says whether any test failed. */
+/** Runs `files` from the PR's test/ against the base's code, and says whether any test case ran and failed there. */
 function runOnBase(base: string, files: string[]): boolean {
   const dir = mkdtempSync(join(tmpdir(), "deorbital-red-on-base-"));
   try {
@@ -63,8 +92,10 @@ function runOnBase(base: string, files: string[]): boolean {
     rmSync(tar);
     symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
     console.log(`Running against ${base}: ${files.join(", ")}`);
-    const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--test", ...files], { cwd: dir, stdio: "inherit", timeout: 15 * 60 * 1000 });
-    return run.status !== 0;
+    const failures = join(dir, ".real-failures.jsonl");
+    const reporters = ["--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${import.meta.filename}`, `--test-reporter-destination=${failures}`];
+    spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--test", ...reporters, ...files], { cwd: dir, stdio: "inherit", timeout: 15 * 60 * 1000, killSignal: "SIGKILL" });
+    return existsSync(failures) && readFileSync(failures, "utf8").trim() !== "";
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -85,9 +116,10 @@ if (import.meta.main) {
     console.log(failed ? `Red on base: at least one test fails on ${base}.` : `Every test passes on ${base}.`);
     process.exit(failed ? 0 : 1);
   }
-  const changed = git(["diff", "--name-only", `${base}...HEAD`]).split("\n").filter(Boolean);
+  // --no-renames: a file moved out of src/ shows as a deletion under src/, so it still counts.
+  const changed = git(["diff", "--no-renames", "--name-only", `${base}...HEAD`]).split("\n").filter(Boolean);
   const body = process.env.PR_BODY ?? "";
-  const files = changedTests(git(["diff", "--name-status", `${base}...HEAD`]));
+  const files = changedTests(git(["diff", "--no-renames", "--name-status", `${base}...HEAD`]));
   const needsRun = changed.some((f) => f.startsWith("src/")) && noRedTestReason(body) === undefined && files.length > 0;
   const onBase = needsRun ? { files, failed: runOnBase(base, files) } : undefined;
   const problems = checkRedOnBase({ changed, body, onBase });

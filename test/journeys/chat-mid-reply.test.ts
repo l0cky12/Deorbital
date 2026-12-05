@@ -23,26 +23,36 @@ async function startReply(win: Window, world: World, botId: string): Promise<num
 }
 
 /**
- * While a reply is held mid-stream, `click` opens `place`. It must open beside the chat, in a frame or an allowed new window,
- * within 5 s, and the reply must be whole, and shown once, after the person comes back.
+ * While a reply is held mid-stream, `click` opens `place`. Within 5 s it must show beside the chat: in an allowed new tab,
+ * or in a visible frame with content and a visible Back to chat. After the person comes back, the reply is whole and shown once.
  */
 async function opensBesideReply(win: Window, world: World, place: string, path: RegExp, click: () => Promise<void>): Promise<void> {
   const { page } = win;
+  const back = page.getByRole("button", { name: /back to chat/i });
+  const shown = async (): Promise<"tab" | "in page" | undefined> => {
+    if (win.opened.some((p) => !p.isClosed() && path.test(p.url()))) return "tab";
+    for (const frame of page.frames()) {
+      if (frame === page.mainFrame() || !path.test(frame.url())) continue;
+      const box = await (await frame.frameElement().catch(() => null))?.boundingBox();
+      const text = await frame.locator("body").innerText().catch(() => "");
+      if (box && box.width > 100 && box.height > 100 && text.trim() !== "" && (await back.isVisible())) return "in page";
+    }
+    return undefined;
+  };
   const repliesBefore = await startReply(win, world, await world.bot(`${place} reader`));
   await click();
-  const open = () => win.opened.some((p) => !p.isClosed() && path.test(p.url())) || page.frames().some((f) => path.test(f.url()));
   const toast = page.locator("#toast");
   let said = "nothing";
-  for (let i = 0; i < 50 && !open(); i++) {
+  let how: Awaited<ReturnType<typeof shown>>;
+  for (let i = 0; i < 50 && !(how = await shown()); i++) {
     if (await toast.isVisible()) said = await toast.innerText();
     await page.waitForTimeout(100);
   }
-  assert.ok(open(), `${place} did not open. The page said: "${said}". The window refused: ${win.refused.join(", ") || "nothing"}`);
+  assert.ok(how, `${place} did not open. The page said: "${said}". The window refused: ${win.refused.join(", ") || "nothing"}`);
   for (const p of win.opened) await p.close();
 
   world.provider.release();
-  const back = page.getByRole("button", { name: /back to chat/i });
-  if (await back.isVisible()) await back.click();
+  if (how === "in page") await back.click();
   await page.locator("#stop").waitFor({ state: "hidden" });
   await composerFree(page);
   assert.equal(await page.locator(".msg.assistant .body").last().textContent(), REPLY.first + REPLY.second, "the reply is whole");

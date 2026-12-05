@@ -46,6 +46,8 @@ export type Window = {
   openedOutside: string[];
   /** Uncaught errors the page threw. */
   errors: string[];
+  /** A page in the person's own browser, outside the window, as when the desktop window hands them a sign-in. Its video is kept too. */
+  ownBrowser(): Promise<Page>;
 };
 
 export type World = {
@@ -90,7 +92,8 @@ function startProvider(): Promise<{ server: Server; provider: FakeProvider }> {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, provider })));
 }
 
-function startApp(dir: string, providerUrl: string): Promise<{ child: ChildProcess; base: string }> {
+/** Starts the app. `child` is known at once, so cleanup can stop it even when `ready` never comes. */
+function startApp(dir: string, providerUrl: string): { child: ChildProcess; ready: Promise<string> } {
   const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "src/main.ts"], {
     cwd: ROOT,
     env: {
@@ -109,14 +112,22 @@ function startApp(dir: string, providerUrl: string): Promise<{ child: ChildProce
   });
   let out = "";
   child.stderr!.on("data", (d) => (out += d));
-  return new Promise((resolve, reject) => {
+  const ready = new Promise<string>((resolve, reject) => {
+    const late = setTimeout(() => reject(new Error(`the app did not start within 30 s: ${out}`)), 30_000);
     child.stdout!.on("data", (d) => {
       out += d;
       const m = /running at (http:\/\/[^\s]+)/.exec(out);
-      if (m) resolve({ child, base: m[1]!.replace(/\/$/, "") });
+      if (m) {
+        clearTimeout(late);
+        resolve(m[1]!.replace(/\/$/, ""));
+      }
     });
-    child.on("exit", (code) => reject(new Error(`the app exited (${code}): ${out}`)));
+    child.on("exit", (code) => {
+      clearTimeout(late);
+      reject(new Error(`the app exited (${code}): ${out}`));
+    });
   });
+  return { child, ready };
 }
 
 /** Starts one world for the test file that calls it, in `before`, and stops it in `after`. */
@@ -132,7 +143,9 @@ export function useWorld(): World {
     const started = await startProvider();
     server = started.server;
     world.provider = started.provider;
-    ({ child: app, base: world.base } = await startApp(dir, `http://127.0.0.1:${(server.address() as AddressInfo).port}`));
+    const launched = startApp(dir, `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    app = launched.child;
+    world.base = await launched.ready;
     world.browser = await launchChromium();
     const post = async (path: string, body: unknown): Promise<{ status: number; json: { id?: string } | null }> => {
       const res = await fetch(world.base + path, { method: "POST", headers: { "Content-Type": "application/json", origin: world.base }, body: JSON.stringify(body) });
@@ -162,26 +175,45 @@ export function useWorld(): World {
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
 
-/** Opens a window, and returns it with the step that closes it and keeps its video as test-results/journeys/<journey>--<window>.webm. */
+/**
+ * Opens a window, and returns it with the step that closes it and keeps a video of every page the journey used:
+ * test/journeys/<journey>--<window>.webm for the window, then -tab-N for tabs it opened and -own-browser-N for the
+ * person's own browser.
+ */
 async function openWindow(world: World, kind: WindowKind, name: string): Promise<{ win: Window; close: () => Promise<void> }> {
   const rawVideos = mkdtempSync(join(tmpdir(), "deorbital-journey-video-"));
-  const context = await world.browser.newContext({ viewport: SIZE, recordVideo: { dir: rawVideos, size: SIZE } });
+  // ignoreHTTPSErrors: a journey's stand-in sign-in page uses a throwaway certificate, as real ones use https.
+  const options = { viewport: SIZE, recordVideo: { dir: rawVideos, size: SIZE }, ignoreHTTPSErrors: true };
+  const context = await world.browser.newContext(options);
   const page = await context.newPage();
+  const kept: Array<{ page: Page; suffix: string }> = [{ page, suffix: "" }];
   const opened: Page[] = [];
   const walls: Walls = kind === "desktop" ? await putUpDesktopWalls(context, page, world.base) : { refused: [], openedOutside: [] };
-  if (kind === "browser") page.on("popup", (p) => opened.push(p));
+  if (kind === "browser") {
+    page.on("popup", (p) => {
+      opened.push(p);
+      kept.push({ page: p, suffix: `-tab-${opened.length}` });
+    });
+  }
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  let own: BrowserContext | undefined;
+  let ownPages = 0;
+  const ownBrowser = async () => {
+    own ??= await world.browser.newContext(options);
+    const p = await own.newPage();
+    kept.push({ page: p, suffix: `-own-browser-${++ownPages}` });
+    return p;
+  };
   const close = async () => {
-    const video = page.video();
+    const videos = kept.map(({ page: p, suffix }) => ({ video: p.video(), file: `${slug(name)}--${kind}${suffix}.webm` }));
     await context.close();
-    if (video) {
-      mkdirSync(VIDEOS, { recursive: true });
-      await video.saveAs(join(VIDEOS, `${slug(name)}--${kind}.webm`));
-    }
+    await own?.close();
+    mkdirSync(VIDEOS, { recursive: true });
+    for (const { video, file } of videos) await video?.saveAs(join(VIDEOS, file));
     rmSync(rawVideos, { recursive: true, force: true });
   };
-  return { win: { kind, page, context, opened, errors, ...walls }, close };
+  return { win: { kind, page, context, opened, errors, ownBrowser, ...walls }, close };
 }
 
 export type JourneyOptions = {
