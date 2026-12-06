@@ -50,7 +50,7 @@ function fakeStore(supported = true) {
 async function app(store: SpeechDeps["store"]) {
   const db = openDb(join(tmp, "app.db"));
   closers.push(() => db.close());
-  const speech = createSpeechApi({ store, prefs: createSpeechPrefs(db) });
+  const speech = createSpeechApi({ store, prefs: createSpeechPrefs(db), transcriber: { transcribe: async () => "" } });
   const server: Server = createWebServer({ owner: LOCAL_OWNER, assets: loadAssets(), allowedHosts: ["127.0.0.1"], auth: noSignIn(db), speech, settings: { listProviders: () => [], getFallback: () => ({ provider: null, model: null }) } } as unknown as WebDeps);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   closers.push(() => new Promise((r) => (server.closeAllConnections(), server.close(r))));
