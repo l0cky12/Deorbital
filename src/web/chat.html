@@ -1087,6 +1087,8 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
           <div class="pv" data-pv="tools" hidden>
             <p id="panel-tools-help" class="bf-help">The tools this bot is offered. One you switch off is left out from its next turn, and a call to it is refused. This limits OpenRouter bots only: Claude and Codex bots run their own tools.</p>
             <ul id="panel-tools" class="pg" role="group" aria-label="Tools" aria-describedby="panel-tools-help"></ul>
+            <p id="panel-acp-help" class="bf-help">For a bot on an ACP tool. On: each time the tool asks to edit a file or run a command, you get an approval card. Off: every request is refused, with no card.</p>
+            <ul class="pg" role="group" aria-label="ACP tool" aria-describedby="panel-acp-help"><li><label class="trow"><input id="panel-acp" type="checkbox"><span>Let its ACP tool ask before it acts</span></label></li></ul>
           </div>
           <div class="pv" data-pv="routines" hidden>
             <p id="rt-help" class="bf-help">Runs that start on their own: on a timetable, when a web page changes, or when something happens on GitHub. A run from a watch or a GitHub event asks before every tool it uses. A scheduled run follows this bot's tool rules.</p>
@@ -4030,6 +4032,10 @@ $("bot-form").addEventListener("submit", async (e) => {
 
 /** The bot the panel shows, as the server had it when the panel loaded it. Null while it loads. */
 let panelBot = null;
+/** Whether the bot's ACP tool may ask, as saved: false when its `acp` rule is block. Null while the bot loads. */
+let panelAcp = null;
+/** The switch's new value when it differs from the saved one, else undefined. */
+const acpChange = () => (panelAcp === null || $("panel-acp").checked === panelAcp ? undefined : $("panel-acp").checked);
 let panelLoads = 0;
 let panelReady = Promise.resolve();
 let panelSave = null; // the save that has the fields locked
@@ -4047,7 +4053,7 @@ function panelSay(text, kind) {
 }
 /** Save shows with the first edit and goes again when the fields match the bot. The rows and the face follow the fields as they change. */
 const syncPanelSave = () => {
-  const changed = !!panelBot && Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length > 0;
+  const changed = !!panelBot && (Object.keys(botChanges(panelBot, fieldsOf(panelForm))).length > 0 || acpChange() !== undefined);
   $("panel-save").disabled = !changed || !!panelSave;
   $("panel-save").hidden = !changed && !panelSave;
   const text = panelNote.text || (changed ? "Unsaved changes" : "");
@@ -4727,6 +4733,7 @@ $("panel-form").addEventListener("input", (e) => e.target.removeAttribute?.("ari
 async function loadPanel() {
   const mine = ++panelLoads;
   panelBot = null;
+  panelAcp = null;
   panelForm.toolList.replaceChildren(); // before the reset, so no switch of the last bot stays
   $("panel-form").reset(); // the last bot's values do not stay up while this one loads
   resetRoutines();
@@ -4751,11 +4758,13 @@ async function loadPanel() {
   panelSay("");
   panelNoteTimer = setTimeout(() => mine === panelLoads && !panelBot && panelSay("Loading…"), 400); // a quick load says nothing; the next note cancels this
   try {
-    const [providers, stored] = await Promise.all(["/api/providers", "/api/bots/" + state.botId].map(async (path) => (await api(path)).json()));
+    const [providers, stored, rules] = await Promise.all(["/api/providers", "/api/bots/" + state.botId, "/api/bots/" + state.botId + "/rules"].map(async (path) => (await api(path)).json()));
     if (mine !== panelLoads) return;
     fillForm(panelForm, providers, stored);
     fillBackup(backupForm, providers, stored);
     showToolSwitches(panelForm, stored.toolScope);
+    panelAcp = rules.find((r) => r.tool === "acp")?.rule !== "block";
+    $("panel-acp").checked = panelAcp;
     panelBot = stored;
     showPanelPicker();
     showDescriptionCount();
@@ -4779,13 +4788,25 @@ $("panel-form").addEventListener("submit", async (e) => {
   if (panelSave) return; // one save at a time: Enter in a field submits even while Save is disabled
   const stored = panelBot;
   const changes = stored && botChanges(stored, fieldsOf(panelForm));
-  if (!changes || Object.keys(changes).length === 0) return;
+  const acp = stored && acpChange();
+  if (!changes || (Object.keys(changes).length === 0 && acp === undefined)) return;
   const mineSave = (panelSave = {});
   const was = document.activeElement; // locking the fields drops focus; it goes back here after
   $("panel-save").disabled = true;
   $("panel-fields").disabled = true; // an edit made while this saves would be overwritten by its answer
   panelSay("Saving…");
+  let acpSaved = false;
   try {
+    if (acp !== undefined) {
+      const path = "/api/bots/" + stored.id + "/rules/acp";
+      const saved = await (await (acp ? sendJson("DELETE", path) : sendJson("PUT", path, { rule: "block" }))).json();
+      acpSaved = true;
+      if (panelBot === stored) panelAcp = saved.rule !== "block";
+    }
+    if (Object.keys(changes).length === 0) {
+      if (panelBot === stored) panelSay("Saved.");
+      return;
+    }
     const bot = await (await patchJson("/api/bots/" + stored.id, changes)).json();
     Object.assign(botOf(bot.id) ?? {}, { name: bot.name, model: bot.model, color: bot.color, picture: bot.picture });
     renderBots(true);
@@ -4818,7 +4839,7 @@ $("panel-form").addEventListener("submit", async (e) => {
     panelSay("Saved.");
   } catch (err) {
     if (panelBot !== stored) return;
-    panelSay(err.message, "error");
+    panelSay((acpSaved ? "The ACP switch was saved, but your other changes were not: " : "") + err.message, "error");
   } finally {
     if (panelSave === mineSave) {
       panelSave = null;

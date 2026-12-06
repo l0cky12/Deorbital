@@ -1,10 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { asksForEveryTool, checkTool, getApproval, listRules, resolveApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
+import { ACP_RULE, asksForEveryTool, checkTool, getApproval, listRules, resolveApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
 import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
 import { TOOLS, toolsInScope, type ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
-import type { ToolDefinition, ToolSet } from "../providers/types.ts";
+import type { RunRequest, ToolDefinition, ToolSet } from "../providers/types.ts";
 import type { Skills } from "../skills/skills.ts";
 import type { Mcp, McpTool } from "../mcp/mcp.ts";
 import type { DelegationContext, Handoffs } from "../handoff/handoff.ts";
@@ -178,6 +178,9 @@ const MAX_MCP_CHARS = 30_000;
 /** The tools that hand the model text somebody else wrote. */
 const UNTRUSTED_TOOLS: readonly BuiltinTool[] = ["web_search", "web_browse", "http_request", RUN_COMMAND];
 
+/** Why a call did not run, as the approval layer decided it. */
+type Stopped = Extract<Outcome, "blocked" | "denied" | "timed_out">;
+
 const refused = (reason: string, message: string): string => JSON.stringify({ ok: false, reason, message });
 
 /**
@@ -285,7 +288,58 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
     };
   }
 
+  /**
+   * The approval layer for one call. The rule or risk decides, and a call that needs a person waits here until they answer or
+   * the request times out. A stopped `signal` denies the request, so a late Approve cannot act, and rejects. A `block` rule
+   * set while the card waited still blocks. Every outcome but `allow` is logged here; the caller logs what running it did.
+   */
+  async function decide(
+    { action, risk, summary, requireApproval, ...subject }: { ownerId: OwnerId; botId: string; tool: string; action: string; risk: Risk; summary: string; requireApproval: boolean },
+    signal: AbortSignal | undefined,
+  ): Promise<"allow" | Stopped> {
+    const stop = (outcome: Stopped): Stopped => {
+      recordAction(db, { ...subject, action, detail: { summary, outcome } });
+      return outcome;
+    };
+    const verdict = checkTool(db, { ...subject, risk, summary, requireApproval });
+    if (verdict.outcome === "block") return stop("blocked");
+    if (verdict.outcome === "allow") return "allow";
+    const answer = (): string | undefined => getApproval(db, { ownerId: subject.ownerId, id: verdict.approvalId })?.status;
+    let status = answer();
+    try {
+      while (status === "pending") {
+        await sleep(approvalPollMs, signal);
+        status = answer();
+      }
+    } catch (err) {
+      // Nobody waits for this call any more: close its card, so a late approval cannot send it.
+      resolveApproval(db, { ownerId: subject.ownerId, id: verdict.approvalId, decision: "denied" });
+      throw err;
+    }
+    recordApproval(db, { ...subject, action, decision: status === "approved" ? "approved" : "denied", detail: { summary, status } });
+    if (status === "timed_out") return stop("timed_out");
+    if (status !== "approved") return stop("denied");
+    if (listRules(db, { ownerId: subject.ownerId, botId: subject.botId }).get(subject.tool) === "block") return stop("blocked"); // set while the card waited
+    return "allow";
+  }
+
+  /**
+   * What a run's ACP tool is asked before it acts on its own tools: one card per request, filed under the `acp` rule with the
+   * `shell` risk, so no `allow` rule skips the card and only `block` refuses it unasked. Only a chat run gets one. Any other
+   * source gets undefined, and the driver refuses every request.
+   */
+  function approverFor(owner: OwnerId, bot: Pick<Bot, "id">, source: RunSource): RunRequest["approve"] {
+    if (source !== "chat") return undefined;
+    return async (ask, signal) => {
+      const summary = [`The tool asks to: ${ask.summary}`, ...(ask.kind ? [`Kind: ${ask.kind}`] : []), ...(ask.paths.length > 0 ? [`Files: ${ask.paths.join(", ")}`] : [])].join("\n");
+      const decision = await decide({ ownerId: owner, botId: bot.id, tool: ACP_RULE, action: ACP_RULE, risk: "shell", summary, requireApproval: false }, signal);
+      return decision === "allow";
+    };
+  }
+
   return {
+    approverFor,
+
     /**
      * The bot's tools for one turn, or undefined if it has none. `signal` ends any wait for an answer.
      * `memory: false` leaves the memory tool out, for a chat the owner turned memory off in.
@@ -336,48 +390,17 @@ export function createToolbox(db: DatabaseSync, opts: ToolboxOptions = {}) {
         if (!prepared.ok) return JSON.stringify(prepared);
 
         const subject = { ownerId: owner, botId: bot.id, tool: tool.ruleTool ?? name };
+        const decision = await decide(
+          { ...subject, action: name, risk: tool.risk, summary: prepared.summary, requireApproval: asksForEveryTool(turn.source) && !tool.ownJobs },
+          signal,
+        );
+        if (decision === "blocked") return refused("blocked", "your owner does not allow this tool");
+        if (decision === "timed_out") return refused("timed_out", "nobody answered the approval request in time, so the call did not run");
+        if (decision === "denied") return refused("denied", "your owner denied this call");
+
         const log = (outcome: Outcome): void => {
           recordAction(db, { ...subject, action: name, detail: { summary: prepared.summary, outcome } });
         };
-        const verdict = checkTool(db, {
-          ...subject,
-          risk: tool.risk,
-          summary: prepared.summary,
-          requireApproval: asksForEveryTool(turn.source) && !tool.ownJobs,
-        });
-        if (verdict.outcome === "block") {
-          log("blocked");
-          return refused("blocked", "your owner does not allow this tool");
-        }
-        if (verdict.outcome === "pending") {
-          const answer = (): string | undefined => getApproval(db, { ownerId: owner, id: verdict.approvalId })?.status;
-          let status = answer();
-          try {
-            while (status === "pending") {
-              await sleep(approvalPollMs, signal);
-              status = answer();
-            }
-          } catch (err) {
-            // Nobody waits for this call any more: close its card, so a late approval cannot send it.
-            resolveApproval(db, { ownerId: owner, id: verdict.approvalId, decision: "denied" });
-            throw err;
-          }
-          const decision = status === "approved" ? "approved" : "denied";
-          recordApproval(db, { ...subject, action: name, decision, detail: { summary: prepared.summary, status } });
-          if (status === "timed_out") {
-            log("timed_out");
-            return refused("timed_out", "nobody answered the approval request in time, so the call did not run");
-          }
-          if (decision === "denied") {
-            log("denied");
-            return refused("denied", "your owner denied this call");
-          }
-          if (listRules(db, { ownerId: owner, botId: bot.id }).get(subject.tool) === "block") {
-            log("blocked"); // set while the card waited
-            return refused("blocked", "your owner does not allow this tool");
-          }
-        }
-
         try {
           const result = await prepared.run();
           log("ran");

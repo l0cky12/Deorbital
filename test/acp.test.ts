@@ -148,12 +148,28 @@ test("a run with no approve function, or one that throws or rejects, refuses the
   }
 });
 
-test("an approval of something the agent gave no one-time allow option for is a refusal, and no always option is ever chosen", async () => {
-  const result = await acpDriver(launch).run({ model: "fast-1", prompt: "only-always", approve: async () => true });
+test("a request with no one-time allow option is refused without asking anyone, and no always option is ever chosen", async () => {
+  let asked = 0;
+  const result = await acpDriver(launch).run({ model: "fast-1", prompt: "only-always", approve: async () => (asked++, true) });
   assert.equal(result.text, "cancelled");
+  assert.equal(asked, 0, "no card for something the owner could not approve");
   assert.deepEqual(answerSent(), { outcome: { outcome: "cancelled" } });
   const refused = await acpDriver(launch).run({ model: "fast-1", prompt: "only-always" });
   assert.equal(refused.text, "cancelled");
+});
+
+test("a question still waiting when the agent finishes has its signal aborted, so the caller can close the card", async () => {
+  let asking: AbortSignal | undefined;
+  const result = await acpDriver(launch).run({
+    model: "fast-1",
+    prompt: "ask-permission please",
+    approve: (_ask, signal) => {
+      asking = signal;
+      return new Promise<boolean>((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason), { once: true }));
+    },
+  });
+  assert.match(result.text, /you said: ask-permission please/);
+  assert.equal(asking?.aborted, true);
 });
 
 test("a request waits for the owner, and a run stopped meanwhile does not send an approval to the agent", async () => {
@@ -167,8 +183,9 @@ test("a request waits for the owner, and a run stopped meanwhile does not send a
     approve: (_ask, signal) => ((seen = signal), new Promise<boolean>((resolve) => (release = resolve))),
   });
   while (release === undefined) await new Promise((r) => setTimeout(r, 20));
-  assert.equal(seen, controller.signal, "the caller gets the run's signal, so it can close its card");
+  assert.equal(seen?.aborted, false);
   controller.abort();
+  assert.equal(seen?.aborted, true, "stopping the run aborts the caller's signal, so it can close its card");
   await assert.rejects(run, (err: Error) => err.name === "AbortError");
   release(true);
   await new Promise((r) => setTimeout(r, 300));

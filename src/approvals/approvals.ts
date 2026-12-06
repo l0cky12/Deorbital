@@ -23,6 +23,9 @@ import type { OwnerId } from "../db/owner.ts";
 export const RULES = ["allow", "approval", "block"] as const;
 export type Rule = (typeof RULES)[number];
 
+/** The rule an ACP tool's own permission requests are filed under. They carry the `shell` risk, so only `block` changes anything. */
+export const ACP_RULE = "acp";
+
 /**
  * What a tool does to the world. A tool that declares none is uncategorized and treated as risky.
  * `shell` runs a command a model wrote. It is the highest level: an `allow` rule is ignored, so it asks every call.

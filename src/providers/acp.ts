@@ -140,23 +140,18 @@ function start(launch: Launch, opts: { cwd?: string; env?: NodeJS.ProcessEnv; hi
       const reply = (optionId: string | undefined): void =>
         send({ jsonrpc: "2.0", id, result: { outcome: optionId === undefined ? { outcome: "cancelled" } : { outcome: "selected", optionId } } });
       const allowed = option("allow_once");
+      const refuse = (): void => {
+        agent.refused++;
+        reply(option("reject_once"));
+      };
+      if (allowed === undefined) return refuse(); // nothing the owner could approve, so nobody is asked
       let decision: Promise<boolean>;
       try {
         decision = Promise.resolve(agent.onPermission(describe(params, opts.hide)));
       } catch {
         decision = Promise.resolve(false);
       }
-      decision.then(
-        (ok) => {
-          if (ok === true && allowed !== undefined) return reply(allowed);
-          agent.refused++;
-          reply(option("reject_once"));
-        },
-        () => {
-          agent.refused++;
-          reply(option("reject_once"));
-        },
-      );
+      decision.then((ok) => (ok === true ? reply(allowed) : refuse()), refuse);
     }
 
     function handle(line: string): void {
@@ -340,6 +335,9 @@ export function acpDriver(launch: Launch, { env, startupMs = STARTUP_MS, secret 
 
     async run({ model, effort, prompt, cwd, signal, onText, approve }): Promise<RunResult> {
       signal?.throwIfAborted();
+      // Ends every wait for the owner when the run ends, so no question the agent asked outlives the run it was asked in.
+      const ended = new AbortController();
+      const asking = signal ? AbortSignal.any([signal, ended.signal]) : ended.signal;
       const agent = await start(launch, { cwd, env, hide });
       let sessionId: string | undefined;
       const stop = (): void => {
@@ -369,7 +367,7 @@ export function acpDriver(launch: Launch, { env, startupMs = STARTUP_MS, secret 
           sent = Math.max(sent, upto);
         };
         // Waiting on an owner is not a step to hurry: the caller's own deadline ends it, and so does an abort.
-        if (approve) agent.onPermission = (ask) => unlessAborted(approve(ask, signal), signal);
+        if (approve) agent.onPermission = (ask) => unlessAborted(approve(ask, asking), asking);
         agent.onUpdate = (update) => {
           if (update.sessionUpdate !== "agent_message_chunk" || !isRecord(update.content) || update.content.type !== "text") return;
           const piece = text(update.content.text);
@@ -388,6 +386,7 @@ export function acpDriver(launch: Launch, { env, startupMs = STARTUP_MS, secret 
         send(true);
         return { text: hide(reply) };
       } finally {
+        ended.abort();
         signal?.removeEventListener("abort", stop);
         agent.close();
       }

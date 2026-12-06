@@ -110,7 +110,7 @@ test("a chat tool run that fails or is stopped after two costed rounds still rec
   const bots = createBots(db, vault, { workspacesRoot: join(tmp, "workspaces") });
   const or = vault.add(LOCAL_OWNER, { name: "or", kind: "openrouter", apiKey: "sk-or-v1-fake-test-key" });
   const bot = bots.create(LOCAL_OWNER, { name: "Tooly", instructions: "", selection: { providerId: or.id, model: "m" }, tools: [] });
-  const toolbox = { forBot: () => ({ definitions: [{ name: "t", description: "", parameters: { type: "object" } }], call: async () => "ok" }) };
+  const toolbox = { approverFor: () => undefined, forBot: () => ({ definitions: [{ name: "t", description: "", parameters: { type: "object" } }], call: async () => "ok" }) };
   const round = wire({
     choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "c", type: "function", function: { name: "t", arguments: "{}" } }] } }],
     usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.25 },
@@ -154,7 +154,7 @@ function openRouterChat(reply: (key: string, n: number, init: RequestInit) => Re
     return reply(key, n, init);
   };
   const providers = createProviders(db, vault, { openRouter: { fetch: fetchStub }, retry: { maxRetries: 0 } });
-  const toolbox = { forBot: () => ({ definitions: [{ name: "t", description: "", parameters: {} }], call: async () => "result" }) };
+  const toolbox = { approverFor: () => undefined, forBot: () => ({ definitions: [{ name: "t", description: "", parameters: {} }], call: async () => "result" }) };
   const chat = createChat(db, bots, providers, toolbox);
   const today = () => recorded(db, LOCAL_OWNER, bot.id);
   return { db, vault, providers, chat, bot, today };
