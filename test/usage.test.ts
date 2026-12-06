@@ -83,9 +83,9 @@ test("OpenRouter: a streamed reply reports the usage its last event carries, and
   assert.equal(silent.usage, undefined);
 });
 
-test("Claude CLI: the run's cost and tokens are read from its JSON result, cached input included", async () => {
+test("Claude CLI: the run's cost and tokens are read from its result event, cached input included", async () => {
   const script = join(tmp, "claude");
-  const result = { result: "hi", is_error: false, total_cost_usd: 0.0421, usage: { input_tokens: 3, cache_creation_input_tokens: 100, cache_read_input_tokens: 50, output_tokens: 12 } };
+  const result = { type: "result", result: "hi", is_error: false, total_cost_usd: 0.0421, usage: { input_tokens: 3, cache_creation_input_tokens: 100, cache_read_input_tokens: 50, output_tokens: 12 } };
   writeFileSync(script, `#!/usr/bin/env node\nrequire("node:fs").readFileSync(0);\nconsole.log(${JSON.stringify(JSON.stringify(result))});\n`);
   chmodSync(script, 0o755);
   const out = await claudeDriver(script).run({ model: "sonnet", prompt: "p" });

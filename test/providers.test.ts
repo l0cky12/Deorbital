@@ -172,7 +172,7 @@ test("Claude CLI: the list comes from the code, only the effort levels come from
   const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "write a haiku", cwd: workspace }, { botId: "test-bot" });
   assert.equal(out.text, "claude says: sonnet");
   const call = claude.calls().at(-1);
-  assert.deepEqual(call!.argv, ["-p", "--output-format", "json", "--model", "sonnet"]);
+  assert.deepEqual(call!.argv, ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "sonnet"]);
   assert.equal(call!.stdin, "write a haiku");
   assert.equal(call!.cwd, realpathSync(workspace));
 });
@@ -259,20 +259,57 @@ test("Claude CLI: switching the model changes only --model, and no safety flag i
 test("Claude CLI: an error result, a crash, bad output and a missing binary each reject with a clear message", async () => {
   const sel = (p: ReturnType<typeof setup>) => ({ providerId: p.claude.id, model: "sonnet" });
 
-  let p = setup({ claude: fakeCli("claude", `console.log(JSON.stringify({ is_error: true, result: "Not logged in" }));`).path });
+  let p = setup({ claude: fakeCli("claude", `console.log(JSON.stringify({ type: "result", is_error: true, result: "Not logged in" }));`).path });
   await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /Not logged in/);
 
-  p = setup({ claude: fakeCli("claude-exit", `console.log(JSON.stringify({ is_error: true, result: "Invalid API key" })); process.exit(1);`).path });
+  p = setup({ claude: fakeCli("claude-exit", `console.log(JSON.stringify({ type: "system", subtype: "init" }));\nconsole.log(JSON.stringify({ type: "result", is_error: true, result: "Invalid API key" })); process.exit(1);`).path });
   await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /claude reported an error: Invalid API key/);
 
   p = setup({ claude: fakeCli("claude2", `process.stderr.write("boom"); process.exit(3);`).path });
   await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /code 3: boom/);
 
   p = setup({ claude: fakeCli("claude3", `console.log("not json");`).path });
-  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), SyntaxError);
+  await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /claude returned no result text/);
 
   p = setup({ claude: join(tmp, "does-not-exist") });
   await assert.rejects(p.providers.run(LOCAL_OWNER, sel(p), { prompt: "x" }, { botId: "test-bot" }), /was not found/);
+});
+
+test("Claude CLI: the reply streams as the CLI writes it, a subagent's words stay out, and the stored text and usage come from the result", async () => {
+  const go = join(tmp, "go");
+  const claude = fakeCli(
+    "claude-stream",
+    `const out = (o) => console.log(JSON.stringify(o));
+const ev = (event, parent = null) => out({ type: "stream_event", event, parent_tool_use_id: parent });
+const say = (text, parent) => ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }, parent);
+(async () => {
+  out({ type: "system", subtype: "init" });
+  ev({ type: "message_start" });
+  say("Let me look.");
+  ev({ type: "message_start" }, "toolu_1");
+  say("a subagent's words", "toolu_1");
+  ev({ type: "message_start" });
+  say("The answer");
+  for (let i = 0; !fs.existsSync(${JSON.stringify(go)}); i++) {
+    if (i === 500) { process.stderr.write("the first words never reached the caller"); process.exit(9); }
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  say(" is 4.");
+  out({ type: "result", subtype: "success", is_error: false, result: "The answer is 4.", total_cost_usd: 0.5, usage: { input_tokens: 3, cache_read_input_tokens: 2, output_tokens: 4 } });
+})();`,
+  );
+  const p = setup({ claude: claude.path });
+  const pieces: string[] = [];
+  const onText = (c: string) => {
+    pieces.push(c);
+    if (c.endsWith("The answer")) writeFileSync(go, ""); // the CLI writes the rest only once the first words are here
+  };
+
+  const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi", onText }, { botId: "test-bot" });
+
+  assert.deepEqual(pieces, ["Let me look.", "\n\nThe answer", " is 4."]);
+  assert.equal(out.text, "The answer is 4.");
+  assert.deepEqual(out.usage, { inputTokens: 5, outputTokens: 4, costUsd: 0.5 });
 });
 
 test("Codex CLI: the real catalog keeps the models Codex hides, marked, with each model's efforts", async () => {
@@ -434,7 +471,7 @@ test("OpenRouter streaming: a plain JSON reply is still delivered to onText as o
   });
 });
 
-test("the CLI drivers call onText once with the whole reply", async () => {
+test("a Claude CLI that streams no text, and the Codex CLI, call onText once with the whole reply", async () => {
   const claude = fakeClaude();
   const codex = fakeCodex();
   const p = setup({ claude: claude.path, codex: codex.path });

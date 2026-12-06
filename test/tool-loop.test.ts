@@ -47,7 +47,7 @@ async function listen(server: Server): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-type Wire = { messages: { role: string; content?: string | null; tool_call_id?: string; tool_calls?: unknown }[]; tools?: unknown; tool_choice?: unknown };
+type Wire = { messages: { role: string; content?: string | null; tool_call_id?: string; tool_calls?: unknown }[]; tools?: unknown; tool_choice?: unknown; stream?: boolean };
 
 /** A stand-in OpenRouter. `answer` sees every request body and returns the assistant message to send back. */
 async function stubOpenRouter(answer: (body: Wire, n: number) => Record<string, unknown>) {
@@ -96,6 +96,66 @@ test("the model's tool call runs, its result goes back, and the next answer is t
   // Round two carries the question, the model's own call, and the result keyed to that call.
   assert.deepEqual(seen[1]!.messages.map((m) => m.role), ["user", "assistant", "tool"]);
   assert.equal(seen[1]!.messages[2]!.tool_call_id, "call_1");
+});
+
+/** A stand-in OpenRouter that streams. `rounds[n]` is the list of events round n sends. */
+async function streamingOpenRouter(rounds: unknown[][]) {
+  const seen: Wire[] = [];
+  const base = await listen(
+    createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => (body += d));
+      req.on("end", () => {
+        seen.push(JSON.parse(body) as Wire);
+        const events = rounds[seen.length - 1]!;
+        res.writeHead(200, { "Content-Type": "text/event-stream" }).end(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n");
+      });
+    }),
+  );
+  return { base, seen };
+}
+const delta = (d: Record<string, unknown>) => ({ choices: [{ delta: d }] });
+const echo: ToolSet["definitions"] = [{ name: "echo", description: "Echo a word.", parameters: { type: "object", properties: { word: { type: "string" } } } }];
+
+test("with onText every round streams: words before a tool call show, the answer follows after a blank line, and only the answer is the reply", async () => {
+  const { base, seen } = await streamingOpenRouter([
+    [
+      delta({ content: "Let me " }),
+      delta({ content: "check.", reasoning_details: [{ type: "reasoning.text", index: 0, text: "think " }] }),
+      delta({ reasoning_details: [{ type: "reasoning.text", index: 0, text: "hard", signature: "sig" }] }),
+      delta({ tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "echo", arguments: '{"wo' } }] }),
+      delta({ tool_calls: [{ index: 0, function: { arguments: 'rd":"hi"}' } }] }),
+      { choices: [], usage: { prompt_tokens: 5, completion_tokens: 2, cost: 0.25 } },
+    ],
+    [delta({ content: "got " }), delta({ content: "ECHOED" }), { choices: [], usage: { prompt_tokens: 7, completion_tokens: 1, cost: 0.5 } }],
+  ]);
+  const ran: unknown[] = [];
+  const tools: ToolSet = { definitions: echo, call: async (name, args) => (ran.push([name, args]), "ECHOED") };
+  const pieces: string[] = [];
+  const rounds: unknown[] = [];
+
+  const out = await openRouterDriver({ apiKey: "k", baseUrl: base }).run({ model: "m", prompt: "say hi", tools, onText: (p) => pieces.push(p), onUsage: (u) => rounds.push(u) });
+
+  assert.equal(out.text, "got ECHOED");
+  assert.deepEqual(pieces, ["Let me ", "check.", "\n\ngot ", "ECHOED"]);
+  assert.deepEqual(out.usage, { inputTokens: 12, outputTokens: 3, costUsd: 0.75 });
+  assert.equal(rounds.length, 2, "each round's usage is reported as it arrives");
+  assert.deepEqual(ran, [["echo", { word: "hi" }]]);
+  assert.deepEqual(seen.map((w) => w.stream), [true, true]);
+  // Round two sends back the call as the model made it, its pieces joined, with its reasoning.
+  assert.deepEqual(seen[1]!.messages[1], {
+    role: "assistant",
+    content: "Let me check.",
+    tool_calls: [{ id: "call_1", type: "function", function: { name: "echo", arguments: '{"word":"hi"}' } }],
+    reasoning_details: [{ type: "reasoning.text", index: 0, text: "think hard", signature: "sig" }],
+  });
+  assert.equal(seen[1]!.messages[2]!.tool_call_id, "call_1");
+});
+
+test("a streamed tool call with no name is an error, not a silent skip", async () => {
+  const { base } = await streamingOpenRouter([[delta({ tool_calls: [{ index: 0, id: "c", function: { arguments: "{}" } }] })]]);
+  const tools: ToolSet = { definitions: echo, call: async () => "x" };
+  await assert.rejects(openRouterDriver({ apiKey: "k", baseUrl: base }).run({ model: "m", prompt: "p", tools, onText: () => {} }), /malformed tool call/);
 });
 
 test("a model that never stops calling tools is cut off after the round cap, and told to answer first", async () => {

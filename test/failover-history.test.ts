@@ -50,13 +50,13 @@ const fs = require("fs");
 let prompt = "";
 process.stdin.on("data", (d) => (prompt += d)).on("end", () => {
   if (fs.existsSync(${JSON.stringify(claudeRefused)})) {
-    process.stdout.write(JSON.stringify({ is_error: true, result: "Invalid API key · Please run /login" }));
+    process.stdout.write(JSON.stringify({ type: "result", is_error: true, result: "Invalid API key · Please run /login" }));
     process.exit(1);
   }
   const log = JSON.parse(fs.readFileSync(${JSON.stringify(claudeLog)}, "utf8"));
   log.push(prompt);
   fs.writeFileSync(${JSON.stringify(claudeLog)}, JSON.stringify(log));
-  process.stdout.write(JSON.stringify({ result: "claude answer " + log.length }));
+  process.stdout.write(JSON.stringify({ type: "result", result: "claude answer " + log.length }));
 });
 `,
   );

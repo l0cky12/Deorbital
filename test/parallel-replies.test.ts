@@ -14,8 +14,9 @@ import { createVault } from "../src/vault/vault.ts";
 import { browserMissing, launchChromium } from "./browser.ts";
 
 // Several messages in one chat at once (#422). The stand-in model answers "Answer to <message>: done." and holds each answer
-// until the test lets that message go, so "three replies running" is a state the test sits in, not a race. These bots have
-// tools, and an OpenRouter run with tools is not streamed, so a running reply shows the bot's face and "Thinking…" until it ends.
+// until the test lets it go, so "three replies running" is a state the test sits in, not a race. These bots have tools, and
+// their replies stream (#447): `speak` sends an answer's first words, `finish` the rest. Until a reply has words, it shows the
+// bot's face and "Thinking…".
 
 describe("several replies at once in the chat page", { skip: browserMissing(), timeout: 180_000 }, () => {
   let tmp = "";
@@ -24,8 +25,8 @@ describe("several replies at once in the chat page", { skip: browserMissing(), t
   let base = "";
   let providerId = "";
   let browser: Browser;
-  /** The held answers, by the message they answer. */
-  const held = new Map<string, () => void>();
+  /** The held answers, by the message they answer. Each call sends the next part, and says whether that was the last. */
+  const held = new Map<string, () => boolean>();
 
   const H = () => ({ "Content-Type": "application/json", origin: base });
   const call = async (method: string, path: string, body?: unknown) => {
@@ -39,8 +40,12 @@ describe("several replies at once in the chat page", { skip: browserMissing(), t
     }
     assert.fail(`timed out waiting for ${what}`);
   };
+  const speak = (message: string) => {
+    if (held.get(message)!()) held.delete(message);
+  };
   const finish = (message: string) => {
-    held.get(message)!();
+    const next = held.get(message)!;
+    while (!next());
     held.delete(message);
   };
 
@@ -55,11 +60,11 @@ describe("several replies at once in the chat page", { skip: browserMissing(), t
         const message = parsed.messages[0]!.content.split("\n").at(-1)!;
         const delta = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
         if (parsed.stream) {
-          res.writeHead(200, { "Content-Type": "text/event-stream" });
-          res.write(delta(`Answer to ${message}:`));
-          held.set(message, () => res.end(delta(" done.") + "data: [DONE]\n\n"));
+          res.writeHead(200, { "Content-Type": "text/event-stream" }).flushHeaders();
+          const parts = [() => res.write(delta(`Answer to ${message}:`)), () => res.end(delta(" done.") + "data: [DONE]\n\n")];
+          held.set(message, () => (parts.shift()!(), parts.length === 0));
         } else {
-          held.set(message, () => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ choices: [{ message: { role: "assistant", content: `Answer to ${message}: done.` } }] })));
+          held.set(message, () => (res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ choices: [{ message: { role: "assistant", content: `Answer to ${message}: done.` } }] })), true));
         }
       });
     });
@@ -84,7 +89,7 @@ describe("several replies at once in the chat page", { skip: browserMissing(), t
   });
 
   after(async () => {
-    for (const go of held.values()) go();
+    for (const message of [...held.keys()]) finish(message);
     await browser?.close();
     app?.kill();
     await new Promise<void>((r) => (stub ? stub.close(() => r()) : r()));
@@ -142,6 +147,9 @@ describe("several replies at once in the chat page", { skip: browserMissing(), t
     await page.locator("#chat-name", { hasText: "Chief" }).waitFor();
     await page.locator('.msg.user:has-text("one") + .msg.live').waitFor();
     assert.equal(await page.locator(".msg.live").count(), 1, "three finished while the page was on another bot");
+    speak("one");
+    await page.locator('.msg.user:has-text("one") + .msg.live .body', { hasText: /^Answer to one:$/ }).waitFor();
+    assert.equal(held.has("one"), true, "the first words show while the stand-in still holds the last ones");
     finish("one");
     await page.locator(".msg.live").waitFor({ state: "detached" });
     assert.deepEqual(await thread(page), [
