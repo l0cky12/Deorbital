@@ -177,7 +177,7 @@ test("fallback swap: an exhausted OpenRouter model is answered by the fallback, 
 });
 
 test("fallback swap: a run limited to OpenRouter skips a CLI fallback, and an ordinary run still uses it", async () => {
-  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ result: "reply from the CLI" }), code: 0 });
+  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ type: "result", result: "reply from the CLI" }), code: 0 });
   const p = setup((model) => (model === "primary/m" ? { status: 429, headers: { "retry-after": "3600" } } : { status: 200 }), { claudeCommand });
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" });
   const on = { providerId: p.primary.id, model: "primary/m" };
@@ -285,7 +285,7 @@ test("backup: a backup that fails with a bad request stops the chain, and the gl
 });
 
 test("backup: a run limited to OpenRouter skips a CLI backup, and an ordinary run uses it", async () => {
-  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ result: "reply from the CLI" }), code: 0 });
+  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ type: "result", result: "reply from the CLI" }), code: 0 });
   const p = setup(exhaustedExcept("global/m"), { claudeCommand });
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "global/m" });
   const on = { providerId: p.primary.id, model: "primary/m" };
@@ -323,7 +323,7 @@ test("backup: a backup that names the failed model, or the global fallback, is n
 test("fallback swap: a CLI that says its key or login is refused hands over to the fallback", async () => {
   const refusals = ["Invalid API key · Please run /login", "Not logged in", "ERROR: 401 Unauthorized: Incorrect API key provided", "authentication_error"];
   for (const result of refusals) {
-    const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ is_error: true, result }), code: 0 });
+    const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ type: "result", is_error: true, result }), code: 0 });
     const p = setup(() => ({ status: 200 }), { claudeCommand });
     p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
     const out = await p.providers.run(LOCAL_OWNER, { providerId: p.claude.id, model: "sonnet" }, { prompt: "hi" }, { botId: "test-bot" });
@@ -332,7 +332,7 @@ test("fallback swap: a CLI that says its key or login is refused hands over to t
 });
 
 test("fallback swap: a CLI that reports its usage limit hands over to the fallback", async () => {
-  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ is_error: true, result: "Claude AI usage limit reached" }), code: 0 });
+  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ type: "result", is_error: true, result: "Claude AI usage limit reached" }), code: 0 });
   const p = setup(() => ({ status: 200 }), { claudeCommand });
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
 
@@ -344,7 +344,7 @@ test("fallback swap: a CLI that reports its usage limit hands over to the fallba
 });
 
 test("openRouterOnly keeps a CLI call's own fallback, since the CLI already ignores the tool set", async () => {
-  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ is_error: true, result: "Claude AI usage limit reached" }), code: 0 });
+  const claudeCommand = fakeCli("claude", { stdout: JSON.stringify({ type: "result", is_error: true, result: "Claude AI usage limit reached" }), code: 0 });
   const p = setup(() => ({ status: 200 }), { claudeCommand });
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.claude.id, model: "opus" });
 

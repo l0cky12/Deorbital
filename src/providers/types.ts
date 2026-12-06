@@ -46,16 +46,17 @@ export type RunRequest = {
   prompt: string;
   /**
    * OpenRouter loops: it sends these as function definitions, runs each call the model makes through `call`,
-   * and sends the results back until the model answers. Then `onText` gets the answer once, as the CLI
-   * drivers do. The CLI drivers ignore this field, and run their own tools under their own safety model.
+   * and sends the results back until the model answers. The CLI drivers ignore this field, and run their own
+   * tools under their own safety model.
    */
   tools?: ToolSet;
   /** The bot's workspace. Used by the CLI drivers; OpenRouter has no working directory. */
   cwd?: string;
   signal?: AbortSignal;
   /**
-   * Called with each piece of the reply as it arrives. OpenRouter streams token by token. The CLI drivers
-   * call it once with the whole reply. `run` still resolves with the full text either way.
+   * Called with each piece of the reply as it arrives. OpenRouter and the Claude CLI stream it as it is written, with tools too:
+   * text written before a tool call shows as well, and the next round's text starts after a blank line. An ACP tool calls it as the tool
+   * reports text. The Codex CLI calls it once with the whole reply. `run` resolves with the final answer alone, which is what a reply stores.
    */
   onText?: (chunk: string) => void;
   /**

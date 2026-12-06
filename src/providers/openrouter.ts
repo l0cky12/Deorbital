@@ -72,12 +72,30 @@ function runCall(tools: ToolSet, c: ToolCall): Promise<string> {
   return tools.call(c.name, args);
 }
 
-/** Read an OpenRouter server-sent-events stream, passing each piece of text to `onText`. Returns all of it, and the usage the last event carries. */
-async function readStream(res: Response, onText: (chunk: string) => void): Promise<{ text: string; usage?: Usage }> {
+/** Streamed reasoning details arrive in pieces that share an `index`. Their text joins up in order; any other field keeps its latest value. */
+function mergeDetail(into: Record<string, unknown>[], piece: unknown): void {
+  if (!isRecord(piece)) return;
+  const same = typeof piece.index === "number" ? into.find((d) => d.index === piece.index) : undefined;
+  if (!same) return void into.push({ ...piece });
+  for (const [key, value] of Object.entries(piece)) {
+    if (typeof value === "string" && typeof same[key] === "string" && ["text", "summary", "data"].includes(key)) same[key] = (same[key] as string) + value;
+    else if (value !== null && value !== undefined) same[key] = value;
+  }
+}
+
+/**
+ * Read an OpenRouter server-sent-events stream as one assistant turn, passing each piece of text to `onText` as it arrives.
+ * Tool calls and reasoning details arrive in fragments and are put back together, so the turn can be sent back as the model wrote it.
+ * The usage is what the last event carries.
+ */
+async function readStream(res: Response, onText: (chunk: string) => void): Promise<Turn> {
   const decoder = new TextDecoder();
   let pending = "";
   let text = "";
+  let reasoning = "";
   let usage: Usage | undefined;
+  const details: Record<string, unknown>[] = [];
+  const parts = new Map<number, ToolCall>();
 
   const handleLine = (line: string): void => {
     if (!line.startsWith("data:")) return; // blank lines and ": OPENROUTER PROCESSING" keep-alives
@@ -92,10 +110,24 @@ async function readStream(res: Response, onText: (chunk: string) => void): Promi
     if (isRecord(event) && isRecord(event.error)) throw new Error(`OpenRouter error: ${String(event.error.message)}`);
     usage = readUsage(event) ?? usage;
     const choice = isRecord(event) && Array.isArray(event.choices) ? event.choices[0] : undefined;
-    const piece = isRecord(choice) && isRecord(choice.delta) ? choice.delta.content : undefined;
-    if (typeof piece === "string" && piece !== "") {
-      text += piece;
-      onText(piece);
+    const delta = isRecord(choice) && isRecord(choice.delta) ? choice.delta : undefined;
+    if (!delta) return;
+    if (typeof delta.content === "string" && delta.content !== "") {
+      text += delta.content;
+      onText(delta.content);
+    }
+    if (typeof delta.reasoning === "string") reasoning += delta.reasoning;
+    if (Array.isArray(delta.reasoning_details)) for (const d of delta.reasoning_details) mergeDetail(details, d);
+    if (delta.tool_calls === undefined || delta.tool_calls === null) return;
+    if (!Array.isArray(delta.tool_calls)) throw new Error("OpenRouter sent tool calls that are not a list");
+    for (const c of delta.tool_calls) {
+      if (!isRecord(c) || typeof c.index !== "number") throw new Error("OpenRouter sent a malformed tool call");
+      const fn = isRecord(c.function) ? c.function : {};
+      const part = parts.get(c.index) ?? { id: "", name: "", arguments: "" };
+      if (typeof c.id === "string" && c.id !== "") part.id = c.id;
+      if (typeof fn.name === "string") part.name += fn.name;
+      if (typeof fn.arguments === "string") part.arguments += fn.arguments;
+      parts.set(c.index, part);
     }
   };
 
@@ -108,7 +140,17 @@ async function readStream(res: Response, onText: (chunk: string) => void): Promi
     }
   }
   handleLine((pending + decoder.decode()).trim());
-  return { text, usage };
+
+  const calls = [...parts.entries()].sort(([a], [b]) => a - b).map(([, c]) => c);
+  if (calls.some((c) => c.id === "" || c.name === "")) throw new Error("OpenRouter sent a malformed tool call");
+  const message: WireMessage = {
+    role: "assistant",
+    content: text === "" ? null : text,
+    ...(calls.length > 0 ? { tool_calls: calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })) } : {}),
+    ...(reasoning !== "" ? { reasoning } : {}),
+    ...(details.length > 0 ? { reasoning_details: details } : {}),
+  };
+  return { message, text, calls, usage };
 }
 
 /** OpenRouter answered, and said the key is not valid. */
@@ -146,20 +188,37 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
   const call = async (path: string, init: RequestInit): Promise<unknown> =>
     (await request(path, init)).json().catch(() => undefined);
 
+  /** One round, streamed when there is `onText`. */
+  async function ask(body: Record<string, unknown>, signal?: AbortSignal, onText?: (chunk: string) => void): Promise<Turn> {
+    if (!onText) return parseTurn(await call("/chat/completions", { method: "POST", body: JSON.stringify(body), signal }));
+    const res = await request("/chat/completions", { method: "POST", body: JSON.stringify({ ...body, stream: true }), signal });
+    if (!res.headers.get("content-type")?.includes("application/json")) return readStream(res, onText);
+    const turn = parseTurn(await res.json()); // some failures arrive as a plain JSON body with status 200
+    if (turn.text !== "") onText(turn.text);
+    return turn;
+  }
+
   /**
-   * Ask, run the calls the model made, ask again with the results, until it answers. Rounds are not streamed:
-   * a streamed call arrives in fragments, and the user waits on the tools anyway. The last round sets
-   * `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer.
+   * Ask, run the calls the model made, ask again with the results, until it answers. The last round sets
+   * `tool_choice: "none"`, so a model that never stops calling still gets one chance to answer. With `onText` every round
+   * streams: a round only shows it calls no tools once it ends. So text a round writes before a tool call, such as
+   * "I'll check that", shows too, and the next round's text starts after a blank line. Only the last round's text is the answer.
    */
-  async function runWithTools(model: string, prompt: string, tools: ToolSet, signal?: AbortSignal, onUsage?: (usage: Usage) => void): Promise<{ text: string; usage?: Usage }> {
+  async function runWithTools(model: string, prompt: string, tools: ToolSet, signal?: AbortSignal, onUsage?: (usage: Usage) => void, onText?: (chunk: string) => void): Promise<{ text: string; usage?: Usage }> {
     const functions = tools.definitions.map((d) => ({ type: "function", function: d }));
     const messages: WireMessage[] = [{ role: "user", content: prompt }];
     let usage: Usage | undefined;
+    let shown = false;
     try {
       for (let round = 0; ; round++) {
         const final = round === MAX_TOOL_ROUNDS;
-        const body = JSON.stringify({ model, messages, tools: functions, ...(final ? { tool_choice: "none" } : {}) });
-        const turn = parseTurn(await call("/chat/completions", { method: "POST", body, signal }));
+        let fresh = true;
+        const pieces = onText && ((chunk: string): void => {
+          onText(fresh && shown ? "\n\n" + chunk : chunk);
+          fresh = false;
+          shown = true;
+        });
+        const turn = await ask({ model, messages, tools: functions, ...(final ? { tool_choice: "none" } : {}) }, signal, pieces);
         usage = addUsage(usage, turn.usage);
         if (turn.usage) onUsage?.(turn.usage);
         if (turn.calls.length === 0) {
@@ -183,11 +242,7 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
       return parseModels(await call("/models", { method: "GET", signal }));
     },
     async run({ model, prompt, signal, onText, tools, onUsage }) {
-      if (tools && tools.definitions.length > 0) {
-        const result = await runWithTools(model, prompt, tools, signal, onUsage);
-        onText?.(result.text);
-        return result;
-      }
+      if (tools && tools.definitions.length > 0) return runWithTools(model, prompt, tools, signal, onUsage, onText);
       const messages = [{ role: "user", content: prompt }];
       if (!onText) {
         const body = JSON.stringify({ model, messages });
@@ -204,7 +259,7 @@ export function openRouterDriver({ apiKey, baseUrl = OPENROUTER_BASE_URL, fetch:
       }
       const streamed = await readStream(res, onText);
       if (streamed.text === "") throw new Error("OpenRouter reply has no text");
-      return streamed;
+      return { text: streamed.text, usage: streamed.usage };
     },
   };
 }

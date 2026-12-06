@@ -61,7 +61,7 @@ const claude = (help = HELP) =>
     `if (argv[0] === "--version") console.log("2.1.334 (Claude Code)");
 else if (argv[0] === "--help") process.stdout.write(${JSON.stringify(help)});
 else if (argv.includes("--effort") && fs.existsSync(__filename + ".reject-effort")) { process.stderr.write("error: option '--effort <level>' argument 'xhigh' is invalid."); process.exit(1); }
-else console.log(JSON.stringify({ result: "claude answered", is_error: false }));`,
+else console.log(JSON.stringify({ type: "result", result: "claude answered", is_error: false }));`,
   );
 const codex = () =>
   fakeCli(
