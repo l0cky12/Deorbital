@@ -129,7 +129,7 @@ export function createChat(
   db: DatabaseSync,
   bots: Pick<Bots, "get">,
   providers: Pick<Providers, "run">,
-  toolbox?: Pick<Toolbox, "forBot">,
+  toolbox?: Pick<Toolbox, "forBot" | "approverFor">,
   attachmentLimits: Partial<AttachmentLimits> = {},
   memories?: Pick<Memories, "recall">,
 ) {
@@ -290,6 +290,7 @@ export function createChat(
             opts.onText?.(chunk);
           },
           tools: toolbox?.forBot(owner, bot, signal, { memory, source, conversationId: id }),
+          approve: toolbox?.approverFor(owner, bot, source),
         }, { botId, jobId: opts.jobId, openRouterOnly: asksForEveryTool(source) || bot.toolScope !== null, backup: bot.backup });
         recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         text = reply.text;
