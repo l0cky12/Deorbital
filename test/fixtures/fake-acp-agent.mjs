@@ -6,12 +6,15 @@
 //   grandchild: also starts a long-lived child of its own and writes its pid to FAKE_ACP_PIDFILE
 //   split: the reply holds "café", written across two writes     leak: the reply and stderr carry FAKE_AGENT_API_KEY, the reply split in two
 //   bigframe: answers the prompt with a message that never ends  crash: on a prompt, leaves a child holding the pipes and exits
+// A prompt holding "edit-file:<path>" asks permission to edit that file, with allow_always and reject_always offered too, and writes
+// the file only when the answer is the allow_once option. A prompt holding "only-always" offers no one-time options. The reply says what happened.
 // FAKE_ACP_LOG is a file every received message is appended to, as one JSON line, with the process's own cwd and key.
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
+let answerToAsk;
 
 const mode = process.env.FAKE_ACP_MODE ?? "config";
 if (mode === "grandchild" || mode === "crash") {
@@ -45,7 +48,7 @@ rl.on("line", async (line) => {
   if (line.trim() === "") return;
   const m = JSON.parse(line);
   log({ method: m.method, params: m.params, id: m.id, result: m.result });
-  if (m.method === undefined) return; // a reply to something this agent asked
+  if (m.method === undefined) return answerToAsk?.(m.result); // a reply to something this agent asked
   if (m.method === "session/cancel") return prompting?.("cancelled");
   if (m.method === "session/prompt") {
     const text = m.params.prompt.map((b) => b.text).join("");
@@ -78,6 +81,21 @@ rl.on("line", async (line) => {
     if (text.includes("hang")) {
       const reason = await new Promise((resolve) => (prompting = resolve));
       return send({ jsonrpc: "2.0", id: m.id, result: { stopReason: reason } });
+    }
+    const edit = /edit-file:(\S+)/.exec(text);
+    if (edit || text.includes("only-always")) {
+      const options = text.includes("only-always")
+        ? [{ optionId: "yes-always", name: "Always allow", kind: "allow_always" }, { optionId: "no-always", name: "Always reject", kind: "reject_always" }]
+        : [{ optionId: "yes-always", name: "Always allow", kind: "allow_always" }, { optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no-always", name: "Always reject", kind: "reject_always" }, { optionId: "no", name: "Reject", kind: "reject_once" }];
+      const target = edit?.[1] ?? "nothing";
+      const answered = new Promise((resolve) => (answerToAsk = resolve));
+      send({ jsonrpc: "2.0", id: 900, method: "session/request_permission", params: { sessionId: "sess-1", toolCall: { toolCallId: "t1", title: `Edit ${target}`, kind: "edit", locations: [{ path: target }] }, options } });
+      const result = await answered;
+      const picked = result?.outcome?.outcome === "selected" ? result.outcome.optionId : undefined;
+      if (edit && picked === "yes") writeFileSync(target, "edited by the agent\n");
+      const reply = picked === "yes" ? "edited" : picked === undefined ? "cancelled" : `refused with ${picked}`;
+      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: reply } } } });
+      return send({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
     }
     if (text.includes("ask-permission")) {
       send({ jsonrpc: "2.0", id: 900, method: "session/request_permission", params: { sessionId: "sess-1", toolCall: { toolCallId: "t1" }, options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] } });
