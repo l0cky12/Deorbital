@@ -112,10 +112,6 @@ const CSP_RULES = [
   "base-uri 'none'",
 ];
 const CSP = [...CSP_RULES, "frame-ancestors 'none'"].join("; ");
-/** The chat page frames the Marketplace while a reply streams. It may frame this app's own pages, and only this app may frame the Marketplace. */
-const CSP_CHAT = [...CSP_RULES, "frame-src 'self'", "frame-ancestors 'none'"].join("; ");
-const CSP_MARKETPLACE = [...CSP_RULES, "frame-ancestors 'self'"].join("; ");
-const cspFor = (path: string): string => (path === "/" ? CSP_CHAT : path === "/marketplace" ? CSP_MARKETPLACE : CSP);
 
 /** The paths `POST .../attachments` answered with. The chat checks that each one is waiting for this conversation. */
 function parseAttachments(value: unknown): string[] {
@@ -174,17 +170,26 @@ export function createWebServer(deps: WebDeps): Server {
     return deps.mcpSignIn;
   };
 
-  /** Stream a turn's reply as server-sent events. Failures before the first byte get a real status. */
-  async function streamTurn(
-    res: ServerResponse,
-    run: (opts: { signal: AbortSignal; onText: (text: string) => void }) => Promise<{ user: Message; assistant: Message }>,
-  ): Promise<void> {
-    const abort = new AbortController();
-    res.on("close", () => {
-      if (!res.writableFinished) abort.abort(); // the browser went away: stop the bot, stop the spend
-    });
+  type TurnRun = (opts: { onText?: (text: string) => void; onStart?: (user: Message) => void }) => Promise<{ user: Message; assistant: Message }>;
+
+  /**
+   * Answer a turn. With `?stream=0` the answer is the stored user message, sent as soon as the reply starts; the reply's text
+   * reaches the page over `/api/events`. Otherwise the reply streams in this response as server-sent events, and failures
+   * before the first byte get a real status. Either way the reply runs to its end on the server: leaving does not stop it, Stop does.
+   */
+  async function answerTurn(url: URL, res: ServerResponse, run: TurnRun): Promise<void> {
+    if (url.searchParams.get("stream") === "0") {
+      let user: Message | undefined;
+      const reply = run({ onStart: (u) => (user = u) });
+      reply.catch(() => {}); // how it ends goes to /api/events
+      if (!user) await reply; // it failed before it started: a real status for the page
+      return json(res, 202, { user, turn: user!.id });
+    }
+    let gone = false;
+    res.on("close", () => (gone = !res.writableFinished));
     let started = false;
     const emit = (event: unknown): void => {
+      if (gone) return;
       if (!started) {
         started = true;
         res.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
@@ -194,12 +199,12 @@ export function createWebServer(deps: WebDeps): Server {
     };
 
     try {
-      const { user, assistant } = await run({ signal: abort.signal, onText: (text) => emit({ type: "text", text }) });
-      if (abort.signal.aborted) return;
+      const { user, assistant } = await run({ onText: (text) => emit({ type: "text", text }) });
+      if (gone) return;
       emit({ type: "done", user, assistant });
       res.end();
     } catch (err) {
-      if (abort.signal.aborted) return;
+      if (gone) return;
       if (err instanceof ChatError && err.code === "stopped") {
         emit({ type: "stopped" }); // stopped before the bot said anything: nothing to keep
         return void res.end();
@@ -209,6 +214,22 @@ export function createWebServer(deps: WebDeps): Server {
       emit({ type: "error", message });
       res.end();
     }
+  }
+
+  /**
+   * One stream per page with every reply this owner's bots are writing. It opens with the replies running now and their text
+   * so far, so a page that loads, or reconnects after a drop, has the whole picture. A comment every 20 seconds keeps idle proxies from closing it.
+   */
+  function replyEvents(res: ServerResponse): void {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
+    const send = (event: unknown): void => void res.write(`data: ${JSON.stringify(event)}\n\n`);
+    send({ type: "replies", replies: chat.replies(owner) });
+    const off = chat.subscribe(owner, send);
+    const ping = setInterval(() => res.write(": ping\n\n"), 20_000);
+    res.on("close", () => {
+      off();
+      clearInterval(ping);
+    });
   }
 
   /** The name the browser gave the file, percent-encoded in `X-File-Name` so any name fits in a header. */
@@ -267,7 +288,7 @@ export function createWebServer(deps: WebDeps): Server {
     const asset = req.method === "GET" ? deps.assets[path] : undefined;
     if (asset) {
       res
-        .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": cspFor(path), "X-Content-Type-Options": "nosniff", ...(asset.cache ? { "Cache-Control": asset.cache } : {}) })
+        .writeHead(200, { "Content-Type": asset.type, "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", ...(asset.cache ? { "Cache-Control": asset.cache } : {}) })
         .end(asset.body);
     } else if (at("GET", "/api/auth/status")) {
       json(res, 200, auth.status(req));
@@ -493,7 +514,7 @@ export function createWebServer(deps: WebDeps): Server {
     } else if ((m = at("POST", `/api/conversations/${ID}/messages`))) {
       const id = m[1] as ConversationId;
       const { content, attachments } = await messageBody(req, true);
-      await streamTurn(res, (opts) => chat.send(owner, id, content, { ...opts, attachments }));
+      await answerTurn(url, res, (opts) => chat.send(owner, id, content, { ...opts, attachments }));
     } else if ((m = at("POST", `/api/conversations/${ID}/attachments`))) {
       const declared = Number(req.headers["content-length"]);
       if (declared > chat.limits.maxBytes) {
@@ -517,13 +538,17 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, { removed: true });
     } else if ((m = at("POST", `/api/conversations/${ID}/regenerate`))) {
       const id = m[1] as ConversationId;
-      await streamTurn(res, (opts) => chat.regenerate(owner, id, opts));
+      await answerTurn(url, res, (opts) => chat.regenerate(owner, id, opts));
     } else if ((m = at("POST", `/api/conversations/${ID}/messages/([0-9]+)/edit`))) {
       const [id, messageId] = [m[1] as ConversationId, Number(m[2])];
       const { content } = await messageBody(req);
-      await streamTurn(res, (opts) => chat.edit(owner, id, messageId, content, opts));
+      await answerTurn(url, res, (opts) => chat.edit(owner, id, messageId, content, opts));
     } else if ((m = at("POST", `/api/conversations/${ID}/stop`))) {
-      json(res, 200, { stopped: chat.stop(owner, m[1] as ConversationId) });
+      const turn = url.searchParams.get("turn");
+      if (turn !== null && !/^[0-9]+$/.test(turn)) throw new HttpError(400, "turn must be a message id");
+      json(res, 200, { stopped: chat.stop(owner, m[1] as ConversationId, turn === null ? undefined : Number(turn)) });
+    } else if (at("GET", "/api/events")) {
+      replyEvents(res);
     } else if (transfer && at("GET", "/api/export")) {
       const data = transfer.export(owner);
       const markdown = new URL(req.url ?? "/", "http://localhost").searchParams.get("format") === "markdown";

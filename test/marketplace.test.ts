@@ -133,11 +133,10 @@ test("neither page navigates itself to the sign-in address: it opens in the owne
   assert.doesNotMatch(PAGE, /needsClient/, "the client box is not asked for up front");
 });
 
-test("the sidebar's store button opens the Marketplace, and opens it beside a running reply", () => {
+test("the sidebar's store button opens the Marketplace", () => {
   const foot = /<div class="side-foot">([\s\S]*?)<\/div>/.exec(CHAT)![1]!;
   assert.match(foot, /<a id="marketplace" class="icon-btn round" href="\/marketplace" aria-label="Marketplace"/);
   assert.doesNotMatch(foot, /aria-disabled|coming soon/i, "it works now");
-  assert.match(CHAT, /closest\('a\[href\^="\/settings"\], a\[href\^="\/marketplace"\]'\)/);
 });
 
 test("every listed app has its brand logo, and no logo can run or load anything", () => {
@@ -395,28 +394,6 @@ test("in a window that refuses to leave Deorbital, Connect never stays on Connec
     await page.locator("#d-connect").click();
     await page.waitForFunction(() => document.querySelector("#d-connect")?.textContent !== "Connecting…", null, { timeout: 5000 });
     assert.match(page.url(), /\/marketplace#\/apps\/google-calendar$/);
-  } finally {
-    await browser.close();
-  }
-});
-
-test("in the frame the chat page opens while a reply streams: Connect opens the sign-in page in another tab and the frame stays", { skip: browserMissing(), timeout: 120_000 }, async () => {
-  const w = await app({ unsigned: true });
-  const browser = await launchChromium();
-  try {
-    const { ctx, page } = await connectBrowser(browser, w.base);
-    await page.goto(w.base + "/"); // the chat page, which is the one that frames the Marketplace
-    await page.evaluate(() => { const f = document.createElement("iframe"); f.id = "mid-reply"; f.src = "/marketplace#/apps/google-calendar"; f.style.cssText = "position:fixed;inset:0;width:100%;height:100%"; document.body.append(f); });
-    const frame = page.frameLocator("#mid-reply");
-    await frame.locator("#d-connect").waitFor();
-    const opened = ctx.waitForEvent("page");
-    await frame.locator("#d-connect").click();
-    const tab = await opened;
-    await frame.locator(".waiting").waitFor({ timeout: 10_000 });
-    await tab.waitForURL(AUTH);
-    assert.equal(await page.locator("#mid-reply").count(), 1, "the frame, and the reply behind it, stayed");
-    await ctx.request.get(w.base + "/api/mcp/sign-in/callback?code=c&state=s", { maxRedirects: 0 });
-    await frame.locator(".state.ok").waitFor({ timeout: 10_000 });
   } finally {
     await browser.close();
   }

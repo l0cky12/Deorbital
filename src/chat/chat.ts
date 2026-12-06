@@ -52,11 +52,16 @@ export const MAX_MESSAGE_CHARS = 20_000;
 const MAX_TITLE_CHARS = 200;
 /** Older turns are dropped from the prompt past this, so a long chat keeps working. They stay stored. */
 const MAX_HISTORY_CHARS = 60_000;
+/** How many messages one chat answers at once. Each reply costs what it would cost sent alone: the prompt is the same size. */
+export const MAX_PARALLEL_REPLIES = 10;
+/** How much of another message still being answered a prompt names, so the bot leaves that job to its own reply. */
+const IN_PROGRESS_CHARS = 200;
 
 /**
  * The single prompt a driver receives: the bot's instructions, the memories recalled for this chat (if any), as much
  * recent conversation as fits, then the new message. Providers keep no session, so every reply is built from what is stored.
  * `setup` adds the interview's rules after the instructions, for a bot whose first chat is still the interview.
+ * `inProgress` is the user's other messages in this chat that are being answered right now, each named in one short line.
  */
 export function buildPrompt(
   instructions: string,
@@ -64,6 +69,7 @@ export function buildPrompt(
   message: string,
   recalled = "",
   setup = false,
+  inProgress: string[] = [],
 ): string {
   const turns = history.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${withAttachments(m.content, m.attachments ?? [])}`);
   const kept: string[] = [];
@@ -77,20 +83,47 @@ export function buildPrompt(
     instructions.trim(),
     setup ? SETUP_PROMPT : "",
     recalled,
-    kept.length > 0 ? `Conversation so far:\n${kept.join("\n\n")}\n\nThe user's new message:` : "",
+    kept.length > 0 ? `Conversation so far:\n${kept.join("\n\n")}` : "",
+    inProgress.length > 0
+      ? `The user's other messages below are being answered in separate replies right now. Leave them to those replies:\n${inProgress.map((m) => `- ${oneLine(m, IN_PROGRESS_CHARS)}`).join("\n")}`
+      : "",
+    kept.length > 0 || inProgress.length > 0 ? "The user's new message:" : "",
     message,
   ]
     .filter((part) => part !== "")
     .join("\n\n");
 }
 
+function oneLine(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
 type MessageRow = { id: number; role: Role; content: string; created_at: string; stopped: number };
 type Reply = { user: Message; assistant: Message };
-/** `source`: where the run came from, `chat` unless said. `jobId`: the queued job the turn runs, if a job started it. */
-type RunOpts = { onText?: (chunk: string) => void; signal?: AbortSignal; source?: RunSource; jobId?: number };
+/**
+ * `source`: where the run came from, `chat` unless said. `jobId`: the queued job the turn runs, if a job started it.
+ * `onStart`: called once the user's message is stored and the reply has started, before the bot answers.
+ */
+type RunOpts = { onText?: (chunk: string) => void; onStart?: (user: Message) => void; signal?: AbortSignal; source?: RunSource; jobId?: number };
 
-/** What a turn needs once the stored conversation is in order: the earlier turns, the user's message, and the reply it replaces. */
-type Prepared = { history: Message[]; user: Message; replaces?: number };
+/**
+ * What a turn needs once the stored conversation is in order: the earlier turns, the user's message, the reply it replaces,
+ * and the user's other messages that are still being answered.
+ */
+type Prepared = { history: Message[]; user: Message; replaces?: number; inProgress?: string[] };
+
+/** A reply being written now. `turn` is the id of the user message it answers, and names the reply until it is stored. */
+export type LiveReply = { conversationId: ConversationId; botId: BotId; turn: number; replaces?: number; question: string; text: string; startedAt: string };
+export type ReplyOutcome = "done" | "stopped" | "failed";
+/** What a page is told about the replies being written, so it can show them wherever it is. */
+export type ReplyEvent =
+  | { type: "started"; reply: LiveReply }
+  | { type: "text"; conversationId: ConversationId; turn: number; text: string }
+  | { type: "ended"; conversationId: ConversationId; botId: BotId; turn: number; outcome: ReplyOutcome; error?: string };
+/** `alone`: no other reply may run in the chat beside this one. */
+type Running = LiveReply & { owner: OwnerId; stopper: AbortController; alone: boolean };
+const QUESTION_CHARS = 120;
 
 export function createChat(
   db: DatabaseSync,
@@ -101,8 +134,13 @@ export function createChat(
   memories?: Pick<Memories, "recall">,
 ) {
   const limits: AttachmentLimits = { ...DEFAULT_LIMITS, ...attachmentLimits };
-  /** The conversations a bot is answering now, each with the way to stop it. */
-  const running = new Map<ConversationId, AbortController>();
+  /** The replies being written now, by conversation and then by the user message each answers. */
+  const running = new Map<ConversationId, Map<number, Running>>();
+  const listeners = new Set<{ owner: OwnerId; listener: (event: ReplyEvent) => void }>();
+  function emit(owner: OwnerId, event: ReplyEvent): void {
+    for (const l of listeners) if (l.owner === owner) l.listener(event);
+  }
+  const live = (r: Running): LiveReply => ({ conversationId: r.conversationId, botId: r.botId, turn: r.turn, replaces: r.replaces, question: r.question, text: r.text, startedAt: r.startedAt });
   /** Files uploaded for a conversation's next message and not sent yet, by path. A restart forgets them; the files stay on disk. */
   const staged = new Map<ConversationId, Map<string, Attachment>>();
   /** Uploads in flight, so two at once cannot both take the last free place. */
@@ -144,7 +182,7 @@ export function createChat(
   function stored(owner: OwnerId, id: ConversationId): Message[] {
     conversation(owner, id);
     const rows = db
-      .prepare("SELECT id, role, content, created_at, stopped FROM messages WHERE owner_id = ? AND conversation_id = ? ORDER BY id")
+      .prepare("SELECT id, role, content, created_at, stopped FROM messages WHERE owner_id = ? AND conversation_id = ? ORDER BY coalesce(reply_to, id), id")
       .all(owner, id) as MessageRow[];
     const files = db
       .prepare(
@@ -170,73 +208,96 @@ export function createChat(
     });
   }
 
-  /** Not atomic on its own: a message with attachments is stored inside the caller's transaction. */
+  /** Not atomic on its own: a message with attachments is stored inside the caller's transaction. `replyTo`: the message a reply answers. */
   function append(
     owner: OwnerId,
     id: ConversationId,
     role: Role,
     content: string,
-    { stopped = false, attachments = [] }: { stopped?: boolean; attachments?: Attachment[] } = {},
+    { stopped = false, attachments = [], replyTo = null }: { stopped?: boolean; attachments?: Attachment[]; replyTo?: number | null } = {},
   ): Message {
     const row = db
       .prepare(
-        "INSERT INTO messages (owner_id, conversation_id, role, content, stopped) VALUES (?, ?, ?, ?, ?) RETURNING id, role, content, created_at, stopped",
+        "INSERT INTO messages (owner_id, conversation_id, role, content, stopped, reply_to) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, role, content, created_at, stopped",
       )
-      .get(owner, id, role, content, stopped ? 1 : 0) as MessageRow;
+      .get(owner, id, role, content, stopped ? 1 : 0, replyTo) as MessageRow;
     const insert = db.prepare("INSERT INTO message_attachments (owner_id, message_id, name, path, size) VALUES (?, ?, ?, ?, ?)");
     for (const a of attachments) insert.run(owner, row.id, a.name, a.path, a.size);
     return toMessage(row, attachments);
   }
 
-  /** Delete the conversation's messages from `fromId` on. */
+  /** Delete the user message `fromId` and everything after it in reading order. A reply to an earlier message stays, wherever it was stored. */
   function truncate(owner: OwnerId, id: ConversationId, fromId: number): void {
-    db.prepare("DELETE FROM messages WHERE owner_id = ? AND conversation_id = ? AND id >= ?").run(owner, id, fromId);
+    db.prepare("DELETE FROM messages WHERE owner_id = ? AND conversation_id = ? AND coalesce(reply_to, id) >= ?").run(owner, id, fromId);
   }
 
   /**
-   * Run the bot for one turn and store its reply. A stop (or the browser leaving) keeps what the bot had said
-   * so far, flagged `stopped`. A turn that replaces an old reply swaps it only once the new one is stored, so
-   * a failed or empty regeneration leaves the old reply alone.
+   * Run the bot for one turn and store its reply. A stop keeps what the bot had said so far, flagged `stopped`. A turn that
+   * replaces an old reply swaps it only once the new one is stored, so a failed or empty regeneration leaves the old reply alone.
+   * Up to MAX_PARALLEL_REPLIES messages typed in a chat are answered at once. `alone` turns (regenerate, edit), the setup
+   * interview and runs a job started have the chat to themselves.
    */
-  async function turn(owner: OwnerId, id: ConversationId, opts: RunOpts, prepare: () => Prepared): Promise<Reply> {
+  async function turn(owner: OwnerId, id: ConversationId, opts: RunOpts, prepare: () => Prepared, alone = false): Promise<Reply> {
     const { botId, memory } = conversation(owner, id);
     const bot = bots.get(owner, botId);
     if (!bot) throw new ChatError("not_found", "no such bot");
-    if (running.has(id)) throw new ChatError("busy", "the bot is still answering the last message");
+    const source = opts.source ?? "chat";
+    // The interview runs only in a chat turn, and only while the bot has nothing written yet.
+    const setup = source === "chat" && bot.setupState === "pending" && bot.instructions.trim() === "";
+    const solo = alone || setup || source !== "chat";
+    const here = running.get(id) ?? new Map<number, Running>();
+    if (here.size > 0 && (solo || [...here.values()].some((r) => r.alone))) throw new ChatError("busy", "the bot is still answering in this chat");
+    if (here.size >= MAX_PARALLEL_REPLIES) {
+      throw new ChatError("busy", `${MAX_PARALLEL_REPLIES} replies are already being written in this chat. Wait for one to finish, or stop one.`);
+    }
     // A queued run's chat is its own until the run ends: a message sent first would answer in its place.
     const job = db
       .prepare("SELECT id FROM jobs WHERE owner_id = ? AND conversation_id = ? AND status IN ('queued', 'running', 'awaiting_approval')")
       .get(owner, id) as { id: number } | undefined;
     if (job && job.id !== opts.jobId) throw new ChatError("busy", "a queued run has not answered in this chat yet");
 
-    // The interview runs only in a chat turn, and only while the bot has nothing written yet.
-    const setup = (opts.source ?? "chat") === "chat" && bot.setupState === "pending" && bot.instructions.trim() === "";
-    const stopper = new AbortController();
-    running.set(id, stopper);
+    // Everything above and the two lines below run without a pause, so no other turn can start between the checks and this one taking its place.
+    const { history, user, replaces, inProgress } = prepare();
+    const run: Running = {
+      owner,
+      conversationId: id,
+      botId,
+      turn: user.id,
+      replaces,
+      question: oneLine(user.content, QUESTION_CHARS),
+      text: "",
+      startedAt: new Date().toISOString(),
+      stopper: new AbortController(),
+      alone: solo,
+    };
+    running.set(id, here.set(user.id, run));
+    emit(owner, { type: "started", reply: live(run) });
+    let outcome: ReplyOutcome = "failed";
+    let error: string | undefined;
     try {
-      const { history, user, replaces } = prepare();
+      opts.onStart?.(user);
       if (setup) cancelPendingDrafts(db, { ownerId: owner, botId }); // a draft the owner did not answer before talking on is out of date
-      const signal = opts.signal ? AbortSignal.any([opts.signal, stopper.signal]) : stopper.signal;
-      let partial = "";
+      const signal = opts.signal ? AbortSignal.any([opts.signal, run.stopper.signal]) : run.stopper.signal;
       let text: string;
       try {
         const reply = await providers.run(owner, { ...bot.selection, effort: bot.effort }, {
-          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), recalled(owner, bot, { memory, source: opts.source ?? "chat" }, history, user), setup),
+          prompt: buildPrompt(bot.instructions, history, withAttachments(user.content, user.attachments), recalled(owner, bot, { memory, source }, history, user), setup, inProgress),
           cwd: bot.workspacePath,
           signal,
           onText: (chunk) => {
-            partial += chunk;
+            run.text += chunk;
+            emit(owner, { type: "text", conversationId: id, turn: user.id, text: chunk });
             opts.onText?.(chunk);
           },
-          tools: toolbox?.forBot(owner, bot, signal, { memory, source: opts.source ?? "chat", conversationId: id }),
-        }, { botId, jobId: opts.jobId, openRouterOnly: asksForEveryTool(opts.source ?? "chat") || bot.toolScope !== null, backup: bot.backup });
+          tools: toolbox?.forBot(owner, bot, signal, { memory, source, conversationId: id }),
+        }, { botId, jobId: opts.jobId, openRouterOnly: asksForEveryTool(source) || bot.toolScope !== null, backup: bot.backup });
         recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: reply.usage });
         text = reply.text;
       } catch (err) {
         const spent = spentBefore(err);
         if (spent) recordUsage(db, { ownerId: owner, botId, conversationId: id, usage: spent });
         if (!signal.aborted) throw err;
-        text = partial;
+        text = run.text;
       }
       const stopped = signal.aborted;
       if (text.trim() === "") {
@@ -245,8 +306,8 @@ export function createChat(
           : new ChatError("empty_reply", "the bot sent an empty reply");
       }
       const assistant = inTransaction(db, () => {
-        if (replaces !== undefined) truncate(owner, id, replaces);
-        const reply = append(owner, id, "assistant", text, { stopped });
+        if (replaces !== undefined) db.prepare("DELETE FROM messages WHERE owner_id = ? AND conversation_id = ? AND id = ?").run(owner, id, replaces);
+        const reply = append(owner, id, "assistant", text, { stopped, replyTo: user.id });
         const draft = setup && !stopped ? extractDraft(text) : undefined;
         const now = draft === undefined ? undefined : bots.get(owner, botId); // the owner may have skipped, or typed instructions, while the reply was written
         if (draft !== undefined && now?.setupState === "pending" && now.instructions.trim() === "") {
@@ -254,9 +315,16 @@ export function createChat(
         }
         return reply;
       });
+      outcome = stopped ? "stopped" : "done";
       return { user, assistant };
+    } catch (err) {
+      if (err instanceof ChatError && err.code === "stopped") outcome = "stopped";
+      else error = err instanceof Error ? err.message : String(err);
+      throw err;
     } finally {
-      running.delete(id);
+      here.delete(user.id);
+      if (here.size === 0 && running.get(id) === here) running.delete(id);
+      emit(owner, { type: "ended", conversationId: id, botId, turn: user.id, outcome, error });
     }
   }
 
@@ -336,7 +404,7 @@ export function createChat(
     /** Delete the conversation and, by cascade, its messages. A chat the bot is answering in cannot be deleted. */
     remove(owner: OwnerId, id: ConversationId): void {
       const { botId } = conversation(owner, id);
-      if (running.has(id)) throw new ChatError("busy", "the bot is still answering in this chat");
+      if (running.get(id)?.size) throw new ChatError("busy", "the bot is still answering in this chat");
       db.prepare("DELETE FROM conversations WHERE owner_id = ? AND id = ?").run(owner, id);
       const left = staged.get(id);
       const bot = bots.get(owner, botId);
@@ -391,8 +459,10 @@ export function createChat(
 
     /**
      * Store the user's message, run the bot, store its reply. `onText` gets the reply as it arrives. If the bot
-     * fails the user's message stays and no reply is stored. One conversation answers one message at a time.
-     * `attachments` are paths from `stage`; they are named in the prompt and are no longer waiting once the message is stored.
+     * fails the user's message stays and no reply is stored. A chat answers up to MAX_PARALLEL_REPLIES messages at once:
+     * each reply is prompted with the chat as it was when its message was sent, and the messages still being answered are
+     * named in one line each, not given as turns. `attachments` are paths from `stage`; they are named in the prompt and are
+     * no longer waiting once the message is stored.
      */
     async send(
       owner: OwnerId,
@@ -408,10 +478,15 @@ export function createChat(
         return file;
       });
       return turn(owner, id, opts, () => {
-        const history = stored(owner, id);
+        const answering = running.get(id) ?? new Map<number, Running>();
+        const all = stored(owner, id);
         const user = inTransaction(db, () => append(owner, id, "user", text, { attachments: files }));
         for (const file of files) staged.get(id)?.delete(file.path);
-        return { history, user };
+        return {
+          history: all.filter((m) => !answering.has(m.id)),
+          user,
+          inProgress: all.filter((m) => answering.has(m.id)).map((m) => m.content),
+        };
       });
     },
 
@@ -428,7 +503,7 @@ export function createChat(
         const user = all.at(-2);
         if (user?.role !== "user") throw new ChatError("invalid", "there is no message to answer again");
         return { history: all.slice(0, -2), user, replaces: last.id };
-      });
+      }, true);
     },
 
     /**
@@ -447,15 +522,30 @@ export function createChat(
           return append(owner, id, "user", text);
         });
         return { history: all.slice(0, at), user };
-      });
+      }, true);
     },
 
-    /** Stop the bot's answer in this conversation. The part it had said is kept. False when nothing was running. */
-    stop(owner: OwnerId, id: ConversationId): boolean {
+    /**
+     * Stop the reply to the user message `turn` in this conversation, or every reply in it when `turn` is left out. The part
+     * already written is kept. False when nothing matching was running.
+     */
+    stop(owner: OwnerId, id: ConversationId, turn?: number): boolean {
       conversation(owner, id);
-      const stopper = running.get(id);
-      stopper?.abort();
-      return stopper !== undefined;
+      const stopping = [...(running.get(id)?.values() ?? [])].filter((r) => turn === undefined || r.turn === turn);
+      for (const r of stopping) r.stopper.abort();
+      return stopping.length > 0;
+    },
+
+    /** Every reply being written now for this owner, across all bots, with the text so far. */
+    replies(owner: OwnerId): LiveReply[] {
+      return [...running.values()].flatMap((here) => [...here.values()]).filter((r) => r.owner === owner).map(live);
+    },
+
+    /** Hear about each reply as it starts, writes and ends. Returns the way to stop listening. */
+    subscribe(owner: OwnerId, listener: (event: ReplyEvent) => void): () => void {
+      const entry = { owner, listener };
+      listeners.add(entry);
+      return () => void listeners.delete(entry);
     },
   };
 }

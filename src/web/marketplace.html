@@ -835,10 +835,6 @@ function note(app, text, tone) {
   else say($("status"), app.name + ": " + text, tone);
 }
 
-// The chat page opens this page in a frame while a reply streams, and closes the frame itself.
-const embedded = parent !== window;
-if (embedded) $("top").hidden = true;
-
 /** Starts the sign-in for a saved server. Comes back with where to send the browser, or why it cannot start, within the timeout. */
 async function startSignIn(url, clientId, clientSecret = "") {
   const abort = new AbortController();

@@ -90,6 +90,8 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .icon-btn.bot-more { position: absolute; top: calc(50% - 16px); right: 4px; width: 32px; min-height: 32px; }
   #bots .none { margin: 16px 0 0; padding: 0 8px; }
   #bots > .quiet-link { margin-top: 16px; }
+  .reply-stop .i { fill: currentColor; }
+  .reply-stop { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; min-height: 28px; padding: 0 8px; }
   /* The footer: the name opens Settings, and the Marketplace opens from the store beside it. */
   .side-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 0 0; border-top: 1px solid transparent; }
   .side-top { border-bottom: 1px solid transparent; padding-bottom: 4px; } /* with the list's 3px, the same 8px as before */
@@ -140,9 +142,6 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   #chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   #thread { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  #market { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); }
-  #market-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 20px; }
-  #market-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
   .bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px calc(16px + var(--window-controls, 0px)) 8px 24px; border-bottom: 1px solid transparent; }
   .title-block { flex: 1; min-width: 0; }
   #chat-title, #chat-meta { margin: 0; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -404,13 +403,11 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   :is(.quiet-link, .tool, .round):hover:not(:disabled), .menu > button:hover small, .note.go:hover small,
   #results li[aria-selected="true"] small { color: var(--text); }
   .icon-btn { display: inline-grid; place-items: center; flex: none; width: 32px; min-height: 32px; padding: 0; }
-  /* The send button is the one filled circle in the composer; the stop button that replaces it while a reply runs is a ring. */
+  /* The send button is the one filled circle in the composer. */
   .icon-btn.primary { background: var(--accent); color: var(--accent-text); }
   .icon-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); color: var(--accent-text); }
   .icon-btn.primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 72%, var(--text)); color: var(--accent-text); }
   .icon-btn.primary:disabled { background: var(--tint); color: var(--muted); }
-  #stop { box-shadow: inset 0 0 0 1px var(--muted); }
-  #stop .i { fill: currentColor; }
   .brand-link:hover { background: var(--hover); }
   .brand-link:active { background: var(--tint); }
   .brand-link:is(:hover, :focus-visible) .go { color: var(--text); translate: 2px 0; }
@@ -450,7 +447,10 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .msg .body .code-copy { border-radius: 4px; }
   .msg.found .body { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
   .msg.user.found .body { border-radius: 14px; }
-  .msg.pending .body::after { content: "…"; color: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
+  /* A reply with no words yet: the bot's face bobs beside "Thinking…" until the first words replace both. */
+  .thinking { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+  .thinking .avatar { width: 28px; height: 28px; animation: bob 1s ease-in-out infinite; }
+  @keyframes bob { 50% { translate: 0 -6px; } }
   .tools { opacity: 0; pointer-events: none; }
   .msg:focus-within .tools, .msg.tapped .tools { opacity: 1; pointer-events: auto; }
   @media (hover: hover) { .msg:hover .tools { opacity: 1; pointer-events: auto; } }
@@ -544,7 +544,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     #palette-hint span + span { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .sk, .msg.pending .body::after { animation: none; }
+    .sk, .thinking .avatar { animation: none; }
     #sidebar, .brand-link .go { transition: none; }
   }
   /* Label and help text, and the select with its chevron: shared by the bot panel's pages and the new-bot dialog. */
@@ -625,7 +625,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   .swatch input[value="violet"] + .chip { --c: var(--bot-7); }
   .swatch input[value="pink"] + .chip { --c: var(--bot-8); }
   .swatch:has(input:checked) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
-  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #stop { border: 1px solid ButtonText; } #send:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; } #input { border-block-color: Canvas; } #field.scrolled #input { border-top-color: CanvasText; } #field.more #input { border-bottom-color: CanvasText; } }
+  @media (forced-colors: active) { #composer:is(:focus-visible, :has(#input:focus-visible)) { outline: 2px solid Highlight; } #send:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; } #input { border-block-color: Canvas; } #field.scrolled #input { border-top-color: CanvasText; } #field.more #input { border-bottom-color: CanvasText; } }
   @media (forced-colors: active) { .prow[aria-disabled="true"] { color: GrayText; } .prow:hover:not([aria-disabled="true"], :disabled) { outline: 1px solid Highlight; outline-offset: -1px; } }
   @media (forced-colors: active) { .swatch .chip { forced-color-adjust: none; } .swatch:has(input:checked) { box-shadow: none; } .swatch:not(.none) .chip { box-shadow: inset 0 0 0 1px CanvasText; } .swatch:has(input:checked) .chip { outline: 3px solid Highlight; outline-offset: 2px; } }
   .swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
@@ -839,6 +839,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     .bot-row .bot-open { padding-right: 56px; }
     .menu > button, .menu > a { min-height: 44px; }
     #bots > .quiet-link { min-height: 44px; }
+    .reply-stop { min-height: 44px; }
     #bot-form :is(input, select, button), #panel-form :is(input:not([type="checkbox"]), select, button) { min-height: 44px; }
     .swatch .chip { min-width: 44px; height: 44px; }
     .pv .swatches { --chip: 44px; }
@@ -962,17 +963,9 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
           <button id="attach" class="icon-btn" type="button" aria-label="Attach files" title="Attach files" disabled><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
           <div id="field"><textarea id="input" rows="1" placeholder="Message the bot" aria-label="Message" disabled></textarea></div>
           <button id="send" class="primary icon-btn round" type="submit" aria-label="Send" title="Send (Enter)" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
-          <button id="stop" class="icon-btn round" type="button" aria-label="Stop" title="Stop" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg></button>
         </div>
       </form>
     </div>
-    <section id="market" aria-label="Marketplace" hidden>
-      <div class="bar">
-        <button id="market-back" type="button"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg> Back to chat</button>
-        <span id="market-note" class="title-block" role="status"></span>
-        <button id="market-stop" type="button" title="Stop the reply" hidden><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg> Stop</button>
-      </div>
-    </section>
   </main>
   <aside id="bot-panel" aria-labelledby="panel-title">
     <div id="panel-edge" role="separator" aria-orientation="vertical" aria-label="Resize the bot panel" aria-valuemin="280" aria-valuemax="560" tabindex="0"></div>
@@ -1326,7 +1319,13 @@ function iconButton(name, label, className) {
   return b;
 }
 
-const state = { bots: [], botId: null, chats: [], conversationId: null, sending: false, turn: false, files: [], limits: { maxFiles: 5, maxBytes: 100 * 1024 * 1024 } };
+const state = { bots: [], botId: null, chats: [], conversationId: null, sending: false, files: [], limits: { maxFiles: 5, maxBytes: 100 * 1024 * 1024 } };
+/** The replies being written now, in every chat, by "chat:message id". See onReply. */
+const live = new Map();
+const liveKey = (conversationId, turn) => conversationId + ":" + turn;
+const liveIn = (conversationId) => [...live.values()].filter((r) => r.conversationId === conversationId);
+/** What a failed reply had said and why it stopped, by the same key, until its chat starts another reply. The server keeps no failed reply, so only this page can say. */
+const failures = new Map();
 const botOf = (id) => state.bots.find((b) => b.id === id);
 const botName = (id) => botOf(id)?.name ?? "A bot";
 const stamp = (iso) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -1437,44 +1436,6 @@ function setNav(open) {
   if (open) (state.botId ? $("open-search") : $("sidebar").querySelector("a, button:not(:disabled)")).focus();
   else if (wasOpen) $("open-nav").focus();
 }
-// Leaving this page ends a reply: the browser drops the connection and the server stops the bot. The Marketplace opens in a
-// frame over the chat, so the reply keeps streaming. Settings opens beside it; the desktop window allows no second window, so there the link says to wait.
-function syncMarket() {
-  $("market-stop").hidden = !state.turn;
-  $("market-note").textContent = state.turn ? "A reply is still being written." : "";
-}
-function setMarket(open) {
-  const wasOpen = !$("market").hidden;
-  if (open === wasOpen) return;
-  $("market").hidden = !open;
-  for (const part of [$("thread").firstElementChild, $("log"), $("dock")]) part.inert = open;
-  $("market-frame")?.remove();
-  if (open) {
-    const frame = document.createElement("iframe");
-    frame.id = "market-frame";
-    frame.title = "Marketplace";
-    frame.src = "/marketplace?embed=1";
-    $("market").append(frame);
-    syncMarket();
-    $("market-back").focus();
-  } else {
-    $("marketplace").focus();
-  }
-}
-$("market-back").addEventListener("click", () => setMarket(false));
-$("market-stop").addEventListener("click", () => state.cancel?.abort());
-document.addEventListener("click", (e) => {
-  const link = e.target instanceof Element ? e.target.closest('a[href^="/settings"], a[href^="/marketplace"]') : null;
-  if (!link || !state.turn || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  if (link.id === "marketplace") {
-    setNav(false);
-    return setMarket(true);
-  }
-  const opened = window.open(link.href, "_blank");
-  if (opened) opened.opener = null;
-  else toast("This window cannot open Settings beside a reply. Open it when the reply ends, or press Stop.");
-});
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => {
   setNav(false);
@@ -1497,9 +1458,9 @@ const noteEl = () => el("p", { id: "approval-note", textContent: waitingNote.tex
 async function refreshWaiting() {
   const botId = state.botId;
   if (!botId) return;
-  // While this bot is answering it may be waiting on a helper it handed a task to, and that helper's
-  // requests would otherwise sit unseen on a chat page this turn keeps you from leaving.
-  const botIds = [botId, ...(state.turn ? state.bots.map((b) => b.id).filter((id) => id !== botId) : [])];
+  // While a reply runs, its bot may be waiting on a helper it handed a task to, and that helper's
+  // requests would otherwise sit unseen until you opened the helper.
+  const botIds = [botId, ...(live.size > 0 ? state.bots.map((b) => b.id).filter((id) => id !== botId) : [])];
   let approvals, questions;
   try {
     const found = await Promise.all(
@@ -1772,7 +1733,6 @@ async function refreshNotifications() {
   const changed = [...fresh.filter((n) => !known.has(n.key)), ...before.filter((n) => !gone.has(n.key))];
   const ids = new Set(changed.filter((n) => n.kind === "job_done" || n.kind === "job_failed").map((n) => n.botId).filter((id) => botOf(id)));
   if (ids.size > 0) refreshSummaries([...ids]);
-  if (state.turn) return;
   // A job that just finished in the chat you are looking at: show its reply without a reload.
   if (state.conversationId && fresh.some((n) => n.conversationId === state.conversationId && !known.has(n.key))) loadMessages().catch(() => {});
 }
@@ -1789,11 +1749,9 @@ function setBusy(busy) {
   $("attach").disabled = !ready || state.limits.maxFiles === 0;
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
   for (const b of document.querySelectorAll("#log button, #bots button")) b.disabled = busy;
-  // A reply locks the composer and what would swap the chat under it. New bot and search do not touch that chat, so they stay open.
-  const locked = busy && !state.turn;
-  $("open-search").disabled = state.botId === null || locked;
-  $("new").disabled = locked;
-  $("palette-hint").firstElementChild.textContent = state.turn ? "A reply is being written: results open when it ends" : "Searches every bot's chats";
+  $("open-search").disabled = state.botId === null || busy;
+  $("new").disabled = busy;
+  syncTurnTools();
 }
 
 /** A chat with nothing in it yet offers the first message. The offers only fill the message box. */
@@ -2709,8 +2667,8 @@ function addMessage(role, text, extraClass, message) {
   return row;
 }
 
-function toolButton(name, label, onClick) {
-  const b = iconButton(name, label, "tool");
+function toolButton(name, label, onClick, extraClass) {
+  const b = iconButton(name, label, "tool" + (extraClass ? " " + extraClass : ""));
   b.disabled = state.sending;
   b.addEventListener("click", onClick);
   return b;
@@ -2739,8 +2697,8 @@ function addTools(row, m, isLast) {
     setTimeout(() => setTool(copy, "copy", "Copy"), 1500);
   });
   tools.append(copy);
-  if (m.role === "user") tools.append(toolButton("pencil", "Edit", () => startEdit(row, m)));
-  if (isLast) tools.append(toolButton("redo", m.role === "assistant" ? "Regenerate" : "Retry", regenerate));
+  if (m.role === "user") tools.append(toolButton("pencil", "Edit", () => startEdit(row, m), "turn-tool"));
+  if (isLast) tools.append(toolButton("redo", m.role === "assistant" ? "Regenerate" : "Retry", regenerate, "turn-tool"));
   tools.append(el("time", { dateTime: m.createdAt, textContent: shortStamp(m.createdAt) }));
   row.append(tools);
 }
@@ -3098,9 +3056,9 @@ async function refreshSummaries(ids) {
 const lastAt = (id) => summaries.get(id)?.at ?? "";
 const waitingCount = (id) => notes.filter((n) => n.botId === id && isUnseen(n)).length;
 const unreadOf = (id) => badgeCount(prefs, id, waitingCount(id));
-/** What a row says under the name: the last message, or that the bot is writing now. Blank until it has loaded. */
+/** What a row says under the name: the last message, or "Thinking…" while one of its replies runs. Blank until it has loaded. */
 function previewOf(b) {
-  if (state.turn && b.id === state.botId) return "Writing a reply…";
+  if ([...live.values()].some((r) => r.botId === b.id)) return "Thinking…";
   const s = summaries.get(b.id);
   return !s ? "" : s.text ?? "No messages yet";
 }
@@ -3151,7 +3109,6 @@ async function deleteBot(b) {
 }
 /** The open bot was deleted somewhere else, and its chats with it: end the reply it was writing, then open another bot. */
 async function botGone() {
-  if (state.turn) return state.cancel?.abort(); // run() ends the turn and the next poll comes back here
   const name = botOf(state.botId)?.name;
   state.botId = null; // polls skip until start() opens a bot
   await start();
@@ -3997,12 +3954,12 @@ async function createBot(fields, opening, pick) {
     await putPicture(bot.id, pick.blob).catch((err) => (made += " Its picture was not saved (" + err.message + "). Add it again from the bot's settings."));
   }
   const here = opening === botFormOpening && $("bot-dialog").open;
-  if (here) $("bot-dialog").close();
-  if (here && !state.turn) {
+  if (here) {
+    $("bot-dialog").close();
     state.botId = bot.id; // start() opens the bot it finds in the list, so the new one is the one you land in
     await start();
   } else {
-    // After Cancel, or while a reply is being written, the chat on screen stays: only the list changes, and the welcome screen opens the new bot.
+    // After Cancel the chat on screen stays: only the list changes, and the welcome screen opens the new bot.
     // If the list cannot be read, the screen stays as it was and still works; the bot is made all the same.
     const failed = await reloadBots().then(() => (document.body.dataset.view === "welcome" ? start() : null), (err) => err);
     if (failed) made += " The bot list did not refresh: " + failed.message;
@@ -5057,7 +5014,7 @@ function fillConversations(list, selectedId) {
   else if (state.conversationId !== list[0].id) refreshSummaries([state.botId]);
 }
 
-/** Counts loads of the open chat. A turn starting also bumps it, so an older response never replaces a newer log. */
+/** Counts loads of the open chat, so an older response never replaces a newer log. */
 let loadSeq = 0;
 async function loadMessages(focusMessageId) {
   if (!state.conversationId) return showStart();
@@ -5073,9 +5030,23 @@ async function loadMessages(focusMessageId) {
     setSummary(state.botId, state.chats[0], messages);
     renderBots();
   }
-  $("log").replaceChildren();
+  // The same chat drawn again, as each reply ends, keeps the place you scrolled to; at the bottom it stays at the bottom.
+  const log = $("log");
+  const keep = log.dataset.chat === id && log.scrollHeight - log.scrollTop - log.clientHeight >= 80 ? log.scrollTop : null;
+  log.replaceChildren();
+  log.dataset.chat = id;
   if (messages.length === 0) showStart();
   messages.forEach((m, i) => addTools(addMessage(m.role, m.content, m.stopped ? "stopped" : "", m), m, i === messages.length - 1));
+  for (const f of failures.values()) {
+    if (f.conversationId !== id) continue;
+    let at = $("log").querySelector('.msg.user[data-id="' + f.turn + '"]');
+    if (!at) continue;
+    if (at.nextElementSibling?.classList.contains("assistant")) at = at.nextElementSibling; // a failed regeneration keeps the old reply
+    at.after(addMessage("assistant", f.text, "error"));
+  }
+  for (const r of liveIn(id)) placeReply(r);
+  syncTurnTools();
+  if (keep !== null) log.scrollTop = keep;
   const found = focusMessageId && $("log").querySelector('[data-id="' + focusMessageId + '"]');
   if (found) {
     found.classList.add("found");
@@ -5226,132 +5197,157 @@ $("activity-start").addEventListener("click", () => {
 $("activity-close").addEventListener("click", () => $("activity").close());
 
 /**
- * Stream one turn into the log, then reload the stored chat so message ids, the Stopped note and
- * the buttons match what the server kept. `prepare` puts the log in the state the turn starts from.
+ * One event stream from the server feeds `live`, and it opens with what is running, so a reload or a dropped connection catches up. A reply runs on when this page leaves its
+ * chat or closes; its own Stop ends it. Nothing here locks the composer, so the next message can go at once.
  */
-async function run(path, body, prepare) {
-  const viaKey = sentByKey;
-  sentByKey = false;
-  keyboardStop = false;
-  const keyboardInComposer = $("composer").contains(document.activeElement); // the box goes disabled and the button hidden below, so focus would fall to the page
-  state.turn = true; // before setBusy: it tells a reply from a chat loading
-  setBusy(true);
-  loadSeq++;
-  renderBots(); // the bot's row says it is writing
-  prepare();
-  const reply = addMessage("assistant", "", "pending");
-  const cancel = new AbortController();
-  state.cancel = cancel;
-  $("send").hidden = true;
-  $("stop").hidden = false;
-  $("stop").disabled = false;
-  if (keyboardInComposer) $("composer").focus({ preventScroll: true }); // not Stop: the next Space or Enter would cancel the reply
-  let failure = null;
-  let queued = [];
-  let frame = 0;
-  /** Text events within one frame go in together: the scroll check below forces a layout of the whole log, and it ran once per event. */
-  const flushText = () => {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    if (queued.length === 0) return;
-    const log = $("log");
-    const follow = queued.length > 1 && log.scrollHeight - log.scrollTop - log.clientHeight < 120;
-    reply.text += queued.join("");
-    reply.body.replaceChildren(...markdownNodes(reply.text));
-    queued = [];
-    if (follow) log.scrollTop = log.scrollHeight;
-    else stickToBottom();
-  };
-  try {
-    if (!state.conversationId) {
-      state.conversationId = draftHere() ?? (await (await postJson("/api/bots/" + state.botId + "/conversations")).json()).id;
-      draftChat = null;
+let feed = null;
+function listenForReplies() {
+  if (feed && feed.readyState !== EventSource.CLOSED) return;
+  feed = new EventSource("/api/events");
+  feed.addEventListener("message", (e) => onReply(JSON.parse(e.data)));
+}
+
+function onReply(event) {
+  if (event.type === "replies") {
+    live.clear();
+    for (const r of event.replies) live.set(liveKey(r.conversationId, r.turn), r);
+    repliesChanged();
+    if (state.conversationId) loadMessages().catch(() => {}); // a reply that ended while the stream was down is stored by now
+  } else if (event.type === "started") {
+    const r = event.reply;
+    for (const [key, f] of failures) if (f.conversationId === r.conversationId) failures.delete(key);
+    live.set(liveKey(r.conversationId, r.turn), r);
+    if (r.conversationId === state.conversationId) placeReply(r);
+    repliesChanged();
+  } else if (event.type === "text") {
+    const r = live.get(liveKey(event.conversationId, event.turn));
+    if (!r) return;
+    r.text += event.text;
+    if (r.row?.isConnected) showText(r);
+  } else if (event.type === "ended") {
+    const key = liveKey(event.conversationId, event.turn);
+    const said = live.get(key)?.text ?? "";
+    live.delete(key);
+    if (event.outcome === "failed") {
+      failures.set(key, { conversationId: event.conversationId, turn: event.turn, text: said ? said + "\n\nThe reply stopped: " + event.error : "No reply: " + event.error });
     }
-    const res = await postJson(path(state.conversationId), typeof body === "function" ? await body() : body, cancel.signal);
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let end;
-      while ((end = buffer.indexOf("\n\n")) >= 0) {
-        const line = buffer.slice(0, end).trim();
-        buffer = buffer.slice(end + 2);
-        if (!line.startsWith("data:")) continue;
-        const event = JSON.parse(line.slice(5));
-        if (event.type === "text") {
-          const first = reply.classList.contains("pending");
-          reply.classList.remove("pending");
-          queued.push(event.text);
-          if (first) flushText(); // the first words show at once; the rest wait for the next frame
-          else frame ||= requestAnimationFrame(flushText);
-        } else if (event.type === "error") {
-          failure = event.message;
-        }
-      }
+    repliesChanged();
+    refreshSummaries([event.botId]);
+    if (event.conversationId === state.conversationId) {
+      refreshConversations(state.conversationId).catch(() => {});
+      loadMessages().catch(() => {});
     }
-  } catch (err) {
-    if (err.name !== "AbortError") failure = err.message;
-  } finally {
-    flushText();
-    state.cancel = null;
-    state.turn = false;
-    syncMarket();
-    renderBots();
-    if (document.activeElement === $("stop") && !$("stop").disabled) holdFocus(true); // tabbed to Stop: it is about to go, so the form takes the focus
-    $("send").hidden = false;
-    $("stop").hidden = true;
-    const partial = reply.text;
-    if (state.conversationId) {
-      await refreshConversations(state.conversationId).catch(() => {});
-      await loadMessages().catch(() => {});
-    }
-    if (failure) {
-      addMessage("assistant", partial ? partial + "\n\nThe reply stopped: " + failure : "No reply: " + failure, "error");
-    }
-    setBusy(false);
-    if ((viaKey || keyboardStop) && document.activeElement === $("composer")) $("input").focus();
-    else focusInput();
   }
 }
 
+function repliesChanged() {
+  renderBots();
+  syncTurnTools();
+}
+
+/** Regenerate and edit wait until no reply runs in the chat; the server would refuse them. */
+function syncTurnTools() {
+  const busy = state.sending || liveIn(state.conversationId).length > 0;
+  for (const b of $("log").querySelectorAll(".turn-tool")) b.disabled = busy;
+}
+
+/** A running reply's bubble goes right under the message it answers, with its own Stop. */
+function placeReply(r) {
+  r.row?.remove();
+  if (r.replaces !== undefined) $("log").querySelector('.msg[data-id="' + r.replaces + '"]')?.remove(); // the stored reply stays until the new one replaces it
+  const row = addMessage("assistant", r.text, r.text ? "live" : "live pending");
+  if (!r.text) row.body.append(el("span", { className: "thinking" }, avatar(r.botId), "Thinking…"));
+  const stop = el("button", { type: "button", className: "quiet-link reply-stop" }, icon("stop"), "Stop");
+  stop.setAttribute("aria-label", "Stop this reply");
+  stop.addEventListener("click", () => stopReply(r, stop));
+  row.append(stop);
+  $("log").querySelector('.msg.user[data-id="' + r.turn + '"]')?.after(row);
+  r.row = row;
+}
+
+/** Text that arrives within one frame goes in together: the scroll check forces a layout of the whole log. The first words show at once. */
+const unshown = new Set();
+let textFrame = 0;
+function showText(r) {
+  unshown.add(r);
+  if (r.row.classList.contains("pending")) flushText();
+  else textFrame ||= requestAnimationFrame(flushText);
+}
+function flushText() {
+  cancelAnimationFrame(textFrame);
+  textFrame = 0;
+  const log = $("log");
+  const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+  for (const r of unshown) {
+    if (!r.row?.isConnected) continue;
+    r.row.classList.remove("pending");
+    r.row.text = r.text;
+    r.row.body.replaceChildren(...markdownNodes(r.text));
+  }
+  unshown.clear();
+  if (follow) log.scrollTop = log.scrollHeight;
+}
+
+async function stopReply(r, button) {
+  button.disabled = true;
+  try {
+    await postJson("/api/conversations/" + r.conversationId + "/stop?turn=" + r.turn);
+  } catch (err) {
+    button.disabled = false;
+    toast("Could not stop the reply: " + err.message);
+  }
+}
+
+/**
+ * Start a reply. The server answers once the message is stored; the text comes on the event stream. `prepare` shows the
+ * message before the server has it. A message the server refuses comes back to the box, so it is not lost.
+ */
+async function startTurn(path, body, prepare, onRefused) {
+  const botId = state.botId;
+  let id = state.conversationId;
+  prepare();
+  try {
+    if (!id) {
+      id = await ensureChat();
+      if (state.botId === botId && state.conversationId === null) {
+        state.conversationId = id;
+        draftChat = null;
+      }
+    }
+    await postJson(path(id) + "?stream=0", body);
+  } catch (err) {
+    onRefused?.();
+    toast(err.message);
+  }
+  if (state.botId === botId) await refreshConversations(state.conversationId).catch(() => {});
+  if (id && state.conversationId === id) await loadMessages().catch(() => {});
+}
+
 const send = (text, files) =>
-  run(
+  startTurn(
     (id) => "/api/conversations/" + id + "/messages",
     { content: text, attachments: files.map((f) => f.path) },
     () => addMessage("user", text, "", { attachments: files }),
+    () => {
+      if ($("input").value.trim() !== "") return;
+      $("input").value = text;
+      autosize();
+      syncSend();
+    },
   );
 
 const regenerate = () =>
-  run((id) => "/api/conversations/" + id + "/regenerate", {}, () => {
+  startTurn((id) => "/api/conversations/" + id + "/regenerate", {}, () => {
     const last = $("log").lastElementChild;
     if (last?.classList.contains("assistant")) last.remove(); // the stored reply stays until the new one replaces it
   });
 
 const resend = (row, m, text) =>
-  run((id) => "/api/conversations/" + id + "/messages/" + m.id + "/edit", { content: text }, () => {
+  startTurn((id) => "/api/conversations/" + id + "/messages/" + m.id + "/edit", { content: text }, () => {
     while (row.nextElementSibling) row.nextElementSibling.remove();
     row.remove();
     addMessage("user", text);
   });
-
-$("stop").addEventListener("click", async (e) => {
-  if (e.detail > 1) {
-    holdFocus(false); // the second click of a double-click on Send lands here, because Stop takes Send's place; it must not leave Stop focused
-    return;
-  }
-  if (e.detail === 0) holdFocus(true); // pressed with Space or Enter: a tap or click has a count of 1
-  $("stop").disabled = true;
-  const cancel = state.cancel;
-  try {
-    const { stopped } = await (await postJson("/api/conversations/" + state.conversationId + "/stop")).json();
-    if (!stopped) cancel?.abort(); // the request has not reached the bot yet: drop it
-  } catch {
-    cancel?.abort();
-  }
-});
 
 function autosize() {
   const box = $("input");
@@ -5379,10 +5375,7 @@ new ResizeObserver(([entry]) => {
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
-  if (!text || state.sending || !state.botId || uploading()) {
-    sentByKey = false;
-    return;
-  }
+  if (!text || state.sending || !state.botId || uploading()) return;
   const files = state.files;
   $("input").value = "";
   autosize();
@@ -5400,20 +5393,9 @@ $("composer").addEventListener("mousedown", (e) => {
   e.preventDefault();
   $("input").focus();
 });
-let keyboardStop = false; // Stop was reached or pressed from the keyboard, so the box gets the focus back at the end
-/** The form can hold focus while the box is disabled and Stop is hidden, so it does not fall to the page. */
-function holdFocus(fromStop) {
-  if (fromStop) keyboardStop = true;
-  $("composer").focus({ preventScroll: true });
-}
-let sentByKey = false; // a send by Enter hands focus back to the box when the reply ends, even where a tap would not raise the keyboard
-$("send").addEventListener("click", (e) => {
-  if (e.detail === 0) sentByKey = true; // Send pressed with Space or Enter
-});
 $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
-    sentByKey = true;
     $("composer").requestSubmit();
   }
 });
@@ -5493,21 +5475,25 @@ function showResults(hits, problem) {
   highlight(hits.length > 0 ? 0 : -1);
 }
 
-async function openHit(hit) {
-  if (state.turn) return; // the palette stays open and its hint says why
+function openHit(hit) {
   $("palette").close();
+  return openChat(hit.botId, hit.conversationId, hit.messageId);
+}
+
+/** Opens one chat, of this bot or another, and puts `messageId` in view. */
+async function openChat(botId, conversationId, messageId) {
   if (state.sending) return;
   setNav(false);
   setBusy(true);
   try {
-    if (hit.botId !== state.botId) {
-      await selectBot(hit.botId, hit.conversationId, hit.messageId);
+    if (botId !== state.botId) {
+      await selectBot(botId, conversationId, messageId);
     } else {
-      state.conversationId = hit.conversationId;
+      state.conversationId = conversationId;
       dropStrayFiles();
       renderBots();
       renderHead();
-      await loadMessages(hit.messageId);
+      await loadMessages(messageId);
     }
   } catch (err) {
     showProblem(err.message);
@@ -5669,16 +5655,19 @@ async function start() {
 // start runs: end
 // Coming back from Settings with the back button can show this page as it was. Ask again what exists now.
 addEventListener("pageshow", (e) => {
-  if (e.persisted && !state.turn) start();
+  if (!e.persisted) return;
+  listenForReplies();
+  start();
 });
 addEventListener("focus", () => {
   if (document.body.dataset.view === "welcome") start();
 });
 // A bot made, copied or deleted in another tab shows up, or leaves, when you come back to this one.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible" || !listReady || state.turn) return;
+  if (document.visibilityState !== "visible" || !listReady) return;
   reloadBots().then(() => (botOf(state.botId) ? renderHead() : start()), () => {}); // the header shows the bot's name and color, which another tab may have changed
 });
+listenForReplies();
 start();
 </script>
 </body>

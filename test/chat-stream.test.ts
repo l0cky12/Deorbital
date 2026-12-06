@@ -61,12 +61,27 @@ describe("a streamed reply in the chat page", { skip: browserMissing(), timeout:
     if (tmp) rmSync(tmp, { recursive: true, force: true });
   });
 
-  /** Send "go" and answer the message request with these server-sent events; returns what the page shows when the reply ends. */
+  /**
+   * Send "go", then play these reply events on the page's event stream once the message is sent. The stored chat holds
+   * only "go", as it would while its reply runs. Returns what the page shows when the reply ends.
+   */
   async function reply(events: object[], look?: (shown: Locator) => Promise<void>): Promise<{ text: string; atBottom: boolean }> {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    let sent!: (id: string) => void;
+    const conversation = new Promise<string>((r) => (sent = r));
+    await page.route(/\/api\/conversations\/[^/]+\/messages\?stream=0$/, (route) => {
+      sent(/conversations\/([^/]+)\//.exec(route.request().url())![1]!);
+      return route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ user: { id: 1 }, turn: 1 }) });
+    });
     await page.route(/\/api\/conversations\/[^/]+\/messages$/, (route) =>
-      route.fulfill({ status: 200, contentType: "text/event-stream", body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") }),
+      route.fulfill({ contentType: "application/json", body: JSON.stringify([{ id: 1, role: "user", content: "go", createdAt: new Date().toISOString(), stopped: false, attachments: [] }]) }),
     );
+    await page.route(/\/api\/events$/, async (route) => {
+      const id = await conversation;
+      const at = { conversationId: id, botId, turn: 1 };
+      const all = [{ type: "started", reply: { ...at, question: "go", text: "", startedAt: new Date().toISOString() } }, ...events.map((e) => ({ ...at, ...e }))];
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 600000\n\n" + all.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") });
+    });
     await page.goto(`${base}/?bot=${botId}`);
     await page.locator("#input").fill("go");
     await page.locator("#send").click();
@@ -82,7 +97,7 @@ describe("a streamed reply in the chat page", { skip: browserMissing(), timeout:
   const words = Array.from({ length: 3000 }, (_, i) => `word${i} `);
 
   test("every text event reaches the reply, in order, and the log ends scrolled to the bottom when the stream breaks", async () => {
-    const { text, atBottom } = await reply([...words.map((w) => ({ type: "text", text: w })), { type: "error", message: "the provider hung up" }]);
+    const { text, atBottom } = await reply([...words.map((w) => ({ type: "text", text: w })), { type: "ended", outcome: "failed", error: "the provider hung up" }]);
     assert.equal(text, `${words.join("").trimEnd()}\n\nThe reply stopped: the provider hung up`);
     assert.equal(atBottom, true);
   });
@@ -93,7 +108,7 @@ describe("a streamed reply in the chat page", { skip: browserMissing(), timeout:
       "| App | Notes |\n|---|---|\n| Grok | [Docs](https://docs.example.com/x) |\n| Evil | [click](javascript:window.pwned=1) |\n\n",
       "<img src=x onerror=\"window.pwned=1\"> and **bold**",
     ];
-    await reply([...markdown.map((text) => ({ type: "text", text })), { type: "error", message: "the provider hung up" }], async (shown) => {
+    await reply([...markdown.map((text) => ({ type: "text", text })), { type: "ended", outcome: "failed", error: "the provider hung up" }], async (shown) => {
       assert.equal(await shown.locator("h5").innerText(), "What I'd build", "### is a heading, with no hashes");
       assert.deepEqual(await shown.locator("th").allInnerTexts(), ["App", "Notes"]);
       assert.equal(await shown.locator("tbody tr").count(), 2);
