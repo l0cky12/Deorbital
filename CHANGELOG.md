@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 - 2026-12-06
+
+### Features
+
+- web: Escape on Settings and the Marketplace goes back, ending at the chat ([#453](https://github.com/l0cky12/Deorbital/pull/453))
+- providers: an ACP run can ask a caller before answering a permission request (#449) ([#452](https://github.com/l0cky12/Deorbital/pull/452))
+- providers: add any ACP tool as a provider, by name, from the registry or by command ([#433](https://github.com/l0cky12/Deorbital/pull/433))
+- chat: answer up to 10 messages at once, and keep replies running when you leave the chat (#422) ([#439](https://github.com/l0cky12/Deorbital/pull/439))
+- chat: code blocks show their language, a Copy button and code colours ([#442](https://github.com/l0cky12/Deorbital/pull/442))
+- speech: a quit saves every running download's progress first ([#443](https://github.com/l0cky12/Deorbital/pull/443))
+- speech: fetch speech downloads over 8 parallel Range requests (#427) ([#441](https://github.com/l0cky12/Deorbital/pull/441))
+- chat: show messages as formatted markdown, not raw symbols ([#425](https://github.com/l0cky12/Deorbital/pull/425))
+- settings: a trash icon deletes a speech model, as in the mockup ([#431](https://github.com/l0cky12/Deorbital/pull/431))
+- settings: a Transcription page to download local speech models and pick one (#417) ([#423](https://github.com/l0cky12/Deorbital/pull/423))
+- web: Inter as the one bundled font and a role-based type scale ([#421](https://github.com/l0cky12/Deorbital/pull/421))
+- settings: an About page with the version, update check, project link and uninstall ([#416](https://github.com/l0cky12/Deorbital/pull/416))
+
+### Fixes
+
+- providers: a CLI whose account has no money left hands over to the fallback ([#438](https://github.com/l0cky12/Deorbital/pull/438))
+- chat: pasting a screenshot or a copied file attaches it ([#426](https://github.com/l0cky12/Deorbital/pull/426))
+
 ## 0.2.0 - 2026-12-05
 
 ### Features
