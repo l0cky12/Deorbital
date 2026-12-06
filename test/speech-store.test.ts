@@ -329,14 +329,20 @@ test("Download right after Cancel is not undone by the cancelled run finishing",
 
 test("Delete while a model unpacks stops tar, and the model does not come back", async () => {
   // The runtime unpacks at once. The model's tar runs until it is stopped, so the test does not race a timer on a busy machine.
+  // Wait for tar itself, not the "unpacking" state: the store sets that state before the checksum, so a Delete then lands before tar starts.
+  let started = false;
   let stopped = false;
   const { store, root } = setup({
     unpack: (file, into, signal) => basename(into).startsWith("runtime-")
       ? Promise.resolve(execFileSync("tar", ["-xjf", file, "-C", into, "--strip-components=1"])).then(() => {})
-      : new Promise((_resolve, reject) => signal.addEventListener("abort", () => (stopped = true, reject(signal.reason)), { once: true })),
+      : new Promise((_resolve, reject) => {
+        started = true;
+        signal.addEventListener("abort", () => (stopped = true, reject(signal.reason)), { once: true });
+      }),
   });
   store.download("tiny");
-  for (let i = 0; i < 1000 && store.list()[0]!.state !== "unpacking"; i++) await new Promise((r) => setTimeout(r, 10));
+  for (let i = 0; i < 1000 && !started; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(started, "the model's tar started");
   assert.equal(store.list()[0]!.state, "unpacking");
   assert.equal(store.remove("tiny").state, "none");
   assert.ok(stopped, "Delete stops tar");
