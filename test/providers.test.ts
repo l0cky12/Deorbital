@@ -242,6 +242,8 @@ test("Claude CLI: a caller that stops the list gets a rejection at once, even fr
 
   await assert.rejects(pending, { name: "AbortError" });
   assert.ok(Date.now() - started < 1000, "it did not wait for the process to die");
+  await until(() => existsSync(cli.path + ".sigterm"));
+  assert.ok(existsSync(cli.path + ".sigterm"), "the stop reached the process before its folder is removed");
 });
 
 test("Claude CLI: switching the model changes only --model, and no safety flag is ever passed", async () => {
