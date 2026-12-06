@@ -52,7 +52,8 @@ test("a chat with a bot on an ACP tool shows a card for its edit: Approve writes
     const pending = async () => ((await (await fetch(`${base}/api/bots/${bot.id}/approvals`)).json()) as unknown[]).length;
     const browser = await launchChromium();
     try {
-      const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(`${base}/?bot=${bot.id}`);
@@ -107,6 +108,22 @@ test("a chat with a bot on an ACP tool shows a card for its edit: Approve writes
       await page.locator("#panel-save").click();
       await page.waitForFunction(() => document.querySelector("#panel-status")?.textContent === "Saved.");
       assert.equal(await rules(), null, "on again clears the rule");
+
+      const stale = await context.newPage();
+      stale.on("pageerror", (e) => errors.push(e.message));
+      await stale.goto(`${base}/?bot=${bot.id}`);
+      await stale.locator("#bots .bot-open").first().click();
+      await stale.locator('.prow[data-open="tools"]').click();
+      await stale.waitForFunction(() => !(document.querySelector("#panel-acp") as HTMLInputElement).disabled);
+      await page.locator('#panel-tools input[value="http_request"]').uncheck();
+      await page.locator("#panel-save").click();
+      await page.waitForFunction(() => document.querySelector("#panel-status")?.textContent === "Saved.");
+      await stale.locator('#panel-tools input[value="mcp"]').uncheck();
+      await stale.locator("#panel-acp").uncheck();
+      await stale.locator("#panel-save").click();
+      await stale.waitForFunction(() => /changed somewhere else/.test(document.querySelector("#panel-status")?.textContent ?? ""));
+      assert.match((await stale.locator("#panel-status").textContent())!, /^The ACP switch was saved, but your other changes were not: /, "a save that half worked says which half");
+      assert.equal(await rules(), "block");
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

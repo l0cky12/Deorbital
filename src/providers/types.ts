@@ -61,7 +61,7 @@ export type RunRequest = {
   /**
    * Asked by a driver whose tool wants permission for one of its own tool calls (an ACP tool does). Resolves true to allow
    * that one call. False, a rejection or no function at all refuses it: a run nobody can answer must not approve its own actions.
-   * It never grants more than the one call. `signal` is the run's, so a caller can close what it showed when the run stops.
+   * It never grants more than the one call, and it is not asked when the tool offers no one-time allow. `signal` aborts when the run stops or ends, so a caller can close what it showed.
    */
   approve?: (ask: PermissionAsk, signal?: AbortSignal) => Promise<boolean>;
   /** Called with what each round of a tool loop reported, as it arrives, so a caller can stop a run that has spent enough. */

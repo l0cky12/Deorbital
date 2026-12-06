@@ -4764,10 +4764,12 @@ $("panel-form").addEventListener("submit", async (e) => {
   $("panel-save").disabled = true;
   $("panel-fields").disabled = true; // an edit made while this saves would be overwritten by its answer
   panelSay("Saving…");
+  let acpSaved = false;
   try {
     if (acp !== undefined) {
       const path = "/api/bots/" + stored.id + "/rules/acp";
       const saved = await (await (acp ? sendJson("DELETE", path) : sendJson("PUT", path, { rule: "block" }))).json();
+      acpSaved = true;
       if (panelBot === stored) panelAcp = saved.rule !== "block";
     }
     if (Object.keys(changes).length === 0) {
@@ -4806,7 +4808,7 @@ $("panel-form").addEventListener("submit", async (e) => {
     panelSay("Saved.");
   } catch (err) {
     if (panelBot !== stored) return;
-    panelSay(err.message, "error");
+    panelSay((acpSaved ? "The ACP switch was saved, but your other changes were not: " : "") + err.message, "error");
   } finally {
     if (panelSave === mineSave) {
       panelSave = null;
