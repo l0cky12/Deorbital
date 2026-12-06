@@ -28,9 +28,9 @@ function section(open: string, close: string): string {
   return PAGE.slice(start, PAGE.indexOf(close, start));
 }
 
-test("the bot panel on the chat page asks for a name, a description under it, instructions, provider, model, a backup provider and model, and a chat color group (radios, see bot-color.test.ts)", () => {
+test("the bot panel on the chat page asks for a name, a description under it, instructions, provider, model, a backup provider and model, a chat color group (radios, see bot-color.test.ts), and whether its ACP tool may ask", () => {
   const ids = [...section('<aside id="bot-panel"', "</aside>").matchAll(/<(?:input|textarea|select)\b[^>]*\bid="([^"]+)"/g)].map((x) => x[1]).filter((id) => !/^(rt|pm)-/.test(id!)); // the Routines and Memories pages' own fields are in routines-page.test.ts and memories-page.test.ts
-  assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model", "panel-backup-provider", "panel-backup-model"]);
+  assert.deepEqual(ids, ["panel-name", "panel-description", "panel-instructions", "panel-provider", "panel-model", "panel-backup-provider", "panel-backup-model", "panel-acp"]);
 });
 
 test("the panel's switches are the Tools page's alone: no skill switches, and the page never asks for the tool or skill lists", () => {

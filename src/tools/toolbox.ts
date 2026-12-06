@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { asksForEveryTool, checkTool, getApproval, listRules, resolveApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
+import { ACP_RULE, asksForEveryTool, checkTool, getApproval, listRules, resolveApproval, type Risk, type RunSource } from "../approvals/approvals.ts";
 import { recordAction, recordApproval, type Outcome } from "../activity/log.ts";
 import type { Bot } from "../bots/bots.ts";
 import { TOOLS, toolsInScope, type ToolName } from "../bots/tools.ts";
@@ -170,8 +170,6 @@ const HELPER_ALLOWED: Record<ToolName, boolean> = {
 };
 
 export const USE_SKILL = "use_skill";
-/** The rule an ACP tool's own permission requests are filed under. */
-export const ACP_RULE = "acp";
 const MAX_MCP_CHARS = 30_000;
 
 /** The tools that hand the model text somebody else wrote. */

@@ -3,7 +3,7 @@ import { MAX_REASON_CHARS, saveLesson } from "../approvals/lesson.ts";
 import { clearRule, getApproval, listPending, listRules, resolveApproval, RULES, setRule, type Approval, type Rule } from "../approvals/approvals.ts";
 import { answerQuestion, getQuestion, listPendingQuestions, type Question } from "../approvals/questions.ts";
 import type { BotId, Bots } from "../bots/bots.ts";
-import { TOOLS } from "../bots/tools.ts";
+import { RULE_TOOLS } from "../bots/tools.ts";
 import { SETUP_OPTIONS } from "../chat/setup.ts";
 import { inTransaction } from "../db/transaction.ts";
 import type { OwnerId } from "../db/owner.ts";
@@ -80,7 +80,7 @@ export function createApprovalsApi({ db, bots, memories = createMemories(db) }: 
     throw new HttpError(409, current.status === "timed_out" ? "this request expired before anyone answered it" : `this request was already ${current.status}`);
   }
   function knownTool(tool: string): string {
-    if (!(TOOLS as readonly string[]).includes(tool)) throw new HttpError(404, `no such tool "${tool}"`);
+    if (!(RULE_TOOLS as readonly string[]).includes(tool)) throw new HttpError(404, `no such tool "${tool}"`);
     return tool;
   }
 
@@ -156,11 +156,11 @@ export function createApprovalsApi({ db, bots, memories = createMemories(db) }: 
       return { entries, before: found.length > q.limit ? entries.at(-1)!.id : null };
     },
 
-    /** Every tool the bot could be given, with the person's rule for it or null for the default. */
+    /** Every tool the bot could be given, and the ACP rule, with the person's rule for each or null for the default. */
     rules(owner: OwnerId, botId: BotId): RuleView[] {
       ownedBot(owner, botId);
       const explicit = listRules(db, { ownerId: owner, botId });
-      return TOOLS.map((tool) => ({ tool, rule: explicit.get(tool) ?? null }));
+      return RULE_TOOLS.map((tool) => ({ tool, rule: explicit.get(tool) ?? null }));
     },
 
     setRule(owner: OwnerId, botId: BotId, tool: string, body: unknown): RuleView {

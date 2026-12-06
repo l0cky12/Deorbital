@@ -178,6 +178,7 @@ test("rules: every tool starts on its default, a rule can be set, changed and cl
     { tool: "run_command", rule: null },
     { tool: "browser", rule: null },
     { tool: "mcp", rule: null },
+    { tool: "acp", rule: null },
   ]);
   assert.equal(verdict("web_browse"), "pending"); // the default for an internet tool is to ask
 
@@ -192,6 +193,18 @@ test("rules: every tool starts on its default, a rule can be set, changed and cl
   assert.deepEqual((await call(base, "DELETE", `/api/bots/${alice.id}/rules/web_browse`)).json, { tool: "web_browse", rule: null });
   assert.equal(verdict("web_browse"), "pending");
   assert.equal((await call(base, "DELETE", `/api/bots/${alice.id}/rules/web_browse`)).status, 200); // clearing twice is fine
+});
+
+test("rules: the acp rule can be set to block and cleared, and an allow still asks, since an ACP tool's request carries the shell risk", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const verdict = () => checkTool(stack.db, { ownerId: LOCAL_OWNER, botId: alice.id, tool: "acp", risk: "shell", summary: "s" }).outcome;
+  assert.deepEqual((await call(base, "PUT", `/api/bots/${alice.id}/rules/acp`, { rule: "block" })).json, { tool: "acp", rule: "block" });
+  assert.equal(verdict(), "block");
+  assert.deepEqual((await call(base, "GET", `/api/bots/${alice.id}/rules`)).json.at(-1), { tool: "acp", rule: "block" });
+  assert.deepEqual((await call(base, "DELETE", `/api/bots/${alice.id}/rules/acp`)).json, { tool: "acp", rule: null });
+  assert.equal(verdict(), "pending");
+  await call(base, "PUT", `/api/bots/${alice.id}/rules/acp`, { rule: "allow" });
+  assert.equal(verdict(), "pending");
 });
 
 test("rules reject unknown tools, unknown rules and unknown bots", async () => {

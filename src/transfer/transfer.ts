@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { listRules, RULES, setRule, type Rule } from "../approvals/approvals.ts";
 import { BOT_COLORS, InvalidBot, type BotColor, type Bots } from "../bots/bots.ts";
-import { TOOLS, toolsInScope, type ToolName } from "../bots/tools.ts";
+import { RULE_TOOLS, TOOLS, toolsInScope, type RuleTool, type ToolName } from "../bots/tools.ts";
 import { inTransaction } from "../db/transaction.ts";
 import type { OwnerId } from "../db/owner.ts";
 import type { Providers } from "../providers/providers.ts";
@@ -40,7 +40,7 @@ export type ExportedBot = {
   /** The tools the bot may use, or null for every tool. A file from before tool scopes has no such field, and its bots get every tool as before. */
   toolScope: ToolName[] | null;
   /** Explicit rules only. A tool absent here follows its default. */
-  toolRules: Partial<Record<ToolName, Rule>>;
+  toolRules: Partial<Record<RuleTool, Rule>>;
   /** The bot's chat color, or null for None. A file from before colors has no such field. */
   color: BotColor | null;
 };
@@ -113,7 +113,7 @@ function parseExport(value: unknown): ExportFile & { ignored: string[] } {
     const rules = r.toolRules === undefined ? {} : record(r.toolRules, `bot ${i + 1} toolRules`);
     const toolRules: ExportedBot["toolRules"] = {};
     for (const [tool, rule] of Object.entries(rules)) {
-      const known = TOOLS.find((t) => t === tool);
+      const known = RULE_TOOLS.find((t) => t === tool);
       const valid = RULES.find((x) => x === rule);
       if (known && valid) toolRules[known] = valid; // a rule this version cannot apply is dropped, not fatal
     }
@@ -191,7 +191,7 @@ export function createTransfer({ db, vault, bots, providers }: TransferDeps) {
       .map((b): ExportedBot => {
         const rules = listRules(db, { ownerId: owner, botId: b.id });
         const toolRules: ExportedBot["toolRules"] = {};
-        for (const tool of TOOLS) {
+        for (const tool of RULE_TOOLS) {
           const rule = rules.get(tool);
           if (rule) toolRules[tool] = rule;
         }

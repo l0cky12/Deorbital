@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { listActivity } from "../src/activity/log.ts";
-import { getApproval, listPending, resolveApproval, setRule, type Approval, type RunSource } from "../src/approvals/approvals.ts";
+import { ACP_RULE, getApproval, listPending, resolveApproval, setRule, type Approval, type RunSource } from "../src/approvals/approvals.ts";
 import { createBots } from "../src/bots/bots.ts";
 import { ChatError, createChat } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createProviders } from "../src/providers/providers.ts";
-import { ACP_RULE, createToolbox } from "../src/tools/toolbox.ts";
+import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 

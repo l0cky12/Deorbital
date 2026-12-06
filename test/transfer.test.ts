@@ -74,6 +74,7 @@ function populate(a: Install, opts: { withOpenRouter?: boolean } = {}): void {
   a.bots.create(LOCAL_OWNER, { name: "Coder", instructions: "", selection: { providerId: codex.id, model: "gpt" }, tools: [] });
   if (router) a.bots.create(LOCAL_OWNER, { name: "Cloud", instructions: "Use the cloud.", selection: { providerId: router.id, model: "m/x" }, tools: ["http_request"] });
   setRule(a.db, { ownerId: LOCAL_OWNER, botId: helper.id, tool: "web_search", rule: "block" });
+  setRule(a.db, { ownerId: LOCAL_OWNER, botId: helper.id, tool: "acp", rule: "block" }); // its ACP tool may not ask
   a.providers.setFallback(LOCAL_OWNER, { providerId: codex.id, model: "gpt-fallback" });
 
   const c1 = a.chat.start(LOCAL_OWNER, helper.id);
@@ -93,7 +94,7 @@ test("the round trip: a fresh install imported from an export exports the same d
   assert.equal(exported.version, 1, "no bot has a tool scope, so older builds can still read it");
   assert.equal(exported.bots.length, 2);
   assert.equal(exported.conversations.length, 2);
-  assert.deepEqual(exported.bots.find((b) => b.name === "Helper")!.toolRules, { web_search: "block" });
+  assert.deepEqual(exported.bots.find((b) => b.name === "Helper")!.toolRules, { web_search: "block", acp: "block" });
 
   const b = install("b");
   const report = b.transfer.import(LOCAL_OWNER, JSON.parse(JSON.stringify(exported)));
@@ -310,7 +311,7 @@ test("the Markdown export is readable and keeps text that looks like Markdown in
   assert.match(md, /### Helper/);
   assert.match(md, /- Model: opus on My Claude/);
   assert.match(md, /- Backup model: gpt-backup on My Codex/);
-  assert.match(md, /- Tool rules: web_search = block/);
+  assert.match(md, /- Tool rules: web_search = block, acp = block/);
   assert.match(md, /- Fallback when a provider is exhausted: gpt-fallback on My Codex/);
   assert.match(md, /\*\*You\*\* \(2026-01-01T10:00:00.000Z\)\n\n```\nHello there\n```/);
   assert.match(md, /````\nHi!\n```js\nconsole.log\(1\)\n```\n# not a heading of ours\n````/);
