@@ -27,14 +27,77 @@ function sandbox(limits: { maxFileBytes?: number; maxListEntries?: number } = {}
 }
 
 const reason = (r: Result) => (r.ok ? "ok" : r.reason);
+const bare = (r: Result) => {
+  if (!r.ok || r.op === "list") return r;
+  const { version: _, ...rest } = r;
+  return rest;
+};
+const versionOf = (r: Result) => (r.ok && r.op !== "list" ? r.version : assert.fail(`no version in ${JSON.stringify(r)}`));
 const snapshot = (dir: string) => fs.readdirSync(dir, { recursive: true }).map(String).sort();
 const secret = (outside: string) => fs.readFileSync(path.join(outside, "secret.txt"), "utf8");
+
+describe("versions", () => {
+  it("a write returns the version the next read returns, and a new content gets a new version", () => {
+    const { call } = sandbox();
+    const written = versionOf(call({ op: "write", path: "a.md", content: "one" }));
+    assert.equal(versionOf(call({ op: "read", path: "a.md" })), written);
+    assert.notEqual(versionOf(call({ op: "write", path: "a.md", content: "two" })), written);
+  });
+
+  it("a write naming the current version goes through and returns the next version", () => {
+    const { ws, call } = sandbox();
+    const first = versionOf(call({ op: "write", path: "a.md", content: "one" }));
+    const second = versionOf(call({ op: "write", path: "a.md", content: "two", version: first }));
+    assert.notEqual(versionOf(call({ op: "write", path: "a.md", content: "three", version: second })), second);
+    assert.equal(fs.readFileSync(path.join(ws, "a.md"), "utf8"), "three");
+  });
+
+  it("a write naming an old version is refused and leaves the file as it is", () => {
+    const { ws, call } = sandbox();
+    const old = versionOf(call({ op: "write", path: "notes/a.md", content: "one" }));
+    call({ op: "write", path: "notes/a.md", content: "longer text from someone else" });
+    assert.deepEqual(call({ op: "write", path: "notes/a.md", content: "mine", version: old }), {
+      ok: false,
+      reason: "changed",
+      message: "notes/a.md changed since you read it; read it again",
+    });
+    assert.equal(fs.readFileSync(path.join(ws, "notes", "a.md"), "utf8"), "longer text from someone else");
+  });
+
+  it("a versioned write to a file deleted since the read is refused and creates nothing", () => {
+    const { ws, call } = sandbox();
+    const old = versionOf(call({ op: "write", path: "d/a.md", content: "one" }));
+    fs.rmSync(path.join(ws, "d"), { recursive: true });
+    assert.equal(reason(call({ op: "write", path: "d/a.md", content: "mine", version: old })), "changed");
+    assert.deepEqual(snapshot(ws), []);
+    fs.mkdirSync(path.join(ws, "d"));
+    assert.equal(reason(call({ op: "write", path: "d/a.md", content: "mine", version: old })), "changed");
+    assert.deepEqual(snapshot(ws), ["d"]);
+  });
+
+  it("a write with no version, or a null one, overwrites whatever is there", () => {
+    const { ws, call } = sandbox();
+    call({ op: "write", path: "a.md", content: "one" });
+    assert.equal(reason(call({ op: "write", path: "a.md", content: "two" })), "ok");
+    assert.equal(reason(call({ op: "write", path: "a.md", content: "three", version: null })), "ok");
+    assert.equal(fs.readFileSync(path.join(ws, "a.md"), "utf8"), "three");
+  });
+
+  it("a version that is not a string is refused before anything runs", () => {
+    const { tool } = sandbox();
+    assert.deepEqual(tool.prepare({ op: "write", path: "a.md", content: "x", version: 3 }), {
+      ok: false,
+      reason: "invalid_input",
+      message: "version must be a string",
+    });
+  });
+});
 
 describe("round trips", () => {
   it("writes, reads and overwrites with a shorter value", () => {
     const { ws, call } = sandbox();
-    assert.deepEqual(call({ op: "write", path: "a.md", content: "hello world" }), { ok: true, op: "write", bytes: 11 });
-    assert.deepEqual(call({ op: "read", path: "a.md" }), { ok: true, op: "read", content: "hello world" });
+    assert.deepEqual(bare(call({ op: "write", path: "a.md", content: "hello world" })), { ok: true, op: "write", bytes: 11 });
+    assert.deepEqual(bare(call({ op: "read", path: "a.md" })), { ok: true, op: "read", content: "hello world" });
     call({ op: "write", path: "a.md", content: "hi" });
     assert.equal(fs.readFileSync(path.join(ws, "a.md"), "utf8"), "hi");
   });
@@ -142,7 +205,7 @@ describe("containment", () => {
     assert.equal(reason(call({ op: "read", path: "bad.txt" })), "outside_workspace");
     assert.equal(reason(call({ op: "write", path: "bad.txt", content: "pwned" })), "outside_workspace");
     assert.equal(secret(outside), "secret");
-    assert.deepEqual(call({ op: "read", path: "good.txt" }), { ok: true, op: "read", content: "inside" });
+    assert.deepEqual(bare(call({ op: "read", path: "good.txt" })), { ok: true, op: "read", content: "inside" });
   });
 
   it("blocks a symlinked directory that points outside", () => {
@@ -184,7 +247,7 @@ describe("containment", () => {
     assert.equal(reason(call({ op: "write", path: "hard.txt", content: "pwned" })), "outside_workspace");
     assert.equal(secret(outside), "secret");
     fs.writeFileSync(path.join(ws, "solo.txt"), "solo");
-    assert.deepEqual(call({ op: "read", path: "solo.txt" }), { ok: true, op: "read", content: "solo" });
+    assert.deepEqual(bare(call({ op: "read", path: "solo.txt" })), { ok: true, op: "read", content: "solo" });
   });
 
   it("refuses a FIFO instead of blocking on it", () => {
@@ -210,7 +273,7 @@ describe("containment", () => {
     assert.equal(reason(call({ op: "write", path: "evil/g.txt", content: "x" })), "outside_workspace");
     assert.deepEqual(snapshot(evil), ["f.txt"]);
 
-    assert.deepEqual(call({ op: "read", path: "alias/f.txt" }), { ok: true, op: "read", content: "good" });
+    assert.deepEqual(bare(call({ op: "read", path: "alias/f.txt" })), { ok: true, op: "read", content: "good" });
     assert.equal(reason(call({ op: "write", path: "alias/g.txt", content: "x" })), "ok");
     assert.equal(fs.readFileSync(path.join(ws, "inner", "g.txt"), "utf8"), "x");
   });
@@ -227,7 +290,7 @@ describe("containment", () => {
     };
     assert.equal(reason(call({ op: "write", path: "a.txt", content: "x" })), "ok");
     assert.equal(fs.readFileSync(path.join(ws, "a.txt"), "utf8"), "x");
-    assert.deepEqual(call({ op: "read", path: "a.txt" }), { ok: true, op: "read", content: "x" });
+    assert.deepEqual(bare(call({ op: "read", path: "a.txt" })), { ok: true, op: "read", content: "x" });
     assert.equal(reason(call({ op: "read", path: "out/secret.txt" })), "outside_workspace");
   });
 });
@@ -238,12 +301,12 @@ describe("limits", () => {
     fs.writeFileSync(path.join(ws, "keep.txt"), "wxyz");
     assert.equal(reason(call({ op: "write", path: "keep.txt", content: "abcde" })), "too_large");
     assert.equal(fs.readFileSync(path.join(ws, "keep.txt"), "utf8"), "wxyz");
-    assert.deepEqual(call({ op: "write", path: "keep.txt", content: "abcd" }), { ok: true, op: "write", bytes: 4 });
+    assert.deepEqual(bare(call({ op: "write", path: "keep.txt", content: "abcd" })), { ok: true, op: "write", bytes: 4 });
   });
 
   it("counts bytes, not characters", () => {
     const { ws, call } = sandbox({ maxFileBytes: 4 });
-    assert.deepEqual(call({ op: "write", path: "ok.txt", content: "éé" }), { ok: true, op: "write", bytes: 4 });
+    assert.deepEqual(bare(call({ op: "write", path: "ok.txt", content: "éé" })), { ok: true, op: "write", bytes: 4 });
     assert.equal(reason(call({ op: "write", path: "big.txt", content: "ééé" })), "too_large");
     assert.equal(fs.existsSync(path.join(ws, "big.txt")), false);
   });
@@ -253,7 +316,7 @@ describe("limits", () => {
     fs.writeFileSync(path.join(ws, "big.txt"), "12345");
     fs.writeFileSync(path.join(ws, "fits.txt"), "1234");
     assert.equal(reason(call({ op: "read", path: "big.txt" })), "too_large");
-    assert.deepEqual(call({ op: "read", path: "fits.txt" }), { ok: true, op: "read", content: "1234" });
+    assert.deepEqual(bare(call({ op: "read", path: "fits.txt" })), { ok: true, op: "read", content: "1234" });
   });
 
   it("truncates long listings", () => {

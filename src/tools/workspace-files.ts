@@ -1,11 +1,12 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
 export const WORKSPACE_FILES = "workspace_files";
 
 export type Result =
-  | { ok: true; op: "read"; content: string }
-  | { ok: true; op: "write"; bytes: number }
+  | { ok: true; op: "read"; content: string; version: string }
+  | { ok: true; op: "write"; bytes: number; version: string }
   | {
       ok: true;
       op: "list";
@@ -14,7 +15,7 @@ export type Result =
     }
   | {
       ok: false;
-      reason: "invalid_input" | "outside_workspace" | "not_found" | "wrong_type" | "too_large";
+      reason: "invalid_input" | "outside_workspace" | "not_found" | "wrong_type" | "too_large" | "changed";
       message: string;
     };
 
@@ -26,6 +27,7 @@ export type Prepared = { ok: true; summary: string; run: () => Result } | Invali
 const fail = (reason: Failure["reason"], message: string): Failure => ({ ok: false, reason, message });
 const invalid = (message: string): Invalid => ({ ok: false, reason: "invalid_input", message });
 const code = (e: unknown) => (e as { code?: unknown } | null)?.code;
+const versionOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
 
 function parseSegments(value: unknown): string[] | Invalid {
   if (typeof value !== "string") return invalid("path must be a string");
@@ -94,7 +96,8 @@ export function createWorkspaceFiles(opts: {
       // A hard link shares its inode with a file that may live outside the workspace.
       if (st.nlink !== 1) return fail("outside_workspace", `${rel} is a hard link`);
       if (st.size > maxFileBytes) return fail("too_large", `${rel} is larger than ${maxFileBytes} bytes`);
-      return { ok: true, op: "read", content: fs.readFileSync(fd, "utf8") };
+      const bytes = fs.readFileSync(fd);
+      return { ok: true, op: "read", content: bytes.toString("utf8"), version: versionOf(bytes) };
     } finally {
       fs.closeSync(fd);
     }
@@ -119,7 +122,19 @@ export function createWorkspaceFiles(opts: {
     };
   }
 
-  function write(dirSegs: string[], name: string, content: string, rel: string): Result {
+  // Positioned reads leave the file offset at 0, where the write below starts.
+  function currentBytes(fd: number, size: number): Buffer {
+    const buf = Buffer.alloc(size);
+    let off = 0;
+    while (off < size) {
+      const n = fs.readSync(fd, buf, off, size - off, off);
+      if (n === 0) break;
+      off += n;
+    }
+    return buf.subarray(0, off);
+  }
+
+  function write(dirSegs: string[], name: string, content: string, rel: string, expected: string | undefined): Result {
     const data = Buffer.from(content, "utf8");
     if (data.length > maxFileBytes) return fail("too_large", `content is larger than ${maxFileBytes} bytes`);
     const realRoot = fs.realpathSync(workspace);
@@ -138,18 +153,31 @@ export function createWorkspaceFiles(opts: {
       }
     }
     if (!inside(realRoot, ancestor)) return outside(rel);
+    const changed = fail("changed", `${rel} changed since you read it; read it again`);
+    if (expected !== undefined && depth < dirSegs.length) return changed;
     const dir = path.join(ancestor, ...dirSegs.slice(depth));
     fs.mkdirSync(dir, { recursive: true });
 
     // No O_TRUNC: a refused hard link must keep its content, so truncate only after fstat.
-    const fd = fs.openSync(path.join(dir, name), fs.constants.O_WRONLY | fs.constants.O_CREAT | OPEN, 0o644);
+    // A versioned write must not create a file that was deleted after the read.
+    const flags = expected === undefined ? fs.constants.O_WRONLY | fs.constants.O_CREAT : fs.constants.O_RDWR;
+    let fd: number;
+    try {
+      fd = fs.openSync(path.join(dir, name), flags | OPEN, 0o644);
+    } catch (e) {
+      if (expected !== undefined && code(e) === "ENOENT") return changed;
+      throw e;
+    }
     try {
       const st = fs.fstatSync(fd);
       if (!st.isFile()) return fail("wrong_type", `${rel} is not a file`);
       if (st.nlink !== 1) return fail("outside_workspace", `${rel} is a hard link`);
+      if (expected !== undefined && (st.size > maxFileBytes || versionOf(currentBytes(fd, st.size)) !== expected)) {
+        return changed;
+      }
       fs.ftruncateSync(fd, 0);
       fs.writeFileSync(fd, data);
-      return { ok: true, op: "write", bytes: data.length };
+      return { ok: true, op: "write", bytes: data.length, version: versionOf(data) };
     } finally {
       fs.closeSync(fd);
     }
@@ -178,11 +206,13 @@ export function createWorkspaceFiles(opts: {
       }
       const content = input.content;
       if (typeof content !== "string") return invalid("content must be a string");
+      const version = input.version ?? undefined;
+      if (version !== undefined && typeof version !== "string") return invalid("version must be a string");
       const name = segs.pop() as string;
       return {
         ok: true,
         summary: `write ${Buffer.byteLength(content)} bytes to ${rel}`,
-        run: () => guard(rel, () => write(segs, name, content, rel)),
+        run: () => guard(rel, () => write(segs, name, content, rel, version)),
       };
     },
   };
