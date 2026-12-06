@@ -405,8 +405,7 @@ export function createChat(
           clearInterval(releaseTimer);
           releaseTimer = undefined;
         }
-      }, RELEASE_POLL_MS);
-      releaseTimer.unref();
+      }, RELEASE_POLL_MS); // not unref'd: a waiting message is work in progress, and the timer stops once none waits
     });
   }
 
