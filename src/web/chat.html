@@ -229,6 +229,21 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   span.file { padding-right: 12px; }
   .file .label { overflow-wrap: anywhere; }
   .file small { white-space: nowrap; }
+  /* The recording pill takes the mic's place between the message box and Send: X, a red dot, the time, a waveform and the check. */
+  #rec { display: flex; align-items: center; flex: none; gap: 4px; min-height: var(--btn); }
+  #rec > .icon-btn { width: var(--btn); min-height: var(--btn); }
+  .rec-dot { flex: none; width: 8px; height: 8px; margin-inline: 4px 2px; border-radius: 50%; background: var(--bot-1); animation: rec-pulse 1.4s ease-in-out infinite; }
+  .rec-time { min-width: 3.5ch; font-size: var(--fs-ui); line-height: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rec-wave { flex: none; width: 48px; height: 20px; margin-inline: 2px; fill: currentColor; color: var(--muted); }
+  #rec[data-phase="finishing"] :is(.rec-dot, .rec-wave) { display: none; }
+  #rec[data-phase="finishing"] .rec-time { padding-inline: 8px; color: var(--muted); }
+  @keyframes rec-pulse { 50% { opacity: .35; } }
+  /* On a phone the pill needs the room: the waveform goes, and so does the paperclip until the recording ends. */
+  @media (max-width: 479.98px) { .rec-wave { display: none; } #composer[data-recording] #attach { display: none; } }
+  #mic-pop { width: min(280px, calc(100vw - 16px)); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  #mic-pop[hidden] { display: none; }
+  #mic-pop p { margin: 0; font-size: var(--fs-ui); line-height: 20px; }
+  #mic-pop a { align-self: flex-start; font-size: var(--fs-ui); line-height: 20px; }
 
   .pop { position: fixed; z-index: 30; max-height: min(60vh, 480px); overflow-y: auto; margin: 0; padding: 4px; }
   .menu { display: flex; flex-direction: column; min-width: 176px; }
@@ -544,7 +559,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
     #palette-hint span + span { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .sk, .thinking .avatar { animation: none; }
+    .sk, .thinking .avatar, .rec-dot { animation: none; }
     #sidebar, .brand-link .go { transition: none; }
   }
   /* Label and help text, and the select with its chevron: shared by the bot panel's pages and the new-bot dialog. */
@@ -869,6 +884,7 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.3-8.3a3.7 3.7 0 0 1 5.2 5.2l-8.3 8.3a1.8 1.8 0 0 1-2.6-2.6L15 6.6"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16v4M14 6l4 4"/></symbol>
@@ -962,6 +978,14 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
           <input id="picker" type="file" multiple hidden>
           <button id="attach" class="icon-btn" type="button" aria-label="Attach files" title="Attach files" disabled><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
           <div id="field"><textarea id="input" rows="1" placeholder="Message the bot" aria-label="Message" disabled></textarea></div>
+          <button id="mic" class="icon-btn" type="button" aria-label="Speak a message" title="Speak a message" disabled><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+          <div id="rec" role="group" aria-label="Recording" data-phase="recording" hidden>
+            <button id="rec-cancel" class="icon-btn round" type="button" aria-label="Throw the recording away" title="Throw away (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+            <span class="rec-dot" aria-hidden="true"></span>
+            <span id="rec-time" class="rec-time">0:00</span>
+            <svg id="rec-wave" class="rec-wave" viewBox="0 0 48 20" aria-hidden="true"></svg>
+            <button id="rec-done" class="icon-btn round" type="button" aria-label="Done: write out what I said" title="Done (Enter)"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></button>
+          </div>
           <button id="send" class="primary icon-btn round" type="submit" aria-label="Send" title="Send (Enter)" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button>
         </div>
       </form>
@@ -1192,6 +1216,10 @@ try { drawSideLayout(readSideLayout(localStorage.getItem(SIDE_KEY))); } catch { 
 </div>
 
 <div id="bot-menu" class="pop menu" role="menu" aria-label="Bot actions" hidden></div>
+<div id="mic-pop" class="pop" role="dialog" aria-label="Speech to text" hidden>
+  <p>Speech to text needs a model first.</p>
+  <a class="quiet-link" href="/settings#/settings/transcription">Open Settings</a>
+</div>
 <div id="toast" role="alert" hidden></div>
 <p id="said" class="sr" role="status"></p>
 
@@ -1320,6 +1348,8 @@ function iconButton(name, label, className) {
 }
 
 const state = { bots: [], botId: null, chats: [], conversationId: null, sending: false, files: [], limits: { maxFiles: 5, maxBytes: 100 * 1024 * 1024 } };
+/** The mic: "idle", "starting" (asking the server and the browser), "recording", or "finishing" (the server is writing the words out). See micStart. */
+const mic = { phase: "idle" };
 /** The replies being written now, in every chat, by "chat:message id". See onReply. */
 const live = new Map();
 const liveKey = (conversationId, turn) => conversationId + ":" + turn;
@@ -1738,7 +1768,7 @@ async function refreshNotifications() {
 }
 
 function syncSend() {
-  $("send").disabled = state.sending || state.botId === null || $("input").value.trim() === "" || uploading();
+  $("send").disabled = state.sending || state.botId === null || $("input").value.trim() === "" || uploading() || mic.phase === "recording" || mic.phase === "finishing";
 }
 function setBusy(busy) {
   state.sending = busy;
@@ -1747,6 +1777,7 @@ function setBusy(busy) {
   $("input").disabled = !ready;
   syncSend();
   $("attach").disabled = !ready || state.limits.maxFiles === 0;
+  syncMic();
   for (const b of $("files").querySelectorAll("button")) b.disabled = busy;
   for (const b of document.querySelectorAll("#log button, #bots button")) b.disabled = busy;
   $("open-search").disabled = state.botId === null || busy;
@@ -5375,7 +5406,7 @@ new ResizeObserver(([entry]) => {
 $("composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("input").value.trim();
-  if (!text || state.sending || !state.botId || uploading()) return;
+  if (!text || state.sending || !state.botId || uploading() || mic.phase === "recording" || mic.phase === "finishing") return;
   const files = state.files;
   $("input").value = "";
   autosize();
@@ -5400,6 +5431,258 @@ $("input").addEventListener("keydown", (e) => {
   }
 });
 $("attach").addEventListener("click", () => $("picker").click());
+
+/**
+ * Speak a message. The mic records in this page, keeps 16 kHz mono 16-bit samples in memory (30 minutes at most), and on the check
+ * sends them as one WAV file to /api/transcribe. What comes back goes after what is typed, unsent. The page keeps nothing once it
+ * has the words, and the server never keeps the audio. The browser's audio nodes run at the sound card's rate, so each block is
+ * averaged down to 16 kHz as it arrives, which keeps memory at the size of the WAV instead of several times that.
+ */
+const MIC = { rate: 16000, seconds: 30 * 60, warnAt: 60, bars: 12 };
+const micSupported = () => Boolean(navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext));
+function syncMic() {
+  const secure = window.isSecureContext;
+  $("mic").disabled = state.sending || state.botId === null || !secure || !micSupported();
+  $("mic").title = !secure ? "Your browser only lets a page use the microphone over https, or on this machine" : !micSupported() ? "This browser cannot record from the microphone" : "Speak a message";
+}
+for (let i = 0; i < MIC.bars; i++) {
+  const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  for (const [name, value] of [["x", i * 4], ["y", 9], ["width", 2], ["height", 2], ["rx", 1]]) bar.setAttribute(name, value);
+  $("rec-wave").append(bar);
+}
+const clock = (seconds) => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
+
+/** Turns blocks of float samples at `rate` Hz into 16-bit samples at 16 kHz, each output sample the average of the input it spans, and remembers a part-filled one between blocks. */
+function makeResampler(rate) {
+  const ratio = rate / MIC.rate;
+  let index = 0;
+  let k = 1;
+  let sum = 0;
+  let weight = 0;
+  return (input) => {
+    const out = new Int16Array(Math.ceil(input.length / ratio) + 2);
+    let n = 0;
+    for (let i = 0; i < input.length; i++, index++) {
+      const to = index + 1;
+      for (let from = index; from < to; ) {
+        const end = Math.min(to, k * ratio);
+        sum += input[i] * (end - from);
+        weight += end - from;
+        from = end;
+        if (k * ratio - end < 1e-9) {
+          const v = Math.max(-1, Math.min(1, weight > 0 ? sum / weight : 0));
+          out[n++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+          sum = 0;
+          weight = 0;
+          k++;
+        }
+      }
+    }
+    return out.slice(0, n);
+  };
+}
+
+function wavBlob(chunks, samples) {
+  const head = new DataView(new ArrayBuffer(44));
+  const text = (at, word) => [...word].forEach((c, i) => head.setUint8(at + i, c.charCodeAt(0)));
+  const bytes = samples * 2;
+  text(0, "RIFF");
+  head.setUint32(4, 36 + bytes, true);
+  text(8, "WAVEfmt ");
+  head.setUint32(16, 16, true);
+  head.setUint16(20, 1, true); // PCM
+  head.setUint16(22, 1, true); // mono
+  head.setUint32(24, MIC.rate, true);
+  head.setUint32(28, MIC.rate * 2, true);
+  head.setUint16(32, 2, true);
+  head.setUint16(34, 16, true);
+  text(36, "data");
+  head.setUint32(40, bytes, true);
+  return new Blob([head, ...chunks], { type: "audio/wav" });
+}
+
+/** What the speech settings allow now: "ready", "no-model", "unsupported", or null when the server could not say (a toast says so). */
+async function speechStatus() {
+  try {
+    const view = await (await api("/api/speech")).json();
+    return !view.supported ? "unsupported" : view.inUse === null ? "no-model" : "ready";
+  } catch (err) {
+    toast("Could not check speech to text: " + err.message);
+    return null;
+  }
+}
+function micProblem(err) {
+  if (err?.name === "NotAllowedError" || err?.name === "SecurityError") return "The microphone is blocked. Allow it for this page in your browser's site settings, then try again.";
+  if (err?.name === "NotFoundError" || err?.name === "OverconstrainedError") return "No microphone was found. Plug one in or pick one in your system's sound settings, then try again.";
+  return "Could not start the microphone: " + (err?.message || err?.name || "unknown error") + ".";
+}
+
+async function micStart() {
+  if (mic.phase !== "idle" || state.botId === null || state.sending) return;
+  mic.phase = "starting";
+  closePop();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)(); // made while the click is fresh, which some browsers need before they let it run
+  let stream = null;
+  const giveUp = (note) => {
+    mic.phase = "idle";
+    stream?.getTracks().forEach((t) => t.stop());
+    ctx.close().catch(() => {});
+    if (note) toast(note);
+  };
+  const status = await speechStatus();
+  if (status !== "ready") {
+    giveUp(status === "unsupported" ? "Speech to text needs Linux or macOS on an x64 or ARM processor." : "");
+    if (status === "no-model") {
+      showPop($("mic-pop"), $("mic"));
+      $("mic-pop").querySelector("a").focus();
+    }
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (ctx.state === "suspended") await ctx.resume();
+  } catch (err) {
+    return giveUp(micProblem(err));
+  }
+  const source = ctx.createMediaStreamSource(stream);
+  const node = ctx.createScriptProcessor(4096, 1, 1); // an AudioWorklet needs its own script file, which the page's content policy does not allow
+  const resample = makeResampler(ctx.sampleRate);
+  Object.assign(mic, { phase: "recording", ctx, stream, source, node, chunks: [], samples: 0, levels: new Array(MIC.bars).fill(0), warned: false });
+  node.onaudioprocess = (e) => {
+    const input = e.inputBuffer.getChannelData(0);
+    let sum = 0;
+    for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+    micFeed(resample(input), Math.sqrt(sum / input.length));
+  };
+  source.connect(node);
+  node.connect(ctx.destination); // the node only runs while it is connected; it writes no output, so nothing plays
+  stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+    if (mic.phase !== "recording") return;
+    toast("The microphone stopped. Writing out what it heard.");
+    micDone();
+  });
+  $("rec").dataset.phase = "recording";
+  $("composer").dataset.recording = "";
+  $("rec").hidden = false;
+  $("mic").hidden = true;
+  syncSend();
+  micTick();
+  say("Recording. Press Enter when you are done, or Escape to throw it away.");
+  $("rec-done").focus();
+}
+
+/** Keeps a block of 16 kHz samples, up to 30 minutes in all, and ends the recording itself at the limit. */
+function micFeed(samples, level) {
+  if (mic.phase !== "recording") return;
+  const room = MIC.seconds * MIC.rate - mic.samples;
+  const kept = samples.length > room ? samples.slice(0, room) : samples;
+  if (kept.length > 0) {
+    mic.chunks.push(kept);
+    mic.samples += kept.length;
+  }
+  mic.levels.push(level);
+  mic.levels.shift();
+  if (mic.samples >= MIC.seconds * MIC.rate) setTimeout(micDone, 0);
+}
+/** Redraws the time and the waveform, and schedules itself again while recording. A timeout, not an interval: the desktop-poll test reads every interval on the page. */
+function micTick() {
+  clearTimeout(mic.timer);
+  if (mic.phase !== "recording") return;
+  mic.timer = setTimeout(micTick, 200);
+  const seconds = mic.samples / MIC.rate;
+  const left = Math.ceil(MIC.seconds - seconds);
+  $("rec-time").textContent = left <= MIC.warnAt ? clock(left) + " left" : clock(seconds);
+  if (left <= MIC.warnAt && !mic.warned) {
+    mic.warned = true;
+    say("One minute left. The recording stops at 30 minutes.");
+  }
+  [...$("rec-wave").children].forEach((bar, i) => {
+    const height = 2 + Math.min(1, mic.levels[i] * 5) * 18;
+    bar.setAttribute("height", height.toFixed(1));
+    bar.setAttribute("y", ((20 - height) / 2).toFixed(1));
+  });
+}
+/** Lets go of the microphone and the audio nodes, which the browser would otherwise keep lit. */
+function micRelease() {
+  clearTimeout(mic.timer);
+  if (mic.node) mic.node.onaudioprocess = null;
+  mic.source?.disconnect();
+  mic.node?.disconnect();
+  mic.stream?.getTracks().forEach((t) => t.stop());
+  mic.ctx?.close().catch(() => {});
+}
+function micIdle() {
+  Object.assign(mic, { phase: "idle", ctx: null, stream: null, source: null, node: null, chunks: [], samples: 0 });
+  $("rec").hidden = true;
+  delete $("composer").dataset.recording;
+  $("mic").hidden = false;
+  for (const b of $("rec").querySelectorAll("button")) b.disabled = false;
+  syncSend();
+}
+function micCancel() {
+  if (mic.phase !== "recording") return;
+  micRelease();
+  micIdle();
+  say("Recording thrown away.");
+  $("mic").focus();
+}
+async function micDone() {
+  if (mic.phase !== "recording") return;
+  const { chunks, samples } = mic;
+  micRelease();
+  if (samples === 0) {
+    micIdle();
+    toast("Nothing was recorded.");
+    return $("mic").focus();
+  }
+  mic.phase = "finishing";
+  $("rec").dataset.phase = "finishing";
+  $("rec-time").textContent = "Finishing";
+  for (const b of $("rec").querySelectorAll("button")) b.disabled = true;
+  syncSend();
+  say("Finishing. Writing out what you said.");
+  try {
+    const res = await api("/api/transcribe", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wavBlob(chunks, samples) });
+    const { text } = await res.json();
+    if (text === "") {
+      toast("No words were heard. Try again a little closer to the microphone.");
+    } else {
+      const typed = $("input").value.replace(/\s+$/, "");
+      $("input").value = typed === "" ? text : typed + " " + text;
+      autosize();
+      say("Added what you said to the message. It is not sent yet.");
+    }
+  } catch (err) {
+    toast(err.status ? err.message : "Could not reach Deorbital to write out the recording. Try again.");
+  }
+  micIdle();
+  if (matchMedia("(pointer: fine)").matches && !$("input").disabled) {
+    $("input").focus();
+    $("input").setSelectionRange($("input").value.length, $("input").value.length);
+  } else {
+    $("mic").focus();
+  }
+}
+$("mic").addEventListener("click", micStart);
+$("rec-cancel").addEventListener("click", micCancel);
+$("rec-done").addEventListener("click", micDone);
+// While recording, Enter is the check and Escape is the X, wherever focus is, except that Enter on a button presses that button.
+document.addEventListener("keydown", (e) => {
+  if (mic.phase !== "recording" || e.isComposing) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    micCancel();
+  } else if (e.key === "Enter" && !e.shiftKey && !e.target.closest?.("button, a")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    micDone();
+  }
+}, true);
+addEventListener("pagehide", () => {
+  if (mic.phase === "recording") micRelease();
+});
+syncMic();
 $("picker").addEventListener("change", (e) => {
   pickFiles([...e.target.files]);
   e.target.value = "";

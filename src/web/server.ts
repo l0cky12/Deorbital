@@ -14,6 +14,7 @@ import type { ApprovalsApi } from "./approvals.ts";
 import type { ImproveApi } from "./improve.ts";
 import type { AuthApi } from "./auth.ts";
 import { MAX_PICTURE_BYTES } from "../bots/picture.ts";
+import { MAX_WAV_BYTES } from "../speech/transcribe.ts";
 import { HttpError, json, readBody, readJson } from "./http.ts";
 import type { MemoriesApi } from "./memories.ts";
 import type { McpServersApi } from "./mcp-servers.ts";
@@ -370,6 +371,14 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 202, await updatesApi().apply(await readJson(req)));
     } else if (at("GET", "/api/speech")) {
       json(res, 200, speechApi().view(owner));
+    } else if (at("POST", "/api/transcribe")) {
+      speechApi().ready(owner); // before the upload: no model, or a recording already running, needs no 58 MB read
+      const declared = Number(req.headers["content-length"]);
+      if (declared > MAX_WAV_BYTES) {
+        res.setHeader("Connection", "close");
+        throw new HttpError(413, "That recording is longer than 30 minutes.");
+      }
+      json(res, 200, await speechApi().transcribe(owner, await readBody(req, MAX_WAV_BYTES)));
     } else if (at("PUT", "/api/speech/model")) {
       json(res, 200, speechApi().use(owner, await readJson(req)));
     } else if ((m = at("POST", `/api/speech/models/${SPEECH_MODEL}/download`))) {
