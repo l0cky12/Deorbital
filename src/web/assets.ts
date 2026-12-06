@@ -6,7 +6,7 @@ import { PROVIDER_KINDS, type ProviderKind } from "../vault/vault.ts";
 /** `cache` is a Cache-Control value for a file that never changes under its name; without it the server sends `no-store`. */
 export type Asset = { type: string; body: string | Buffer; cache?: string };
 
-/** Each provider kind's official icon, as the page asks for it: `/icons/<kind>.png`, from `src/web/icons/`. */
+/** Each provider kind's icon, as the page asks for it: `/icons/<kind>.png`, from `src/web/icons/`. The first three are official marks. `acp` is Deorbital's own, since any tool can be one. */
 export const PROVIDER_ICONS: Record<ProviderKind, string> = Object.fromEntries(
   PROVIDER_KINDS.map((kind) => [kind, `/icons/${kind}.png`]),
 ) as Record<ProviderKind, string>;

@@ -3506,7 +3506,7 @@ function readPanel(raw) {
 }
 // bot panel model: end
 
-const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI" };
+const PROVIDER_LABEL = { openrouter: "OpenRouter", claude_cli: "Claude CLI", codex_cli: "Codex CLI", acp: "ACP tool" };
 /** The fields of a bot form and the lines around them. The dialog makes a new bot; the panel changes the open one. */
 const formOf = (prefix, status) => ({
   name: $(prefix + "-name"), instructions: $(prefix + "-instructions"), provider: $(prefix + "-provider"), model: $(prefix + "-model"),

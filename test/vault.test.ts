@@ -85,7 +85,7 @@ test("CLI providers store no secret and useSecret says so", () => {
   const claude = vault.add(LOCAL_OWNER, { name: "claude", kind: "claude_cli" });
   assert.throws(() => vault.useSecret(LOCAL_OWNER, claude.id, (s) => s), /no stored secret/);
   for (const kind of PROVIDER_KINDS) {
-    const input: NewProvider = kind === "openrouter" ? openrouter(kind) : { name: kind, kind };
+    const input: NewProvider = kind === "openrouter" ? openrouter(kind) : kind === "acp" ? { name: kind, kind, acp: { command: "agent", args: [], keyEnv: null } } : { name: kind, kind };
     assert.equal(vault.add(BOB, input).kind, kind);
   }
 });

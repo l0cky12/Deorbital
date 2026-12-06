@@ -50,6 +50,7 @@ import { createMcpServersApi } from "./web/mcp-servers.ts";
 import { createMcpSignInApi } from "./web/mcp-sign-in.ts";
 import { createModelsApi } from "./web/models.ts";
 import { createPictureAiApi } from "./web/picture-ai.ts";
+import { createRegistry } from "./providers/acp-registry.ts";
 import { createSettingsApi } from "./web/settings.ts";
 import { createUpdatesApi } from "./web/updates.ts";
 import { createSpeechApi } from "./web/speech.ts";
@@ -269,6 +270,7 @@ const server = createWebServer({
     bots,
     providers,
     skills,
+    registry: createRegistry(env.DEORBITAL_ACP_REGISTRY_URL ? { url: env.DEORBITAL_ACP_REGISTRY_URL } : {}),
     starter: createStarter({ db, bots, providers, onError: (message) => console.error(`Deorbital: could not set up the starter bot: ${message}`) }),
   }),
   models: createModelsApi({ vault, providers, prefs: createModelPrefs(db) }),

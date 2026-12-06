@@ -4,16 +4,23 @@ import type { OwnerId } from "../db/owner.ts";
 import { inTransaction } from "../db/transaction.ts";
 import { open, seal } from "./crypto.ts";
 
-export const PROVIDER_KINDS = ["openrouter", "claude_cli", "codex_cli"] as const;
+export const PROVIDER_KINDS = ["openrouter", "claude_cli", "codex_cli", "acp"] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 export type ProviderId = string & { readonly __brand: "ProviderId" };
 
-/** What callers may see. There is deliberately no secret field. */
-export type Provider = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string };
+/**
+ * How to start an agent that speaks the Agent Client Protocol: the command and its arguments, run without a shell.
+ * `keyEnv` names the environment variable a stored API key is handed to, or is null when the agent signs in on its own.
+ */
+export type AcpLaunch = { command: string; args: string[]; keyEnv: string | null };
+
+/** What callers may see. There is deliberately no secret field. `acp` is set for an `acp` provider and null for every other kind. */
+export type Provider = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; acp: AcpLaunch | null };
 
 export type NewProvider = { name: string } & (
   | { kind: "openrouter"; apiKey: string }
   | { kind: "claude_cli" | "codex_cli" }
+  | { kind: "acp"; acp: AcpLaunch }
 );
 
 /** Whether a provider is offered to new bots, whether it is the one they start on, and the model a new bot on it starts with (null when none is chosen). */
@@ -22,12 +29,17 @@ export type ProviderState = { enabled: boolean; isDefault: boolean; defaultModel
 /** Thrown when the default provider is asked to turn off: new bots need somewhere to start. */
 export class ProviderIsDefault extends Error {}
 
-type Row = { id: string; name: string; kind: string; created_at: string };
+type Row = { id: string; name: string; kind: string; created_at: string; acp_command: string | null; acp_args: string | null; acp_key_env: string | null };
+
+const COLUMNS = "id, name, kind, created_at, acp_command, acp_args, acp_key_env";
 
 function toProvider(row: Row): Provider {
   const kind = PROVIDER_KINDS.find((k) => k === row.kind);
   if (!kind) throw new Error(`provider ${row.id} has unknown kind "${row.kind}"`);
-  return { id: row.id as ProviderId, name: row.name, kind, createdAt: row.created_at };
+  const args: unknown = row.acp_args === null ? [] : JSON.parse(row.acp_args);
+  if (!Array.isArray(args) || !args.every((a) => typeof a === "string")) throw new Error(`provider ${row.id} has unreadable ACP arguments`);
+  const acp = row.acp_command === null ? null : { command: row.acp_command, args: args as string[], keyEnv: row.acp_key_env };
+  return { id: row.id as ProviderId, name: row.name, kind, createdAt: row.created_at, acp };
 }
 
 /** The last four characters of a key, so a page can say which key is set. A key too short to show them safely has no hint. */
@@ -42,34 +54,39 @@ export function createVault(db: DatabaseSync, key: Buffer) {
       const name = input.name.trim();
       if (name === "") throw new Error("provider name is required");
       if (input.kind === "openrouter" && input.apiKey === "") throw new Error("OpenRouter needs an API key");
+      if (input.kind === "acp" && input.acp.command.trim() === "") throw new Error("an ACP provider needs a command");
 
       const id = randomUUID();
       const secret = input.kind === "openrouter" ? seal(key, bind(owner, id), input.apiKey) : null;
-      db.prepare("INSERT INTO providers (id, owner_id, name, kind, secret, key_hint) VALUES (?, ?, ?, ?, ?, ?)").run(
+      const acp = input.kind === "acp" ? input.acp : null;
+      db.prepare("INSERT INTO providers (id, owner_id, name, kind, secret, key_hint, acp_command, acp_args, acp_key_env) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
         id,
         owner,
         name,
         input.kind,
         secret,
         input.kind === "openrouter" ? hintOf(input.apiKey) : null,
+        acp?.command ?? null,
+        acp ? JSON.stringify(acp.args) : null,
+        acp?.keyEnv ?? null,
       );
       // The first provider an owner adds is the one new bots start on.
       db.prepare("INSERT OR IGNORE INTO provider_defaults (owner_id, provider_id) VALUES (?, ?)").run(owner, id);
       return toProvider(
-        db.prepare("SELECT id, name, kind, created_at FROM providers WHERE id = ?").get(id) as Row,
+        db.prepare(`SELECT ${COLUMNS} FROM providers WHERE id = ?`).get(id) as Row,
       );
     },
 
     get(owner: OwnerId, id: ProviderId): Provider | undefined {
       const row = db
-        .prepare("SELECT id, name, kind, created_at FROM providers WHERE owner_id = ? AND id = ?")
+        .prepare(`SELECT ${COLUMNS} FROM providers WHERE owner_id = ? AND id = ?`)
         .get(owner, id) as Row | undefined;
       return row && toProvider(row);
     },
 
     list(owner: OwnerId): Provider[] {
       const rows = db
-        .prepare("SELECT id, name, kind, created_at FROM providers WHERE owner_id = ? ORDER BY created_at, name")
+        .prepare(`SELECT ${COLUMNS} FROM providers WHERE owner_id = ? ORDER BY created_at, name`)
         .all(owner);
       return (rows as Row[]).map(toProvider);
     },

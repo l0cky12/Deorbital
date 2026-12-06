@@ -2,16 +2,19 @@ import { BotChanged, InvalidBot, MAX_DESCRIPTION, type Bot, type BotColor, type 
 import { InvalidPicture, type PicturePreset } from "../bots/picture.ts";
 import type { ToolName } from "../bots/tools.ts";
 import type { OwnerId } from "../db/owner.ts";
+import { ACP_PRESETS, launchOf, presetById, type AcpPreset } from "../providers/acp-presets.ts";
+import { splitCommandLine } from "../providers/acp-command.ts";
+import type { Registry, RegistryAgent } from "../providers/acp-registry.ts";
 import { KeyRejected } from "../providers/openrouter.ts";
 import type { Providers } from "../providers/providers.ts";
 import { isRecord, type ModelInfo, type ModelSelection } from "../providers/types.ts";
 import type { Skills, SkillSummary } from "../skills/skills.ts";
 import type { Starter } from "../bots/starter.ts";
-import { PROVIDER_KINDS, ProviderIsDefault, type NewProvider, type Provider, type ProviderId, type ProviderKind, type Vault } from "../vault/vault.ts";
+import { PROVIDER_KINDS, ProviderIsDefault, type AcpLaunch, type NewProvider, type Provider, type ProviderId, type ProviderKind, type Vault } from "../vault/vault.ts";
 import { HttpError } from "./http.ts";
 
 /** What the page sees of a provider. There is no secret in it, only whether one is stored and its last four characters, when they were kept. `enabled` is false for a provider turned off; `isDefault` marks the one new bots start on; `defaultModel` is the model a new bot on it starts with, or null. */
-export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; hasKey: boolean; keyLast4: string | null; usedBy: string[]; enabled: boolean; isDefault: boolean; defaultModel: string | null };
+export type ProviderView = { id: ProviderId; name: string; kind: ProviderKind; createdAt: string; acp: AcpLaunch | null; hasKey: boolean; keyLast4: string | null; usedBy: string[]; enabled: boolean; isDefault: boolean; defaultModel: string | null };
 /** What the page sees of a bot's own mark: a preset to draw, or the address of the stored picture. Null leaves the mark the page deals. */
 export type PictureView = ({ kind: "preset" } & PicturePreset) | { kind: "upload"; url: string };
 export type BotView = {
@@ -53,6 +56,8 @@ export type SettingsDeps = {
   skills?: Pick<Skills, "list">;
   /** Makes the owner's starter bot when they add their first provider. Left out, none is made. */
   starter?: Pick<Starter, "offer">;
+  /** The ACP registry, for adding an agent from it. Left out, the registry is not offered. */
+  registry?: Pick<Registry, "get" | "search">;
 };
 
 const text = (value: unknown, what: string, max: number): string => {
@@ -61,7 +66,56 @@ const text = (value: unknown, what: string, max: number): string => {
   return value;
 };
 
-function parseNewProvider(body: unknown): NewProvider {
+/** Names an agent's key variable may take: a secret's name, never one that changes how programs load or find each other. */
+const KEY_ENV = /^[A-Z][A-Z0-9_]{0,63}_(KEY|TOKEN|SECRET)$/;
+
+function parseKeyEnv(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  const name = text(value, "keyEnv", 64).trim();
+  if (!KEY_ENV.test(name)) throw new HttpError(400, "keyEnv is the name of an environment variable that ends in _KEY, _TOKEN or _SECRET, in capitals");
+  return name;
+}
+
+/** The launch for an `acp` provider: one of `preset` (a name from the list), `registryId` (a tool in the ACP registry, with `expect`, the command line the person was shown) or `command`, with `args` or the arguments in the same line. */
+async function parseAcp(body: Record<string, unknown>, registry: SettingsDeps["registry"]): Promise<AcpLaunch> {
+  const given = ["preset", "registryId", "command"].filter((k) => body[k] !== undefined);
+  if (given.length !== 1) throw new HttpError(400, "send one of preset, registryId or command to say how to start the agent");
+  if (body.preset !== undefined) {
+    const preset = presetById(text(body.preset, "preset", 64));
+    if (!preset) throw new HttpError(400, `preset must be one of ${ACP_PRESETS.map((p) => p.id).join(", ")}`);
+    return launchOf(preset);
+  }
+  if (body.registryId !== undefined) {
+    if (!registry) throw new HttpError(404, "the ACP registry is not available");
+    const id = text(body.registryId, "registryId", 128);
+    let agent: RegistryAgent | undefined;
+    try {
+      agent = await registry.get(id);
+    } catch (err) {
+      throw new HttpError(502, `Could not read the ACP registry. ${err instanceof Error ? err.message : ""}`.trim());
+    }
+    if (!agent) throw new HttpError(400, `the ACP registry has no agent "${id}"`);
+    if (!agent.launch) throw new HttpError(400, `${agent.name} has no pinned package to run in the registry. Install it yourself and add it with its command.`);
+    // What the owner approved is the command the page showed. A registry that changed since the search is not run on that approval.
+    const shown = [agent.launch.command, ...agent.launch.args].join(" ");
+    if (body.expect !== shown) throw new HttpError(409, `The registry now starts ${agent.name} with "${shown}", which is not what was shown. Search again and check the command.`);
+    return { ...agent.launch, keyEnv: parseKeyEnv(body.keyEnv) };
+  }
+  const line = text(body.command, "command", 2048).trim();
+  const words = body.args === undefined ? splitCommandLine(line) : [line, ...parseArgs(body.args)];
+  if (!words || words.length === 0) throw new HttpError(400, "the command has an unclosed quote");
+  const [command, ...args] = words as [string, ...string[]];
+  if (/[\0\n\r]/.test(command)) throw new HttpError(400, "the command cannot hold a line break");
+  if (args.length > 64 || args.some((a) => a.length > 1024 || a.includes("\0"))) throw new HttpError(400, "an agent takes at most 64 arguments of 1,024 characters each");
+  return { command, args, keyEnv: parseKeyEnv(body.keyEnv) };
+}
+
+function parseArgs(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every((a) => typeof a === "string")) throw new HttpError(400, "args must be a list of text");
+  return value;
+}
+
+function parseNewProvider(body: unknown): NewProvider | (Record<string, unknown> & { name: string; kind: "acp" }) {
   if (!isRecord(body)) throw new HttpError(400, "send a JSON object");
   const name = text(body.name, "name", 80).trim();
   if (name === "") throw new HttpError(400, "a provider needs a name");
@@ -72,6 +126,7 @@ function parseNewProvider(body: unknown): NewProvider {
     if (apiKey === "") throw new HttpError(400, "OpenRouter needs an API key");
     return { name, kind, apiKey };
   }
+  if (kind === "acp") return { ...body, name, kind };
   if (body.apiKey !== undefined && body.apiKey !== "") throw new HttpError(400, `${kind} uses its own login and takes no API key`);
   return { name, kind };
 }
@@ -188,7 +243,7 @@ function asRequest<T>(fn: () => T): T {
  * The calls behind the settings page. Every one takes the owner and only ever touches that owner's records.
  * No call returns a secret: the vault has no way to hand one out except to a driver.
  */
-export function createSettingsApi({ vault, bots, providers, skills, starter }: SettingsDeps) {
+export function createSettingsApi({ vault, bots, providers, skills, starter, registry }: SettingsDeps) {
   /** The effort saves in flight, by bot. A save waits for the one before it, so its check of the count sees that save's result. */
   const effortSaves = new Map<BotId, Promise<unknown>>();
   async function oneAtATime<T>(id: BotId, save: () => Promise<T>): Promise<T> {
@@ -277,8 +332,9 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
 
     /** Checks an OpenRouter key with OpenRouter first, so a typo never reaches the vault. */
     async addProvider(owner: OwnerId, body: unknown, signal?: AbortSignal): Promise<AddedProviderView> {
-      const input = parseNewProvider(body);
-      if (vault.list(owner).some((p) => p.name === input.name)) throw new HttpError(409, `you already have a provider named "${input.name}"`);
+      const parsed = parseNewProvider(body);
+      if (vault.list(owner).some((p) => p.name === parsed.name)) throw new HttpError(409, `you already have a provider named "${parsed.name}"`);
+      const input: NewProvider = parsed.kind === "acp" ? { name: parsed.name, kind: "acp", acp: await parseAcp(parsed, registry) } : (parsed as NewProvider);
       if (input.kind === "openrouter") {
         try {
           await providers.verifyKey("openrouter", input.apiKey, signal);
@@ -301,6 +357,7 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       const apiKey = text(body.apiKey, "apiKey", 512).trim();
       if (apiKey === "") throw new HttpError(400, "send the API key to store");
       const provider = ownedProvider(owner, id);
+      if (provider.kind === "acp" && provider.acp?.keyEnv == null) throw new HttpError(400, `${provider.name} is started without a key variable, so it signs in on its own and takes no API key`);
       try {
         await providers.verifyKey(provider.kind, apiKey, signal);
       } catch (err) {
@@ -317,6 +374,19 @@ export function createSettingsApi({ vault, bots, providers, skills, starter }: S
       const provider = ownedProvider(owner, id);
       if (!vault.clearSecret(owner, id)) throw new HttpError(404, "no such provider");
       return toProviderView(owner, provider);
+    },
+
+    /** The agents Deorbital offers by name. */
+    acpPresets: (): AcpPreset[] => [...ACP_PRESETS],
+
+    /** Agents in the ACP registry that match `query`. */
+    async searchAcpRegistry(query: string): Promise<RegistryAgent[]> {
+      if (!registry) throw new HttpError(404, "the ACP registry is not available");
+      try {
+        return await registry.search(query);
+      } catch (err) {
+        throw new HttpError(502, `Could not read the ACP registry. ${err instanceof Error ? err.message : ""}`.trim());
+      }
     },
 
     removeProvider(owner: OwnerId, id: ProviderId): void {
