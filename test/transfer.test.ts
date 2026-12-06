@@ -387,6 +387,19 @@ test("over HTTP: an import larger than an ordinary request is accepted", async (
   assert.equal(b.bots.list(LOCAL_OWNER)[0]!.instructions.length, big.length);
 });
 
+test("over HTTP: an import with half of a UTF-16 pair in a provider name is refused and changes nothing", async () => {
+  const b = install("b");
+  const base = await serve(b);
+  const res = await fetch(`${base}/api/import`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ format: "deorbital-export", version: 1, providers: [{ name: "P", kind: "claude_cli" }, { name: "Q\ud800", kind: "codex_cli" }] }),
+  });
+  assert.equal(res.status, 400);
+  assert.match(((await res.json()) as { error: string }).error, /broken character/);
+  assert.deepEqual(b.vault.list(LOCAL_OWNER), []);
+});
+
 test("over HTTP: a request from another site is refused", async () => {
   const a = install("a");
   const base = await serve(a);
