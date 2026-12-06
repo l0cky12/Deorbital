@@ -959,7 +959,21 @@ function setNav(open) {
 }
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => setNav(false));
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("nav-open")) setNav(false); });
+/**
+ * Escape returns to the chat from any page here. The nav drawer, an open dialog and a search with words in it keep their
+ * own Escape (a field gives up focus first), and the "not saved" notice is dismissed. The same link the Back to chat
+ * button uses does the leaving, so an edit not saved yet still gets the browser's warning.
+ */
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (document.body.classList.contains("nav-open")) return setNav(false);
+  if (document.querySelector("dialog[open]")) return;
+  const field = e.target.closest && e.target.closest("input, textarea, select, [contenteditable]");
+  if (field) return field.blur();
+  e.preventDefault();
+  if (pending) $("leave-stay").click();
+  else document.querySelector("#side .back").click();
+});
 matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false));
 
 // ---------- edits not saved yet

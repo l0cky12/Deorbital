@@ -1047,6 +1047,18 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   $("q").focus();
 });
+/**
+ * Escape returns to the chat from any page here. An open dialog, a search with words in it and a typed-in field keep
+ * their own Escape (a field gives up focus first). The same link the Back to chat button uses does the leaving.
+ */
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (document.querySelector("dialog[open]")) return;
+  const field = e.target.closest && e.target.closest("input, textarea, select, [contenteditable]");
+  if (field) return field.blur();
+  e.preventDefault();
+  document.querySelector("#top .back").click();
+});
 addEventListener("scroll", () => { $("top").toggleAttribute("data-scrolled", scrollY > 0); }, { passive: true });
 addEventListener("hashchange", () => view(true));
 document.addEventListener("visibilitychange", async () => {
