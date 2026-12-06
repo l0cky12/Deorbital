@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -8,6 +8,7 @@ import { buildPrompt, createChat, ChatError, MAX_PARALLEL_REPLIES, type Conversa
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import type { Providers } from "../src/providers/providers.ts";
+import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 
@@ -565,4 +566,35 @@ test("a bot's description is for the person: the model never sees it, only the i
   const bot = bots.create(LOCAL_OWNER, { name: "Described", description: "Private note for me.", instructions: "Answer in French.", selection: { providerId: claude.id, model: "sonnet" }, tools: [] });
   await chat.send(LOCAL_OWNER, chat.start(LOCAL_OWNER, bot.id).id, "hello");
   assert.equal(calls[0]![2].prompt, "Answer in French.\n\nhello");
+});
+
+test("two replies of one bot both read notes.md; the first one's write lands and the second's is refused as changed since it read it (#446)", async () => {
+  const { db, bots, bot } = setup();
+  mkdirSync(bot.workspacePath, { recursive: true });
+  writeFileSync(join(bot.workspacePath, "notes.md"), "start\n");
+  let bothRead!: () => void;
+  const reads = new Promise<void>((r) => (bothRead = r));
+  let firstWrote!: () => void;
+  const firstWrite = new Promise<void>((r) => (firstWrote = r));
+  let readers = 0;
+  const providers: Pick<Providers, "run"> = {
+    async run(_owner, _selection, req) {
+      const message = req.prompt.split("\n").at(-1)!;
+      const read = JSON.parse(await req.tools!.call("workspace_files", { op: "read", path: "notes.md" })) as { content: string; version: string };
+      if (++readers === 2) bothRead();
+      await reads;
+      if (message === "second") await firstWrite;
+      const wrote = await req.tools!.call("workspace_files", { op: "write", path: "notes.md", content: `${read.content}${message}\n`, version: read.version });
+      if (message === "first") firstWrote();
+      return { text: wrote };
+    },
+  };
+  const chat = createChat(db, bots, providers, createToolbox(db));
+  const conv = chat.start(LOCAL_OWNER, bot.id);
+
+  const [first, second] = await Promise.all([chat.send(LOCAL_OWNER, conv.id, "first"), chat.send(LOCAL_OWNER, conv.id, "second")]);
+
+  assert.equal((JSON.parse(first.assistant.content) as { ok: boolean }).ok, true);
+  assert.deepEqual(JSON.parse(second.assistant.content), { ok: false, reason: "changed", message: "notes.md changed since you read it; read it again" });
+  assert.equal(readFileSync(join(bot.workspacePath, "notes.md"), "utf8"), "start\nfirst\n");
 });

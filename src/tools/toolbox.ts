@@ -104,13 +104,16 @@ const SPECS: Record<BuiltinTool, Omit<ToolDefinition, "name">> = {
   memory: MEMORY_SPEC,
   browser: BROWSER_SPEC,
   workspace_files: {
-    description: "Read, write or list files in your own workspace folder. Paths are relative to it.",
+    description:
+      "Read, write or list files in your own workspace folder. Paths are relative to it. " +
+      "Read and write return the file's version. Pass it back on your next write to that file, and the write is refused if the file changed since, so you do not undo a change another reply made after your read.",
     parameters: {
       type: "object",
       properties: {
         op: { type: "string", enum: ["read", "write", "list"] },
         path: { type: "string", description: "A path inside the workspace. For list, defaults to the workspace root." },
         content: { type: "string", description: "The new file content. Only for write." },
+        version: { type: "string", description: "Only for write. The version your last read or write of this file returned." },
       },
       required: ["op"],
     },
