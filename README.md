@@ -144,7 +144,7 @@ In `./data`, or the folder in `DEORBITAL_DATA_DIR`:
 | `bot-pictures/` | The pictures you upload for bots, one small file each. Not part of any backup or export. |
 | `skills/` | Your [skills](#skills-v3). |
 | `mcp.json` | Your [MCP servers](#mcp-servers-v31). Create it yourself. |
-| `speech/` | The speech models you download in Settings > Transcription, and the sherpa-onnx runtime that runs them on this machine. Each file comes from sherpa-onnx's GitHub releases and is checked against a SHA-256 pinned in `src/speech/catalog.ts` before it is unpacked. A download fetches each file over 8 connections at once, and one that stops picks up where it left off. Not part of any backup or export. Delete a model in Settings to free its space. |
+| `speech/` | The speech models you download in Settings > Transcription, and the sherpa-onnx runtime that runs them on this machine, with the small Silero VAD file the mic uses to cut a recording at its pauses. Each file comes from sherpa-onnx's GitHub releases and is checked against a SHA-256 pinned in `src/speech/catalog.ts` before it is unpacked. A download fetches each file over 8 connections at once, and one that stops picks up where it left off. Not part of any backup or export. Delete a model in Settings to free its space. |
 
 ### Settings from the environment
 
@@ -476,6 +476,14 @@ Every answered message records the tokens and cost its provider reported, in the
 ## Chat attachments (v3)
 
 Use the paperclip button (**Attach files**) next to the message box to attach files to a message. You can also paste into the message box: a screenshot attaches as `image.png`, and a file copied in your file manager attaches as itself. Cells copied from a spreadsheet or a word processor still paste as text. The desktop shell's webview attaches a pasted screenshot but not a file copied in the file manager; use the paperclip for those. Each file is saved in the bot's workspace under `attachments/<id>/`, without the execute bit, and is never run. The message tells the bot the path, so its file tools can read it, and the transcript lists the files. Any type of file works. Each file uploads on its own as it is picked, with progress on its chip, and is written to disk as it arrives, so a large file is never held in memory. Defaults: up to 5 files of 100 MB each. A file over the size limit is refused before it uploads. Set `DEORBITAL_ATTACHMENT_MAX_FILES` and `DEORBITAL_ATTACHMENT_MAX_MB` to change them. Files stay on disk when a message or chat is deleted.
+
+## Speak a message
+
+Download a speech model in **Settings > Transcription**, then click the microphone beside the message box and talk. A small bar shows the time and a waveform, with an X (or **Esc**) to throw the recording away and a check (or **Enter**) to finish. Press the check and the words are added after what you typed, in the message box. Nothing is sent until you press Send.
+
+The page records from your microphone and keeps it in memory only, 30 minutes at most, and sends it to your own Deorbital server as one 16 kHz mono WAV (`POST /api/transcribe`, behind the same sign-in and origin checks as every other `/api` call). The server cuts it at pauses with Silero VAD, writes out each piece with the model you picked using the speech runtime on this machine, and answers with the text. One recording runs at a time and a run has a time limit. The audio sits in a private temporary file only while the runtime reads it, and the file is deleted whether the run works or fails. Audio is never stored and never leaves the machine.
+
+A browser only lets a page use the microphone on `localhost` or over https, so on a phone reaching Deorbital over plain `http://` the button is turned off. With no model downloaded, the button opens a note that leads to Settings. The desktop window does not allow the microphone yet.
 
 ## What Deorbital does not do
 
