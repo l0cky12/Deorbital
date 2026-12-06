@@ -129,8 +129,8 @@ export function retryingFetch(base: typeof fetch, overrides: Partial<RetryPolicy
   };
 }
 
-/** What a CLI prints when its account is out of quota or the model is busy. The CLIs keep their own retries. */
-const LIMIT_MESSAGE = /rate.?limit|usage limit|too many requests|overloaded|\b(429|529)\b/i;
+/** What a CLI prints when its account is out of quota, out of money or the model is busy. The CLIs keep their own retries. A bare 402 is not matched: it is a number that turns up in model names. */
+const LIMIT_MESSAGE = /rate.?limit|usage limit|too many requests|overloaded|balance exhausted|insufficient (credit|balance)|payment required|\bstatus 402\b|\b(429|529)\b/i;
 
 /** What a CLI prints when its key is wrong or its login has lapsed. */
 const AUTH_MESSAGE = /invalid api key|incorrect api key|invalid_api_key|authentication_error|unauthori[sz]ed|not logged in|please run \/login|missing bearer|\b401\b/i;

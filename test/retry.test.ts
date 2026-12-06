@@ -7,7 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER, type OwnerId } from "../src/db/owner.ts";
 import { createProviders } from "../src/providers/providers.ts";
-import { Exhausted, Unauthorized, waitFromHeaders } from "../src/providers/retry.ts";
+import { Exhausted, failoverAware, movesOn, Unauthorized, waitFromHeaders } from "../src/providers/retry.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 
@@ -407,4 +407,14 @@ test("the fallback is per owner, lives in the vault's terms, and clears with its
   p.providers.setFallback(LOCAL_OWNER, { providerId: p.backup.id, model: "backup/m" });
   p.providers.setFallback(LOCAL_OWNER, null);
   assert.equal(p.providers.getFallback(LOCAL_OWNER), undefined);
+});
+
+test("a CLI that says the account has no money left hands over to the fallback, and a model with 402 in its name does not", async () => {
+  const fails = (message: string) => failoverAware({ listModels: async () => [], run: async () => { throw new Error(message); } }).run({ model: "m", prompt: "p" }).catch((e: unknown) => e);
+  for (const message of ["API error (status 402 Payment Required): usage balance exhausted", "insufficient credit", "Insufficient balance on this account", "402 Payment Required"]) {
+    assert.equal(movesOn(await fails(message)), true, message);
+  }
+  for (const message of ["Unknown model: build-402", "file 4020.txt not found", "exit code 402"]) {
+    assert.equal(movesOn(await fails(message)), false, message);
+  }
 });
