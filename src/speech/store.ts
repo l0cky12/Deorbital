@@ -1,16 +1,16 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createReadStream, existsSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
-import { mkdir, open, rename, rm } from "node:fs/promises";
+import { copyFile, mkdir, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { MODELS, RUNTIMES, RUNTIME_VERSION, type Archive, type SpeechModel } from "./catalog.ts";
+import { MODELS, RUNTIMES, RUNTIME_VERSION, VAD, type Archive, type SpeechModel } from "./catalog.ts";
 
 /**
  * What one row of Settings > Transcription shows. `got` and `total` count bytes of the file being fetched, which is the runtime
  * while `step` is "runtime". A failed row with `got` above 0 still has its partial file, and a new download resumes from it.
  */
-export type ModelView = Omit<SpeechModel, "url" | "sha256"> & {
+export type ModelView = Omit<SpeechModel, "url" | "sha256" | "asr"> & {
   state: "none" | "downloading" | "unpacking" | "ready" | "failed";
   step: "runtime" | "model" | null;
   got: number;
@@ -30,13 +30,17 @@ class TooBig extends DownloadFailed {}
 /** The server answered a Range request with the whole file, so the download falls back to one connection from the start. */
 class RangeIgnored extends DownloadFailed {}
 
+/** What one transcription runs: the runtime's VAD program, the Silero VAD file, and the flags that load the model. */
+export type Engine = { bin: string; vad: string; asr: string[] };
+
 export type SpeechStoreDeps = {
-  /** The speech folder in the data folder. It holds runtime/<version>, models/<id> and tmp. */
+  /** The speech folder in the data folder. It holds runtime/<version>, vad/<sha256>, models/<id> and tmp. */
   root: string;
   /** `${process.platform}-${process.arch}`, which picks the runtime build. */
   platform?: string;
   fetch?: typeof globalThis.fetch;
   runtimes?: Readonly<Record<string, Archive>>;
+  vad?: Archive;
   models?: readonly SpeechModel[];
   /** Unpacks a checked .tar.bz2 into an empty folder, dropping its one top folder. Stops when `signal` aborts. */
   unpack?: (file: string, into: string, signal: AbortSignal) => Promise<void>;
@@ -163,6 +167,7 @@ export function createSpeechStore({
   platform = `${process.platform}-${process.arch}`,
   fetch: fetchFn = globalThis.fetch,
   runtimes = RUNTIMES,
+  vad = VAD,
   models = MODELS,
   unpack = tarUnpack,
   freeBytes = diskFree,
@@ -173,6 +178,8 @@ export function createSpeechStore({
   const runtime = runtimes[platform];
   const tmp = join(root, "tmp");
   const runtimeDir = join(root, "runtime", RUNTIME_VERSION);
+  const vadDir = join(root, "vad", vad.sha256.slice(0, 16));
+  const vadFile = join(vadDir, "silero_vad.onnx");
   const modelDir = (id: string) => join(root, "models", id);
   const partialOf = (name: string) => join(tmp, `${name}.partial`);
   const partsOf = (name: string) => join(tmp, `${name}.parts`);
@@ -224,16 +231,19 @@ export function createSpeechStore({
     return found;
   };
 
-  /** Fetches `archive` into its partial file, resuming what is there, checks it, unpacks it and renames it to `final`. */
-  async function install(name: string, archive: Archive, final: string, signal: AbortSignal, progress: (got: number) => void, unpacking: () => void): Promise<void> {
+  type Unpack = NonNullable<SpeechStoreDeps["unpack"]>;
+  const placeVad: Unpack = (file, into) => copyFile(file, join(into, "silero_vad.onnx"));
+
+  /** Fetches `archive` into its partial file, resuming what is there, checks it, unpacks it with `place` and renames it to `final`. */
+  async function install(name: string, archive: Archive, final: string, signal: AbortSignal, progress: (got: number) => void, unpacking: () => void, place: Unpack = unpack): Promise<void> {
     try {
-      await fetchCheckUnpack(name, archive, final, signal, progress, unpacking);
+      await fetchCheckUnpack(name, archive, final, signal, progress, unpacking, place);
     } finally {
       reserved.delete(name);
     }
   }
 
-  async function fetchCheckUnpack(name: string, archive: Archive, final: string, signal: AbortSignal, progress: (got: number) => void, unpacking: () => void): Promise<void> {
+  async function fetchCheckUnpack(name: string, archive: Archive, final: string, signal: AbortSignal, progress: (got: number) => void, unpacking: () => void, place: Unpack): Promise<void> {
     const partial = partialOf(name);
     let parts = loadParts(name, archive);
     const have = sum(parts.done);
@@ -263,7 +273,7 @@ export function createSpeechStore({
     const staging = join(tmp, `${name}.${randomUUID().slice(0, 8)}.unpack`); // its own, so a run that is winding down never empties a new one's
     await mkdir(staging, { recursive: true });
     try {
-      await unpack(partial, staging, signal);
+      await place(partial, staging, signal);
       signal.throwIfAborted();
       await mkdir(join(final, ".."), { recursive: true });
       if (existsSync(final)) await rm(staging, { recursive: true, force: true });
@@ -369,19 +379,31 @@ export function createSpeechStore({
     if (failure) throw failure;
   }
 
-  /** One fetch of the runtime however many models wait for it. A model's Cancel stops its wait, not the runtime's download. */
-  function ensureRuntime(job: Job): Promise<void> {
-    if (existsSync(runtimeDir)) return Promise.resolve();
-    const archive = runtime!;
-    job.step = "runtime";
-    job.total = archive.bytes;
-    job.got = kept(`runtime-${RUNTIME_VERSION}`, archive);
-    fetchingRuntime ??= install(`runtime-${RUNTIME_VERSION}`, archive, runtimeDir, new AbortController().signal, (got) => {
-      for (const j of jobs.values()) if (j.step === "runtime") j.got = got;
-    }, () => {}).finally(() => {
+  const haveRuntime = () => existsSync(runtimeDir) && existsSync(vadDir);
+
+  /** One fetch of the runtime and the VAD file however many models and recordings wait for them. Rows on the runtime step show it. */
+  function fetchRuntime(): Promise<void> {
+    const step = (archive: Archive) => (got: number) => {
+      for (const j of jobs.values()) if (j.step === "runtime") (j.got = got), (j.total = archive.bytes);
+    };
+    fetchingRuntime ??= (async () => {
+      const never = new AbortController().signal;
+      if (!existsSync(runtimeDir)) await install(`runtime-${RUNTIME_VERSION}`, runtime!, runtimeDir, never, step(runtime!), () => {});
+      if (!existsSync(vadDir)) await install("silero-vad", vad, vadDir, never, step(vad), () => {}, placeVad);
+    })().finally(() => {
       fetchingRuntime = null;
     });
-    const waiting = fetchingRuntime;
+    return fetchingRuntime;
+  }
+
+  /** Waits for the runtime and the VAD file. A model's Cancel stops its wait, not their download. */
+  function ensureRuntime(job: Job): Promise<void> {
+    if (haveRuntime()) return Promise.resolve();
+    job.step = "runtime";
+    const [name, archive] = existsSync(runtimeDir) ? ["silero-vad", vad] as const : [`runtime-${RUNTIME_VERSION}`, runtime!] as const;
+    job.total = archive.bytes;
+    job.got = kept(name, archive);
+    const waiting = fetchRuntime();
     return new Promise((resolve, reject) => {
       const stop = () => reject(job.controller.signal.reason);
       job.controller.signal.addEventListener("abort", stop, { once: true });
@@ -413,7 +435,7 @@ export function createSpeechStore({
   }
 
   function view(m: SpeechModel): ModelView {
-    const { url: _url, sha256: _sha, ...shown } = m;
+    const { url: _url, sha256: _sha, asr: _asr, ...shown } = m;
     const job = jobs.get(m.id);
     if (job) return { ...shown, state: job.state, step: job.step, got: job.got, total: job.total, error: null };
     if (existsSync(modelDir(m.id))) return { ...shown, state: "ready", step: null, got: 0, total: 0, error: null };
@@ -457,9 +479,26 @@ export function createSpeechStore({
         }
       }
     },
-    /** Bytes the runtime and the downloaded models take on disk. */
+    /**
+     * What a transcription with a downloaded model runs. An install from before the VAD file came with the runtime fetches it
+     * first, which sends no audio anywhere. Throws DownloadFailed when that fetch fails.
+     */
+    async engine(id: string): Promise<Engine> {
+      const m = model(id);
+      if (!runtime) throw new SpeechUnsupported(`there is no speech runtime for ${platform}`);
+      if (!haveRuntime()) {
+        try {
+          await fetchRuntime();
+        } catch (err) {
+          throw new DownloadFailed(`the pause detector could not be downloaded: ${reason(err)}`);
+        }
+      }
+      return { bin: join(runtimeDir, "bin", "sherpa-onnx-vad-with-offline-asr"), vad: vadFile, asr: m.asr(modelDir(id)) };
+    },
+    /** Bytes the runtime, the VAD file and the downloaded models take on disk. */
     diskBytes(): number {
       let total = existsSync(runtimeDir) ? folderBytes(runtimeDir) : 0;
+      if (existsSync(vadDir)) total += folderBytes(vadDir);
       for (const m of models) if (existsSync(modelDir(m.id))) total += folderBytes(modelDir(m.id));
       return total;
     },

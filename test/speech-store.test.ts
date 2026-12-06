@@ -7,9 +7,9 @@ import { basename, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
-import { MODELS, RUNTIMES, type Archive, type SpeechModel } from "../src/speech/catalog.ts";
+import { MODELS, RUNTIMES, VAD, type Archive, type SpeechModel } from "../src/speech/catalog.ts";
 import { createSpeechPrefs } from "../src/speech/prefs.ts";
-import { createSpeechStore, SpeechUnsupported, type SpeechStoreDeps } from "../src/speech/store.ts";
+import { createSpeechStore, DownloadFailed, SpeechUnsupported, type SpeechStoreDeps } from "../src/speech/store.ts";
 import { createSpeechApi } from "../src/web/speech.ts";
 import { HttpError } from "../src/web/http.ts";
 
@@ -36,6 +36,14 @@ function archive(name: string, files: Record<string, string>): { bytes: Buffer; 
 }
 
 const noise = (n: number) => Array.from({ length: n }, (_, i) => String((i * 7919) % 104729)).join(" ");
+
+/** A plain file standing in for silero_vad.onnx, and its pin. */
+function vadFile(): { bytes: Buffer; pin: Archive } {
+  const bytes = Buffer.from("vad " + noise(300));
+  return { bytes, pin: { url: "https://files.test/silero_vad.onnx", bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } };
+}
+
+const asr = (dir: string) => [`--tokens=${join(dir, "tokens.txt")}`];
 
 type Served = { status?: number; cutAfter?: number; slow?: boolean | number; ignoreRange?: boolean };
 /**
@@ -92,13 +100,14 @@ const rangesOf = (asked: { url: string; range: string | null }[], url: string) =
 function setup(over: Partial<SpeechStoreDeps> & { plan?: (url: string, range: string | null) => Served; tamper?: boolean } = {}) {
   const runtime = archive("runtime", { "sherpa-onnx-offline": "#!/bin/sh\necho runtime\n" });
   const model = archive("model", { "tokens.txt": "a b c\n", "encoder.onnx": noise(4000) });
-  const pin: SpeechModel = { id: "tiny", name: "Tiny", tag: "", description: "A test model.", languages: "English", multilingual: false, ...model.pin };
+  const vad = vadFile();
+  const pin: SpeechModel = { id: "tiny", name: "Tiny", tag: "", description: "A test model.", languages: "English", multilingual: false, asr, ...model.pin };
   const served = Buffer.from(model.bytes);
   if (over.tamper) served[served.length >> 1]! ^= 0xff;
-  const github = fakeGitHub({ [runtime.pin.url]: runtime.bytes, [model.pin.url]: served }, over.plan);
+  const github = fakeGitHub({ [runtime.pin.url]: runtime.bytes, [vad.pin.url]: vad.bytes, [model.pin.url]: served }, over.plan);
   const root = join(tmp, "data", "speech");
-  const deps: SpeechStoreDeps = { root, platform: "linux-x64", fetch: github.fetch, runtimes: { "linux-x64": runtime.pin }, models: [pin], freeBytes: () => 10e9, retryMs: 1, ...over };
-  return { store: createSpeechStore(deps), deps, root, pin, github, model };
+  const deps: SpeechStoreDeps = { root, platform: "linux-x64", fetch: github.fetch, runtimes: { "linux-x64": runtime.pin }, vad: vad.pin, models: [pin], freeBytes: () => 10e9, retryMs: 1, ...over };
+  return { store: createSpeechStore(deps), deps, root, pin, github, model, vad };
 }
 
 async function settled(store: ReturnType<typeof createSpeechStore>, id = "tiny") {
@@ -351,12 +360,13 @@ test("two downloads at once cannot both count the same free disk space", async (
   const runtime = archive("rt2", { "sherpa-onnx-offline": "x" });
   const a = archive("a", { "m.onnx": noise(3000) });
   const b = archive("b", { "m.onnx": noise(3100) });
-  const pin = (id: string, x: { pin: Archive }): SpeechModel => ({ id, name: id, tag: "", description: "", languages: "English", multilingual: false, ...x.pin });
+  const vad = vadFile();
+  const pin = (id: string, x: { pin: Archive }): SpeechModel => ({ id, name: id, tag: "", description: "", languages: "English", multilingual: false, asr, ...x.pin });
   const room = (x: { pin: Archive }) => x.pin.bytes + Math.ceil(x.pin.bytes * 1.5);
-  const github = fakeGitHub({ [runtime.pin.url]: runtime.bytes, [a.pin.url]: a.bytes, [b.pin.url]: b.bytes }, () => ({ slow: true }));
+  const github = fakeGitHub({ [runtime.pin.url]: runtime.bytes, [vad.pin.url]: vad.bytes, [a.pin.url]: a.bytes, [b.pin.url]: b.bytes }, () => ({ slow: true }));
   const store = createSpeechStore({
-    root: join(tmp, "speech2"), platform: "linux-x64", fetch: github.fetch, runtimes: { "linux-x64": runtime.pin }, models: [pin("a", a), pin("b", b)],
-    freeBytes: () => room(runtime) + room(a) + Math.floor(room(b) / 2),
+    root: join(tmp, "speech2"), platform: "linux-x64", fetch: github.fetch, runtimes: { "linux-x64": runtime.pin }, vad: vad.pin, models: [pin("a", a), pin("b", b)],
+    freeBytes: () => room(runtime) + room(vad) + room(a) + Math.floor(room(b) / 2),
   });
   store.download("a");
   for (let i = 0; i < 300 && store.list()[0]!.step !== "model"; i++) await new Promise((r) => setTimeout(r, 10));
@@ -389,7 +399,7 @@ test("the API chooses only a downloaded model, and deleting the model in use cle
   const db = openDb(join(tmp, "app.db"));
   try {
     const { store } = setup();
-    const api = createSpeechApi({ store, prefs: createSpeechPrefs(db) });
+    const api = createSpeechApi({ store, prefs: createSpeechPrefs(db), transcriber: { transcribe: async () => "" } });
     assert.throws(() => api.use(LOCAL_OWNER, { id: "tiny" }), (e: unknown) => e instanceof HttpError && e.status === 409);
     assert.throws(() => api.download(LOCAL_OWNER, "nope"), (e: unknown) => e instanceof HttpError && e.status === 404);
     assert.throws(() => api.use(LOCAL_OWNER, { id: "nope" }), (e: unknown) => e instanceof HttpError && e.status === 404);
@@ -410,6 +420,38 @@ test("every runtime and model is pinned to a real SHA-256 and size, from GitHub 
     assert.ok(Number.isInteger(pin.bytes) && pin.bytes > 0, pin.url);
     assert.match(pin.url, /^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/[^/]+\/[\w.-]+\.tar\.bz2$/);
   }
+  assert.match(VAD.sha256, /^[0-9a-f]{64}$/);
+  assert.match(VAD.url, /^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/asr-models\/silero_vad\.onnx$/);
   assert.equal(new Set(MODELS.map((m) => m.id)).size, MODELS.length);
   for (const m of MODELS) assert.match(m.id, /^[a-z0-9-]{1,40}$/, "ids fit the route pattern in server.ts");
+});
+
+test("the VAD file comes with the runtime, and an install from before it fetches it the first time a model runs", async () => {
+  const { store, root, vad, pin, deps, github } = setup();
+  store.download("tiny");
+  assert.equal((await settled(store)).state, "ready");
+  const [vadDir] = readdirSync(join(root, "vad"));
+  assert.deepEqual(readFileSync(join(root, "vad", vadDir!, "silero_vad.onnx")), vad.bytes);
+  assert.deepEqual(readdirSync(join(root, "tmp")), []);
+
+  rmSync(join(root, "vad"), { recursive: true });
+  const again = createSpeechStore(deps);
+  const before = github.asked.length;
+  const engine = await again.engine("tiny");
+  assert.deepEqual([...new Set(github.asked.slice(before).map((a) => a.url))], [vad.pin.url], "only the VAD file is fetched");
+  assert.deepEqual(engine, {
+    bin: join(root, "runtime", "2.0.3", "bin", "sherpa-onnx-vad-with-offline-asr"),
+    vad: join(root, "vad", vadDir!, "silero_vad.onnx"),
+    asr: [`--tokens=${join(root, "models", pin.id, "tokens.txt")}`],
+  });
+  assert.ok(existsSync(engine.vad));
+});
+
+test("a VAD file that cannot be fetched fails the run with what went wrong", async () => {
+  const { store, root, deps, vad } = setup();
+  store.download("tiny");
+  await settled(store);
+  rmSync(join(root, "vad"), { recursive: true });
+  const offline = createSpeechStore({ ...deps, fetch: (async (input: string | URL) => (String(input) === vad.pin.url ? new Response("no", { status: 404 }) : new Response("?"))) as typeof fetch });
+  await assert.rejects(offline.engine("tiny"), (e: unknown) => e instanceof DownloadFailed && e.message === "the pause detector could not be downloaded: GitHub answered 404");
 });

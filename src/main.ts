@@ -56,6 +56,7 @@ import { createUpdatesApi } from "./web/updates.ts";
 import { createSpeechApi } from "./web/speech.ts";
 import { createSpeechStore } from "./speech/store.ts";
 import { createSpeechPrefs } from "./speech/prefs.ts";
+import { createTranscriber } from "./speech/transcribe.ts";
 import { about, findService, readInstall } from "./web/about.ts";
 import { startUpdate } from "./updates/apply.ts";
 import { confirmUpdate, settleInterrupted } from "./updates/confirm.ts";
@@ -277,7 +278,7 @@ const server = createWebServer({
   pictureAi: createPictureAiApi({ vault, openRouter: openRouterOptions }),
   mcpServers: mcpServersApi,
   updates,
-  speech: createSpeechApi({ store: speechStore, prefs: createSpeechPrefs(db) }),
+  speech: createSpeechApi({ store: speechStore, prefs: createSpeechPrefs(db), transcriber: createTranscriber({ tmp: join(dataDir, "speech", "tmp"), engine: speechStore.engine }) }),
   about: () => about(appVersion, readInstall({ root: appRoot, dataDir, user: serverUser(), service, env })),
   mcpSignIn: createMcpSignInApi({ signIn: mcpSignIn, loopback: createLoopbackListener(), publicUrl, onSignedIn: mcpServersApi.reconnect }),
   schedules: createSchedulesApi({ scheduler }),

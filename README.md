@@ -144,7 +144,7 @@ In `./data`, or the folder in `DEORBITAL_DATA_DIR`:
 | `bot-pictures/` | The pictures you upload for bots, one small file each. Not part of any backup or export. |
 | `skills/` | Your [skills](#skills-v3). |
 | `mcp.json` | Your [MCP servers](#mcp-servers-v31). Create it yourself. |
-| `speech/` | The speech models you download in Settings > Transcription, and the sherpa-onnx runtime that runs them on this machine. Each file comes from sherpa-onnx's GitHub releases and is checked against a SHA-256 pinned in `src/speech/catalog.ts` before it is unpacked. A download fetches each file over 8 connections at once, and one that stops picks up where it left off. Not part of any backup or export. Delete a model in Settings to free its space. |
+| `speech/` | The speech models you download in Settings > Transcription, and the sherpa-onnx runtime and Silero VAD file that run them on this machine. Each file comes from sherpa-onnx's GitHub releases and is checked against a SHA-256 pinned in `src/speech/catalog.ts` before it is unpacked. A download fetches each file over 8 connections at once, and one that stops picks up where it left off. A recording sent to `/api/transcribe` waits in `speech/tmp` only while it is written out, and is deleted when that ends, whether it worked or not. Not part of any backup or export. Delete a model in Settings to free its space. |
 
 ### Settings from the environment
 

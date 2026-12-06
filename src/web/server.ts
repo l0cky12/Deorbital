@@ -378,6 +378,13 @@ export function createWebServer(deps: WebDeps): Server {
       json(res, 200, speechApi().cancel(owner, m[1]!));
     } else if ((m = at("DELETE", `/api/speech/models/${SPEECH_MODEL}`))) {
       json(res, 200, speechApi().remove(owner, m[1]!));
+    } else if (at("POST", "/api/transcribe")) {
+      try {
+        json(res, 200, await speechApi().transcribe(owner, req, Number(req.headers["content-length"]), abortOnClose(res)));
+      } catch (err) {
+        if (!req.complete) res.setHeader("Connection", "close"); // the rest of a refused recording is never read
+        throw err;
+      }
     } else if (at("GET", "/api/mcp-servers")) {
       json(res, 200, mcpServersApi().list(owner));
     } else if (at("POST", "/api/mcp-servers")) {
