@@ -1,21 +1,31 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { listPending, resolveApproval } from "../src/approvals/approvals.ts";
 import { createBots, type Bot } from "../src/bots/bots.ts";
-import { createChat, type ConversationId } from "../src/chat/chat.ts";
+import { createChat, WAITING_FOR_JOB, type ConversationId } from "../src/chat/chat.ts";
 import { openDb } from "../src/db/open.ts";
 import { LOCAL_OWNER } from "../src/db/owner.ts";
 import { createHandoffs, type HandoffLimits } from "../src/handoff/handoff.ts";
+import { createMemories } from "../src/memory/memory.ts";
 import type { Providers } from "../src/providers/providers.ts";
 import type { RunRequest, RunResult } from "../src/providers/types.ts";
 import { createQueue } from "../src/queue/queue.ts";
 import { startWorker } from "../src/queue/worker.ts";
+import { createScheduler } from "../src/scheduler/scheduler.ts";
+import { createSearch } from "../src/search/search.ts";
 import { createToolbox } from "../src/tools/toolbox.ts";
 import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
+import { createApprovalsApi } from "../src/web/approvals.ts";
+import { createMemoriesApi } from "../src/web/memories.ts";
+import { createSchedulesApi } from "../src/web/schedules.ts";
+import { createWebServer } from "../src/web/server.ts";
+import { createSettingsApi } from "../src/web/settings.ts";
+import { noSignIn } from "./fixtures/no-sign-in.ts";
 
 let tmp: string;
 const stops: (() => void)[] = [];
@@ -426,4 +436,126 @@ test("a result that lands while the lead is mid-reply waits for the reply to end
   await reply;
   await until("the result to be delivered", () => s.queuedFor(s.boss)[0]!.status === "succeeded");
   assert.equal(s.chat.messages(LOCAL_OWNER, conversation as ConversationId).at(-1)!.content, "Got the result.");
+});
+
+/** The chat page's server over the setup's chat, so a test sends messages the way the page does. Returns its address. */
+async function serve(s: ReturnType<typeof setup>): Promise<string> {
+  const unused = (): never => {
+    throw new Error("not used by these tests");
+  };
+  const queue = createQueue(s.db);
+  const server = createWebServer({
+    owner: LOCAL_OWNER,
+    auth: noSignIn(s.db),
+    bots: s.bots,
+    chat: s.chat,
+    settings: createSettingsApi({ vault: s.vault, bots: s.bots, providers: { listModels: unused, verifyKey: unused, getFallback: unused, setFallback: unused } }),
+    schedules: createSchedulesApi({ scheduler: createScheduler(s.db, queue, s.bots) }),
+    approvals: createApprovalsApi({ db: s.db, bots: s.bots }),
+    search: createSearch(s.db),
+    memories: createMemoriesApi({ memories: createMemories(s.db), bots: s.bots }),
+    assets: {},
+    allowedHosts: ["127.0.0.1"],
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  stops.push(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+/** The lead starts a hand-off and holds its reply until `release`; a result and the owner's later message are each answered by name. */
+function leadWithResult(s: ReturnType<typeof setup>) {
+  const release = gate();
+  s.handlers.set("scout", () => ({ text: "SCOUT-RESULT" }));
+  s.handlers.set("boss", async (req) => {
+    const newest = latest(req.prompt, ["Please start", "SCOUT-RESULT", "One more"]);
+    if (newest === "Please start") {
+      await req.tools!.call("delegate", { bot: "Scout", task: "go" });
+      await release.opened;
+      return { text: "Started." };
+    }
+    return { text: newest === "SCOUT-RESULT" ? "Got the result." : "Answer to one more." };
+  });
+  return release;
+}
+
+test("a message sent while a result waits for the lead's chat is accepted, and the result and the message are each answered", async () => {
+  const s = setup();
+  const base = await serve(s);
+  const conversation = s.chat.start(LOCAL_OWNER, s.boss.id).id;
+  const releaseBoss = leadWithResult(s);
+  stops.push(startWorker({ db: s.db, queue: s.queue, chat: s.chat }, 10));
+
+  const first = s.chat.send(LOCAL_OWNER, conversation, "Please start one.");
+  await until("the result job to be queued", () => s.queuedFor(s.boss).length === 1);
+  const second = await fetch(`${base}/api/conversations/${conversation}/messages?stream=0`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", origin: base },
+    body: JSON.stringify({ content: "One more thing." }),
+  });
+  assert.equal(second.status, 202, "the message is accepted, not refused with 409");
+  const { turn } = (await second.json()) as { turn: number };
+  assert.deepEqual(
+    s.chat.replies(LOCAL_OWNER).filter((r) => r.turn === turn).map((r) => r.waiting),
+    [WAITING_FOR_JOB],
+    "the page is told why the message waits",
+  );
+  await wait(50);
+  assert.equal(s.runs.filter((r) => r.model === "boss").length, 1, "neither the result nor the new message runs while the first reply goes on");
+
+  releaseBoss.open();
+  await first;
+  await until("the result and the message to be answered", () => s.chat.messages(LOCAL_OWNER, conversation).length === 6);
+  assert.equal(s.queuedFor(s.boss)[0]!.status, "succeeded");
+  const prompts = s.runs.filter((r) => r.model === "boss").map((r) => latest(r.req.prompt, ["Please start", "SCOUT-RESULT", "One more"]));
+  assert.deepEqual(prompts, ["Please start", "SCOUT-RESULT", "One more"], "the result goes first, as soon as the first reply ends");
+  const resultRun = s.runs.filter((r) => r.model === "boss")[1]!.req.prompt;
+  assert.match(resultRun, /Leave them to those replies:\n- One more thing\./, "the result's run leaves the waiting message to its own reply");
+  const shown = s.chat.messages(LOCAL_OWNER, conversation).map((m) => (m.role === "user" && m.content.includes("SCOUT-RESULT") ? "user: <result>" : `${m.role}: ${m.content}`));
+  assert.deepEqual(shown, [
+    "user: Please start one.",
+    "assistant: Started.",
+    "user: One more thing.",
+    "assistant: Answer to one more.",
+    "user: <result>",
+    "assistant: Got the result.",
+  ], "each reply is stored under its own message");
+});
+
+test("a message waiting behind a result can be stopped, keeps no reply, and the result still runs", async () => {
+  const s = setup();
+  const conversation = s.chat.start(LOCAL_OWNER, s.boss.id).id;
+  const releaseBoss = leadWithResult(s);
+  stops.push(startWorker({ db: s.db, queue: s.queue, chat: s.chat }, 10));
+  const events: string[] = [];
+  stops.push(s.chat.subscribe(LOCAL_OWNER, (e) => events.push(e.type === "started" ? `started${e.reply.waiting ? " waiting" : ""}` : e.type === "ended" ? `ended ${e.outcome}` : e.type)));
+
+  const first = s.chat.send(LOCAL_OWNER, conversation, "Please start one.");
+  await until("the result job to be queued", () => s.queuedFor(s.boss).length === 1);
+  let turn = 0;
+  const second = s.chat.send(LOCAL_OWNER, conversation, "One more thing.", { onStart: (u) => (turn = u.id) });
+  assert.ok(turn > 0, "the waiting message is stored at once");
+  assert.equal(s.chat.stop(LOCAL_OWNER, conversation, turn), true);
+  await assert.rejects(second, { code: "stopped" });
+
+  releaseBoss.open();
+  await first;
+  await until("the result to be answered", () => s.queuedFor(s.boss)[0]!.status === "succeeded");
+  assert.deepEqual(s.chat.messages(LOCAL_OWNER, conversation).map((m) => m.content).filter((c) => !c.includes("SCOUT-RESULT")), ["Please start one.", "Started.", "One more thing.", "Got the result."]);
+  assert.deepEqual(events, ["started", "started waiting", "ended stopped", "ended done", "started", "ended done"]);
+});
+
+test("a message waiting behind a run that ends without answering starts on its own", async () => {
+  const s = setup();
+  const conversation = s.chat.start(LOCAL_OWNER, s.boss.id).id;
+  s.handlers.set("boss", () => ({ text: "Answer to one more." }));
+  const job = s.queue.enqueue({ ownerId: LOCAL_OWNER, botId: s.boss.id, prompt: "a result", source: "wake", conversationId: conversation as ConversationId });
+
+  const reply = s.chat.send(LOCAL_OWNER, conversation, "One more thing.");
+  await wait(50);
+  assert.equal(s.runs.length, 0, "the message waits while the run is queued");
+  s.queue.failUnstarted({ ownerId: LOCAL_OWNER, id: job.id, error: "cancelled from the bell" });
+  assert.equal((await reply).assistant.content, "Answer to one more.");
 });

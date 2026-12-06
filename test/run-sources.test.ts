@@ -245,6 +245,7 @@ test("the worker hands the chat turn the job's id and stored source, for a new p
         seen.push({ call: "regenerate", opts });
         return { assistant: { stopped: false } };
       },
+      replies: () => [],
     }) as never;
 
   const first = queue.enqueue({ ownerId: owner, botId: "b1", prompt: "new", source: "schedule" });

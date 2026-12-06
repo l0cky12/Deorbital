@@ -5216,6 +5216,7 @@ function onReply(event) {
   } else if (event.type === "started") {
     const r = event.reply;
     for (const [key, f] of failures) if (f.conversationId === r.conversationId) failures.delete(key);
+    live.get(liveKey(r.conversationId, r.turn))?.row?.remove(); // a message that waited has its note replaced by the reply
     live.set(liveKey(r.conversationId, r.turn), r);
     if (r.conversationId === state.conversationId) placeReply(r);
     repliesChanged();
@@ -5251,12 +5252,13 @@ function syncTurnTools() {
   for (const b of $("log").querySelectorAll(".turn-tool")) b.disabled = busy;
 }
 
-/** A running reply's bubble goes right under the message it answers, with its own Stop. */
+/** A running reply's bubble goes right under the message it answers, with its own Stop. A message waiting its turn says why there. */
 function placeReply(r) {
   r.row?.remove();
   if (r.replaces !== undefined) $("log").querySelector('.msg[data-id="' + r.replaces + '"]')?.remove(); // the stored reply stays until the new one replaces it
   const row = addMessage("assistant", r.text, r.text ? "live" : "live pending");
-  if (!r.text) row.body.append(el("span", { className: "thinking" }, avatar(r.botId), "Thinking…"));
+  if (r.waiting) row.body.append(el("span", { className: "thinking" }, "Waiting: " + r.waiting));
+  else if (!r.text) row.body.append(el("span", { className: "thinking" }, avatar(r.botId), "Thinking…"));
   const stop = el("button", { type: "button", className: "quiet-link reply-stop" }, icon("stop"), "Stop");
   stop.setAttribute("aria-label", "Stop this reply");
   stop.addEventListener("click", () => stopReply(r, stop));

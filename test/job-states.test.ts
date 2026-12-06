@@ -55,6 +55,7 @@ function fakeChat(asked: string[]) {
       return { assistant: { stopped: false } };
     },
     regenerate: async () => ({ assistant: { stopped: false } }),
+    replies: () => [],
   } as never;
 }
 

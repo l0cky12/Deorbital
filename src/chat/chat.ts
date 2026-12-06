@@ -103,7 +103,7 @@ type MessageRow = { id: number; role: Role; content: string; created_at: string;
 type Reply = { user: Message; assistant: Message };
 /**
  * `source`: where the run came from, `chat` unless said. `jobId`: the queued job the turn runs, if a job started it.
- * `onStart`: called once the user's message is stored and the reply has started, before the bot answers.
+ * `onStart`: called once the user's message is stored and the reply has started or is waiting its turn, before the bot answers.
  */
 type RunOpts = { onText?: (chunk: string) => void; onStart?: (user: Message) => void; signal?: AbortSignal; source?: RunSource; jobId?: number };
 
@@ -113,8 +113,11 @@ type RunOpts = { onText?: (chunk: string) => void; onStart?: (user: Message) => 
  */
 type Prepared = { history: Message[]; user: Message; replaces?: number; inProgress?: string[] };
 
-/** A reply being written now. `turn` is the id of the user message it answers, and names the reply until it is stored. */
-export type LiveReply = { conversationId: ConversationId; botId: BotId; turn: number; replaces?: number; question: string; text: string; startedAt: string };
+/**
+ * A reply being written now. `turn` is the id of the user message it answers, and names the reply until it is stored.
+ * `waiting`: why the reply has not started yet, while its message waits behind a queued run.
+ */
+export type LiveReply = { conversationId: ConversationId; botId: BotId; turn: number; replaces?: number; question: string; text: string; startedAt: string; waiting?: string };
 export type ReplyOutcome = "done" | "stopped" | "failed";
 /** What a page is told about the replies being written, so it can show them wherever it is. */
 export type ReplyEvent =
@@ -123,7 +126,13 @@ export type ReplyEvent =
   | { type: "ended"; conversationId: ConversationId; botId: BotId; turn: number; outcome: ReplyOutcome; error?: string };
 /** `alone`: no other reply may run in the chat beside this one. */
 type Running = LiveReply & { owner: OwnerId; stopper: AbortController; alone: boolean };
+/** A message that waits for a queued run to answer in its chat first. `start` runs its turn; `cancel` ends it before it starts. */
+type Waiting = LiveReply & { owner: OwnerId; start: () => void; cancel: () => void };
 const QUESTION_CHARS = 120;
+const TOO_MANY_REPLIES = `${MAX_PARALLEL_REPLIES} replies are already being written in this chat. Wait for one to finish, or stop one.`;
+export const WAITING_FOR_JOB = "the bot is answering a queued run in this chat first";
+/** How often messages waiting behind a queued run look again, for a run that ends without a reply (cancelled from the bell). */
+const RELEASE_POLL_MS = 1_000;
 
 export function createChat(
   db: DatabaseSync,
@@ -140,7 +149,19 @@ export function createChat(
   function emit(owner: OwnerId, event: ReplyEvent): void {
     for (const l of listeners) if (l.owner === owner) l.listener(event);
   }
-  const live = (r: Running): LiveReply => ({ conversationId: r.conversationId, botId: r.botId, turn: r.turn, replaces: r.replaces, question: r.question, text: r.text, startedAt: r.startedAt });
+  const live = (r: LiveReply): LiveReply => ({
+    conversationId: r.conversationId,
+    botId: r.botId,
+    turn: r.turn,
+    replaces: r.replaces,
+    question: r.question,
+    text: r.text,
+    startedAt: r.startedAt,
+    ...(r.waiting === undefined ? {} : { waiting: r.waiting }),
+  });
+  /** Messages waiting behind a queued run, by conversation and then by message id, oldest first. */
+  const waiting = new Map<ConversationId, Map<number, Waiting>>();
+  let releaseTimer: ReturnType<typeof setInterval> | undefined;
   /** Files uploaded for a conversation's next message and not sent yet, by path. A restart forgets them; the files stay on disk. */
   const staged = new Map<ConversationId, Map<string, Attachment>>();
   /** Uploads in flight, so two at once cannot both take the last free place. */
@@ -235,7 +256,7 @@ export function createChat(
    * Run the bot for one turn and store its reply. A stop keeps what the bot had said so far, flagged `stopped`. A turn that
    * replaces an old reply swaps it only once the new one is stored, so a failed or empty regeneration leaves the old reply alone.
    * Up to MAX_PARALLEL_REPLIES messages typed in a chat are answered at once. `alone` turns (regenerate, edit), the setup
-   * interview and runs a job started have the chat to themselves.
+   * interview and runs a job started have the chat to themselves. Whether a queued run is ahead is the caller's check.
    */
   async function turn(owner: OwnerId, id: ConversationId, opts: RunOpts, prepare: () => Prepared, alone = false): Promise<Reply> {
     const { botId, memory } = conversation(owner, id);
@@ -246,15 +267,8 @@ export function createChat(
     const setup = source === "chat" && bot.setupState === "pending" && bot.instructions.trim() === "";
     const solo = alone || setup || source !== "chat";
     const here = running.get(id) ?? new Map<number, Running>();
-    if (here.size > 0 && (solo || [...here.values()].some((r) => r.alone))) throw new ChatError("busy", "the bot is still answering in this chat");
-    if (here.size >= MAX_PARALLEL_REPLIES) {
-      throw new ChatError("busy", `${MAX_PARALLEL_REPLIES} replies are already being written in this chat. Wait for one to finish, or stop one.`);
-    }
-    // A queued run's chat is its own until the run ends: a message sent first would answer in its place.
-    const job = db
-      .prepare("SELECT id FROM jobs WHERE owner_id = ? AND conversation_id = ? AND status IN ('queued', 'running', 'awaiting_approval')")
-      .get(owner, id) as { id: number } | undefined;
-    if (job && job.id !== opts.jobId) throw new ChatError("busy", "a queued run has not answered in this chat yet");
+    const refused = refusal(here, solo);
+    if (refused) throw new ChatError("busy", refused);
 
     // Everything above and the two lines below run without a pause, so no other turn can start between the checks and this one taking its place.
     const { history, user, replaces, inProgress } = prepare();
@@ -325,7 +339,86 @@ export function createChat(
       here.delete(user.id);
       if (here.size === 0 && running.get(id) === here) running.delete(id);
       emit(owner, { type: "ended", conversationId: id, botId, turn: user.id, outcome, error });
+      release(id, opts.jobId);
     }
+  }
+
+  /** Why no new reply may start beside the ones running in a chat, or undefined when one may. */
+  function refusal(here: Map<number, Running>, solo: boolean): string | undefined {
+    if (here.size > 0 && (solo || [...here.values()].some((r) => r.alone))) return "the bot is still answering in this chat";
+    if (here.size >= MAX_PARALLEL_REPLIES) return TOO_MANY_REPLIES;
+    return undefined;
+  }
+
+  /** A queued, running or held run linked to this chat, other than `done`: a run whose turn has just ended. */
+  function jobAhead(owner: OwnerId, id: ConversationId, done?: number): boolean {
+    return (
+      db
+        .prepare("SELECT 1 FROM jobs WHERE owner_id = ? AND conversation_id = ? AND status IN ('queued', 'running', 'awaiting_approval') AND id IS NOT ?")
+        .get(owner, id, done ?? null) !== undefined
+    );
+  }
+
+  /** A queued run's chat is its own until the run ends: a regenerate or edit first would answer in its place. */
+  function refuseIfJobAhead(owner: OwnerId, id: ConversationId, opts: RunOpts): void {
+    if (opts.jobId === undefined && jobAhead(owner, id)) throw new ChatError("busy", "a queued run has not answered in this chat yet");
+  }
+
+  /**
+   * The prompt for `user`: the stored chat without the messages still being answered or still waiting, which are named
+   * instead. A message that waited is prompted with the chat as it is when it starts, so it sees the run that went first.
+   */
+  function context(owner: OwnerId, id: ConversationId, user: Message): Prepared {
+    const busy = new Set([...(running.get(id)?.keys() ?? []), ...(waiting.get(id)?.keys() ?? [])]);
+    const all = stored(owner, id).filter((m) => m.id !== user.id);
+    return { history: all.filter((m) => !busy.has(m.id)), user, inProgress: all.filter((m) => busy.has(m.id)).map((m) => m.content) };
+  }
+
+  /**
+   * Hold a stored message until the queued run ahead of it in its chat has answered. The page is told at once, with why
+   * it waits, and again when its reply starts. Resolves as `turn` does once the message is answered.
+   */
+  function waitBehindJob(owner: OwnerId, id: ConversationId, botId: BotId, user: Message, opts: RunOpts): Promise<Reply> {
+    return new Promise<Reply>((resolve, reject) => {
+      const base = { owner, conversationId: id, botId, turn: user.id, question: oneLine(user.content, QUESTION_CHARS), text: "", startedAt: new Date().toISOString(), waiting: WAITING_FOR_JOB };
+      const ended = (outcome: ReplyOutcome, error?: string): void => emit(owner, { type: "ended", conversationId: id, botId, turn: user.id, outcome, error });
+      let begun = false;
+      const entry: Waiting = {
+        ...base,
+        start: () => {
+          turn(owner, id, { ...opts, onStart: () => (begun = true) }, () => context(owner, id, user)).then(resolve, (err: unknown) => {
+            if (!begun) ended("failed", err instanceof Error ? err.message : String(err));
+            reject(err);
+          });
+        },
+        cancel: () => {
+          ended("stopped");
+          reject(new ChatError("stopped", "stopped before the bot said anything"));
+        },
+      };
+      waiting.set(id, (waiting.get(id) ?? new Map<number, Waiting>()).set(user.id, entry));
+      emit(owner, { type: "started", reply: live(entry) });
+      opts.onStart?.(user);
+      releaseTimer ??= setInterval(() => {
+        for (const waitingIn of waiting.keys()) release(waitingIn);
+        if (waiting.size === 0) {
+          clearInterval(releaseTimer);
+          releaseTimer = undefined;
+        }
+      }, RELEASE_POLL_MS);
+      releaseTimer.unref();
+    });
+  }
+
+  /** Start the messages waiting in this chat, oldest first, while no run is ahead of them and a reply may start. */
+  function release(id: ConversationId, done?: number): void {
+    const held = waiting.get(id);
+    for (const entry of held?.values() ?? []) {
+      if (jobAhead(entry.owner, id, done) || refusal(running.get(id) ?? new Map<number, Running>(), false)) break;
+      held!.delete(entry.turn);
+      entry.start();
+    }
+    if (held?.size === 0) waiting.delete(id);
   }
 
   function validText(content: string): string {
@@ -404,7 +497,7 @@ export function createChat(
     /** Delete the conversation and, by cascade, its messages. A chat the bot is answering in cannot be deleted. */
     remove(owner: OwnerId, id: ConversationId): void {
       const { botId } = conversation(owner, id);
-      if (running.get(id)?.size) throw new ChatError("busy", "the bot is still answering in this chat");
+      if (running.get(id)?.size || waiting.get(id)?.size) throw new ChatError("busy", "the bot is still answering in this chat");
       db.prepare("DELETE FROM conversations WHERE owner_id = ? AND id = ?").run(owner, id);
       const left = staged.get(id);
       const bot = bots.get(owner, botId);
@@ -462,7 +555,8 @@ export function createChat(
      * fails the user's message stays and no reply is stored. A chat answers up to MAX_PARALLEL_REPLIES messages at once:
      * each reply is prompted with the chat as it was when its message was sent, and the messages still being answered are
      * named in one line each, not given as turns. `attachments` are paths from `stage`; they are named in the prompt and are
-     * no longer waiting once the message is stored.
+     * no longer waiting once the message is stored. A message sent while a queued run has the chat is stored and waits
+     * behind the run, as do the messages after it, until the run has answered.
      */
     async send(
       owner: OwnerId,
@@ -471,23 +565,23 @@ export function createChat(
       opts: RunOpts & { attachments?: string[] } = {},
     ): Promise<Reply> {
       const text = validText(content);
-      conversation(owner, id);
+      const { botId } = conversation(owner, id);
       const files = [...new Set(opts.attachments ?? [])].map((path) => {
         const file = staged.get(id)?.get(path);
         if (!file) throw new ChatError("invalid", "an attached file is no longer there; attach it again");
         return file;
       });
-      return turn(owner, id, opts, () => {
-        const answering = running.get(id) ?? new Map<number, Running>();
-        const all = stored(owner, id);
+      const store = (): Message => {
         const user = inTransaction(db, () => append(owner, id, "user", text, { attachments: files }));
         for (const file of files) staged.get(id)?.delete(file.path);
-        return {
-          history: all.filter((m) => !answering.has(m.id)),
-          user,
-          inProgress: all.filter((m) => answering.has(m.id)).map((m) => m.content),
-        };
-      });
+        return user;
+      };
+      const held = waiting.get(id)?.size ?? 0;
+      if (opts.jobId === undefined && (held > 0 || jobAhead(owner, id))) {
+        if ((running.get(id)?.size ?? 0) + held >= MAX_PARALLEL_REPLIES) throw new ChatError("busy", TOO_MANY_REPLIES);
+        return waitBehindJob(owner, id, botId, store(), opts);
+      }
+      return turn(owner, id, opts, () => context(owner, id, store()));
     },
 
     /**
@@ -495,8 +589,10 @@ export function createChat(
      * nothing is stored twice. When the last message has no reply yet (the bot failed), this just retries it.
      */
     async regenerate(owner: OwnerId, id: ConversationId, opts: RunOpts = {}): Promise<Reply> {
+      refuseIfJobAhead(owner, id, opts);
       return turn(owner, id, opts, () => {
-        const all = stored(owner, id);
+        const held = waiting.get(id);
+        const all = stored(owner, id).filter((m) => !held?.has(m.id)); // a message waiting behind the run is answered on its own
         const last = all.at(-1);
         if (!last) throw new ChatError("invalid", "there is nothing to answer yet");
         if (last.role === "user") return { history: all.slice(0, -1), user: last };
@@ -512,6 +608,7 @@ export function createChat(
      */
     async edit(owner: OwnerId, id: ConversationId, messageId: number, content: string, opts: RunOpts = {}): Promise<Reply> {
       const text = validText(content);
+      refuseIfJobAhead(owner, id, opts);
       return turn(owner, id, opts, () => {
         const all = stored(owner, id);
         const at = all.findIndex((m) => m.id === messageId);
@@ -527,18 +624,25 @@ export function createChat(
 
     /**
      * Stop the reply to the user message `turn` in this conversation, or every reply in it when `turn` is left out. The part
-     * already written is kept. False when nothing matching was running.
+     * already written is kept; a message still waiting keeps no reply. False when nothing matching was running or waiting.
      */
     stop(owner: OwnerId, id: ConversationId, turn?: number): boolean {
       conversation(owner, id);
       const stopping = [...(running.get(id)?.values() ?? [])].filter((r) => turn === undefined || r.turn === turn);
       for (const r of stopping) r.stopper.abort();
-      return stopping.length > 0;
+      const held = waiting.get(id);
+      const dropping = [...(held?.values() ?? [])].filter((w) => turn === undefined || w.turn === turn);
+      for (const w of dropping) {
+        held!.delete(w.turn);
+        w.cancel();
+      }
+      if (held?.size === 0) waiting.delete(id);
+      return stopping.length + dropping.length > 0;
     },
 
-    /** Every reply being written now for this owner, across all bots, with the text so far. */
+    /** Every reply being written now for this owner, across all bots, with the text so far, and every message waiting its turn. */
     replies(owner: OwnerId): LiveReply[] {
-      return [...running.values()].flatMap((here) => [...here.values()]).filter((r) => r.owner === owner).map(live);
+      return [...running.values(), ...waiting.values()].flatMap((here) => [...here.values()]).filter((r) => r.owner === owner).map(live);
     },
 
     /** Hear about each reply as it starts, writes and ends. Returns the way to stop listening. */

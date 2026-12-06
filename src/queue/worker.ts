@@ -9,7 +9,7 @@ const DEFAULT_TICK_MS = 1_000;
 export type WorkerDeps = {
   db: DatabaseSync;
   queue: Pick<Queue, "waiting" | "claimNext" | "setConversation" | "finish" | "requeue">;
-  chat: Pick<Chat, "start" | "update" | "messages" | "send" | "regenerate">;
+  chat: Pick<Chat, "start" | "update" | "messages" | "send" | "regenerate" | "replies">;
 };
 
 /**
@@ -44,12 +44,14 @@ export function startWorker(deps: WorkerDeps, tickMs: number = DEFAULT_TICK_MS):
   /**
    * The bot's reply to the job's prompt, asking for it only if the chat does not hold one yet. A chat that already had
    * messages when the job was added (a helper's result sent to its lead) has the prompt posted by the run itself.
+   * Messages the owner sent that wait behind the run are left out: they are answered on their own once it ends.
    */
   async function answer(job: Job, id: ConversationId): Promise<Message> {
     const run = { source: job.source, jobId: job.id };
     const send = async (): Promise<Message> => (await deps.chat.send(job.ownerId, id, job.prompt, run)).assistant;
     const posted = (m: Message | undefined): boolean => m?.role === "user" && m.content === job.prompt.trim();
-    const all = deps.chat.messages(job.ownerId, id);
+    const held = new Set(deps.chat.replies(job.ownerId).filter((r) => r.conversationId === id && r.waiting !== undefined).map((r) => r.turn));
+    const all = deps.chat.messages(job.ownerId, id).filter((m) => !held.has(m.id));
     const last = all.at(-1);
     if (last === undefined) return send();
     if (last.role === "user") return posted(last) ? (await deps.chat.regenerate(job.ownerId, id, run)).assistant : send();
