@@ -37,7 +37,31 @@ export function parseJson(body: Buffer): unknown {
   }
 }
 
+/** Half of a UTF-16 pair with no other half. Only a `\ud800` escape in JSON makes one, and SQLite would store it as U+FFFD. */
+const LONE_SURROGATE = /\p{Cs}/u;
+
+function hasLoneSurrogate(value: unknown): boolean {
+  const pending = [value];
+  while (pending.length > 0) {
+    const v = pending.pop();
+    if (typeof v === "string") {
+      if (LONE_SURROGATE.test(v)) return true;
+    } else if (Array.isArray(v)) {
+      for (const item of v) pending.push(item);
+    } else if (typeof v === "object" && v !== null) {
+      for (const [key, item] of Object.entries(v)) {
+        if (LONE_SURROGATE.test(key)) return true;
+        pending.push(item);
+      }
+    }
+  }
+  return false;
+}
+
+/** A body from our own pages or API clients. Text that cannot be saved as it was sent is refused, so nothing is changed without a word. */
 export async function readJson(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
   if (!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415, "send application/json");
-  return parseJson(await readBody(req, maxBytes));
+  const value = parseJson(await readBody(req, maxBytes));
+  if (hasLoneSurrogate(value)) throw new HttpError(400, "some text has a broken character that cannot be saved. Remove it and try again");
+  return value;
 }

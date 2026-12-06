@@ -734,6 +734,25 @@ test("the whole chain works through HTTP: add a provider, create a bot, chat wit
   assert.deepEqual((await api(base, "GET", `/api/conversations/${conv.id}/messages`)).json.map((m: any) => m.content), ["ping?", "pong"]);
 });
 
+test("text with half of a UTF-16 pair is refused and saves nothing, and an emoji sent as an escaped pair is kept", async () => {
+  const base = await serve(LOCAL_OWNER);
+  const refused = await api(base, "POST", "/api/providers", { name: "a\ud800", kind: "claude_cli" });
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /broken character/);
+  assert.deepEqual((await api(base, "GET", "/api/providers")).json, []);
+
+  const emoji = await fetch(`${base}/api/providers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"name":"\\ud83d\\ude00 claude","kind":"claude_cli"}' });
+  assert.equal(emoji.status, 201);
+  assert.equal(((await emoji.json()) as { name: string }).name, "😀 claude");
+
+  const provider = (await addOpenRouter(base)).json;
+  const bot = (await api(base, "POST", "/api/bots", { name: "Echo", instructions: "", providerId: provider.id, model: "stub/streamer-1" })).json;
+  const conv = (await api(base, "POST", `/api/bots/${bot.id}/conversations`, {})).json;
+  assert.equal((await api(base, "POST", `/api/conversations/${conv.id}/messages`, { content: "hi \udc00" })).status, 400);
+  assert.deepEqual((await api(base, "GET", `/api/conversations/${conv.id}/messages`)).json, []);
+  assert.equal(stubCalls.some((c) => c.url === "/chat/completions"), false, "the bot was never asked");
+});
+
 test("providers come with enabled and isDefault, the default switches in one write, and the default cannot be turned off", async () => {
   const base = await serve(LOCAL_OWNER);
   const a = (await addOpenRouter(base, "a")).json;

@@ -61,7 +61,8 @@ type Install = ReturnType<typeof install>;
 
 const withoutTime = ({ exportedAt: _, ...rest }: ExportFile) => rest;
 
-const trimmed = (max: number) => fc.string({ minLength: 1, maxLength: max + 10, unit: "grapheme" }).map((s) => s.trim().slice(0, max).trim()).filter((s) => s !== "");
+/** `slice` can cut an emoji's UTF-16 pair in half, and the API refuses text like that, so it is not part of the world. */
+const trimmed = (max: number) => fc.string({ minLength: 1, maxLength: max + 10, unit: "grapheme" }).map((s) => s.trim().slice(0, max).trim()).filter((s) => s !== "" && !/\p{Cs}/u.test(s));
 const anyText = (max: number) => fc.oneof(fc.string({ maxLength: max }), fc.string({ maxLength: max, unit: "grapheme" }), fc.constantFrom("", " ", "\n", "```\nfence\n```", '{"a":1}'));
 const when = fc.date({ min: new Date("2000-01-01T00:00:00Z"), max: new Date("2100-01-01T00:00:00Z"), noInvalidDate: true }).map((d) => d.toISOString());
 
