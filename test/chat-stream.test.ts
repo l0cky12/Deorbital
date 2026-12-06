@@ -124,7 +124,7 @@ describe("a streamed reply in the chat page", { skip: browserMissing(), timeout:
 
   test("a code block shows its language, colours its code, and Copy puts the exact code on the clipboard", async () => {
     const code = 'def greet(name):\n    return f"Hi {name}"  # <b>not bold</b>';
-    await reply([{ type: "text", text: "Run this:\n\n```python\n" + code + "\n```\n" }, { type: "error", message: "the provider hung up" }], async (shown) => {
+    await reply([{ type: "text", text: "Run this:\n\n```python\n" + code + "\n```\n" }, { type: "ended", outcome: "failed", error: "the provider hung up" }], async (shown) => {
       const block = shown.locator(".code");
       assert.equal(await block.locator(".code-lang").innerText(), "python");
       assert.equal(await block.locator("pre").innerText(), code, "the code shows as written");
