@@ -1048,17 +1048,16 @@ document.addEventListener("keydown", (e) => {
   $("q").focus();
 });
 /**
- * Escape steps back one level, as the chat does: an open dialog, a search with words in it and a typed-in field keep
- * their own Escape (a field gives up focus first); an app, skill or bot page returns to the Marketplace; the
- * Marketplace itself returns to the chat. The same link the Back to chat button uses does the leaving.
+ * Escape returns to the chat from any page here. An open dialog, a search with words in it and a typed-in field keep
+ * their own Escape (a field gives up focus first). The same link the Back to chat button uses does the leaving.
  */
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
   if (document.querySelector("dialog[open]")) return;
   const field = e.target.closest && e.target.closest("input, textarea, select, [contenteditable]");
   if (field) return field.blur();
-  const back = route(location.hash).view === "home" ? document.querySelector("#top .back") : document.querySelector(".d-bar .back");
-  if (back) { e.preventDefault(); back.click(); }
+  e.preventDefault();
+  document.querySelector("#top .back").click();
 });
 addEventListener("scroll", () => { $("top").toggleAttribute("data-scrolled", scrollY > 0); }, { passive: true });
 addEventListener("hashchange", () => view(true));

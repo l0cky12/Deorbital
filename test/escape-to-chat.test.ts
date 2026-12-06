@@ -11,10 +11,10 @@ import { loadMasterKey } from "../src/vault/crypto.ts";
 import { createVault } from "../src/vault/vault.ts";
 import { browserMissing, launchChromium } from "./browser.ts";
 
-// Escape on Settings and the Marketplace steps back one level and ends at the chat, in a real Chromium against a throwaway app.
+// Escape on Settings and the Marketplace goes to the chat from any of their pages, in a real Chromium against a throwaway app.
 // Whatever already owns Escape (a dialog, a search with words in it, a field being typed in) keeps it for its first press.
 
-describe("Escape leaves Settings and the Marketplace for the chat, one level at a time", { skip: browserMissing(), timeout: 240_000 }, () => {
+describe("Escape leaves Settings and the Marketplace for the chat", { skip: browserMissing(), timeout: 240_000 }, () => {
   let tmp = "";
   let app: ChildProcess;
   let browser: Browser;
@@ -64,12 +64,9 @@ describe("Escape leaves Settings and the Marketplace for the chat, one level at 
     assert.equal(path(page), "/");
   });
 
-  test("Settings: Escape in a provider's page returns to the providers, and a second one goes to the chat", async () => {
+  test("Settings: Escape in a provider's page goes straight to the chat", async () => {
     const page = await visit(`/settings#/settings/providers/${providerId}`);
     await page.locator("#provider-page").waitFor({ state: "visible" });
-    await page.keyboard.press("Escape");
-    await page.locator("#providers-view").waitFor({ state: "visible" });
-    assert.equal(path(page), "/settings");
     await page.keyboard.press("Escape");
     await onChat(page);
   });
@@ -116,13 +113,10 @@ describe("Escape leaves Settings and the Marketplace for the chat, one level at 
     await onChat(page);
   });
 
-  test("Marketplace: Escape on an app's page returns to the Marketplace, and a second one goes to the chat", async () => {
+  test("Marketplace: Escape on an app's page goes straight to the chat", async () => {
     const page = await visit("/marketplace");
     await page.locator(".item-open", { hasText: "Google Calendar" }).first().click();
     await page.locator("#d-title").waitFor();
-    await page.keyboard.press("Escape");
-    await page.locator("#home").waitFor({ state: "visible" });
-    assert.equal(path(page), "/marketplace");
     await page.keyboard.press("Escape");
     await onChat(page);
   });

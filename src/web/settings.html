@@ -960,10 +960,9 @@ function setNav(open) {
 $("open-nav").addEventListener("click", () => setNav(true));
 $("scrim").addEventListener("click", () => setNav(false));
 /**
- * Escape steps back one level, as the chat does: the nav drawer, an open dialog and a search with words in it keep their
- * own Escape (a field gives up focus first); the "not saved" notice is dismissed; a provider's page returns to the list
- * of providers; any other page returns to the chat. The same link the Back to chat button uses does the leaving, so
- * an edit not saved yet still gets the browser's warning.
+ * Escape returns to the chat from any page here. The nav drawer, an open dialog and a search with words in it keep their
+ * own Escape (a field gives up focus first), and the "not saved" notice is dismissed. The same link the Back to chat
+ * button uses does the leaving, so an edit not saved yet still gets the browser's warning.
  */
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -973,7 +972,6 @@ document.addEventListener("keydown", (e) => {
   if (field) return field.blur();
   e.preventDefault();
   if (pending) $("leave-stay").click();
-  else if (currentProvider !== null) document.querySelector(".back-row").click();
   else document.querySelector("#side .back").click();
 });
 matchMedia("(min-width: 720px)").addEventListener("change", () => setNav(false));
