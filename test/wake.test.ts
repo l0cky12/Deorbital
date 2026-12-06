@@ -257,20 +257,25 @@ test("a woken run waits while its bot is busy, then runs in its own chat", async
   assert.deepEqual(jobs().map((j) => j.conversation_id), [first.json.conversationId, second.json.conversationId]);
 });
 
-test("the owner cannot answer in a woken chat before its queued run has", async () => {
+test("the owner's message in a woken chat waits until its queued run has answered, then is answered on its own", async () => {
   await wake({ message: "first" });
   const held = await pendingApproval(); // the bot is busy, so the next woken run waits in line
   const second = await wake({ message: "second" });
   const id = second.json.conversationId as string;
-  const early = await fetch(`${base}/api/conversations/${id}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "hijack" }) });
-  assert.equal(early.status, 409);
-  assert.match(((await early.json()) as { error: string }).error, /queued run has not answered/);
+  const early = await fetch(`${base}/api/conversations/${id}/messages?stream=0`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "early" }) });
+  assert.equal(early.status, 202, "the message is accepted, and waits");
 
   await answer(held.id, "approved");
   await answer((await pendingApproval()).id, "approved");
   await eventually(() => (jobs().every((j) => j.status === "succeeded") ? true : undefined));
-  const messages = db.prepare("SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id").all(id).map((r) => ({ ...r }));
-  assert.deepEqual(messages, [{ role: "user", content: "second" }, { role: "assistant", content: "done" }], "the woken message was answered, not the owner's");
+  const contents = () => (db.prepare("SELECT content FROM messages WHERE conversation_id = ? ORDER BY id").all(id) as { content: string }[]).map((r) => r.content);
+  await eventually(() => {
+    const pending = db.prepare("SELECT id FROM approvals WHERE status = 'pending'").get() as { id: number } | undefined;
+    if (pending) void answer(pending.id, "approved"); // the owner's message follows the bot's rules, which may ask first
+    return contents().length === 4 ? true : undefined;
+  });
+  assert.deepEqual(contents(), ["early", "second", "done", "done"], "the woken message is posted by its run, not taken from the owner's");
+  assert.deepEqual(runs.map((r) => r.prompt.split("\n").at(-1)), ["first", "second", "early"], "the woken run answers first");
 });
 
 test("a woken run that fails shows in the bell as a failed job, with its bot and the reason", async () => {
