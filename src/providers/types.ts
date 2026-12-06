@@ -29,6 +29,16 @@ export type ToolSet = {
   call(name: string, args: unknown): Promise<string>;
 };
 
+/** A tool call a provider's own tool wants to make, in words a person can read. */
+export type PermissionAsk = {
+  /** What the tool wants to do, as it described it. One line, no key, at most 300 characters. */
+  summary: string;
+  /** The tool's own kind for it ("edit", "delete", "execute", "fetch" and so on), when it gave one. */
+  kind?: string;
+  /** Files the call names, up to five. */
+  paths: string[];
+};
+
 export type RunRequest = {
   model: string;
   /** A level from the model's `efforts`. Left out, the provider uses the model's default. OpenRouter models list none, so it ignores this. */
@@ -48,6 +58,12 @@ export type RunRequest = {
    * call it once with the whole reply. `run` still resolves with the full text either way.
    */
   onText?: (chunk: string) => void;
+  /**
+   * Asked by a driver whose tool wants permission for one of its own tool calls (an ACP tool does). Resolves true to allow
+   * that one call. False, a rejection or no function at all refuses it: a run nobody can answer must not approve its own actions.
+   * It never grants more than the one call. `signal` is the run's, so a caller can close what it showed when the run stops.
+   */
+  approve?: (ask: PermissionAsk, signal?: AbortSignal) => Promise<boolean>;
   /** Called with what each round of a tool loop reported, as it arrives, so a caller can stop a run that has spent enough. */
   onUsage?: (usage: Usage) => void;
 };

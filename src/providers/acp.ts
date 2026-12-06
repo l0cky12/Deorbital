@@ -4,7 +4,7 @@ import { StringDecoder } from "node:string_decoder";
 import { CommandNotFound, envWith } from "./process.ts";
 import type { AcpLaunch as VaultAcpLaunch } from "../vault/vault.ts";
 import { Unauthorized } from "./retry.ts";
-import { isRecord, type Driver, type ModelInfo, type RunResult } from "./types.ts";
+import { isRecord, type Driver, type ModelInfo, type PermissionAsk, type RunResult } from "./types.ts";
 
 /**
  * A client for the Agent Client Protocol (https://agentclientprotocol.com): JSON-RPC 2.0 over an agent's stdin and
@@ -13,7 +13,9 @@ import { isRecord, type Driver, type ModelInfo, type RunResult } from "./types.t
  *
  * Deorbital offers the agent no file or terminal capability, so the agent uses its own tools under its own safety
  * model, as the Claude and Codex drivers leave theirs to those CLIs. When the agent asks permission for a tool call,
- * the answer is no: a run no one is watching must not approve its own actions.
+ * the answer comes from the run's `approve` function, one call at a time. With none, or when it says no, fails or the run
+ * stops, the answer is no: a run no one is watching must not approve its own actions. Only the one-time options are ever
+ * chosen, so an answer never lasts beyond the call it was given for.
  */
 
 type Launch = Pick<VaultAcpLaunch, "command" | "args">;
@@ -52,6 +54,8 @@ type Agent = {
   notify(method: string, params: unknown): void;
   /** Called with each `session/update` the agent sends. */
   onUpdate: (update: Record<string, unknown>) => void;
+  /** Decides a tool-permission request. Until a run sets it, every request is refused. */
+  onPermission: (ask: PermissionAsk) => Promise<boolean>;
   /** How many tool-permission requests were refused. */
   refused: number;
   close(): void;
@@ -87,6 +91,7 @@ function start(launch: Launch, opts: { cwd?: string; env?: NodeJS.ProcessEnv; hi
 
     const agent: Agent = {
       onUpdate: () => {},
+      onPermission: () => Promise.resolve(false),
       refused: 0,
       request(method, params) {
         if (exited) return Promise.reject(exited);
@@ -120,16 +125,38 @@ function start(launch: Launch, opts: { cwd?: string; env?: NodeJS.ProcessEnv; hi
       pending.clear();
     }
 
-    /** A request from the agent. Only the permission request has an answer, and it is a refusal. */
+    /** A request from the agent. Only the permission request has an answer. */
     function answer(id: unknown, method: string, params: unknown): void {
-      if (method === "session/request_permission") {
-        const options = isRecord(params) && Array.isArray(params.options) ? params.options : [];
-        const no = options.find((o) => isRecord(o) && o.kind === "reject_once") ?? options.find((o) => isRecord(o) && o.kind === "reject_always");
-        agent.refused++;
-        send({ jsonrpc: "2.0", id, result: { outcome: isRecord(no) && typeof no.optionId === "string" ? { outcome: "selected", optionId: no.optionId } : { outcome: "cancelled" } } });
-      } else {
+      if (method !== "session/request_permission") {
         send({ jsonrpc: "2.0", id, error: { code: METHOD_NOT_FOUND, message: `Deorbital does not offer ${method}` } });
+        return;
       }
+      const options = isRecord(params) && Array.isArray(params.options) ? params.options : [];
+      // Only the one-time options: an "always" answer would outlive the call the owner was asked about.
+      const option = (kind: string): string | undefined => {
+        const found = options.find((o) => isRecord(o) && o.kind === kind && typeof o.optionId === "string");
+        return isRecord(found) ? (found.optionId as string) : undefined;
+      };
+      const reply = (optionId: string | undefined): void =>
+        send({ jsonrpc: "2.0", id, result: { outcome: optionId === undefined ? { outcome: "cancelled" } : { outcome: "selected", optionId } } });
+      const allowed = option("allow_once");
+      let decision: Promise<boolean>;
+      try {
+        decision = Promise.resolve(agent.onPermission(describe(params, opts.hide)));
+      } catch {
+        decision = Promise.resolve(false);
+      }
+      decision.then(
+        (ok) => {
+          if (ok === true && allowed !== undefined) return reply(allowed);
+          agent.refused++;
+          reply(option("reject_once"));
+        },
+        () => {
+          agent.refused++;
+          reply(option("reject_once"));
+        },
+      );
     }
 
     function handle(line: string): void {
@@ -184,6 +211,17 @@ function start(launch: Launch, opts: { cwd?: string; env?: NodeJS.ProcessEnv; hi
     });
     child.on("spawn", () => resolve(agent));
   });
+}
+
+const ASK_CHARS = 300;
+const ASK_PATHS = 5;
+/** Say what a permission request is for. The tool wrote the words, so they lose control characters and the key, and stay short. */
+function describe(params: unknown, hide: (text: string) => string): PermissionAsk {
+  const call = isRecord(params) && isRecord(params.toolCall) ? params.toolCall : {};
+  const clean = (v: unknown): string => hide(typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, ASK_CHARS);
+  const paths = Array.isArray(call.locations) ? call.locations.flatMap((l) => (isRecord(l) && clean(l.path) !== "" ? [clean(l.path)] : [])).slice(0, ASK_PATHS) : [];
+  const kind = clean(call.kind);
+  return { summary: clean(call.title) || "use one of its tools", ...(kind === "" ? {} : { kind }), paths };
 }
 
 /** An agent often answers "Internal error" and keeps the real reason in `data.message`, so that is the text a person needs. */
@@ -300,7 +338,7 @@ export function acpDriver(launch: Launch, { env, startupMs = STARTUP_MS, secret 
       }
     },
 
-    async run({ model, effort, prompt, cwd, signal, onText }): Promise<RunResult> {
+    async run({ model, effort, prompt, cwd, signal, onText, approve }): Promise<RunResult> {
       signal?.throwIfAborted();
       const agent = await start(launch, { cwd, env, hide });
       let sessionId: string | undefined;
@@ -330,6 +368,8 @@ export function acpDriver(launch: Launch, { env, startupMs = STARTUP_MS, secret 
           if (upto > sent) onText?.(shown.slice(sent, upto));
           sent = Math.max(sent, upto);
         };
+        // Waiting on an owner is not a step to hurry: the caller's own deadline ends it, and so does an abort.
+        if (approve) agent.onPermission = (ask) => unlessAborted(approve(ask, signal), signal);
         agent.onUpdate = (update) => {
           if (update.sessionUpdate !== "agent_message_chunk" || !isRecord(update.content) || update.content.type !== "text") return;
           const piece = text(update.content.text);
@@ -342,7 +382,7 @@ export function acpDriver(launch: Launch, { env, startupMs = STARTUP_MS, secret 
         if (reason === "refusal") throw new Error("The agent refused the request.");
         if (reason === "cancelled") throw new Error("The agent stopped before it answered.");
         if (reply.trim() === "") {
-          const refused = agent.refused > 0 ? ` It asked permission for ${agent.refused} tool ${agent.refused === 1 ? "call" : "calls"}, which Deorbital does not approve.` : "";
+          const refused = agent.refused > 0 ? ` It asked permission for ${agent.refused} tool ${agent.refused === 1 ? "call" : "calls"}, which were not approved.` : "";
           throw new Error(`The agent finished without a message.${refused}`);
         }
         send(true);

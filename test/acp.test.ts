@@ -110,6 +110,83 @@ test("a tool permission request is refused, and the agent's answer still comes b
   assert.deepEqual(reply.result, { outcome: { outcome: "selected", optionId: "no" } });
 });
 
+// The stand-in asks to edit the file named in the prompt, and writes it only when it is answered with its allow_once option (#449).
+const editing = (name: string): string => `edit-file:${join(tmp, name)}`;
+const fileExists = (name: string): boolean => {
+  try {
+    readFileSync(join(tmp, name));
+    return true;
+  } catch {
+    return false;
+  }
+};
+const answerSent = (): unknown => received().filter((c) => c.method === undefined && c.result !== undefined).at(-1)!.result;
+
+test("an approved permission request chooses the one-time allow option, and the agent edits the file", async () => {
+  const asked: { summary: string; kind?: string; paths: string[] }[] = [];
+  const result = await acpDriver(launch).run({ model: "fast-1", prompt: editing("a.txt"), approve: async (ask) => (asked.push(ask), true) });
+  assert.equal(result.text, "edited");
+  assert.equal(readFileSync(join(tmp, "a.txt"), "utf8"), "edited by the agent\n");
+  assert.deepEqual(answerSent(), { outcome: { outcome: "selected", optionId: "yes" } }, "allow_once, never allow_always");
+  assert.deepEqual(asked, [{ summary: `Edit ${join(tmp, "a.txt")}`, kind: "edit", paths: [join(tmp, "a.txt")] }]);
+});
+
+test("a denied permission request chooses the one-time reject option, the file stays as it was and the agent still answers", async () => {
+  const result = await acpDriver(launch).run({ model: "fast-1", prompt: editing("b.txt"), approve: async () => false });
+  assert.equal(result.text, "refused with no");
+  assert.equal(fileExists("b.txt"), false);
+  assert.deepEqual(answerSent(), { outcome: { outcome: "selected", optionId: "no" } }, "reject_once, never reject_always");
+});
+
+test("a run with no approve function, or one that throws or rejects, refuses the request", async () => {
+  for (const approve of [undefined, () => Promise.reject(new Error("no card")), (() => { throw new Error("broken"); }) as never]) {
+    rmSync(log, { force: true });
+    const name = `c-${Math.random()}.txt`;
+    const result = await acpDriver(launch).run({ model: "fast-1", prompt: editing(name), ...(approve ? { approve } : {}) });
+    assert.equal(result.text, "refused with no");
+    assert.equal(fileExists(name), false);
+  }
+});
+
+test("an approval of something the agent gave no one-time allow option for is a refusal, and no always option is ever chosen", async () => {
+  const result = await acpDriver(launch).run({ model: "fast-1", prompt: "only-always", approve: async () => true });
+  assert.equal(result.text, "cancelled");
+  assert.deepEqual(answerSent(), { outcome: { outcome: "cancelled" } });
+  const refused = await acpDriver(launch).run({ model: "fast-1", prompt: "only-always" });
+  assert.equal(refused.text, "cancelled");
+});
+
+test("a request waits for the owner, and a run stopped meanwhile does not send an approval to the agent", async () => {
+  const controller = new AbortController();
+  let release!: (ok: boolean) => void;
+  let seen: AbortSignal | undefined;
+  const run = acpDriver(launch).run({
+    model: "fast-1",
+    prompt: editing("d.txt"),
+    signal: controller.signal,
+    approve: (_ask, signal) => ((seen = signal), new Promise<boolean>((resolve) => (release = resolve))),
+  });
+  while (release === undefined) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(seen, controller.signal, "the caller gets the run's signal, so it can close its card");
+  controller.abort();
+  await assert.rejects(run, (err: Error) => err.name === "AbortError");
+  release(true);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(fileExists("d.txt"), false);
+});
+
+test("what the agent wrote about a call is one short line without control characters or the key", async () => {
+  process.env.FAKE_AGENT_API_KEY = "sk-secret-abcdef";
+  const seen: string[] = [];
+  await acpDriver(launch, { env: { ...process.env }, secret: "sk-secret-abcdef" }).run({ model: "fast-1", prompt: `edit-file:${join(tmp, "sk-secret-abcdef\u0007\nx.txt")}`, approve: async (ask) => (seen.push(ask.summary, ...ask.paths), false) });
+  delete process.env.FAKE_AGENT_API_KEY;
+  assert.equal(seen.length, 2);
+  for (const line of seen) {
+    assert.ok(!line.includes("sk-secret-abcdef"), line);
+    assert.doesNotMatch(line, /[\u0000-\u001f]/);
+  }
+});
+
 test("a run that ends with no message says so, and a refused permission is named as the likely cause", async () => {
   await assert.rejects(acpDriver(launch).run({ model: "fast-1", prompt: "silent" }), /finished without a message\.$/);
 });
